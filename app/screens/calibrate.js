@@ -1,0 +1,230 @@
+// Calibration: what the printer has to learn about itself.
+//
+// The commands of the port do not ask anything, so this page leads: what
+// it is for, what has to be ready, the run, and what came out.  Each is
+// one or more commands, sent one after the other, so that a row of them
+// can end between two.
+import { s, gcode, rpc, onLine, changed } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast } from '../ui.js';
+import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
+
+const TEMPS = { PLA: 215, PVB: 215, PETG: 240, TPU: 230, FLEX: 240, ASA: 260, ABS: 255, PC: 275, PA: 285, HIPS: 220, PP: 240 };
+const has = (o) => s.have?.has(o);
+const docks = () => s.p.indx_toolchanger?.docks || [];
+const mesh = () => { const m = s.p.bed_mesh?.probed_matrix; return m?.[0]?.length ? m : null; };
+const spread = (m) => { const v = m.flat(); return Math.max(...v) - Math.min(...v); };
+const list = (ts) => ts.map((t) => `T${t}`).join(', ');
+
+// In the order that a new printer needs them.  "state": a line for the
+// card, [text, 'good' | 'w' | '']
+const CAL = {
+  sensors: { icon: 'filament', title: 'Filament sensors', time: 'a few seconds', object: 'indx_filament_sensors',
+    state: () => { const b = (s.p.indx_filament_sensors?.sensors || []).filter((x) => x === 'not_calibrated').length; return b ? [`${b} not set`, 'w'] : ['All set', 'good']; },
+    what: 'Each sensor has to learn what it sees with filament in it. Nothing moves and nothing heats.',
+    need: ['Filament in all the tools, or in none of them', 'The picture at the left shows what each sensor says now'] },
+  homing: { icon: 'home', title: 'Homing', time: '1 min', object: 'corexy_home_refine',
+    state: () => (s.p.corexy_home_refine?.calibrated ? ['Calibrated', 'good'] : ['Not calibrated', 'w']),
+    what: 'Finds the corner that X and Y count from, exact to a fraction of a motor step. The docks are only as good as this.',
+    need: ['The bed is empty', 'Nothing in the way of the head', 'Hands out of the printer'] },
+  docks: { icon: 'grid', title: 'Docks', time: '1 min a dock', object: 'indx_toolchanger',
+    state: () => { const d = docks(), n = d.filter(Boolean).length; return n < d.length ? [n ? `${d.length - n} of ${d.length} not measured` : 'Not measured', 'w'] : ['All measured', 'good']; },
+    what: 'Measures where each tool is parked. You push the head into the dock by hand, the printer measures the place.',
+    need: ['Tighten the silver screws of the docks', 'After the last dock, loosen each by exactly one turn', 'Stay at the printer'] },
+  heaters: { icon: 'bed', title: 'Heater test', time: '2 to 15 min', object: 'indx_heater_selftest',
+    state: () => { const t = s.p.indx_heater_selftest || {}, r = [t.nozzle, t.bed]; return r.includes('failed') ? ['Failed', 'w'] : r.every((x) => x === 'passed') ? ['Passed', 'good'] : ['Not tested since the start', '']; },
+    what: 'Heats the nozzle to 290° and the bed for a minute, and looks whether both do it as they should.',
+    need: ['Nothing on the bed', 'Filament in the nozzle that bears 290° for a moment', 'A hot heater cools down first'] },
+  bin: { icon: 'bin', title: 'Bin position', time: '1 min', object: 'indx_nozzle_cleaner',
+    state: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset; return o && (o[0] || o[1]) ? [`${mm(o[0])}, ${mm(o[1])} mm`, 'good'] : ['Not calibrated', 'w']; },
+    what: 'Touches the wall of the waste bin with the nozzle to find where it really stands, so that a nozzle is wiped in the middle of the brush.',
+    need: ['A clean 0.4 mm nozzle, cold (below 50°)', 'The bin in its place', 'Watch the first run, a finger on STOP'] },
+  offsets: { icon: 'target', title: 'Tool offsets', time: '3 min a tool', object: 'indx_tool_offset',
+    state: () => { const b = tools().filter((t) => t.stale); return b.length ? [b.length === tools().length ? 'Not measured' : `${list(b.map((t) => t.n))} not measured`, 'w'] : ['All measured', 'good']; },
+    what: 'Measures how far each nozzle is from where the others are, so that the colours meet. Needed after a nozzle was changed.',
+    need: ['The bed is clean and empty', 'Filament in the tools: each nozzle is purged and wiped first', 'Hands out of the printer'] },
+  bed: { icon: 'bed', title: 'Bed level', time: '4 min', object: 'bed_mesh',
+    state: () => (mesh() ? [`${spread(mesh()).toFixed(2)} mm from low to high`, 'good'] : ['Not measured', '']),
+    what: 'Touches the bed at many places and shows its shape. A print measures its own area again by itself: this is to see whether the bed is straight.',
+    need: ['The sheet is on the bed, clean and empty', 'Choose the bed temperature that you print with'] },
+  shaper: { icon: 'control', title: 'Vibrations', time: '5 min', object: 'indx_accelerometer',
+    state: () => { const c = s.shaper; return c?.shaper_freq_x ? [`X ${c.shaper_freq_x}, Y ${c.shaper_freq_y} Hz`, 'good'] : ['Not measured', 'w']; },
+    what: 'Shakes the head from slow to fast and listens where the printer rings. Fast prints get clean corners from it.',
+    need: ['The printer stands firm, nothing on top of it', 'It hums and rattles. That is normal', 'A tool in the head'] },
+  pa: { icon: 'nozzle', title: 'Pressure advance', time: 'under 1 min a tool', object: 'indx_pressure_advance',
+    state: () => { const r = (s.p.indx_pressure_advance?.results || []).filter(Boolean).length; return r ? [`${r} tool${r > 1 ? 's' : ''} measured`, 'good'] : ['Not measured', '']; },
+    what: 'Measures how late the filament follows the motor, for each filament. It makes corners sharp and seams small.',
+    need: ['Filament loaded', 'It pushes 30 to 60 mm a tool into the waste bin'] },
+};
+const ORDER = Object.keys(CAL);
+
+// --- the list ----------------------------------------------------------
+const NAMES = [[/filament_sensors/, 'Filament sensors'], [/home_refine/, 'Homing'], [/dock\d/, 'Docks'], [/cleaner/, 'Bin position'], [/tool\d|indx_tool_offset|indx_nozzles/, 'Tool offsets'], [/bed_mesh/, 'Bed level'], [/input_shaper/, 'Vibrations']];
+export function unsaved() {
+  const c = s.p.configfile; if (!c?.save_config_pending) return [];
+  const keys = Object.entries(c.save_config_pending_items || {}).flatMap(([k, v]) => Object.keys(v || {}).map((o) => `${k} ${o}`));
+  return [...new Set(keys.map((k) => NAMES.find(([r]) => r.test(k))?.[1] || k.split(' ')[0]))];
+}
+export function calibration() {
+  const left = unsaved();
+  return `<div class="cals">${ORDER.map((k, i) => { const c = CAL[k], ok = has(c.object), [t, cls] = ok ? c.state() : ['Not set up on this printer', '']; return `<button class="cal ${ok ? '' : 'off'}" data-act="cal" data-arg="${k}" ${ok ? '' : 'disabled'}><i>${i + 1}</i><div><strong>${c.title}</strong><span class="${cls}">${cls === 'good' ? icon('check', 24) : cls === 'w' ? icon('warn', 24) : ''}${esc(t)}</span></div></button>`; }).join('')}</div>
+   ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Not saved yet: ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: printing() || s.running > 0 })}</div>` : `<p class="tip">On a new printer, go from 1 to 9. Later only what has changed.</p>`}`;
+}
+acts.calsave = () => set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${unsaved().join(', ')}. Klipper starts again for that, which takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: () => { set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } });
+
+// --- one calibration ---------------------------------------------------
+const fresh = (k) => ({
+  k, state: 'intro', lines: [], note: '', t0: 0, hist: [],
+  pick: k === 'docks' ? docks().map((d, i) => (d ? -1 : i)).filter((i) => i >= 0) : k === 'pa' ? tools().filter((t) => !t.empty).map((t) => t.n) : [],
+  bed: 60, queue: [], at: null, stop: false, grid: null, axes: null, results: {},
+});
+acts.cal = (k) => { const c = fresh(k); if (k === 'docks' && !c.pick.length) c.pick = []; set({ view: 'care', care: 'cal', sheet: null, cal: c }); };
+acts.uncal = () => { if (ui.cal && !busy()) set({ cal: null }); };
+export const busy = () => ['run', 'hand', 'next'].includes(ui.cal?.state);
+const up = (o) => ui.cal && set({ cal: { ...ui.cal, ...o } });
+acts.calpick = (n) => { const p = new Set(ui.cal.pick); p.has(+n) ? p.delete(+n) : p.add(+n); up({ pick: [...p].sort((a, b) => a - b) }); };
+acts.calall = () => up({ pick: ui.cal.k === 'pa' ? tools().filter((t) => !t.empty).map((t) => t.n) : docks().map((_, i) => i) });
+acts.calbed = (v) => up({ bed: +v });
+
+const first04 = () => (held() >= 0 && tool(held()).noz?.diameter === .4 ? held() : tools().find((t) => t.noz?.diameter === .4 && docks()[t.n])?.n ?? -1);
+// Every one that moves begins with a SCREEN_ macro (see control.js): the
+// way out of the waste bin, wherever the head was left.  While the printer
+// does not have them it refuses the first line, and nothing moves.
+const SCRIPT = {
+  sensors: (c, a) => `INDX_FILAMENT_SENSOR_CALIBRATE FILAMENT=${a}`,
+  homing: () => 'SCREEN_HOME AXES=XY\nCOREXY_HOME_CALIBRATE',
+  heaters: () => `SCREEN_PICK TOOL=${held() >= 0 ? held() : Math.max(0, docks().findIndex(Boolean))}\nINDX_HEATER_SELFTEST`,
+  bin: () => `SCREEN_HOME AXES=XY\nSCREEN_PICK TOOL=${first04()}\nINDX_CLEANER_CALIBRATE`,
+  offsets: (c, a) => `SCREEN_HOME\nINDX_TOOL_OFFSET_CALIBRATE${a === 'stale' ? ' STALE=1' : ''}`,
+  bed: (c) => `SCREEN_HOME\n${c.bed ? `M190 S${c.bed}\n` : ''}INDX_CLEAN_NOZZLE FOR_PROBING=1\nBED_MESH_CALIBRATE\nM140 S0`,
+  shaper: () => 'SCREEN_HOME\nSHAPER_CALIBRATE',
+};
+const failure = () => { const t = s.errors.at(-1)?.text || 'It ended without a reason'; s.errors = []; return t; };
+
+acts.calrun = async (a) => {
+  const c = ui.cal; if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
+  if (c.k === 'pa') return pressure();
+  up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
+  const ok = await gcode(SCRIPT[c.k](c, a));
+  if (ui.cal) up(ok ? { state: 'result' } : { state: 'failed', note: failure() });
+};
+
+// Docks: one at a time, the hand in between
+async function dock(n, queue) {
+  up({ state: 'run', at: n, queue, note: '' });
+  const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
+  if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
+}
+acts.dockin = async () => {
+  const n = ui.cal.at; up({ state: 'run', note: 'in' });
+  const ok = await gcode('INDX_DOCK_ACCEPT'); if (!ui.cal) return;
+  if (!ok) return up({ state: 'failed', note: failure() });
+  up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '' });
+};
+acts.dockabort = async () => { await gcode('INDX_DOCK_ABORT'); up({ state: Object.keys(ui.cal?.results || {}).length ? 'result' : 'intro', note: '' }); };
+acts.docknext = () => dock(ui.cal.queue[0], ui.cal.queue.slice(1));
+acts.dockagain = () => dock(ui.cal.at, ui.cal.queue);
+
+// Pressure advance: a command for each tool, so that it can end between
+async function pressure() {
+  let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
+  while (queue.length && ui.cal && !ui.cal.stop) {
+    const n = queue[0], t = tool(n); queue = queue.slice(1); up({ at: n, queue });
+    const ok = await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${TEMPS[t.type] || 215} FEEDRATE=5`);
+    if (!ui.cal) return; if (!ok) return up({ state: 'failed', note: failure() });
+    up({ results: { ...ui.cal.results, [n]: s.p.indx_pressure_advance?.results?.[n] || 'failed' } });
+  }
+  if (ui.cal) { up({ at: null }); await gcode('SCREEN_PARK'); up({ state: 'result' }); }
+}
+acts.calstop = () => up({ stop: true });
+
+// What the commands say on the way is the progress
+onLine((text) => {
+  const c = ui.cal; if (!c || c.state !== 'run') return;
+  const t = text.replace(/^\/\/ /, ''); let m;
+  if (c.k === 'bed' && (m = /probe: at ([\d.]+),([\d.]+) .*z=(-?[\d.]+)/.exec(t))) return void c.grid.push([+m[1], +m[2], +m[3]]);
+  if (c.k === 'shaper') {
+    const ax = c.axes, now = c.axis || 'x';
+    if ((m = /Testing axis (\w)/.exec(t))) { if (c.axis) ax[c.axis].done = true; c.axis = m[1].toLowerCase(); }
+    else if ((m = /Testing frequency (\d+)/.exec(t))) ax[now].now = +m[1];
+    else if ((m = /parameters for (\w) axis/.exec(t))) { for (const k of 'xy') { ax[k].done = true; ax[k].now = null; } c.axis = m[1].toLowerCase(); }
+    else if ((m = /Fitted shaper '(\w+)' frequency = ([\d.]+) Hz \(vibrations = ([\d.]+)%/.exec(t))) ax[now].fits.push({ name: m[1], freq: +m[2], vib: +m[3] });
+    else if ((m = /with '(\w+)', suggested max_accel <= (\d+)/.exec(t))) { const f = ax[now].fits.find((x) => x.name === m[1]); if (f) f.acc = +m[2]; }
+    else if ((m = /Recommended shaper_type_(\w) = (\w+), shaper_freq_\w = ([\d.]+)/.exec(t))) ax[m[1]].best = { name: m[2], freq: +m[3], acc: ax[m[1]].fits.find((x) => x.name === m[2])?.acc };
+    return;
+  }
+  c.lines = [...c.lines, t.split('\n')[0]].slice(-5);
+});
+export function sample() { const c = ui.cal; if (c?.k === 'heaters' && c.state === 'run') { const t = (Date.now() - c.t0) / 1000; if (!c.hist.length || t - c.hist.at(-1)[0] > .4) c.hist.push([t, s.p.extruder?.temperature || 0, s.p.heater_bed?.temperature || 0]); } }
+
+// --- pictures, one for each --------------------------------------------
+const meshCfg = () => { const m = s.meshCfg || {}, n = [m.probe_count ?? 7].flat(); return { lo: m.mesh_min || [10, 10], hi: m.mesh_max || [240, 195], nx: n[0], ny: n[1] ?? n[0] }; };
+function meshRows(c) {
+  const { lo, hi, nx, ny } = meshCfg(), r = Array.from({ length: ny }, () => Array(nx).fill(null)), at = (v, i, n) => Math.min(n - 1, Math.max(0, Math.round((v - lo[i]) / (hi[i] - lo[i]) * (n - 1))));
+  if (c.state !== 'run' || !c.grid) return mesh() || r;
+  for (const [x, y, z] of c.grid) r[at(y, 1, ny)][at(x, 0, nx)] = z;
+  return r;
+}
+const PIC = {
+  sensors: () => `<div class="sens">${tools().map((t) => { const st = s.p.indx_filament_sensors?.sensors?.[t.n]; return `<div><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span class="${st === 'not_calibrated' ? 'w' : st === 'has_filament' ? 'good' : ''}">${{ has_filament: 'Filament', no_filament: 'Empty', not_calibrated: 'Not set', disconnected: 'No sensor' }[st] || '--'}</span></div>`; }).join('')}</div>`,
+  homing: (c) => `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="50" y="50" width="320" height="320" rx="14" fill="none" stroke="#3a5a66" stroke-width="14"/><g stroke="#26424d" stroke-width="2"><path d="M130 57v306M210 57v306M290 57v306M57 130h306M57 210h306M57 290h306"/></g><g transform="translate(${c.state === 'run' ? 108 : 210} ${c.state === 'run' ? 108 : 210})"><rect x="-36" y="-36" width="72" height="72" rx="12" fill="#5d818e"/><circle r="13" fill="#0f1d23"/></g><circle cx="64" cy="64" r="16" fill="${s.p.corexy_home_refine?.calibrated ? '#7fd6a0' : '#ffb257'}"/></svg>`,
+  docks: (c) => (c.at != null && c.state !== 'result' && c.state !== 'intro' ? dockArt(c.at, c.state === 'run' && c.note === 'in') : `<div class="dockl">${docks().map((d, i) => { const on = c.pick.includes(i), p = c.state === 'intro'; return `<button data-act="calpick" data-arg="${i}" class="${p && on ? 'on' : ''}" ${p ? '' : 'disabled'}><b>${i}</b><span class="${d ? '' : 'w'}">${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'Not measured'}</span>${p && on ? icon('check', 30) : c.results[i] ? `<em class="good">${icon('check', 30)}</em>` : ''}</button>`; }).join('')}</div>`),
+  heaters: (c) => { const t = s.p.indx_heater_selftest || {}, ran = c.state === 'result' || c.state === 'failed'; return `<div class="hls">${heatLine('Nozzle', c.hist.map((h) => [h[0], h[1]]), 290, deg(s.p.extruder?.temperature), ran || c.state === 'intro' ? t.nozzle : t.nozzle === 'passed' ? 'passed' : '')}${heatLine('Bed', c.hist.map((h) => [h[0], h[2]]), 110, deg(s.p.heater_bed?.temperature), ran || c.state === 'intro' ? t.bed : t.bed === 'passed' ? 'passed' : '')}</div>`; },
+  bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0]; return `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="-40" y="40" width="250" height="340" rx="12" fill="#1b3038" stroke="#35535f" stroke-width="3"/><g transform="translate(${o[0] * 24} ${-o[1] * 24})"><path d="M258 130h120v210H258z" fill="#3a5a66"/><path d="M276 148h84v110h-84z" fill="#0f1d23"/><g stroke="#93abb3" stroke-width="6" stroke-linecap="round"><path d="M282 284v38M298 284v38M314 284v38M330 284v38M346 284v38"/></g></g><path d="M258 130h120v210H258z" fill="none" stroke="#ffb257" stroke-width="3" stroke-dasharray="8 8"/><circle cx="234" cy="200" r="15" fill="#e6f0f2"/></svg>`; },
+  offsets: () => offsetPlot(tools().map((t) => ({ n: t.n, color: t.color, o: s.p.indx_toolchanger.offsets?.[t.n] || [0, 0, 0] }))),
+  bed: (c) => bedMap(meshRows(c)),
+  shaper: (c) => { const n = s.shaper || {}, ax = c.axes || { x: { fits: [] }, y: { fits: [] } }; return c.state === 'intro' ? `<div class="shn"><div><span>X</span><b>${n.shaper_freq_x ?? '--'}</b><i>Hz</i></div><div><span>Y</span><b>${n.shaper_freq_y ?? '--'}</b><i>Hz</i></div></div>` : `<div class="shs">${shaperBars('x', ax.x)}${shaperBars('y', ax.y)}</div>`; },
+  pa: (c) => (c.state === 'intro' ? `<div class="dockl">${tools().map((t) => `<button data-act="calpick" data-arg="${t.n}" class="${c.pick.includes(t.n) ? 'on' : ''}" ${t.empty ? 'disabled' : ''}><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span>${t.empty ? 'Empty' : esc(t.type)}</span>${c.pick.includes(t.n) ? icon('check', 30) : `<em>${s.p.indx_pressure_advance?.results?.[t.n]?.toFixed(4) || ''}</em>`}</button>`).join('')}</div>`
+    : paBars(tools().map((t) => ({ n: t.n, color: t.color, empty: t.empty, v: s.p.indx_pressure_advance?.results?.[t.n], failed: c.results[t.n] === 'failed', now: c.at === t.n })))),
+};
+
+// --- what it says ------------------------------------------------------
+const plain = (t) => t.replace(/^Heater self-test: /, '').replace(/(\d)C\b/g, '$1°').replace(/(\d)(A|s|mm)\b/g, '$1 $2');
+const OUT = {
+  sensors: () => ['The sensors are set', 'Pull one filament out and look whether its sensor changes to Empty.'],
+  homing: () => ['Homing is calibrated', `Found${((m) => (m ? ` in ${m[1]} passes` : ''))(/\((\d+) passes\)/.exec(ui.cal.lines.join(' ')))}. X and Y start from exactly the same place every time now.`, 'Measure the docks again if they were measured before this.'],
+  docks: (c) => { const n = Object.keys(c.results).length; return [n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No dock measured', docks().every(Boolean) ? '<b>Now loosen each silver screw by exactly one turn.</b>' : `Still to measure: ${docks().map((d, i) => (d ? -1 : i)).filter((i) => i >= 0).join(', ')}. Loosen the silver screws only when all are done.`, docks().every(Boolean) ? 'Then pick up each tool once and put it away, and watch that it goes in freely.' : '']; },
+  heaters: () => { const t = s.p.indx_heater_selftest || {}; return ['Both heaters passed', `Nozzle: ${esc(plain(t.nozzle_message))}`, `Bed: ${esc(plain(t.bed_message))}`]; },
+  bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0], w = s.p.indx_nozzle_cleaner?.last_calibration?.width; return ['The waste bin is found', `It stands ${mm(o[0])} mm in X and ${mm(o[1])} mm in Y from where it is meant to be.`, 'The nozzle is wiped in the middle of the brush from now on.']; },
+  offsets: () => { const e = s.p.indx_tool_offset?.last_result?.closing, off = e ? Math.max(Math.abs(e[0]), Math.abs(e[1])) : null; return ['The offsets are measured', '', off == null ? '' : `The first tool was measured again at the end: ${off.toFixed(3)} mm apart.`]; },
+  bed: () => { const d = spread(mesh() || [[0]]); return [`${d.toFixed(2)} mm from low to high`, d < .3 ? 'That is fine. A print makes up for it.' : 'That is a lot. Look whether the sheet lies flat and whether something is under it.', 'The numbers are hundredths of a millimetre from the middle height.']; },
+  shaper: (c) => ['Vibrations measured', `The printer damps X at ${c.axes?.x.best?.freq} Hz and Y at ${c.axes?.y.best?.freq} Hz (${esc(c.axes?.x.best?.name)}). The bars show how much shaking each method leaves.`, c.axes?.y.best?.acc ? `For smooth walls, let the slicer accelerate with ${Math.min(c.axes.x.best.acc, c.axes.y.best.acc)} mm/s² at most.` : ''],
+  pa: (c) => { const bad = Object.entries(c.results).filter(([, v]) => v === 'failed').map(([k]) => +k); return [`${Object.keys(c.results).length - bad.length} tool${Object.keys(c.results).length - bad.length === 1 ? '' : 's'} measured`, 'Put the values into the filaments of your slicer. The printer forgets them with the next print.', bad.length ? `<span class="w">${list(bad)} gave no result. Soft filament often does not.</span>` : '']; },
+};
+const WORK = { sensors: 'Reading the sensors', homing: 'Looking for the corner', heaters: 'Heating', bin: 'Getting ready', offsets: 'Getting ready', bed: 'Getting ready', shaper: 'Getting ready', pa: 'Getting ready' };
+
+function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_status?.message || '')?.[1] : null; return `<table><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>${tools().map((t) => { const o = s.p.indx_toolchanger.offsets?.[t.n] || [0, 0, 0]; return `<tr class="${now === String(t.n) ? 'now' : ''}"><th>T${t.n}</th>${o.map((v) => `<td>${mm(v, 3)}</td>`).join('')}${t.stale ? `<td class="w">${icon('warn', 24)}</td>` : '<td></td>'}</tr>`; }).join('')}</table>`; }
+
+export function calibrate() {
+  const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = printing() || s.running > 0;
+  const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0 }[c.k] ?? true;
+  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, off: off || !need, sub: 'Hold to start', ...o });
+  let say = '', foot = '';
+  if (st === 'intro') {
+    const stale = tools().filter((t) => t.stale);
+    say = `<p class="lead2">${d.what}</p><ul class="need">${d.need.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3"><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" data-act="calbed" data-arg="${v}">${v ? v + '°' : 'Cold'}</button>`).join('')}</div>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No tool has a 0.4 mm nozzle.</p>' : ''}${printing() ? '<p class="w err">A print is running. Calibrate when it is done.</p>' : ''}`;
+    foot = c.k === 'sensors' ? btn('All are empty', 'calrun', { arg: 0, off }) + btn('Filament is in all', 'calrun', { arg: 1, cls: 'primary', off })
+      : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : 'primary' }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
+      : c.k === 'docks' ? btn('All docks', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Choose the docks')
+      : c.k === 'pa' ? btn('All loaded', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'T' + c.pick[0] : c.pick.length + ' tools'}` : 'Choose the tools') : `<i></i>${go('Start')}`;
+  } else if (st === 'run') {
+    const msg = s.p.display_status?.message, probes = c.grid?.length;
+    say = `<h2>${esc(c.k === 'bed' && probes ? `Place ${probes} of ${meshCfg().nx * meshCfg().ny}` : c.k === 'shaper' && c.axis ? (c.axes[c.axis].now ? `${c.axis.toUpperCase()} at ${c.axes[c.axis].now} Hz` : 'Calculating') : c.k === 'docks' ? (c.note === 'in' ? `Measuring dock ${c.at}` : msg || `Going to dock ${c.at}`) : msg || WORK[c.k])}</h2>${c.k === 'offsets' ? table(c) : probes ? '' : `<p>${esc(plain(c.lines.at(-1) || ''))}</p>`}<p class="dimt">Keep your hands out of the printer.</p>`;
+    foot = c.k === 'pa' && c.queue.length ? btn(c.stop ? `Stops after T${c.at}` : 'Stop after this tool', 'calstop', { off: c.stop }) : '<span class="acts note">This cannot be interrupted. STOP at the left stops everything.</span>';
+  } else if (st === 'hand') {
+    say = `<h2>Push the head into dock ${c.at}</h2><p>The motors are off. Push the head by hand, straight into the dock, until it stops. Let go of it, and press the button.</p><p class="w err">${icon('warn', 30)}<span>Then the head moves by itself. Take your hand away first.</span></p>`;
+    foot = btn('Give up', 'dockabort', { cls: 'bad', off: s.running > 0 }) + btn('It is in, measure', 'dockin', { cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' });
+  } else if (st === 'next') {
+    const p = docks()[c.at]; say = `<h2>Dock ${c.at} is measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} to go: ${c.queue.join(', ')}</p>`;
+    foot = btn('Stop here', 'dockdone') + btn(`Go on with dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' });
+  } else if (st === 'failed') {
+    say = `<h2>No result</h2><p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p><p>Nothing was changed. Look at the printer before you try again.</p>`;
+    foot = btn('Back to the list', 'uncal') + (c.k === 'docks' ? btn(`Dock ${c.at} again`, 'dockagain', { cls: 'primary', hold: true, off, sub: 'Hold' }) : btn('Try again', 'calredo', { cls: 'primary', off }));
+  } else {
+    const [title, ...rest] = OUT[c.k](c); say = `<h2>${title}</h2>${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
+    foot = btn('Again', 'calredo', { off }) + (unsaved().length ? btn('Save now', 'calsave', { off }) : '') + btn('Done', 'uncal', { cls: 'primary' });
+  }
+  return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 on a new printer, ${d.time}` : ''}</span></header>
+   <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
+}
+acts.calredo = () => set({ cal: { ...fresh(ui.cal.k), pick: ui.cal.pick, bed: ui.cal.bed } });
+acts.dockdone = () => up({ state: 'result', queue: [] });

@@ -15,6 +15,7 @@ export class SimPrinter {
     this.speed = speed;
     this.tools = tools;
     this.db = { spools: SPOOLS.slice(0, tools) };
+    this.saved = this.calibrated(tools);
     this.up = false;
     this.boot();
     setInterval(() => this.tick(.1), 100);
@@ -39,7 +40,7 @@ export class SimPrinter {
     const held = this.o ? this.o.indx_toolchanger.tool : n > 4 ? 3 : 1;
     this.o = {
       webhooks: { state: 'ready', state_message: 'Printer is ready' },
-      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, tool_count: n, docks: [3.1, 37.6, 73.1, 107.8, 154.6, 189.3, 224.5, 258.8].slice(0, n).map((x) => [x, -29]), targets: each(() => 0), calibrating: null,
+      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, tool_count: n, targets: each(() => 0), calibrating: null,
         stats: { changes: 0, failed_changes: 0, park_retries: 0, pickup_retries: 0, lost_nozzles: 0 } },
       indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, voltage: 22.98, board_temp: 34 },
       filaments: { active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
@@ -59,11 +60,12 @@ export class SimPrinter {
       fan: { speed: 0 }, 'fan_generic chamber_fans': { speed: 0 }, 'fan_generic filtration_fan': { speed: 0 },
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
-      exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' }, indx_tool_offset: { running: false },
+      exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0 }, 'gcode_macro WASTEBIN': { warned: false },
     };
+    this.applyCalibration();
   }
 
   // --- Moonraker ---------------------------------------------------------
@@ -78,6 +80,7 @@ export class SimPrinter {
       case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state };
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message };
       case 'printer.objects.list': return { objects: Object.keys(o) };
+      case 'printer.objects.query': return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
       case 'printer.objects.subscribe': this.sent = structuredClone(o); return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
@@ -97,6 +100,7 @@ export class SimPrinter {
   }
   publish() {
     if (!this.up) return;
+    this.sensorStates();
     const diff = {};
     for (const [k, v] of Object.entries(this.o)) for (const [f, x] of Object.entries(v)) {
       if (JSON.stringify(x) !== JSON.stringify(this.sent[k]?.[f])) ((diff[k] ||= {})[f] = structuredClone(x), (this.sent[k] ||= {})[f] = structuredClone(x));
@@ -172,7 +176,7 @@ export class SimPrinter {
   async T(t) { await this.pick(t); }
   async INDX_PICK_TOOL(a) { this.msg(`Picking T${a.TOOL}`); await this.pick(+a.TOOL); this.msg(); }
   // The macros that the port does not have yet (NEEDS.md)
-  async SCREEN_HOME() { await this.G28({}); }
+  async SCREEN_HOME(a) { await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
   async SCREEN_PICK(a) { await this.INDX_PICK_TOOL(a); }
   async SCREEN_PARK() { await this.P0(); }
   async SCREEN_MOVE(a) { const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
@@ -196,17 +200,10 @@ export class SimPrinter {
   async SET_LED(a) { this.o[`led ${a.LED}`].color_data = [[0, 0, 0, +a.WHITE]]; }
   async SET_PIN(a) { this.o[`output_pin ${a.PIN}`].value = +a.VALUE; }
   async M220(a) { this.o.gcode_move.speed_factor = +a.S / 100; } async M221(a) { this.o.gcode_move.extrude_factor = +a.S / 100; }
-  async SET_NOZZLE(a) { const i = +a.TOOL; this.o.indx_nozzles.nozzles[i] = { diameter: +a.DIAMETER, high_flow: a.HIGH_FLOW === '1', hardened: a.HARDENED === '1' }; this.o.indx_nozzles.stale_offsets[i] = true; }
+  async SET_NOZZLE(a) { const i = +a.TOOL; this.o.indx_nozzles.nozzles[i] = { diameter: +a.DIAMETER, high_flow: a.HIGH_FLOW === '1', hardened: a.HARDENED === '1' }; this.cal.stale[i] = true; this.saved.stale[i] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; }
   async INDX_SET_TOOL(a) { this.o.indx_toolchanger.state = 'ready'; this.hold(+a.TOOL); this.o.indx_toolchanger.notice = null; }
   async INDX_PARK_NOZZLE(a) { this.o.indx_toolchanger.busy = true; await this.wait(2.5); Object.assign(this.o.indx_toolchanger, { busy: false, state: 'ready', notice: null }); this.hold(-1); this.respond(say(`The nozzle is in dock ${a.DOCK}: it is tool ${a.DOCK}`)); }
   async INDX_CLEAN_NOZZLE() { this.msg('Cleaning the nozzle'); await this.wait(4); this.msg(); this.respond(say('The nozzle is clean')); }
-  async INDX_TOOL_OFFSET_CALIBRATE(a) {
-    this.refusePrint('INDX_TOOL_OFFSET_CALIBRATE'); const st = this.o.indx_nozzles.stale_offsets;
-    this.o.indx_tool_offset.running = true;
-    for (let t = 0; t < this.tools; t++) if (a.STALE !== '1' || st[t]) { this.msg(`Measuring T${t}`); await this.pick(t, true); await this.wait(3); st[t] = false; }
-    this.o.indx_tool_offset.running = false; this.msg(); this.respond(say('The offsets are measured. SAVE_CONFIG keeps them, and starts Klipper again.'));
-  }
-  async SAVE_CONFIG() { this.restart(); }
   async WASTEBIN(a) { if (a.EMPTIED) { this.o.save_variables.variables = { ...this.o.save_variables.variables, wastebin_fill: 0 }; this.o['gcode_macro WASTEBIN'].warned = false; } }
   async _WASTEBIN_EMPTIED() { this.end(); await this.WASTEBIN({ EMPTIED: 1 }); }
   async _AUTOLOAD_DISMISS() { this.end(); }
@@ -235,7 +232,7 @@ export class SimPrinter {
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], ['Continue|_LOAD_FILAMENT_RUN|primary', 'Abort|_LOAD_FILAMENT_ABORT|error']);
     this.hand(t, true);
   }
-  nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === '1' }; this.o.indx_nozzles.stale_offsets[+a.TOOL] = true; } }
+  nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }
   async _LOAD_FILAMENT_RUN() {
     const lf = this.o['gcode_macro LOAD_FILAMENT'];
     if (!lf.waiting) throw new Error('No load is waiting for its filament: start with LOAD_FILAMENT');

@@ -10,7 +10,7 @@ const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"
 acts.none = () => {};
 
 const SHEETS = {
-  confirm: (o) => box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: 'bad' })),
+  confirm: (o) => box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad' })),
   // Everything about one tool
   tool: ({ tool: n }) => {
     const t = tool(n), off = printing() || s.running > 0, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
@@ -18,7 +18,7 @@ const SHEETS = {
     return box(`Tool ${n}<em>${t.active ? 'In the head' : 'In its dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
       <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}`}</b></div>
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="sheet" data-arg="measure" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button></div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button></div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
       printing() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // One heater: the tile that was tapped
@@ -35,9 +35,6 @@ const SHEETS = {
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change the filament of tool ${n}?`, `<p>The print pauses. The old filament is unloaded over the waste bin, you swap it by hand, and the print goes on where it stopped.</p><p>The tool keeps its material, ${esc(t.type || 'PLA')}.</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, sub: 'Hold to start' })); },
   later: ({ file }) => box('Start later', `<p>${fname(file)} starts by itself if the printer is free then. Have the bed clear before you leave.</p><div class="group">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h })).join('')}</div>`, btn('Back', 'sheet')),
   nzone: ({ n }) => { const z = tool(n).noz; return box(`Nozzle of tool ${n}`, `<p>It has ${esc(tool(n).nozzle)}. With another nozzle its offsets have to be measured again.</p><div class="group g6">${[[.25, 0], [.4, 0], [.4, 1], [.6, 0], [.6, 1], [.8, 0]].map(([d, h]) => btn(`${d}${h ? ' HF' : ''}`, 'nzset', { arg: `${n},${d},${h}`, cls: z.diameter === d && !!z.high_flow === !!h ? 'on' : '' })).join('')}</div>`, btn('Back', 'tool', { arg: n })); },
-  measure: () => { const st = tools().filter((t) => t.stale), off = printing() || s.running > 0; return box('Measure the tool offsets', `<p>Each tool is cleaned, then touched on the sensor and on the bed, about 3 minutes a tool. The bed has to be empty.</p><p>${st.length ? `Not measured since the nozzle changed: T${st.map((t) => t.n).join(', T')}.` : 'All tools are measured with the nozzle they have.'}</p>`, btn('Measure all', 'measurerun', { arg: 'all', hold: true, off, sub: 'Hold' }) + btn(st.length ? `Measure T${st.map((t) => t.n).join(', T')}` : 'Nothing to do', 'measurerun', { cls: 'primary', hold: true, off: off || !st.length, sub: 'Hold' })); },
-  measuring: () => box('Measuring', `<p class="lead">${esc(s.p.display_status?.message || 'Getting ready')}</p><p>Keep your hands out of the printer. STOP at the left stops everything.</p>`),
-  measured: () => box('The offsets are measured', '<p>Saving them starts Klipper again, which takes a few seconds. Until then they count, and are lost when the printer is switched off.</p>', btn('Not now', 'sheet') + btn('Save', 'saveconfig', { cls: 'primary' })),
   cold: () => box('Cold pull: which tool?', `<p>Takes about 15 minutes, and you have to stay. The tool should be unloaded. Have some light PLA ready.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: printing() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
   clean: () => box('Clean the nozzle', held() >= 0 ? `<p>T${held()} pushes 25 mm of filament into the waste bin and passes over the brush. It heats for that.</p>` : '<p>There is no tool in the head. Pick one up first, on the Control page.</p>', btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || printing() || s.running > 0, sub: 'Hold' })),
   bin: () => box('Waste bin', `<p>About ${Math.round(binFill() * 100)}% full. That is a count of purges and tool changes, nothing weighs the bin.</p>`, btn('Back', 'sheet') + btn('I emptied it', 'emptied', { cls: 'primary' })),

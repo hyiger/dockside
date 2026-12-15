@@ -1,6 +1,7 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
 import { s, gcode, rpc } from '../store.js';
+import { busy } from './calibrate.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, printing, swatch } from '../ui.js';
 
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -30,7 +31,7 @@ export function trouble() {
      <div class="acts">${btn('Later', 'hush', { arg: tc.notice })}${n ? btn(`It is in dock ${n}, pick it up`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : ''}</div></section></div>`;
   }
   const e = s.errors.at(-1);
-  if (e && !s.prompt) return `<div class="veil"><section class="dlg"><h2>${icon('warn', 44)}The printer said no</h2><p class="why">${esc(e.text)}</p><div class="acts">${btn('OK', 'ok', { cls: 'primary' })}</div></section></div>`;
+  if (e && !s.prompt && !busy()) return `<div class="veil"><section class="dlg"><h2>${icon('warn', 44)}The printer said no</h2><p class="why">${esc(e.text)}</p><div class="acts">${btn('OK', 'ok', { cls: 'primary' })}</div></section></div>`;
   return '';
 }
 acts.guess = (n) => set({ guess: +n });

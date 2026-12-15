@@ -124,7 +124,7 @@ function finished(f) {
 }
 const failed = (f) => `<h2>This did not work</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>Look at the printer before you start again.</p>`;
 acts.flowend = () => set({ flow: null });
-acts.measure = () => { set({ flow: null, view: 'care', sheet: { k: 'measure' } }); };
+acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
 export const dialog = (p) => `<div class="veil"><section class="dlg"><h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}${foot(p)}</section></div>`;

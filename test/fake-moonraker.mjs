@@ -3,6 +3,7 @@
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { SimPrinter } from '../app/sim/printer.js';
+import '../app/sim/calibrations.js';
 
 export function serve(port, options) {
   const sim = new SimPrinter(options), sockets = new Set();

@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed } from './store.js';
 
-export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };

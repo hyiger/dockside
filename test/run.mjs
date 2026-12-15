@@ -89,7 +89,7 @@ await test('a prompt from before the screen started', 'speed=2', async (p) => { 
 await test('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.tap('Cold pull'); await p.look('cold-pick'); await p.tap('T1'); await p.see('Unload the tool'); await p.look('cold-1'); await sleep(500);
   for (const w of ['Remove the PTFE', 'Filament check', 'Flush next', 'Did melted PLA', 'Ready to pull', 'Remove the filament manually', 'successfully completed']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); if (/Ready to pull/.test(w)) await p.look('cold-pull'); }
-  await p.tap('Finish'); await p.see('Tool offsets');
+  await p.tap('Finish'); await p.see('Clean the nozzle');
 });
 await test('faults: lost and unknown nozzle', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.look('fault-lost'); await p.tap('It is in dock'); await p.gone('fell off'); await p.see('Paused'); await p.tap('Resume'); await p.gone('Paused'); await p.look('print-resumed');
@@ -108,9 +108,45 @@ await test('control: home, map, arrows, fans', 'speed=4', async (p) => {
   await p.touch(...at, 80); await sleep(400); eq(await p.js('Math.round(sim.o.gcode_move.gcode_position[0])'), 135, 'a tap must not move'); await p.touch(...at, 650); await sleep(1200); const [x, y] = await p.js('sim.o.gcode_move.gcode_position'); if (Math.abs(x - 64) > 4 || Math.abs(y - 152) > 4) throw new Error(`the head is at ${x} ${y}`); await p.look('control-sent');
   await p.fingers([p.line([1100, 45], [850, 45])], 200); await p.see('Part cooling'); await p.slide('chamber', .6); await p.see('60%'); await sleep(400); eq(await p.js('sim.o["fan_generic chamber_fans"].speed'), .6, 'fans'); await p.look('control-air');
 });
-await test('care', 'speed=6', async (p) => {
-  await p.tap('Care'); await p.tap('Tool offsets'); await p.look('measure'); await p.tap('Measure T4'); await p.see('The offsets are measured', 30000); await p.look('measured'); await p.tap('Save'); await p.see('All measured'); await p.tap('This printer'); await p.look('about');
+const cal = async (p, name) => { await p.tap('Care'); await p.tap('Calibration'); await p.tap(name); };
+await test('calibration: list, offsets, save', 'speed=6', async (p) => {
+  await p.tap('Care'); await p.look('care'); await p.fingers([p.line([900, 45], [600, 45])], 200); await p.see('Pressure advance'); await p.look('cal-list');
+  await p.tap('6 Tool offsets'); await p.look('cal-offsets'); await p.tap('Measure T4'); await p.see('Measuring T0'); await p.look('cal-offsets-run'); await p.see('The offsets are measured', 40000); await p.look('cal-offsets-done');
+  await p.tap('Done'); await p.see('Not saved yet: Tool offsets'); await p.look('cal-unsaved'); await p.tap('Save'); await p.tap('Save'); await p.see('is starting'); await p.see('Pressure advance'); await p.gone('Not saved yet'); await p.see('All measured');
 });
+await test('calibration: a result that is not saved is lost', 'speed=8&tools=4', async (p) => {
+  await cal(p, '3 Docks'); await p.tap('2'); await p.look('cal-docks-4'); await p.tap('Measure dock 2'); await p.see('Push the head into dock 2'); await p.look('cal-dock-hand'); await p.tap('It is in, measure'); await p.see('1 dock measured', 20000); await p.see('oosen each silver screw'); await p.tap('Done'); await p.see('Not saved yet: Docks');
+  await p.tap('STOP'); await p.tap('AGAIN'); await p.tap('Restart the printer'); await p.see('Vibrations', 20000); await p.gone('Not saved yet');
+});
+await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=fresh', async (p) => {
+  await p.see('is starting'); await p.see('Ready', 20000); await sleep(300); await cal(p, '3 Docks'); await p.see('Not measured'); await p.look('cal-docks'); await p.see('Measure 8 docks'); await p.tap('Measure 8 docks'); await p.see('Push the head into dock 0', 20000); await p.js('sim.more.slip.call(sim)'); await p.tap('It is in'); await p.see('more than 1.0mm away', 20000); await p.look('cal-dock-refused');
+  await p.tap('Dock 0 again'); await p.see('Push the head into dock 0', 20000); await p.tap('It is in'); await p.see('Dock 0 is measured', 20000); await p.look('cal-dock-next'); await p.tap('Go on with dock 1'); await p.see('Push the head into dock 1', 20000); await p.tap('Give up'); await p.see('1 dock measured'); await p.look('cal-docks-done'); await p.tap('Done'); await p.see('7 of 8 not measured');
+  await p.look('cal-new');
+});
+await test('calibration: sensors, homing, bin', 'speed=6', async (p) => {
+  await cal(p, '1 Filament sensors'); await p.look('cal-sensors'); await p.tap('Filament is in all'); await p.see('The sensors are set'); await p.tap('Done');
+  await p.tap('2 Homing'); await p.look('cal-homing'); await p.tap('Start'); await p.see('Homing is calibrated', 20000); await p.look('cal-homing-done'); await p.tap('Done');
+  await p.tap('5 Bin position'); await p.look('cal-bin'); await p.tap('Start'); await p.see('The waste bin is found', 20000); await p.look('cal-bin-done'); await p.tap('Done'); await p.see('Not saved yet: Filament sensors, Homing, Bin position');
+});
+await test('calibration: heaters', 'speed=3', async (p) => { await cal(p, '4 Heater test'); await p.look('cal-heaters'); await p.tap('Start'); await sleep(3500); await p.look('cal-heaters-run'); await p.see('Both heaters passed', 60000); await p.look('cal-heaters-done'); });
+await test('calibration: bed', 'speed=6', async (p) => { await cal(p, '7 Bed level'); await p.tap('Cold'); await p.look('cal-bed'); await p.tap('Start'); await p.see(/Place 2\d of 49/, 40000); await p.look('cal-bed-run'); await p.see('from low to high', 30000); await p.look('cal-bed-done'); await p.tap('Done'); await p.see('mm from low to high'); });
+await test('calibration: vibrations', 'speed=4', async (p) => { await cal(p, '8 Vibrations'); await p.look('cal-shaper'); await p.tap('Start'); await p.see(/X at \d+ Hz/, 30000); await p.look('cal-shaper-run'); await p.see('Vibrations measured', 40000); await p.look('cal-shaper-done'); await p.see('5800'); });
+await test('calibration: pressure advance, stopped between two tools', 'speed=5', async (p) => {
+  await cal(p, '9 Pressure advance'); await p.look('cal-pa'); await p.tap('0 PLA'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await p.look('cal-pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await p.look('cal-pa-done');
+  await p.tap('Again'); await p.tap('All loaded'); await p.tap('1 PLA'); await p.tap('2 PLA'); await p.tap('3 PETG'); await p.tap('4 PETG'); await p.tap('0 PLA'); await p.tap('Measure 2 tools'); await p.see('T5 gave no result', 60000); await p.look('cal-pa-failed');
+});
+await test('calibration: stop in the middle, and locked in a print', 'speed=1', async (p) => {
+  await cal(p, '8 Vibrations'); await p.tap('Start'); await sleep(800); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('STOP was pressed'); await p.tap('Restart the printer'); await p.see('Pressure advance', 20000); await p.sim('print'); await p.tap('2 Homing'); await p.see('A print is running'); let ok = false; try { await p.find('Start'); } catch { ok = true; } if (!ok) throw new Error('Start can be pressed in a print');
+});
+await test('calibration: nothing moves before the way out of the bin', 'speed=8', async (p) => {
+  // As on the printer today: it does not have the SCREEN_ macros
+  await p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{const c=l.trim().split(/\s/)[0];if(!c)return run(l);ran.push(c);if(c.startsWith('SCREEN_'))return Promise.reject(new Error('Unknown command:"'+c+'"'));return run(l)}})()`);
+  for (const [name, go] of [['2 Homing', 'Start'], ['3 Docks', 'All docks'], ['4 Heater test', 'Start'], ['5 Bin position', 'Start'], ['6 Tool offsets', 'Measure all'], ['7 Bed level', 'Start'], ['8 Vibrations', 'Start'], ['9 Pressure advance', 'Measure 7 tools']]) {
+    await cal(p, name); await p.js('ran.length=0'); await p.tap(go); if (go === 'All docks') await p.tap('Measure 8 docks'); await p.see('No result'); await p.see('Unknown command'); const ran = await p.js('ran'); if (ran.length !== 1 || !ran[0].startsWith('SCREEN_')) throw new Error(`${name} sent ${ran}`); await p.tap('Back to the list');
+  }
+  eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target,sim.o.toolhead.homed_axes]'), [0, 0, ''], 'the printer');
+});
+await test('care: this printer', 'speed=6', async (p) => { await p.tap('Care'); await p.tap('This printer'); await p.look('about'); });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad ? 1 : 0);

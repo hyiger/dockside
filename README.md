@@ -72,6 +72,22 @@ Placeholder:
   touch does nothing, hammering on it works. It is Klipper's emergency stop.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
+- **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,
+  each with what it is for, what has to be ready, the run, and a picture of the result. What is
+  measured and not saved yet is named at the bottom. What a printer has no section for in its
+  configuration is greyed out.
+
+  | | Command | Shows |
+  |---|---|---|
+  | 1 Filament sensors | `INDX_FILAMENT_SENSOR_CALIBRATE` | what each sensor says now |
+  | 2 Homing | `COREXY_HOME_CALIBRATE` | |
+  | 3 Docks | `INDX_DOCK_CALIBRATE`, `_ACCEPT`, `_ABORT` | one dock after another, the hand in between |
+  | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time |
+  | 5 Bin position | `INDX_CLEANER_CALIBRATE` | how far the bin is off |
+  | 6 Tool offsets | `INDX_TOOL_OFFSET_CALIBRATE` | every nozzle in X and Y, and a table |
+  | 7 Bed level | `BED_MESH_CALIBRATE` | the bed as it is being touched |
+  | 8 Vibrations | `SHAPER_CALIBRATE` | what each shaper leaves |
+  | 9 Pressure advance | `INDX_PA_CALIBRATE` | a value for each tool |
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |
@@ -118,7 +134,7 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/store.js        status, prompts, errors, files: what the pages read
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
-    app/screens/        the pages
+    app/screens/        the pages (calibrate.js and charts.js: the calibrations)
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
 

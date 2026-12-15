@@ -9,6 +9,9 @@ export const s = {
   errors: [],           // what the printer refused, newest last
   log: [],              // last lines of the console
   files: null,          // [{ path, size, modified, meta }]
+  have: null,           // the names of all objects of this printer
+  shaper: null,         // [input_shaper] of the configuration
+  meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
   running: 0,           // g-code scripts of this screen that have not ended
 };
@@ -19,7 +22,8 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
-  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN'];
+  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
+  'bed_mesh', 'indx_accelerometer'];
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -54,13 +58,17 @@ async function printerState() {
     if (s.klippy === 'startup' || s.klippy === 'disconnected') setTimeout(() => s.link === 'up' && s.klippy !== 'ready' && printerState().catch(() => {}), 2000);
     if (s.klippy !== 'shutdown') return;
   }
-  const have = new Set((await api.call('printer.objects.list')).objects);
+  const have = s.have = new Set((await api.call('printer.objects.list')).objects);
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
+  // (all of configfile is a lot: only whether something waits to be saved)
+  if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   s.p = (await api.call('printer.objects.subscribe', { objects: want })).status;
   // A prompt that was asked before this screen was there
   const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] }));
   s.prompt = null;
   for (const l of store.gcode_store) if (l.type === 'response') promptLine(l.message);
+  const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({}));
+  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null;
   await loadSpools();
   changed('klippy');
   loadFiles();

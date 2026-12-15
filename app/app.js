@@ -6,6 +6,7 @@ import { home } from './screens/home.js';
 import { files } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
+import { busy, sample } from './screens/calibrate.js';
 import { flow, dialog, followPrompt } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
@@ -19,10 +20,12 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 
 function view() {
   const dead = fatal();
-  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; }
+  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; }
+  sample();
   if (printing()) ui.selecting = false;
-  const inFlow = !dead && ui.flow, plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain;
+  const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain || calRuns;
   const over = dead ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
+  if (calRuns) ui.view = 'care';
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
    <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
@@ -55,6 +58,8 @@ acts.flick = (d) => {
   if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
   if (d < 0 && ui.selecting) return acts.selend();
   if (d < 0 && ui.file) return acts.file('');
+  if (ui.cal) return d < 0 ? acts.uncal() : undefined;
+  if (ui.view === 'care') return acts.caretab(d > 0 ? 'cal' : 'up');
   if (ui.view === 'control') acts.ctab(d > 0 ? 'air' : 'move');
 };
 listen(root);
@@ -66,10 +71,11 @@ if (q.get('printer')) {
   connect(new Moonraker(q.get('printer'), { control: q.get('control') === '1' }));
 } else {
   const { SimPrinter } = await import('./sim/printer.js');
+  await import('./sim/calibrations.js');
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1) });
   connect(sim);
-  const go = q.get('scene'); if (go) setTimeout(() => sim.scenarios[go]?.(), 600);
-  document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) sim.scenarios[b.dataset.sim]?.(); });
+  const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
+  document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); });
 }
 if (q.has('view')) ui.view = q.get('view');
 window.dockside = { ui, s, acts, set };

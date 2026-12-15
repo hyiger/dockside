@@ -58,7 +58,7 @@ function print() {
     : (st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
-acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set() });
+acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set(), cal: null });
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
 acts.pause = () => rpc('printer.print.pause');
 acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
