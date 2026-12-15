@@ -21,10 +21,11 @@ const SHEETS = {
       <button class="trow" data-act="sheet" data-arg="measure" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button></div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
       printing() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
-  heat: ({ nozzle, bed }) => {
-    const n = held(), sets = [['Off', 0, 0], ['PLA', 215, 60], ['PETG', 240, 85], ['TPU', 230, 50], ['ASA', 260, 105]], on = (n >= 0 && nozzle > 0) || bed > 0;
-    return box('Temperatures', `<div class="group">${sets.map(([l, a, b]) => btn(l, 'hset', { arg: `${a},${b}`, cls: (n < 0 || a === nozzle) && b === bed ? 'on' : '' })).join('')}</div>${slider('nozzle', n >= 0 ? `Nozzle T${n}, now ${deg(s.p.extruder?.temperature)}` : 'Nozzle: no tool in the head', n >= 0 ? nozzle : 0, { max: 290, unit: '°', zero: 'Off', off: n < 0 })}${slider('bed', `Bed, now ${deg(s.p.heater_bed?.temperature)}`, bed, { max: 120, unit: '°', zero: 'Off' })}`,
-      btn('Back', 'sheet') + btn(on ? 'Set' : 'Turn off', 'hgo', { cls: 'primary', hold: on, sub: on ? 'Hold' : '' }));
+  // One heater: the tile that was tapped
+  heat: ({ what, value }) => {
+    const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = bed ? [['Off', 0], ['TPU', 50], ['PLA', 60], ['PETG', 85], ['ASA', 105]] : [['Off', 0], ['PLA', 215], ['TPU', 230], ['PETG', 240], ['ASA', 260]];
+    return box(`${bed ? 'Bed' : `Nozzle T${held()}`}<em>now ${deg(now)}</em>`, `<div class="group">${sets.map(([l, v]) => btn(l, 'hset', { arg: v, cls: v === value ? 'on' : '', sub: v ? v + '°' : '' })).join('')}</div>${slider('heat', 'Heat to', value, { max: bed ? 120 : 290, unit: '°', zero: 'Off' })}`,
+      btn('Back', 'sheet') + btn(value ? `Heat to ${value}°` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, sub: value ? 'Hold' : '' }));
   },
   adjust: () => {
     const g = s.p.gcode_move || {}, sp = Math.round(g.speed_factor * 100), fl = Math.round(g.extrude_factor * 100), row = (bar, act, on) => `<div class="arow">${bar}${btn('100%', act, { arg: 100, off: on })}</div>`;
@@ -46,10 +47,8 @@ export const sheet = () => SHEETS[ui.sheet.k]?.(ui.sheet) || '';
 acts.yes = () => { const run = ui.sheet.run; set({ sheet: null }); run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
-acts.hset = (a) => { const [n, b] = a.split(',').map(Number); set({ sheet: { ...ui.sheet, nozzle: n, bed: b } }); };
-acts['slide-nozzle'] = (v) => set({ sheet: { ...ui.sheet, nozzle: v } });
-acts['slide-bed'] = (v) => set({ sheet: { ...ui.sheet, bed: v } });
-acts.hgo = () => { const { nozzle, bed } = ui.sheet; set({ sheet: null }); gcode((held() >= 0 ? `M104 S${nozzle}\n` : '') + `M140 S${bed}`); };
+acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } });
+acts.hgo = () => { const { what, value } = ui.sheet; set({ sheet: null }); if (what === 'bed') gcode(`M140 S${value}`); else if (held() >= 0) gcode(`M104 S${value}`); };
 acts['slide-speed'] = (v) => gcode(`M220 S${v}`);
 acts['slide-flow'] = (v) => gcode(`M221 S${v}`);
 acts.m600go = (n) => { const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, 'M600'); };

@@ -1,17 +1,32 @@
 # Dockside
 
-A touchscreen for a Prusa Core One with the INDX tool changer on Klipper. Made for the
-Raspberry Pi Touch Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
+A touchscreen for a Prusa Core One with the INDX tool changer on
+[Klipper](https://github.com/hyiger/coreone-indx-klipper). Made for the Raspberry Pi Touch
+Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 
-This is a **prototype**. It runs on a computer against a simulated printer. It has never been
-connected to the real one, and it has not been on the display. "Dockside" is a working name.
+**[Try it in the browser](https://hyiger.github.io/dockside/app/)**, best on a tablet. The printer
+behind it is simulated, so nothing can break.
 
-## Run it
+![Home with 8 tools](docs/home.png)
+
+| A filament change, step by step | A print |
+|---|---|
+| ![Filament change](docs/change.png) | ![Print](docs/print.png) |
+
+## Tell me what you think
+
+This is a **prototype**, and advice is what it is here for:
+**[give feedback](https://github.com/hyiger/dockside/issues/new?template=feedback.yml)**. What did you
+look for and not find? What is in the way? Is it right for a printer with 4 tools, or 5?
+
+It has never controlled a real printer, and it has not been on the display yet. "Dockside" is a working
+name. This is a private project, not connected with Prusa Research or Bondtech.
+
+## Run it yourself
 
     node serve.mjs
 
-Then open <http://localhost:8127/app/>. Needs Node 20, nothing to install. The buttons below the
-screen make things happen to the simulated printer: a print, a runout, a lost nozzle, a shutdown.
+Then open <http://localhost:8127/app/>. Needs Node 20, nothing to install.
 
 | Address | What |
 |---|---|
@@ -22,6 +37,9 @@ screen make things happen to the simulated printer: a print, a runout, a lost no
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not before `NEEDS.md` is done |
 | `/directions/` | the three first drafts of the home screen |
+
+A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
+hosted page talk to a printer in your network.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
@@ -104,5 +122,5 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
 
-The typeface is Archivo (SIL Open Font License), as TeX Live has it. Its licence text has to go
-with the files before this is published.
+The typeface is Archivo (SIL Open Font License), as TeX Live has it. Its licence is in
+`app/fonts/`, those of the drafts in `directions/fonts/`.

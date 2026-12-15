@@ -2,23 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=1280, user-scalable=no">
-<title>Dockside</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dockside, a touchscreen for INDX printers</title>
+<meta name="description" content="A clickable prototype of a touchscreen for a Klipper printer with the INDX tool changer. Runs against a simulated printer.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="fit"><div id="screen"></div></div>
 <div id="bench">
-  <p><b>Simulated printer.</b> These buttons are not part of the screen. They make things happen to it.</p>
-  <div><button data-sim="print">Print, 42% done</button><button data-sim="skip">Skip ahead 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Push filament into an empty tool</button><button data-sim="binfull">Waste bin full</button></div>
-  <div><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unknown nozzle in the head</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><a href="?tools=8">8 tools</a><a href="?tools=4">4 tools</a></div>
+  <p class="turn">Turn your phone sideways to see the screen at a usable size.</p>
+  <section><h2>This is a prototype</h2>
+    <p>A touchscreen for a Klipper printer with the INDX tool changer. The printer behind it is simulated, so you can press everything, STOP too. Filaments and files are examples. Reload the page to start again.</p>
+    <p class="go"><a class="main" href="https://github.com/hyiger/dockside/issues/new?template=feedback.yml" target="_blank" rel="noopener">Give feedback</a> <button id="full">Full screen</button> <a href="?tools=8">8 tools</a> <a href="?tools=4">4 tools</a></p></section>
+  <section><h2>Things to try</h2>
+    <ol><li>Change the filament of tool 4 to another colour.</li><li>Long press a tool, then take in others, and unload them together.</li><li>Press "Print, 42% done" below, then skip one of the four objects on the bed.</li><li>Press "Nozzle falls off" in that print, and get it going again.</li><li>In Control, home the printer and send the head to a corner with a long press.</li></ol>
+    <p>Buttons that start something want to be held for half a second. With a mouse, pinch on the trackpad, or hold ctrl and turn the wheel.</p></section>
+  <section><h2>Make something happen</h2>
+    <div><button data-sim="print">Print, 42% done</button><button data-sim="skip">Skip ahead 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Push filament into an empty tool</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unknown nozzle in the head</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button></div></section>
 </div>
 <script>
-// In a browser window the 1280 x 720 screen is scaled to fit
-const q = new URLSearchParams(location.search);
+// In a browser the 1280 x 720 screen is scaled to fit: to the width of a
+// window, and on a phone or tablet to its height as well
+const q = new URLSearchParams(location.search), box = document.getElementById('fit');
 if (q.has('kiosk') || q.get('printer')) document.body.classList.add('kiosk');
-const fit = () => { const k = document.body.classList.contains('kiosk') ? 1 : Math.min(1, (innerWidth - 24) / 1280); document.documentElement.style.setProperty('--k', k); };
-fit(); addEventListener('resize', fit);
+const fit = () => {
+  const { clientWidth: w, clientHeight: h } = document.documentElement, full = document.fullscreenElement === box;
+  const k = document.body.classList.contains('kiosk') ? 1 : full ? Math.min(w / 1280, h / 720)
+    : matchMedia('(pointer: coarse)').matches && w > h ? Math.min(1, w / 1280, h / 720) : Math.min(1, (w - 24) / 1280);
+  document.documentElement.style.setProperty('--k', k.toFixed(4));
+};
+fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
+const full = document.getElementById('full');
+if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
 <script type="module" src="app.js"></script>
 </body>

@@ -58,8 +58,10 @@ await test('tool sheet: pick up, nozzle, drag down', 'speed=4', async (p) => {
   await p.tap('2 PLA'); await p.tap('Nozzle 0.4'); await p.look('nozzle'); await p.tap('0.6 HF'); await p.see('Not measured'); await p.fingers([p.line([700, 200], [705, 480])]); await p.gone('In its dock');
   await p.tap('2 PLA'); await p.tap('Pick up'); await p.see('T2 in the head'); await p.tap('2 In head'); await p.tap('Put away'); await p.see('No tool in the head');
 });
-await test('temperatures', 'speed=4', async (p) => {
-  await p.tap('Bed'); await p.look('heat'); await p.tap('PETG'); await p.slide('bed', -0.125); await p.see('70°'); await p.tap('Set'); await p.see('to 240°'); await p.see('to 70°'); await p.tap('Nozzle T3'); await p.tap('Off'); await p.tap('Turn off'); await p.gone('to 240'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 0], 'off');
+await test('temperatures, nozzle and bed each on its own', 'speed=4', async (p) => {
+  await p.tap('Bed'); await p.look('heat-bed'); await p.tap('PETG'); await p.slide('heat', -0.125); await p.see('Heat to 70°'); await p.tap('Heat to 70°'); await p.see('to 70°'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'bed alone');
+  await p.tap('Nozzle T3'); await p.look('heat-nozzle'); await p.tap('PLA'); await p.tap('Heat to 215°'); await p.see('to 215°'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [215, 70], 'nozzle alone');
+  await p.tap('Nozzle T3'); await p.tap('Off'); await p.tap('Turn off'); await p.gone('to 215'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'nozzle off');
 });
 await test('print, pause, adjust, change, cancel', 'speed=2&scene=print', async (p) => {
   await p.see('cable_clip_4x'); await p.see(/4\d\s*%/); await p.look('print'); await p.tap('Pause'); await p.see('Paused'); await p.look('print-paused'); await p.tap('Resume'); await p.see('Pause');

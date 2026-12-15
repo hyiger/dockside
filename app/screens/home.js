@@ -9,8 +9,8 @@ acts.light = () => gcode(`SET_LED LED=chamber_light WHITE=${lit() ? 0 : 0.5}\nSE
 
 export function temps(cls = '') {
   const { extruder: e = {}, heater_bed: b = {} } = s.p, c = s.p['temperature_sensor chamber'] || {}, n = held();
-  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act && o.temperature != null ? 'off' : ''}</i></button>`;
-  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, 'heat')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('chamber', 'chamber', 'Chamber', c, '')}</div>`;
+  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act && o.temperature != null ? 'off' : ''}</i></button>`;
+  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('chamber', 'chamber', 'Chamber', c, '')}</div>`;
 }
 
 function status() {
@@ -68,4 +68,4 @@ acts.closejob = () => gcode('SDCARD_RESET_FILE');
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.heat = () => set({ sheet: { k: 'heat', nozzle: Math.round(s.p.extruder?.target || 0), bed: Math.round(s.p.heater_bed?.target || 0) } });
+acts.heat = (what) => set({ sheet: { k: 'heat', what, value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } });

@@ -1,7 +1,7 @@
 # What the printer side has to provide
 
-Nothing of this was changed: the macros and the port belong to another session. In the order of
-how much it matters.
+The screen does not change the printer's macros or [the port](https://github.com/hyiger/coreone-indx-klipper).
+This is what it wants from them, in the order of how much it matters.
 
 ## Before the screen may act on the printer
 
@@ -13,7 +13,7 @@ how much it matters.
    - `SCREEN_PARK`: the same way out, then the tool into its dock
    - `SCREEN_MOVE X= Y= Z=`: a move by so many mm, also X and Y together (a long press on the map of
      the bed), refused near the docks and the bin, and while an axis is not homed. The screen already greys out the buttons outside of X 5 to 240, Y 10
-     to 200, Z 2 to 265. Those numbers are my guess and have to be checked.
+     to 200, Z 2 to 265. Those numbers are a guess and have to be checked.
    Until then the printer answers "Unknown command" and nothing moves.
 2. **The lost nozzle.** The screen says: put it back into its dock by hand, let the head pick it up,
    resume. Whether a paused print really goes on well after that has to be tried.

@@ -59,7 +59,7 @@ acts.flick = (d) => {
 };
 listen(root);
 
-// ?printer=klipper.local:7125   the real one, looking only
+// ?printer=<host>:7125          the real one, looking only
 //             &control=1        ... and allowed to act
 // otherwise the simulated one:  ?tools=4  ?speed=3  ?scene=print
 if (q.get('printer')) {

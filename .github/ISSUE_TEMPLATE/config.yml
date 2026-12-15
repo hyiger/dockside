@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Open the prototype
+    url: https://hyiger.github.io/dockside/app/
+    about: It runs in the browser, against a simulated printer

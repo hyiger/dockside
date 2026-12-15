@@ -1,0 +1,38 @@
+name: Feedback on the prototype
+description: What you tried, what confused you, what you would change
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for trying it. Every field but the first is optional, and short answers are fine.
+  - type: textarea
+    id: confusing
+    attributes:
+      label: What was confusing, slow or annoying?
+      description: Where did you look for something and not find it? What did you press that did something else?
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing, or what would you change?
+  - type: textarea
+    id: liked
+    attributes:
+      label: What should stay as it is?
+  - type: dropdown
+    id: device
+    attributes:
+      label: What did you try it on?
+      options: [Tablet, Phone, Computer with a mouse or trackpad, Computer with a touchscreen, Raspberry Pi touchscreen]
+  - type: dropdown
+    id: tools
+    attributes:
+      label: How many tools does your printer have?
+      options: ["8", "4", "5 or another number", One nozzle, No printer]
+  - type: input
+    id: know
+    attributes:
+      label: Which printer screen do you know best?
+      placeholder: Prusa, Bambu Lab, KlipperScreen, Mainsail ...
