@@ -4,6 +4,7 @@ import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing
 import { openPicker } from './filament.js';
 import { startFlow } from './flow.js';
 import { binFill } from './care.js';
+import { mapSheet } from './files.js';
 
 acts.sheet = (k) => set({ sheet: k ? { k } : null });
 const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" data-act="none" data-drag="1"><i class="grab"></i><h2>${title}<button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
@@ -11,6 +12,7 @@ acts.none = () => {};
 
 const SHEETS = {
   confirm: (o) => box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad' })),
+  map: (o) => mapSheet(box, o),
   // Everything about one tool
   tool: ({ tool: n }) => {
     const t = tool(n), off = printing() || s.running > 0, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
@@ -18,7 +20,7 @@ const SHEETS = {
     return box(`Tool ${n}<em>${t.active ? 'In the head' : 'In its dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
       <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}`}</b></div>
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button></div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>When it is empty</span><b>${((j) => (j ? `T${j[1]} goes on` : 'The print asks you'))(s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n))}</b></div>` : ''}</div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
       printing() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // One heater: the tile that was tapped
@@ -38,7 +40,8 @@ const SHEETS = {
   cold: () => box('Cold pull: which tool?', `<p>Takes about 15 minutes, and you have to stay. The tool should be unloaded. Have some light PLA ready.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: printing() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
   clean: () => box('Clean the nozzle', held() >= 0 ? `<p>T${held()} pushes 25 mm of filament into the waste bin and passes over the brush. It heats for that.</p>` : '<p>There is no tool in the head. Pick one up first, on the Control page.</p>', btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || printing() || s.running > 0, sub: 'Hold' })),
   bin: () => box('Waste bin', `<p>About ${Math.round(binFill() * 100)}% full. That is a count of purges and tool changes, nothing weighs the bin.</p>`, btn('Back', 'sheet') + btn('I emptied it', 'emptied', { cls: 'primary' })),
-  about: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('This printer', `<dl class="facts wrap"><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div></dl><pre class="scroll">${esc(s.log.slice(-12).map((l) => l.replace(/^\/\/ /, '')).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'); },
+  changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Second tries</dt><dd>${(st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Its fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Stuck' : 'Good'}</dd></div><div><dt>Faults</dt><dd>${h.latched_faults?.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counted since Klipper started. A second try is a tool that was parked or picked up only when it was done again.</p>`, btn('Close', 'sheet'), 'wide'); },
+  about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>0.2</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map((l) => l.replace(/^\/\/ /, '')).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
 export const sheet = () => SHEETS[ui.sheet.k]?.(ui.sheet) || '';
 acts.yes = () => { const run = ui.sheet.run; set({ sheet: null }); run(); };

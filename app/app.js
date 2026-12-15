@@ -2,7 +2,7 @@
 import { morph } from './morph.js';
 import { s, connect, onChange, rpc } from './store.js';
 import { ui, set, acts, icon, printing, esc } from './ui.js';
-import { home } from './screens/home.js';
+import { home, afterPrint } from './screens/home.js';
 import { files } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
@@ -10,15 +10,18 @@ import { busy, sample } from './screens/calibrate.js';
 import { flow, dialog, followPrompt } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
+import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
 import { listen } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
 
 const q = new URLSearchParams(location.search), root = document.getElementById('screen');
-const VIEWS = { home, files, control, care };
-const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 'control', 'Control'], ['care', 'care', 'Care']];
+const VIEWS = { home, files, control, care, settings };
+const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 'control', 'Control'], ['care', 'care', 'Care'], ['settings', 'settings', 'Settings']];
 
 function view() {
+  afterPrint();
+  if (ui.sleep) return asleep();
   const dead = fatal();
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; }
   sample();
@@ -29,17 +32,22 @@ function view() {
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
    <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}`;
+   ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
 const draw = () => { clearTimeout(due); due = 0; last = performance.now(); morph(root, view()); };
+let gone = false;   // the connection was lost: what comes back has started again
 onChange((why) => {
+  if (s.link !== 'up') gone = true; else if (gone) { gone = false; ui.off = null; }
+  if (ui.sleep && why !== 'status') nap();
   if (why === 'ui' || why === 'run' || why === 'line' || why === 'klippy' || why === 'link') { if (due) clearTimeout(due); due = setTimeout(draw, 0); }
   else if (!due) due = setTimeout(draw, Math.max(0, 250 - (performance.now() - last)));
 });
 setInterval(() => !due && draw(), 15000);   // the clock
+setInterval(nap, 1000);
+for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.
@@ -73,6 +81,7 @@ if (q.get('printer')) {
   const { SimPrinter } = await import('./sim/printer.js');
   await import('./sim/calibrations.js');
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1) });
+  s.simulated = true;
   connect(sim);
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); });

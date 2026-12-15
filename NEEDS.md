@@ -51,11 +51,25 @@ This is what it wants from them, in the order of how much it matters.
    filament that the printer keeps would be better.
 14. **How far a calibration is.** Most commands say little on the way. A message (`M117`) with the
    step, as the filament macros have it, would tell more than "Getting ready".
+15. **Tool mapping.** The choice of tools on the page of a file needs `[indx_tool_mapping]`, which the
+   printer did not have on 2026-12-15; without it the screen shows the tools and lets nobody swap
+   them. The mapping stays after a print until somebody resets it. The screen does that (`M863 R`,
+   `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
+   after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
+   should reset it.
+16. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced. The screen offers "Start later"
+   only then. The macro would have to keep the mapping with the file.
+17. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
+   sends it again at every start.
 
 ## For the Pi, when the display is there
 
-15. Chromium in a kiosk on the display, turned to landscape, with the touch turned too, and with
+18. Chromium in a kiosk on the display, turned to landscape, with the touch turned too, and with
     its own pinch zoom off (`--disable-pinch`), so that two fingers reach the page.
-16. The page served from the Pi, next to Mainsail, with `?printer=localhost:7125&control=1`.
-17. Moonraker must trust the address the page comes from (`trusted_clients`, `cors_domains`).
-18. The screen switched dark when nothing happens. Not designed yet.
+19. The page served from the Pi, next to Mainsail, with `?printer=localhost:7125&control=1`.
+20. Moonraker must trust the address the page comes from (`trusted_clients`, `cors_domains`).
+21. **The light of the display.** A page can not switch it. Brightness and the dark screen are a black
+   layer in the prototype, and the lamp behind stays on. On the Pi a small local service has to
+   write to `/sys/class/backlight`, and the page has to tell it.
+22. **Switching off** goes through Moonraker (`machine.shutdown`, `machine.reboot`), which must be
+   allowed to: it was set up with `systemd_dbus` on 2026-12-15, not tried.

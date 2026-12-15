@@ -9,6 +9,8 @@ export const s = {
   errors: [],           // what the printer refused, newest last
   log: [],              // last lines of the console
   files: null,          // [{ path, size, modified, meta }]
+  sys: null,            // the Raspberry Pi: hostname, network, versions
+  prefs: { bright: 100, sleep: 10, print: 'show', h24: true, autoload: null },   // of this screen
   have: null,           // the names of all objects of this printer
   shaper: null,         // [input_shaper] of the configuration
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
@@ -23,7 +25,7 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
-  'bed_mesh', 'indx_accelerometer'];
+  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD'];
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -70,6 +72,7 @@ async function printerState() {
   const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({}));
   s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null;
   await loadSpools();
+  await loadPrefs();
   changed('klippy');
   loadFiles();
 }
@@ -183,5 +186,19 @@ export function setSpool(tool, spool) {
   s.spools = list;
   changed('spools');
   api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+}
+// What is set on the Settings page, in the same place
+async function loadPrefs() {
+  const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'prefs' }).catch(() => null);
+  Object.assign(s.prefs, r?.value || {});
+  const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => api.call(m).catch(() => null)));
+  s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
+  // The printer forgets this one at every start
+  const auto = s.p['gcode_macro AUTOLOAD'];
+  if (auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+}
+export function setPref(o) {
+  Object.assign(s.prefs, o); changed('ui');
+  api.call('server.database.post_item', { namespace: 'dockside', key: 'prefs', value: s.prefs }).catch(() => {});
 }
 export { changed };

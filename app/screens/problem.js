@@ -8,6 +8,8 @@ const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${i
 
 // Takes the whole page: there is nothing else to do
 export function fatal() {
+  if (ui.off === 'off') return page('calm', 'check', 'Switched off', `<p>Wait until the green light of the Raspberry Pi is out, then you can cut the power.</p>${s.simulated ? '<p class="dimt">In this prototype: reload the page to switch it on.</p>' : ''}`);
+  if (ui.off === 'reboot') return page('calm', 'clock', 'The Raspberry Pi restarts', '<p>This takes about a minute.</p>');
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'No connection to the printer', s.link === 'connecting' ? '' : '<p>It tries again by itself. A print that was running goes on without this screen.</p>');
   if (s.klippy === 'ready') return '';
   if (s.klippy === 'startup' || s.klippy === 'disconnected') return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');

@@ -88,6 +88,15 @@ Placeholder:
   | 7 Bed level | `BED_MESH_CALIBRATE` | the bed as it is being touched |
   | 8 Vibrations | `SHAPER_CALIBRATE` | what each shaper leaves |
   | 9 Pressure advance | `INDX_PA_CALIBRATE` | a value for each tool |
+- **The tools of a file.** A file names its tools by number. Its page shows what each of them wants
+  and which tool of the printer gets it, with the filament and the nozzle that are there. "Match for
+  me" leaves what fits and gives the others the free tool that fits with the nearest colour; a tap
+  on a row chooses one by hand. A tool prints one colour, so choosing one that is taken swaps the two.
+  The same sheet says who goes on when a tool runs empty. Sent before the start: `M863`, `M864`.
+  A file that names more tools than the printer has can not be started.
+- **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
+  network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
+  far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

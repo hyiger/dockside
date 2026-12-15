@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed } from './store.js';
 
-export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
@@ -11,6 +11,7 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => E[c]);
 
 const P = {
   home: '<path d="M4 11 12 4l8 7v9h-5.500v-6h-5v6H4z"/>',
+  settings: '<circle cx="12" cy="12" r="3.200"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/><circle cx="12" cy="12" r="6.600"/>',
   files: '<path d="M3.500 6.500h6l2 2.500h9v10h-17z"/>',
   filament: '<circle cx="11" cy="12" r="8"/><circle cx="11" cy="12" r="2.600"/><path d="M19 12v8.500"/>',
   control: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
@@ -36,7 +37,7 @@ export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, of
 export const ink = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255) > 150 ? '#14181a' : '#ffffff'; };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
-export const clock = (d = new Date()) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
 export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, ''));
 
 // One tool, from the five objects that know something about it

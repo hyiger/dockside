@@ -59,7 +59,7 @@ export class Moonraker {
 
 const READ_ONLY = new Set(['server.connection.identify', 'server.info', 'printer.info', 'printer.objects.list',
   'printer.objects.query', 'printer.objects.subscribe', 'server.gcode_store', 'server.files.list',
-  'server.files.metadata', 'server.database.get_item']);
+  'server.files.metadata', 'server.database.get_item', 'machine.system_info']);
 
 // Moonraker passes on Klipper's error as a printed dictionary
 export function cleanError(text) {

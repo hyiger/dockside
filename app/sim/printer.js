@@ -63,7 +63,7 @@ export class SimPrinter {
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
-      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0 }, 'gcode_macro WASTEBIN': { warned: false },
+      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0 },
     };
     this.applyCalibration();
   }
@@ -77,8 +77,11 @@ export class SimPrinter {
     const o = this.o;
     switch (method) {
       case 'server.connection.identify': return { connection_id: 1 };
-      case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state };
-      case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message };
+      case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state, moonraker_version: 'v0.11.0-4-gb559b9a' };
+      case 'machine.system_info': return { system_info: { network: { wlan0: { mac_address: '00:00:5e:00:53:01', ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
+      case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.start(); }, 7000); return;
+      case 'machine.shutdown': this.off(); return;
+      case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
       case 'printer.objects.query': return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
       case 'printer.objects.subscribe': this.sent = structuredClone(o); return { eventtime: 0, status: o };
@@ -98,6 +101,7 @@ export class SimPrinter {
       default: throw new Error(`Method not found: ${method}`);
     }
   }
+  off() { this.epoch++; setTimeout(() => { this.up = false; this.emit('close'); }, 100); }
   publish() {
     if (!this.up) return;
     this.sensorStates();
@@ -321,7 +325,7 @@ export class SimPrinter {
     this.begin(f, 0);
   }
   begin(f, at) {
-    const used = (f.meta.filament_weights || [1]).map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools);
+    const tm = this.o.indx_tool_mapping, used = (f.meta.filament_weights || [1]).map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools).map((i) => (tm.enabled ? tm.gcode_to_tool[i] : i));
     this.job = { f, used, at: at * f.meta.estimated_time, next: 6, warm: at > 0, layers: f.meta.layer_count || Math.round(f.meta.object_height / f.meta.layer_height) };
     Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: this.job.at + 95, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
     const sq = (n, x, y, r) => ({ name: n, center: [x, y], polygon: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] });
@@ -332,6 +336,17 @@ export class SimPrinter {
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
   }
   async EXCLUDE_OBJECT(a) { const e = this.o.exclude_object; if (!e.excluded_objects.includes(a.NAME)) e.excluded_objects = [...e.excluded_objects, a.NAME]; }
+  async AUTOLOAD(a) { this.o['gcode_macro AUTOLOAD'].enabled = a.ENABLE === '1'; this.respond(say(`Autoload is ${a.ENABLE === '1' ? 'on' : 'off'}`)); }
+  async M863(a) {
+    const m = this.o.indx_tool_mapping; if ('R' in a) return void Object.assign(m, { enabled: false, gcode_to_tool: m.gcode_to_tool.map((_, i) => i) });
+    if ('E' in a) return void (m.enabled = a.E === '1'); const g = [...m.gcode_to_tool], o = g.indexOf(+a.P); if (+a.L >= this.tools || +a.P >= this.tools) throw new Error('Invalid mapping'); if (o >= 0) g[o] = -1; g[+a.L] = +a.P; m.gcode_to_tool = g;
+  }
+  async M864(a) { const m = this.o.indx_tool_mapping; if ('R' in a) return void (m.joins = []); if (a.A === a.B || m.joins.some((j) => j[1] === +a.B)) throw new Error('Invalid join'); m.joins = [...m.joins, [+a.A, +a.B]]; }
+  async join(t) {
+    const m = this.o.indx_tool_mapping, to = m.joins.find((j) => j[0] === t)[1], old = this.job.used; this.respond(say(`Joining spools: tool ${to} goes on for tool ${t}`));
+    m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
+    this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: printing with tool ${to}`));
+  }
   async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; this.o.print_stats.state = 'paused'; await this.wait(.8); }
   async RESUME() { if (!this.o.pause_resume.is_paused) return; const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }
@@ -379,8 +394,8 @@ export class SimPrinter {
     unknown: () => { this.hold(-1); Object.assign(this.o.indx_toolchanger, { state: 'unknown_nozzle' }); this.o.indx_head.nozzle_present = 'present'; },
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),
     offline: () => { this.up = false; this.emit('close'); setTimeout(() => this.start(), 6000); },
-    runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; this.script('M600').catch(() => {}); },
-    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true;
+    runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; if (this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
+    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (!this.o['gcode_macro AUTOLOAD'].enabled) return;
       this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], ['Not now|_AUTOLOAD_DISMISS|secondary'], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x}|primary`)); },
     binfull: () => { this.bin(3000 - this.o.save_variables.variables.wastebin_fill);
       this.prompt('The waste bin is full', ['By count the waste bin is full (3000 of 3000 pellets). What does not fall into a full bin ends on the nozzle, and on the print.', 'Empty it, then press Emptied. A print that is running goes on.'], ['Emptied|_WASTEBIN_EMPTIED|primary', 'Later|RESPOND TYPE=command MSG=action:prompt_end|secondary']); },

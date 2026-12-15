@@ -146,7 +146,32 @@ await test('calibration: nothing moves before the way out of the bin', 'speed=8'
   }
   eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target,sim.o.toolhead.homed_axes]'), [0, 0, ''], 'the printer');
 });
-await test('care: this printer', 'speed=6', async (p) => { await p.tap('Care'); await p.tap('This printer'); await p.look('about'); });
+await test('tools of a file: match, swap, take over, print', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.tap('cable_clip_petg'); await p.see('1 of 2 tools do not match'); await p.look('map-before'); await p.tap('Match for me'); await p.see('As sliced'); eq(await p.js('dockside.ui.map.to.slice(0,2)'), [4, 1], 'matched'); await p.look('map-after');
+  await p.tap('1 PLA'); await p.see('Tool 1 of the file'); await p.look('map-sheet'); await p.tap('2 PLA'); await p.see('Vanilla White'); await p.tap('T0 goes on'); await p.look('map-join'); await p.tap('Done'); await p.see('then T0');
+  await p.tap('As sliced'); await p.see('do not match'); await p.tap('Match for me'); await p.tap('1 PLA'); await p.tap('0 PLA'); await p.tap('T2 goes on'); await p.tap('Done'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); await sleep(400);
+  eq(await p.js('[sim.o.indx_tool_mapping.enabled,sim.o.indx_tool_mapping.gcode_to_tool.slice(0,2),sim.o.indx_tool_mapping.joins,[...sim.job.used]]'), [true, [4, 0], [[0, 2]], [4, 0]], 'sent'); eq(await p.js('[...new Set(sim.o.indx_tool_mapping.gcode_to_tool)].length'), 8, 'every tool once'); await p.look('print-mapped');
+  await p.see('Printing', 60000); await p.js('sim.hold(0)'); await sleep(300); await p.tap('0 PLA'); await p.see('T2 goes on'); await p.look('tool-join'); await p.tap('Close'); await p.sim('runout'); await p.see('T2 goes on for T0'); await sleep(2500); eq(await p.js('[...sim.job.used]'), [4, 2], 'after the join');
+  await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Cancelled'); await sleep(900); eq(await p.js('[sim.o.indx_tool_mapping.enabled,sim.o.indx_tool_mapping.joins.length]'), [false, 0], 'forgotten after the print');
+});
+await test('tools of a file: 4 tools, and a file for 8', 'speed=4&tools=4', async (p) => {
+  await p.tap('Files'); await p.tap('checker8_clean'); await p.see('more tools than 4'); await p.look('map-none'); let ok = false; try { await p.find('Print anyway'); } catch { ok = true; } if (!ok) throw new Error('a print that can not work can be started');
+});
+await test('tools of a file: printer without the mapping', 'speed=4', async (p) => {
+  await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);return m==='printer.objects.list'?{objects:r.objects.filter(x=>x!=='indx_tool_mapping')}:r};window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.restart()})()`); await p.see('is starting'); await p.see('Ready', 20000);
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('can not swap tools'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); if ((await p.js('ran')).some((l) => /^M86/.test(l))) throw new Error('a mapping was sent');
+});
+await test('settings', 'speed=4', async (p) => {
+  await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
+  await p.tap('Offer to load'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Load it as')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
+  await p.tap('About and messages'); await p.look('about'); await p.tap('Close');
+  await p.tap('Switch off'); await p.see('Switch off?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart the Pi'); await p.see('The Raspberry Pi restarts'); await p.see('Brightness', 20000); await p.tap('Switch off'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('Switched off'); await p.look('switched-off');
+});
+await test('dark screen: sleeps, wakes, shows the print', 'speed=3', async (p) => {
+  await p.tap('Settings'); await p.tap('Screen dark now'); await p.gone('Brightness'); await p.look('dark-idle'); await p.touch(640, 360); await p.see('Brightness'); await p.js('dockside.s.prefs.sleep=.03'); await p.gone('Brightness', 6000); await p.touch(64, 640); await p.see('Brightness'); eq(await p.js('dockside.ui.armed'), 0, 'the tap that wakes is no STOP');
+  await p.sim('push'); await sleep(200); await p.see('Load it as'); await sleep(3500); await p.see('Load it as'); await p.tap('Not now'); await p.gone('Brightness', 6000); await p.sim('print'); await p.see('Settings'); await p.see('left', 6000); await p.look('dark-print'); await p.sim('runout'); await p.see('Filament change, tool');
+});
+await test('care: tool changer', 'speed=6', async (p) => { await p.tap('Care'); await p.look('care'); await p.tap('Tool changer'); await p.look('changer'); });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad ? 1 : 0);

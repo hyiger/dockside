@@ -44,7 +44,7 @@ function print() {
   const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
   const prog = p.virtual_sdcard?.progress || 0, est = f?.meta?.estimated_time, left = est ? est - st.print_duration : prog > .02 ? st.print_duration / prog - st.print_duration : null;
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
-  const cur = n >= 0 ? tool(n) : null, used = new Set((f?.meta?.uses || []).map((u) => u.tool));
+  const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
   const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tool' : st.print_duration > 0 ? 'Printing' : 'Getting ready', paused: 'Paused', complete: 'Finished', cancelled: 'Cancelled', error: 'Stopped by an error' }[st.state];
   const eta = left > 0 ? clock(new Date(Date.now() + left * 1000)) : '';
@@ -59,6 +59,14 @@ function print() {
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
 acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set(), cal: null });
+// When a print is over the next one starts with its own tools.  (The end
+// of the print should do it too: this screen may be off then.)
+let before = '';
+export function afterPrint() {
+  const st = s.p.print_stats?.state, m = s.p.indx_tool_mapping;
+  if (['printing', 'paused'].includes(before) && ['complete', 'cancelled', 'error'].includes(st) && (m?.enabled || m?.joins?.length)) gcode('M863 R\nM864 R');
+  before = st;
+}
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
 acts.pause = () => rpc('printer.print.pause');
 acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
