@@ -55,6 +55,7 @@ export class SimPrinter {
       heater_bed: { temperature: this.o?.heater_bed.temperature ?? 41.2, target: 0, power: 0 },
       toolhead: { homed_axes: '', axis_minimum: [-1, -34.5, -5, 0], axis_maximum: [262, 206.5, 270, 0] },
       gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0] },
+      motion_report: { live_position: [125, 105, 50, 0], live_velocity: 0 },
       fan: { speed: 0 }, 'fan_generic chamber_fans': { speed: 0 }, 'fan_generic filtration_fan': { speed: 0 },
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
@@ -341,7 +342,9 @@ export class SimPrinter {
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
     const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
-    const j = this.job; if (!j || o.print_stats.state !== 'printing' || !on) return;
+    const j = this.job, g = o.gcode_move.gcode_position, w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
+    o.motion_report.live_position = [+(g[0] + w * 30 * Math.sin(tm)).toFixed(2), +(g[1] + w * 24 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0];
+    if (!j || o.print_stats.state !== 'printing' || !on) return;
     o.print_stats.total_duration += dt;
     if (!j.warm) { if (o.heater_bed.temperature > o.heater_bed.target - 3 && o.extruder.temperature > o.extruder.target - 4) { j.warm = true; this.msg(); o.fan.speed = .6; } return; }
     j.at += dt * 4 * this.speed * o.gcode_move.speed_factor; o.print_stats.print_duration = j.at;

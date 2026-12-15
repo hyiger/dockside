@@ -26,10 +26,13 @@ export function control() {
 acts.ctab = (k) => set({ control: k });
 function move(off) {
   const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax} ${d > 0 ? 'plus' : 'minus'}">${icon(ico, 48)}</button>`; };
-  const all = homed('x') && homed('y');
-  return `<div class="move"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}<div class="xy"><b>X ${homed('x') ? pos(0).toFixed(0) : '?'}</b><b>Y ${homed('y') ? pos(1).toFixed(0) : '?'}</b></div>${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
-   <div class="zpad">${j('Z', -1, 'up')}<b>Bed Z ${homed('z') ? pos(2).toFixed(1) : '?'}</b>${j('Z', 1, 'down')}</div>
-   <div class="side"><h2>Step</h2><div class="seg">${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><p>${all ? 'mm for each tap. The buttons stay over the bed, away from the docks and the bin.' : 'The printer does not know where the head is. Home it first.'}</p>${btn('Home', 'home', { ico: 'home', cls: all ? '' : 'primary', hold: true, off, sub: 'Hold' })}${btn('Motors off', 'motors', { off })}</div></div>`;
+  const all = ['x', 'y', 'z'].every(homed), live = s.p.motion_report?.live_position;
+  // Where the head is now, also in a print.  Without a home the numbers
+  // mean nothing, so none is shown.
+  const axis = (k, i, what) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i)).toFixed(1) : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
+  return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
+   <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
+   <div class="side"><h2>Step, mm</h2><div class="seg">${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><p>${printing() ? 'Moving by hand is locked while a print runs.' : all ? 'The buttons stay over the bed, away from the docks and the bin.' : 'The printer does not know where the head is. Home it first.'}</p>${btn('Motors off', 'motors', { off })}</div></div>`;
 }
 acts.step = (x) => set({ step: +x });
 acts.jog = (a) => { const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };

@@ -16,7 +16,7 @@ export const s = {
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
   'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
-  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan',
+  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN'];

@@ -54,7 +54,7 @@ await test('print, pause, adjust, change, cancel', 'speed=2&scene=print', async 
   await p.tap('Change T'); await p.look('print-change'); await p.tap('Change filament'); await p.see('55 mm back'); await p.look('m600-swap'); await p.see('No filament at the inlet'); await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(500); await p.look('m600-check'); await p.tap('Resume print');
   await p.see('Printing'); await p.tap('Cancel print'); await p.look('print-cancel'); await p.tap('Cancel print'); await p.see('Cancelled'); await sleep(400); await p.tap('Close'); await p.see('Ready');
 });
-await test('runout while on another page', 'speed=3&scene=print', async (p) => { await p.see('Printing'); await p.tap('Care'); await p.sim('runout'); await p.see('Filament change, tool'); await p.look('runout'); });
+await test('runout while on another page', 'speed=3&scene=print', async (p) => { await p.see('Printing'); await p.tap('Control'); await p.see('locked while a print runs'); await p.look('control-printing'); await p.tap('Care'); await p.sim('runout'); await p.see('Filament change, tool'); await p.look('runout'); });
 await test('files, start, finish', 'speed=3', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300); await p.look('files'); await p.tap('checker8_clean'); await sleep(250); await p.look('file-mismatch'); await p.tap('Back'); await p.tap('cable_clip_4x'); await sleep(250); await p.look('file-ready');
   await p.tap('Start later'); await p.look('later'); await p.tap('2 h'); await p.see('starts later'); await p.look('home-later'); await p.tap('Cancel it'); await p.gone('starts later');
@@ -82,7 +82,7 @@ await test('faults: shutdown, stop, connection', 'speed=3&scene=print', async (p
 });
 await test('stop works inside a flow', 'speed=1', async (p) => { await p.tap('Filament'); await p.tap('1 PLA'); await p.tap('Unload'); await p.tap('Unload tool 1'); await p.see(/Unloading/); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('STOP was pressed'); });
 await test('control', 'speed=4', async (p) => {
-  await p.tap('Control'); await p.look('control-move'); await p.tap('Home Hold'); await p.see(/Bed Z \d/); await p.tap('X plus'); await p.see('X 135'); await p.look('control-homed');
+  await p.tap('Control'); await p.look('control-move'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.tap('X plus'); await p.see('135.0'); await p.look('control-homed');
   await p.tap('Heat'); await p.look('control-heat'); await p.tap('PLA'); await p.see('to 215°'); await p.tap('Bed'); await p.look('temp-sheet'); await p.tap('85°'); await p.tap('Heat to 85°'); await p.see('to 85°'); await p.tap('All heaters off');
   await p.tap('Tools'); await p.look('control-tools'); await p.tap('Put it away'); await p.see('The head is empty'); await p.tap('2 PLA'); await p.tap('Pick up'); await p.see('T2 is in the head'); await p.tap('Fans and light'); await p.look('control-air'); await p.tap('60'); await p.see('60%');
 });
