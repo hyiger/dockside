@@ -122,5 +122,9 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
 
-The typeface is Archivo (SIL Open Font License), as TeX Live has it. Its licence is in
-`app/fonts/`, those of the drafts in `directions/fonts/`.
+## Licence
+
+Dockside is free software under the [GNU General Public License, version 3](LICENSE), as Klipper is.
+
+The fonts have their own licences: Archivo, the typeface of the screen, is under the SIL Open Font
+License (`app/fonts/Archivo-OFL.txt`). Those of the first drafts are in `directions/fonts/`.
