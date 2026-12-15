@@ -1,0 +1,1 @@
+{ "name": "dockside", "private": true, "type": "module", "scripts": { "start": "node serve.mjs", "test": "node --experimental-websocket test/run.mjs && node --experimental-websocket test/socket.mjs" } }

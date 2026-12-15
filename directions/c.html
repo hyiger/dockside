@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Direction C: Counter</title>
+<style>
+@font-face{font-family:Atk;src:url(fonts/Atkinson-Hyperlegible-Regular-102.otf);font-weight:400}
+@font-face{font-family:Atk;src:url(fonts/Atkinson-Hyperlegible-Bold-102.otf);font-weight:700}
+/* what do you want to do: big tasks, then the spools, temperatures at the right */
+:root{--bg:#d5dee3;--card:#f5f8f9;--ink:#10293a;--dim:#526b7a;--acc:#0b5f7a;--hot:#b9480c;--stop:#c9252d;color-scheme:light}
+*{box-sizing:border-box;margin:0}body{width:1280px;height:720px;overflow:hidden;background:var(--bg);color:var(--ink);font:400 22px/1.2 Atk,sans-serif;display:grid;grid-template-columns:112px 1fr 236px;font-variant-numeric:tabular-nums}
+nav{display:flex;flex-direction:column;align-items:center;padding:20px 0;gap:6px;background:var(--ink);color:#a9c0cd}nav a{width:92px;flex:1;display:grid;place-content:center;justify-items:center;gap:4px;border-radius:20px;font-size:20px}nav a.on{background:var(--card);color:var(--ink);font-weight:700}
+main{padding:24px 24px 22px;display:grid;grid-template-rows:62px 278px 1fr;gap:18px}
+h1{font-size:42px;font-weight:700}header{display:flex;align-items:baseline;gap:18px}header span{color:var(--dim);font-size:24px}
+.tasks{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:16px}.task{border-radius:26px;background:var(--card);padding:22px;display:flex;flex-direction:column;justify-content:space-between}.task b{font-size:30px;line-height:1.08}.task span{color:var(--dim);display:block;margin-top:4px}.task .ico{color:var(--acc)}
+.task.main{background:var(--acc);color:#fff}.task.main .ico,.task.main span{color:#cfeaf3}.task.main b{font-size:38px}
+.spools{background:var(--card);border-radius:26px;display:grid;grid-template-columns:repeat(4,1fr) 18px repeat(4,1fr);align-items:center;padding:0 14px}
+.s{text-align:center;padding:14px 0;border-radius:20px}.s svg{display:block;margin:0 auto 10px}.s b{font-size:28px;display:block}.s span{color:var(--dim);font-size:20px;display:block;margin-top:3px}.s.on{background:#dbe9ef}.s .w{color:var(--hot);font-weight:700}
+aside{background:#c3d0d7;padding:24px 18px 22px;display:flex;flex-direction:column;gap:14px}.th{background:var(--card);border-radius:22px;padding:14px 20px;flex:1;display:flex;flex-direction:column;justify-content:center}.th span{color:var(--dim)}.th b{font-size:50px;line-height:1.05}.th.hot b{color:var(--hot)}
+.stop{background:var(--stop);color:#fff;border-radius:22px;height:104px;display:flex;align-items:center;justify-content:center;gap:12px;font-weight:700;font-size:30px}
+</style></head><body><script type="module">
+import {tools,icon} from './mock.js';
+const lum=h=>{const n=parseInt(h.slice(1),16);return .3*(n>>16)+.59*(n>>8&255)+.11*(n&255)};
+const sp=t=>`<svg width="98" viewBox="0 0 92 92">${t.color?`<circle cx="46" cy="46" r="44" fill="${t.color}" stroke="#10293a22" stroke-width="2"/><circle cx="46" cy="46" r="36" fill="none" stroke="${lum(t.color)>150?'#0002':'#fff3'}" stroke-width="2"/>`:'<circle cx="46" cy="46" r="42" fill="none" stroke="#9db0bb" stroke-width="4" stroke-dasharray="9 8"/>'}<circle cx="46" cy="46" r="21" fill="#f5f8f9"/><text x="46" y="56" text-anchor="middle" font-size="28" font-weight="700" fill="#10293a">${t.n}</text></svg>`;
+document.body.innerHTML=`<nav>${[['home','Home'],['files','Files'],['filament','Filament'],['control','Control'],['care','Care']].map(([k,l],i)=>`<a class="${i?'':'on'}">${icon(k,36)}${l}</a>`).join('')}</nav>
+<main><header><h1>What shall we print?</h1><span>Ready, bed heating</span></header>
+<div class="tasks"><div class="task main">${icon('play',52)}<div><b>Print a file</b><span>Last: checker8_clean, 26 min</span></div></div><div class="task">${icon('filament',48)}<div><b>Load or change</b><span>T6 is empty</span></div></div><div class="task">${icon('heat',48)}<div><b>Heat up</b><span>PLA, PETG, ASA</span></div></div></div>
+<div class="spools">${tools.map(t=>`${t.n==4?'<i></i>':''}<div class="s ${t.active?'on':''}">${sp(t)}<b>${t.type||'Empty'}</b><span class="${t.stale?'w':''}">${t.stale?'Measure':t.active?'In head':t.nozzle}</span></div>`).join('')}</div></main>
+<aside><div class="th"><span>Nozzle T3</span><b>27°</b></div><div class="th hot"><span>Bed, to 60°</span><b>41°</b></div><div class="th"><span>Chamber</span><b>26°</b></div><a class="stop">${icon('stop',36)}STOP</a></aside>`;
+</script></body></html>

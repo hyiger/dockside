@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Direction B: Rack</title>
+<style>
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSansCondensed-Regular.otf);font-weight:400}
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSansCondensed-Medium.otf);font-weight:500}
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSansCondensed-SemiBold.otf);font-weight:600}
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSansCondensed-Bold.otf);font-weight:700}
+/* state and temperatures | the eight docks, four and four | bar */
+:root{--bg:#1a1b1d;--rail:#111214;--up:#2a2c2f;--ink:#f0ede6;--dim:#a3a39e;--hot:#ffab4a;--stop:#e5484d;color-scheme:dark}
+*{box-sizing:border-box;margin:0}body{width:1280px;height:720px;overflow:hidden;background:var(--bg);color:var(--ink);font:500 23px/1.2 Plex,sans-serif;display:grid;grid-template-rows:138px 1fr 98px;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;padding:0 32px;gap:46px}h1{font-size:58px;font-weight:600;line-height:1}header p{color:var(--dim);font-size:24px;margin-top:4px}
+.pb{height:88px;padding:0 34px;border-radius:14px;background:var(--ink);color:#17181a;display:flex;align-items:center;gap:12px;font-size:28px;font-weight:700}.temps{margin-left:auto;display:flex;gap:44px}.temps div span{color:var(--dim);display:block}.temps b{font-size:54px;font-weight:500;line-height:1}.temps i{font-style:normal;color:var(--dim);font-size:26px}.temps .hot b{color:var(--hot)}
+.rack{display:flex;gap:10px;padding:0 32px;align-items:stretch}.rack .gap{width:26px}
+.l{flex:1;position:relative;display:flex;flex-direction:column}
+.slab{flex:1;border-radius:0 0 14px 14px;display:flex;flex-direction:column;justify-content:space-between;padding:16px 16px 14px}
+.slab .n{font-size:84px;font-weight:600;line-height:.8}.slab .ty{font-size:32px;font-weight:700}.slab .na{font-size:21px;line-height:1.1;font-weight:500;min-height:46px}
+.foot{height:112px;text-align:center;padding-top:8px;color:var(--dim);font-size:22px}.foot svg{display:block;margin:0 auto 2px}
+.rail{position:absolute;left:0;right:0;top:138px;height:10px;background:var(--rail)}
+.on .slab{flex:0 0 366px;margin-top:38px;border-radius:14px;outline:5px solid var(--ink)}.on .foot{color:var(--ink);font-weight:700;height:auto;padding-top:14px}.on::before{content:"";position:absolute;top:0;left:50%;width:10px;margin-left:-5px;height:38px;background:var(--c)}
+.none .slab{background:none;border:3px dashed #4a4c50;border-top:0;color:var(--dim)}.warn{color:var(--hot)}
+nav{background:var(--rail);display:flex;padding:8px 24px;gap:8px}nav a{flex:1;display:flex;align-items:center;justify-content:center;gap:12px;font-size:25px;color:var(--dim);border-radius:12px}nav a.on{background:var(--up);color:var(--ink);font-weight:600}nav a.stop{flex:.9;background:var(--stop);color:#fff;font-weight:700}
+</style></head><body><script type="module">
+import {tools,icon,nozzle} from './mock.js';
+const lum=h=>{const n=parseInt(h.slice(1),16);return .3*(n>>16)+.59*(n>>8&255)+.11*(n&255)};
+document.body.innerHTML=`<header><div><h1>Ready</h1><p>T3 in the head. Bed heating.</p></div><div class="temps"><div><span>Nozzle</span><b>27°</b></div><div class="hot"><span>Bed</span><b>41°</b> <i>/ 60°</i></div><div><span>Chamber</span><b>26°</b></div></div><a class="pb">${icon('play',30)}Print a file</a></header>
+<div class="rack">${tools.map(t=>`${t.n==4?'<div class="gap"></div>':''}<div class="l ${t.active?'on':''} ${t.type?'':'none'}" style="--c:${t.color}"><div class="slab" style="${t.color?`background:${t.color};color:${lum(t.color)>150?'#17181a':'#fff'}`:''}"><div class="n">${t.n}</div><div><div class="ty">${t.type||'Empty'}</div><div class="na">${t.type?t.name:'Tap to load'}</div></div></div><div class="foot">${t.active?'In the head<br>0.25 mm':`${nozzle(null,'#5c5f64',44,0)}${t.stale?'<span class="warn">Measure</span>':t.nozzle}`}</div></div>`).join('')}</div><div class="rail"></div>
+<nav>${[['home','Home'],['files','Files'],['filament','Filament'],['control','Control'],['care','Care']].map(([k,l],i)=>`<a class="${i?'':'on'}">${icon(k,36)}${l}</a>`).join('')}<a class="stop">${icon('stop',34)}STOP</a></nav>`;
+</script></body></html>

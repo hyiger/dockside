@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, user-scalable=no">
+<title>Dockside</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="fit"><div id="screen"></div></div>
+<div id="bench">
+  <p><b>Simulated printer.</b> These buttons are not part of the screen. They make things happen to it.</p>
+  <div><button data-sim="print">Print, 42% done</button><button data-sim="skip">Skip ahead 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Push filament into an empty tool</button><button data-sim="binfull">Waste bin full</button></div>
+  <div><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unknown nozzle in the head</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><a href="?tools=8">8 tools</a><a href="?tools=4">4 tools</a></div>
+</div>
+<script>
+// In a browser window the 1280 x 720 screen is scaled to fit
+const q = new URLSearchParams(location.search);
+if (q.has('kiosk') || q.get('printer')) document.body.classList.add('kiosk');
+const fit = () => { const k = document.body.classList.contains('kiosk') ? 1 : Math.min(1, (innerWidth - 24) / 1280); document.documentElement.style.setProperty('--k', k); };
+fit(); addEventListener('resize', fit);
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

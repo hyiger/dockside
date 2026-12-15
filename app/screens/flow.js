@@ -1,0 +1,146 @@
+// Guided steps.  The macro leads: it works, asks through a prompt, and
+// works on.  This page puts each prompt of a known macro into its place
+// in the row of steps; a prompt it does not know gets a plain dialog.
+import { s, gcode, onLine, setSpool, addError } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held } from '../ui.js';
+
+const STEPS = {
+  load: [['pick', 'Pick up the tool'], ['push', 'Push the filament in'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['dock', 'Put the tool away']],
+  change: [['unload', 'Unload the old one'], ['pull', 'Pull it out'], ['pick', 'Pick up the tool'], ['push', 'Push the new one in'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['dock', 'Put the tool away']],
+  unload: [['unload', 'Unload'], ['out', 'Pull it out']],
+  purge: [['feed', 'Heat and purge'], ['dock', 'Put the tool away']],
+  m600: [['unload', 'Pause and unload'], ['swap', 'Swap the filament'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['resume', 'Print goes on']],
+  cold: [['prep', 'Get ready'], ['tube', 'Take the tube off'], ['push', 'Put light PLA in'], ['flush', 'Flush'], ['check', 'Check the flow'], ['pack', 'Pack and cool'], ['pull', 'Pull the plug'], ['out', 'Take the strand out'], ['look', 'Look at the tip']],
+};
+const TITLE = { load: 'Load', change: 'Change', unload: 'Unload', purge: 'Purge', m600: 'Filament change', cold: 'Cold pull' };
+// By the g-code of a prompt's button: which flow, at which step it asks,
+// and which step begins when it is pressed
+const CMD = {
+  _CHANGE_FILAMENT_LOAD: ['change', 'pull', 'pick'], _CHANGE_ALL_LOAD: ['change', 'pull', 'pick'],
+  _LOAD_FILAMENT_RUN: ['load', 'push', 'feed'], _LOAD_FILAMENT_DONE: ['load', 'check', 'dock'], _LOAD_FILAMENT_AGAIN: ['load', 'check', 'feed'],
+  _PRINT_CHANGE_LOAD: ['m600', 'swap', 'feed'], _PRINT_CHANGE_RESUME: ['m600', 'check', 'resume'], _PRINT_CHANGE_PURGE: ['m600', 'check', 'feed'],
+  _COLD_PULL_PICK: ['cold', 'prep', 'tube'], _COLD_PULL_FILAMENT: ['cold', 'tube', 'push'], _COLD_PULL_FLUSH: ['cold', 'push', 'flush'], _COLD_PULL_PURGE: ['cold', 'flush', 'flush'], _COLD_PULL_PACK: ['cold', 'check', 'pack'],
+  _COLD_PULL_PULL: ['cold', 'pull', 'pull'], _COLD_PULL_DOCK: ['cold', 'out', 'look'], _COLD_PULL_FINISH: ['cold', 'look', 'look'],
+};
+const word = (g) => g.trim().split(/\s+/)[0];
+const buttons = (p) => [...p.groups.flat(), ...p.footer];
+const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
+
+export async function startFlow(flow, script) {
+  set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
+  await follow(script);
+}
+async function follow(script) {
+  const ok = await gcode(script), f = ui.flow;
+  if (!f) return;
+  if (!ok) { if (!s.prompt) set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = s.prompt ? s.errors : []; }
+  else if (!s.prompt && f.state === 'work') finish();
+}
+function finish() {
+  const f = ui.flow; if (!f) return;
+  if (f.kind === 'm600' || f.kind === 'cold') return set({ flow: null, view: f.kind === 'cold' ? 'care' : 'home' });
+  set({ flow: { ...f, state: 'done', step: STEPS[f.kind].at(-1)[0] } });
+}
+
+// A prompt came, or went: the flow goes to its step
+export function followPrompt() {
+  const k = known(s.prompt);
+  if (k) {
+    const kind = ui.flow?.kind === 'change' && k[0] === 'load' ? 'change' : k[0];
+    const n = toolOf(kind, k[1]);
+    if (!ui.flow || ui.flow.kind !== kind || ui.flow.step !== k[1] || ui.flow.state !== 'ask' || ui.flow.tool !== n)
+      ui.flow = { tools: [n], ...(ui.flow || {}), kind, step: k[1], tool: n, state: 'ask', note: '', gone: false };
+    // The sensor can not tell the new filament from the old: only after
+    // the inlet was empty once is it the new one
+    const seen = tool(n).seen;
+    if (seen === false) ui.flow.gone = true;
+    else if (seen && /sees no filament/.test(ui.flow.note)) ui.flow.note = '';
+  } else if (ui.flow?.state === 'ask') {
+    // It was answered elsewhere, in Mainsail: the next step runs
+    const list = STEPS[ui.flow.kind], i = list.findIndex((x) => x[0] === ui.flow.step);
+    ui.flow = { ...ui.flow, state: 'work', step: list[Math.min(i + 1, list.length - 1)][0] };
+  }
+}
+const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 'cold' ? macro('COLD_PULL').tool : step === 'pull' ? (macro('_FILAMENT_QUEUE').waiting ? ui.flow?.tool ?? 0 : macro('CHANGE_FILAMENT').tool) : macro('LOAD_FILAMENT').tool);
+
+// What the macros say at the end of a tool
+onLine((text) => {
+  const f = ui.flow; let m;
+  if ((m = /^\/\/ Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
+  else if ((m = /^\/\/ Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
+  else if ((m = /^\/\/ Filament change of tool (\d+) done/.exec(text)) && f?.to) setSpool(+m[1], f.to);
+  // Led from elsewhere: nothing of ours ends with it
+  if (f && !s.running && /^\/\/ (Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
+});
+
+// The finger that tapped the page below does not answer the question
+// that just came up
+acts.prompt = async (g) => {
+  if (!s.prompt || Date.now() - s.prompt.at < 500) return;
+  const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
+  s.errors = [];
+  if (ui.flow && (k || abort)) {
+    const was = ui.flow;
+    set({ flow: abort ? null : { ...was, step: k[2], state: 'work' } });
+    const shown = s.prompt, ok = await gcode(g);
+    if (!ok && s.prompt === shown) return set({ flow: { ...was, note: s.errors.at(-1)?.text || '' } }), void (s.errors = []);
+    if (!ok && ui.flow) { set({ flow: { ...ui.flow, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
+    else if (ok && !s.prompt && ui.flow?.state === 'work') finish();
+    return;
+  }
+  await gcode(g);
+};
+const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
+const pb = (b) => btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', off: s.running > 0 && ui.flow?.state === 'work' });
+// The way on at the right, the way out at the left
+const foot = (p) => `<div class="acts two">${[...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb).join('')}</div>`;
+
+export function flow() {
+  // (a row of unloads or purges is one command: which tool it is at is in
+  // the message of the printer)
+  const now = ui.flow.tools?.length > 1 && /\bT(\d+)$/.exec(s.p.display_status?.message || '')?.[1];
+  const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
+  const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
+  const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
+  return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Then tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
+  <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
+  <div class="art">${art(f.step, oldC, newC, f.tool, f.state)}</div><div class="say">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
+  ${f.state === 'ask' && p ? foot(p) : done ? `<div class="acts two">${tool(f.tool).stale && f.kind !== 'unload' && f.kind !== 'purge' ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two"><i></i>${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step cannot be interrupted. STOP at the left stops everything.</div>'}`;
+}
+function asking(f, p) {
+  const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
+  return `<h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}
+    ${f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament seen at the inlet' : 'No filament at the inlet yet'}</p>` : ''}`;
+}
+function working() {
+  const e = s.p.extruder || {}, hot = e.target > 0, k = hot ? Math.min(1, Math.max(0, (e.temperature - 25) / (e.target - 25))) : 0;
+  return `<h2>${esc(s.p.display_status?.message || 'Working')}</h2><div class="bignum ${hot ? 'hot' : ''}"><b>${held() >= 0 ? deg(e.temperature) : '--'}</b><span>${hot ? `nozzle, heating to ${deg(e.target)}` : 'nozzle, heater off'}</span></div><div class="bar hotbar"><i style="width:${k * 100}%"></i></div><p>Keep your hands out of the printer.</p>`;
+}
+function finished(f) {
+  const t = tool(f.tool), many = f.tools?.length > 1;
+  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament is 55 mm back from the nozzle. Pull it out of the tool by hand.</p>${many ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Still in the tool' : 'It is out'}</p>`}`;
+  if (f.kind === 'purge') return `<h2>Purged</h2><p>25 mm of filament went into the waste bin.</p>`;
+  return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Its offsets are not measured with this nozzle. Measure them before a print with several tools.</span></p>` : ''}`;
+}
+const failed = (f) => `<h2>This did not work</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>Look at the printer before you start again.</p>`;
+acts.flowend = () => set({ flow: null });
+acts.measure = () => { set({ flow: null, view: 'care', sheet: { k: 'measure' } }); };
+
+// The plain dialog, for every other prompt
+export const dialog = (p) => `<div class="veil"><section class="dlg"><h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}${foot(p)}</section></div>`;
+
+// The tool, its drive gears and the strand: what the hand has to do
+export function art(step, oldC, newC, n, state) {
+  const body = '#3a5a66', line = '#5d818e', C = 130;
+  const strand = (c, y1, y2) => (c ? `<rect x="${C - 9}" y="${y1}" width="18" height="${y2 - y1}" rx="3" fill="${c}" stroke="#ffffff30" stroke-width="1.500"/>` : '');
+  const arrow = (up) => { const y = 64; return `<g transform="translate(196 ${y})" fill="none" stroke="#ffb257" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="${up ? 'M0 60V0M-20 20 0 0l20 20' : 'M0 0v60M-20 40 0 60l20-20'}"/></g>`; };
+  const look = { pull: [strand(oldC, 0, 118), arrow(true)], out: [strand(oldC || newC, 0, 118), arrow(true)], swap: [strand(newC, 0, 148), arrow(false)], push: [strand(newC, 0, 160), arrow(false)], tube: ['', arrow(true)],
+    unload: [strand(oldC, 0, 250), ''], pick: ['', ''], dock: [strand(newC, 0, 388), ''], resume: [strand(newC, 0, 388), ''], prep: ['', ''], pack: [strand(newC, 0, 388), ''], look: ['', ''] }[step] || [strand(newC, 0, 388), ''];
+  const drop = ['feed', 'check', 'flush'].includes(step) && newC ? `<path d="M130 404c10 8-14 14-4 24s22 4 16 16-30 6-34 14" fill="none" stroke="${newC}" stroke-width="9" stroke-linecap="round"/>` : '';
+  return `<svg viewBox="0 0 260 480" aria-hidden="true">
+   <rect x="${C - 20}" y="118" width="40" height="22" rx="5" fill="${line}"/><rect x="70" y="138" width="120" height="78" rx="12" fill="${body}"/>
+   <g fill="${body}"><rect x="74" y="228" width="112" height="16" rx="6"/><rect x="74" y="254" width="112" height="16" rx="6"/><rect x="74" y="280" width="112" height="16" rx="6"/><rect x="74" y="306" width="112" height="16" rx="6"/><rect x="102" y="214" width="56" height="112"/><path d="M88 330h84v30l-28 28v10h-28v-10l-28-28z"/></g>
+   <rect x="${C - 12}" y="140" width="24" height="250" fill="#0f1d23"/>${look[0]}
+   <g fill="#93abb3" stroke="#0f1d23" stroke-width="3"><circle cx="${C - 27}" cy="178" r="18"/><circle cx="${C + 27}" cy="178" r="18"/></g><g fill="#0f1d23"><circle cx="${C - 27}" cy="178" r="5"/><circle cx="${C + 27}" cy="178" r="5"/></g>
+   ${drop}${look[1]}${n >= 0 ? `<g><circle cx="34" cy="296" r="27" fill="#e6f0f2"/><text x="34" y="307" text-anchor="middle" font-size="32" font-weight="700" fill="#0d191e">${n}</text></g>` : ''}</svg>`;
+}

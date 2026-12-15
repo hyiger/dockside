@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Direction A: Bench</title>
+<style>
+@font-face{font-family:Arch;src:url(fonts/Archiv0-Regular.otf);font-weight:400}
+@font-face{font-family:Arch;src:url(fonts/Archiv0-Medium.otf);font-weight:500}
+@font-face{font-family:Arch;src:url(fonts/Archiv0-SemiBold.otf);font-weight:600}
+@font-face{font-family:Arch;src:url(fonts/Archiv0-Bold.otf);font-weight:700}
+/* rail | machine + temperatures | 4 x 2 tools */
+:root{--bg:#0d191e;--card:#15262d;--up:#1f363f;--ink:#e6f0f2;--dim:#93abb3;--acc:#6fd0e0;--hot:#ffb257;--stop:#e8505b;color-scheme:dark}
+*{box-sizing:border-box;margin:0}body{width:1280px;height:720px;overflow:hidden;background:var(--bg);color:var(--ink);font:500 22px/1.2 Arch,sans-serif;display:grid;grid-template-columns:124px 1fr;font-variant-numeric:tabular-nums}
+nav{background:#091317;display:flex;flex-direction:column;padding:10px}
+nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;color:var(--dim);font-size:20px}
+nav a.on{background:var(--up);color:var(--ink)}nav a.on .ico{color:var(--acc)}
+nav a.stop{flex:1.15;margin-top:10px;background:var(--stop);color:#fff;font-weight:700}
+main{padding:18px 20px 20px;display:grid;grid-template:60px 1fr/368px 1fr;gap:14px 18px}
+header{grid-column:1/3;display:flex;align-items:center;gap:16px}
+h1{font-size:34px;font-weight:700}header .sub{color:var(--dim)}header .r{margin-left:auto;display:flex;gap:20px;align-items:center;color:var(--dim)}header .r b{color:var(--ink);font-size:28px;font-weight:600}
+.left{display:grid;grid-template-rows:1fr 88px;gap:14px}
+.mach{background:var(--card);border-radius:20px;padding:18px 18px 14px;display:flex;flex-direction:column}
+.mach .pic{flex:1;display:flex;justify-content:center;align-items:center}
+.t{display:grid;grid-template-columns:34px 1fr auto;align-items:center;column-gap:12px;padding:11px 0;border-top:1px solid #24404a}.t .ico{color:var(--dim)}.t span{color:var(--dim)}
+.t b{font-size:32px;font-weight:600}.t i{font-style:normal;color:var(--dim)}.t.hot b,.t.hot .ico{color:var(--hot)}
+.go{background:var(--acc);color:#06222a;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:28px;font-weight:700}
+.tools{display:grid;grid-template:1fr 1fr/repeat(4,1fr);gap:14px}
+.k{background:var(--card);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.k .sw{height:152px;display:flex;justify-content:space-between;padding:12px 14px;font-size:46px;font-weight:700;line-height:1}
+.k .b{padding:14px 14px;display:grid;gap:5px}.k .b strong{font-size:30px;font-weight:700}.k .b span{color:var(--dim);font-size:21px;white-space:nowrap}
+.k.on{outline:4px solid var(--acc);background:var(--up)}
+.pill{font-size:20px;font-weight:600;background:#06222a;color:var(--acc);padding:6px 12px;border-radius:99px;height:34px;line-height:1.1}
+.k .b .w{color:var(--hot)}.none .sw{background:repeating-linear-gradient(135deg,#15262d 0 12px,#1b313a 12px 24px);color:var(--dim)}
+</style></head><body><script type="module">
+import {tools,icon,nozzle} from './mock.js';
+const lum=h=>{const n=parseInt(h.slice(1),16);return .3*(n>>16)+.59*(n>>8&255)+.11*(n&255)};
+const navs=[['home','Home'],['files','Files'],['filament','Filament'],['control','Control'],['care','Care']];
+const pic=`<svg width="300" viewBox="0 0 300 196"><rect x="3" y="3" width="294" height="190" rx="14" fill="#0a1519" stroke="#2c4b56" stroke-width="5"/>
+<rect x="18" y="18" width="264" height="160" rx="6" fill="#122128"/>
+${tools.map((t,i)=>{const x=[30,60,90,120,166,196,226,256][i];return t.active?`<rect x="${x-9}" y="22" width="18" height="4" fill="#2c4b56"/>`:`<g fill="${t.color||'#2c4b56'}" stroke="${i==0?'#5b6a70':'none'}"><rect x="${x-8}" y="22" width="16" height="14" rx="3"/><path d="M${x-5} 37h10l-3 8h-4z"/></g>`}).join('')}
+<rect x="18" y="66" width="264" height="6" fill="#2c4b56"/><rect x="96" y="54" width="44" height="34" rx="6" fill="#3d6572"/><path d="M108 88h20l-6 14h-8z" fill="#1f6fb8"/>
+<rect x="56" y="142" width="188" height="7" rx="3" fill="#ffb257"/><rect x="143" y="149" width="14" height="29" fill="#2c4b56"/></svg>`;
+document.body.innerHTML=`<nav>${navs.map(([k,l],i)=>`<a class="${i?'':'on'}">${icon(k,36)}${l}</a>`).join('')}<a class="stop">${icon('stop',36)}STOP</a></nav>
+<main><header><h1>Ready</h1><span class="sub">Bed heating, about 2 min</span><div class="r">${icon('light',34)}<b>14:32</b></div></header>
+<div class="left"><div class="mach"><div class="pic">${pic}</div>
+<div class="t">${icon('nozzle')}<span>Nozzle T3</span><div><b>27°</b> <i>off</i></div></div><div class="t hot">${icon('bed')}<span>Bed</span><div><b>41°</b> <i>/ 60°</i></div></div><div class="t">${icon('chamber')}<span>Chamber</span><div><b>26°</b></div></div></div>
+<a class="go">${icon('play',32)}Print a file</a></div>
+<div class="tools">${tools.map(t=>`<div class="k ${t.active?'on':''} ${t.type?'':'none'}"><div class="sw" style="${t.color?`background:${t.color};color:${lum(t.color)>150?'#14181a':'#fff'}`:''}">${t.n}${t.active?'<span class="pill">In head</span>':''}</div><div class="b"><strong>${t.type||'Empty'}</strong><span>${t.type?t.name:'Tap to load'}</span><span class="${t.stale?'w':''}">${t.stale?'Not measured':t.nozzle.replace('0.4 HF','0.4 mm HF').replace(/5$/,'5 mm')}</span></div></div>`).join('')}</div></main>`;
+</script></body></html>

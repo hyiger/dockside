@@ -1,0 +1,62 @@
+// What this screen itself remembers, and the parts that all pages use
+import { s, changed } from './store.js';
+
+export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, armed: 0, toast: null, hushed: null };
+export const set = (o) => { Object.assign(ui, o); changed('ui'); };
+export const acts = {};
+export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
+
+const E = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => E[c]);
+
+const P = {
+  home: '<path d="M4 11 12 4l8 7v9h-5.500v-6h-5v6H4z"/>',
+  files: '<path d="M3.500 6.500h6l2 2.500h9v10h-17z"/>',
+  filament: '<circle cx="11" cy="12" r="8"/><circle cx="11" cy="12" r="2.600"/><path d="M19 12v8.500"/>',
+  control: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  care: '<path d="M14.500 6.200a4.600 4.600 0 0 1 5.600-1.500l-3 3 1.200 1.900 2.400-.3a4.600 4.600 0 0 1-6.300 4.500L8 20.200a2.300 2.300 0 0 1-3.300-3.300l6.500-6.300a4.600 4.600 0 0 1 3.300-4.400z"/>',
+  stop: '<path d="M8 3.500h8L20.500 8v8L16 20.500H8L3.500 16V8z"/><path d="M8.500 12h7"/>',
+  light: '<path d="M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.400 11v3h6.800v-3a6 6 0 0 0-3.400-11z"/>',
+  play: '<path d="M7 4.500v15l12-7.500z"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="3.400"/>',
+  nozzle: '<path d="M7 4h10v4H7zM8 8v4h8V8M8 12l3 6h2l3-6"/>',
+  bed: '<path d="M3 17h18M6 13c-1-2 1-3 0-5M12 13c-1-2 1-3 0-5M18 13c-1-2 1-3 0-5"/>',
+  chamber: '<path d="M4 4h16v16H4zM8 8h8v8H8z"/>', fan: '<circle cx="12" cy="12" r="2"/><path d="M12 10c-3-2-2-6 1-6s3 4-1 6M14 12c2-3 6-2 6 1s-4 3-6-1M12 14c3 2 2 6-1 6s-3-4 1-6M10 12c-2 3-6 2-6-1s4-3 6 1"/>',
+  warn: '<path d="M12 4 2.800 20h18.400zM12 10v4.500M12 17.200v.3"/>', back: '<path d="M15 5l-7 7 7 7"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
+  adjust: '<path d="M5 8h9M18 8h1M5 16h1M10 16h9"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>',
+  bin: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2.500"/>', brush: '<path d="M5 4h14v7H5zM7 11v9M10.500 11v9M13.500 11v9M17 11v9"/>',
+};
+export const icon = (k, n = 32) => `<svg class="ico" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${P[k]}</svg>`;
+
+// A button.  hold: it has to be pressed for half a second - everything
+// that starts to move, heat or print by itself.
+export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '' } = {}) =>
+  `<button class="btn ${cls} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${hold ? 'data-hold="1"' : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+
+export const ink = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255) > 150 ? '#14181a' : '#ffffff'; };
+export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
+export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
+export const clock = (d = new Date()) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, ''));
+
+// One tool, from the five objects that know something about it
+export function tool(n) {
+  const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
+  const empty = !type || type === '---';
+  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '',
+    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
+    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null };
+}
+export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
+export const held = () => s.p.indx_toolchanger?.tool ?? -1;
+export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
+export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
+export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
+export const swatch = (t) => (t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(t.color)};color:${ink(t.color)}"`);
+
+export function toolCard(t, act, { on = false } = {}) {
+  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
+    <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : esc(t.nozzle)}</span></div></button>`;
+}
+export const head = (title, sub = '', right = '') => `<header><h1>${title}</h1><span class="sub">${sub}</span><div class="r">${right}</div></header>`;
+export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${arg}" aria-label="Back">${icon('back', 40)}</button>`;

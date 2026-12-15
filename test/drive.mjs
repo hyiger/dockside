@@ -1,0 +1,61 @@
+// Presses the screen in a headless Chrome, as a finger does.
+//   node --experimental-websocket test/run.mjs
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(dirname(fileURLToPath(import.meta.url)));
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function open(query, base = 'http://localhost:8127/app/') {
+  const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
+  const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const browser = await new Promise((r) => { let t = ''; chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
+  const host = new URL(browser).host;
+  const page = (await (await fetch(`http://${host}/json`)).json()).find((x) => x.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  let id = 0; const wait = new Map(), problems = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id) { wait.get(m.id)(m); wait.delete(m.id); }
+    else if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  await send('Runtime.enable'); await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await send('Page.navigate', { url: `${base}?kiosk&${query}` });
+  const js = async (expression) => { const r = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
+  const p = {
+    js, problems,
+    async busy(sec) { await send('Performance.enable'); const at = async () => (await send('Performance.getMetrics')).result.metrics.find((m) => m.name === 'TaskDuration').value; const a = await at(); await sleep(sec * 1000); return (await at() - a) / sec; },
+    text: () => js(`document.getElementById('screen').innerText`),
+    // until the screen says it
+    async see(words, ms = 15000) {
+      const end = Date.now() + ms;
+      for (;;) { const t = await p.text().catch(() => ''); if (words instanceof RegExp ? words.test(t) : t.includes(words)) return t; if (Date.now() > end) throw new Error(`Not seen: ${words}\n--- screen ---\n${t}`); await sleep(60); }
+    },
+    async gone(words, ms = 15000) { const end = Date.now() + ms; while ((await p.text()).includes(words)) { if (Date.now() > end) throw new Error('Still there: ' + words); await sleep(60); } },
+    async find(label) {
+      const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button')].filter(b=>!b.disabled&&b.innerText.replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
+        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y)))return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}return null})()`);
+      if (!at) throw new Error(`No button "${label}" that can be pressed\n--- screen ---\n${await p.text()}`);
+      return at;
+    },
+    async touch(x, y, ms = 60) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(ms); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(120); },
+    async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.find(label); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
+    async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
+    sim: (name) => js(`sim.scenarios[${JSON.stringify(name)}]()`).catch(() => {}),
+    async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },
+    // Buttons that are too small for a thumb, and words that do not fit
+    audit: () => js(`(()=>{const out=[];for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(r.width&&(r.width<64||r.height<64))out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+b.innerText.slice(0,30))}
+      for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());if(!own)continue;if(parseFloat(getComputedStyle(e).fontSize)<20)out.push('tiny text: '+e.innerText.slice(0,30));const r=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1&&!e.querySelector('.x')&&getComputedStyle(e).display!=='inline'&&e.clientWidth)out.push('cut: '+e.innerText.slice(0,40));if(!e.closest('.scroll')&&r.width&&(r.right>1281||r.bottom>721))out.push('off screen: '+e.innerText.slice(0,40))}return [...new Set(out)]})()`),
+    async close() { ws.close(); chrome.kill(); await sleep(300); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
+  };
+  await p.see('STOP'); await p.see(/Ready|Printing/); await sleep(150);
+  return p;
+}

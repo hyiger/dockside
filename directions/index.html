@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Three home screens</title><style>
+body{margin:0;background:#3a3d40;color:#f3f3f1;font:18px/1.4 system-ui;padding:24px}h2{margin:26px 0 8px;font-size:22px}p{margin:0 0 10px;max-width:70ch}
+.f{width:100%;max-width:1280px;aspect-ratio:16/9;overflow:hidden;border-radius:10px;container-type:inline-size;background:#000}iframe{border:0;width:1280px;height:720px;transform-origin:0 0;display:block}</style></head><body>
+<h2>A: Bench</h2><p>Dashboard, closest to what other vendors do. Everything in cards, tools four by two.</p><div class="f"><iframe src="a.html" title="A"></iframe></div>
+<h2>B: Rack</h2><p>The eight tools are the screen, in the order of their docks. The one in the head hangs lower.</p><div class="f"><iframe src="b.html" title="B"></iframe></div>
+<h2>C: Counter</h2><p>Light. Starts from what you want to do, with the tools as spools.</p><div class="f"><iframe src="c.html" title="C"></iframe></div>
+<script>const r=()=>document.querySelectorAll('.f').forEach(f=>f.firstChild.style.transform=`scale(${f.clientWidth/1280})`);r();addEventListener('resize',r)</script></body></html>
