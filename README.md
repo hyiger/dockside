@@ -47,10 +47,30 @@ Placeholder:
 - **The number of tools** is what the printer reports: 2 x 2 large cards up to 4 tools, 3 x 2 up
   to 6, 4 x 2 up to 8.
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
-  The small move buttons and the answers to a prompt are plain taps. A prompt takes no answer
+  The long press on the map counts as that. The move arrows and the answers to a prompt are
+  plain taps. A prompt takes no answer
   in its first half second, so that a tap meant for the page below does not answer it.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop.
+- **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
+  away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
+- **Gestures** are the quick way, never the only one:
+
+  | Gesture | Where | Also |
+  |---|---|---|
+  | Long press, then sweep over others | tools on Home: select several | "Select" |
+  | Long press | a file: open, start later, delete | on the file's page |
+  | Long press | the map in Control: the head goes there | the arrows |
+  | Pinch, drag, double tap | the picture of a print, and its bed: zoom | − and + |
+  | Tap an object | the bed of a print: skip it, the rest goes on | |
+  | Pinch | files: 2 to 6 in a row | "Size" |
+  | Slide | fans, light, temperatures, speed, flow | a tap is one step |
+  | Drag down | a sheet: away | the cross |
+  | Flick right | back | the arrow |
+  | Flick sideways | Control: the other tab | the tabs |
+
+  Without a touchscreen: a mouse does all but the pinch. For that, pinch on the trackpad, or hold
+  ctrl and turn the wheel.
 - **A prompt of a known macro** becomes a step of a guided flow, with what is done and what comes.
   Any other prompt becomes a plain dialog, so new macros work without a change here. What ties a
   prompt to its step is the command of its button, not its text (`CMD` in `app/screens/flow.js`).
@@ -81,6 +101,7 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages
+    app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
 
 The typeface is Archivo (SIL Open Font License), as TeX Live has it. Its licence text has to go

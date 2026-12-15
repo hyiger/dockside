@@ -4,26 +4,28 @@ import { s, connect, onChange, rpc } from './store.js';
 import { ui, set, acts, icon, printing, esc } from './ui.js';
 import { home } from './screens/home.js';
 import { files } from './screens/files.js';
-import { filament } from './screens/filament.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { flow, dialog, followPrompt } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
+import { viewer } from './screens/bed.js';
+import { listen } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
 
 const q = new URLSearchParams(location.search), root = document.getElementById('screen');
-const VIEWS = { home, files, filament, control, care };
-const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['filament', 'filament', 'Filament'], ['control', 'control', 'Control'], ['care', 'care', 'Care']];
+const VIEWS = { home, files, control, care };
+const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 'control', 'Control'], ['care', 'care', 'Care']];
 
 function view() {
   const dead = fatal();
-  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; }
+  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; }
+  if (printing()) ui.selecting = false;
   const inFlow = !dead && ui.flow, plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain;
   const over = dead ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
-   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}`;
 }
 
@@ -46,24 +48,16 @@ acts.estop = () => {
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);
 };
 
-const act = (el) => acts[el.dataset.act]?.(el.dataset.arg ?? '');
-const target = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
-// A hold acts while the finger is still down: where it lifts then is
-// another page, and that lift is not a tap on it
-let spent = false;
-root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = target(e); if (el && !el.dataset.hold) act(el); });
-// Hold: the fill of the button is the half second that is left
-let holding = null;
-const release = () => { if (!holding) return; clearTimeout(holding.timer); delete holding.el.dataset.held; holding = null; };
-const press = (el) => {
-  release(); el.dataset.held = '1';
-  holding = { el, timer: setTimeout(() => { release(); spent = true; act(el); }, 600) };
+// A flick sideways: back where there is a way back, else the next tab
+acts.flick = (d) => {
+  if (ui.sheet || s.prompt || ui.flow || s.link !== 'up' || s.klippy !== 'ready') return;
+  if (d < 0 && ui.viewer) return acts.unview();
+  if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
+  if (d < 0 && ui.selecting) return acts.selend();
+  if (d < 0 && ui.file) return acts.file('');
+  if (ui.view === 'control') acts.ctab(d > 0 ? 'air' : 'move');
 };
-root.addEventListener('pointerdown', (e) => { spent = false; const el = target(e); if (el?.dataset.hold) press(el); });
-for (const n of ['pointerup', 'pointercancel', 'pointerleave']) root.addEventListener(n, release);
-root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) { const el = target(e); if (el?.dataset.hold) press(el); } });
-root.addEventListener('keyup', () => { release(); spent = false; });
-root.addEventListener('contextmenu', (e) => e.preventDefault());
+listen(root);
 
 // ?printer=klipper.local:7125   the real one, looking only
 //             &control=1        ... and allowed to act

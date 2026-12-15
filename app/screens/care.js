@@ -11,7 +11,6 @@ export function care() {
    ${c('measure', 'target', 'Tool offsets', stale.length ? `T${stale.map((t) => t.n).join(', T')} not measured` : 'All measured', stale.length ? 'w' : '')}
    ${c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
    ${c('clean', 'brush', 'Clean the nozzle', 'Purge and brush')}
-   ${c('nozzles', 'adjust', 'Nozzle types', 'Which nozzle each tool has')}
    <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">${Math.round(fill * 100)}% full by count</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>
    ${c('about', 'home', 'This printer', 'Voltage, boards, last messages')}</div>`;
 }

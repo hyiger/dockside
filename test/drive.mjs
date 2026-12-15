@@ -41,13 +41,25 @@ export async function open(query, base = 'http://localhost:8127/app/') {
     },
     async gone(words, ms = 15000) { const end = Date.now() + ms; while ((await p.text()).includes(words)) { if (Date.now() > end) throw new Error('Still there: ' + words); await sleep(60); } },
     async find(label) {
-      const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button')].filter(b=>!b.disabled&&b.innerText.replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
+      const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button, #screen [data-act]')].filter(b=>!b.disabled&&(b.innerText??b.textContent).replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
         for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y)))return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}return null})()`);
       if (!at) throw new Error(`No button "${label}" that can be pressed\n--- screen ---\n${await p.text()}`);
       return at;
     },
     async touch(x, y, ms = 60) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(ms); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(120); },
     async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.find(label); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
+    // fingers: a list of paths, each a list of [x, y]
+    async fingers(paths, ms = 300) {
+      const n = Math.max(...paths.map((q) => q.length)), at = (i) => paths.map((q, id) => { const [x, y] = q[Math.min(i, q.length - 1)]; return { x, y, id }; });
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0).slice(0, 1) });
+      if (paths.length > 1) await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+      for (let i = 1; i < n; i++) { await sleep(ms / n); await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) }); }
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(250);
+    },
+    line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
+    async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
+    async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
+    async slide(name, dx) { const b = await js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
     async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
     sim: (name) => js(`sim.scenarios[${JSON.stringify(name)}]()`).catch(() => {}),
     async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },

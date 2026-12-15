@@ -23,5 +23,5 @@ function children(a, b) {
 }
 function attributes(x, y) {
   for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
-  for (const { name } of [...x.attributes]) if (!y.hasAttribute(name) && name !== 'data-held') x.removeAttribute(name);
+  for (const { name } of [...x.attributes]) if (!y.hasAttribute(name) && name !== 'data-held' && name !== 'data-moving' && !(name === 'style' && x.dataset?.moving)) x.removeAttribute(name);
 }

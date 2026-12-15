@@ -1,0 +1,53 @@
+// The bed from above: where the head is, and in a print what lies on it.
+// X and Y as the printer has them, the docks in front (below), the waste
+// bin at the right.
+import { s, gcode, fileUrl } from '../store.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname } from '../ui.js';
+import { zoomStyle } from '../gestures.js';
+import { thumb } from './home.js';
+
+const W = 250, D = 206;
+// Where the buttons may send the head: over the bed, away from the docks
+// and from the bin.
+export const AREA = { X: [5, 240], Y: [10, 200], Z: [2, 265] };
+const pos = () => s.p.motion_report?.live_position || s.p.gcode_move?.gcode_position || [0, 0, 0];
+const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
+
+export function bedSvg({ objects = false, target = null, area = false } = {}) {
+  const [x, y] = pos(), known = homed('x') && homed('y'), n = held(), t = n >= 0 ? tool(n) : null, ex = s.p.exclude_object || {}, gone = new Set(ex.excluded_objects || []);
+  const list = tools(), docks = s.p.indx_toolchanger?.docks;
+  let grid = ''; for (let i = 50; i < W; i += 50) grid += `<path d="M${i} 0V${D}"/>`; for (let i = 50; i < D; i += 50) grid += `<path d="M0 ${D - i}H${W}"/>`;
+  const obj = !objects ? '' : (ex.objects || []).map((o) => {
+    const p = o.polygon?.length ? o.polygon : o.center ? [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([a, b]) => [o.center[0] + a, o.center[1] + b]) : null; if (!p) return '';
+    const c = o.center || p[0], no = gone.has(o.name), cls = `${no ? 'gone' : ''} ${o.name === ex.current_object ? 'cur' : ''} ${ui.object === o.name ? 'on' : ''}`;
+    return `<g class="obj ${cls}" data-act="object" data-arg="${esc(o.name)}" data-key="${esc(o.name)}"><polygon points="${p.map(([a, b]) => `${a},${D - b}`).join(' ')}"/><text x="${c[0]}" y="${D - c[1] + 3}">${no ? 'skipped' : (ex.objects.indexOf(o) + 1)}</text></g>`;
+  }).join('');
+  return `<svg class="bed" viewBox="-6 -6 278 250" preserveAspectRatio="xMidYMid meet"><rect class="plate" width="${W}" height="${D}" rx="5"/><g class="lines">${grid}</g>${area ? `<rect class="area" x="${AREA.X[0]}" y="${D - AREA.Y[1]}" width="${AREA.X[1] - AREA.X[0]}" height="${AREA.Y[1] - AREA.Y[0]}" rx="4"/>` : ''}
+   <rect class="binbox" x="254" y="${D - 90}" width="15" height="54" rx="3"/>${list.map((q) => { const dx = docks?.[q.n]?.[0] ?? 3 + q.n * 35; return `<g><rect x="${Math.max(0, dx - 9)}" y="${D + 12}" width="18" height="20" rx="4" fill="${q.active ? 'none' : esc(q.color || '#26424d')}" stroke="${q.active ? '#6fd0e0' : '#ffffff26'}" stroke-width="1.5"/><text class="dk" x="${Math.max(9, dx)}" y="${D + 26}" fill="${q.active ? '#6fd0e0' : inkOf(q.color)}">${q.n}</text></g>`; }).join('')}
+   ${obj}${target ? `<circle class="aim" cx="${target.x}" cy="${D - target.y}" r="9"/>` : ''}
+   ${known ? `<g class="headm" transform="translate(${x.toFixed(1)} ${(D - y).toFixed(1)})"><circle r="8" fill="${esc(t?.color || '#93abb3')}"/><path d="M-13 0h8M5 0h8M0-13v8M0 5v8"/></g>` : ''}</svg>`;
+}
+const inkOf = (c) => (c && parseInt(c.slice(1, 3), 16) * .3 + parseInt(c.slice(3, 5), 16) * .59 + parseInt(c.slice(5, 7), 16) * .11 > 150 ? '#14181a' : '#fff');
+// A place on the screen as X and Y of the bed
+export function placeOf(el, p) {
+  const svg = el.querySelector('svg'), m = svg.getScreenCTM().inverse(), kk = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--k')) || 1;
+  const q = new DOMPoint(p.x * kk, p.y * kk).matrixTransform(m); return { x: Math.round(q.x), y: Math.round(D - q.y) };
+}
+
+// --- the large view: the picture of the print, or the bed -------------
+export function viewer() {
+  const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, live = printing() && s.p.print_stats.filename === v.file, objs = live ? ex.objects || [] : [];
+  const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objs.length - (ex.excluded_objects?.length || 0);
+  const tab = live ? v.tab : 'pic';
+  return `<header>${back('unview')}<h1>${fname(v.file)}</h1><div class="r">${live ? ['pic', 'bed'].map((x) => `<button class="chip ${tab === x ? 'on' : ''}" data-act="vtab" data-arg="${x}">${x === 'pic' ? 'Picture' : 'Bed'}</button>`).join('') : ''}<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Smaller">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Larger">+</button></div></header>
+   <div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>
+   ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'is skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep it', 'object')}${btn('Skip this object', 'skip', { arg: o.name, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'The last one: cancel the print' : 'Hold. The rest goes on.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap an object to skip it if it came loose' : objs.length ? 'One object on the bed' : 'This file does not say what lies on the bed'}</span>`}</div>` : ''}`;
+}
+const flat = () => ({ k: 1, x: 0, y: 0 });
+acts.view = (file) => set({ viewer: { file, tab: 'pic' }, zoom: flat(), object: null });
+acts.viewbed = (file) => set({ viewer: { file, tab: 'bed' }, zoom: flat(), object: null });
+acts.unview = () => set({ viewer: null, object: null });
+acts.vtab = (tab) => set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null });
+acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
+acts.object = (n) => set({ object: ui.object === n ? null : n || null });
+acts.skip = (n) => gcode(`EXCLUDE_OBJECT NAME=${n}`);

@@ -1,5 +1,6 @@
 // Home: the printer when it does not print, and the print when it does
 import { s, gcode, rpc, fileUrl } from '../store.js';
+import { filling, selection } from './filament.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, toast } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
@@ -8,8 +9,8 @@ acts.light = () => gcode(`SET_LED LED=chamber_light WHITE=${lit() ? 0 : 0.5}\nSE
 
 export function temps(cls = '') {
   const { extruder: e = {}, heater_bed: b = {} } = s.p, c = s.p['temperature_sensor chamber'] || {}, n = held();
-  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act ? 'off' : ''}</i></button>`;
-  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'temp' : '')}${one('bed', 'bed', 'Bed', b, 'temp')}${one('chamber', 'chamber', 'Chamber', c, '')}</div>`;
+  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act && o.temperature != null ? 'off' : ''}</i></button>`;
+  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, 'heat')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('chamber', 'chamber', 'Chamber', c, '')}</div>`;
 }
 
 function status() {
@@ -25,15 +26,16 @@ function status() {
 
 export function home() {
   if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
-  const list = tools(), busy = s.running > 0 || s.p.indx_toolchanger?.busy;
-  return head(busy ? 'Working' : 'Ready', status(), (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>' : '') + topRight()) +
-    `<div class="home"><div class="left">${temps()}${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>
-    <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, 'tool')).join('')}</div></div>`;
+  if (ui.picker) return filling();
+  const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy;
+  return head(busy ? 'Working' : 'Ready', status(), (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
+    `<div class="home">${many ? selection() : `<div class="left">${temps()}${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
+    <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
 
 export const thumb = (f) => {
   const t = f?.meta?.thumbnails?.at(-1)?.relative_path;
-  if (t) return `<img src="${esc(fileUrl(t))}" alt="">`;
+  if (t) return `<img src="${esc(fileUrl(t))}" alt="" draggable="false">`;
   const u = f?.meta?.uses || [];
   return `<div class="nothumb">${icon('files', 56)}<span>No picture</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
@@ -43,10 +45,11 @@ function print() {
   const prog = p.virtual_sdcard?.progress || 0, est = f?.meta?.estimated_time, left = est ? est - st.print_duration : prog > .02 ? st.print_duration / prog - st.print_duration : null;
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, used = new Set((f?.meta?.uses || []).map((u) => u.tool));
+  const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tool' : st.print_duration > 0 ? 'Printing' : 'Getting ready', paused: 'Paused', complete: 'Finished', cancelled: 'Cancelled', error: 'Stopped by an error' }[st.state];
   const eta = left > 0 ? clock(new Date(Date.now() + left * 1000)) : '';
   return head(title, p.indx_toolchanger?.notice ? `<span class="w">${esc(p.indx_toolchanger.notice)}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), topRight()) +
-  `<div class="print"><div class="thumb">${thumb(f)}</div>
+  `<div class="print"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}${!over && objs > 1 ? `<span class="tag">${objs} objects</span>` : ''}</button>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${left == null ? '--' : hm(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
@@ -55,7 +58,7 @@ function print() {
     : (st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
-acts.go = (v) => set({ view: v, sheet: null, file: null });
+acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set() });
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
 acts.pause = () => rpc('printer.print.pause');
 acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
@@ -65,4 +68,4 @@ acts.closejob = () => gcode('SDCARD_RESET_FILE');
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.temp = (w) => set({ sheet: { k: 'temp', what: w, value: Math.round((w === 'bed' ? s.p.heater_bed : s.p.extruder).target) } });
+acts.heat = () => set({ sheet: { k: 'heat', nozzle: Math.round(s.p.extruder?.target || 0), bed: Math.round(s.p.heater_bed?.target || 0) } });

@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed } from './store.js';
 
-export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, armed: 0, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
@@ -24,7 +24,7 @@ const P = {
   warn: '<path d="M12 4 2.800 20h18.400zM12 10v4.500M12 17.200v.3"/>', back: '<path d="M15 5l-7 7 7 7"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
   adjust: '<path d="M5 8h9M18 8h1M5 16h1M10 16h9"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>',
-  bin: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2.500"/>', brush: '<path d="M5 4h14v7H5zM7 11v9M10.500 11v9M13.500 11v9M17 11v9"/>',
+  bin: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2.500"/>', grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>', many: '<path d="M8 8h12v12H8zM4 16V4h12"/><path d="M11 14l2.200 2.200 4-4.200"/>', trash: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', brush: '<path d="M5 4h14v7H5zM7 11v9M10.500 11v9M13.500 11v9M17 11v9"/>',
 };
 export const icon = (k, n = 32) => `<svg class="ico" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${P[k]}</svg>`;
 
@@ -54,9 +54,16 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t) => (t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(t.color)};color:${ink(t.color)}"`);
 
+// A long press on a card starts a selection, and sweeping on over others
+// takes them in
 export function toolCard(t, act, { on = false } = {}) {
-  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
+  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
     <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : esc(t.nozzle)}</span></div></button>`;
+}
+// A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>']
+export function slider(name, label, value, { min = 0, max = 100, step = 5, unit = '%', zero = '', off = false } = {}) {
+  const v = ui.slide?.name === name ? ui.slide.v : value, c = Math.min(max, Math.max(min, v));
+  return `<div class="slider ${off ? 'off' : ''}" role="slider" aria-label="${esc(label)}" aria-valuenow="${v}" data-slide="${name}" data-value="${value}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit}" data-zero="${zero}" ${off ? 'data-off="1"' : ''} style="--v: ${(c - min) / (max - min)};"><span>${esc(label)}</span><output>${v === 0 && zero ? zero : v + unit}</output></div>`;
 }
 export const head = (title, sub = '', right = '') => `<header><h1>${title}</h1><span class="sub">${sub}</span><div class="r">${right}</div></header>`;
 export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${arg}" aria-label="Back">${icon('back', 40)}</button>`;

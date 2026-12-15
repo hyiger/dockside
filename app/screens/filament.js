@@ -1,20 +1,24 @@
-// Filament: pick the tools, pick what goes in, look it over, start
+// Filament: what goes in, look it over, start.  Begins on Home, with one
+// tool from its sheet or with several that are selected.
 import { s } from '../store.js';
 import { LIBRARY } from '../library.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, cols, toolCard, head, back, ink, printing } from '../ui.js';
-import { startFlow, art } from './flow.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing } from '../ui.js';
+import { startFlow } from './flow.js';
 
-export function filament() {
-  if (ui.picker) return ui.picker.to || ui.picker.keep ? review() : picker();
-  const list = tools(), sel = [...ui.sel].filter((n) => n < list.length).sort(), ts = sel.map(tool), off = printing() || s.running > 0;
-  const full = ts.filter((t) => !t.empty), none = ts.filter((t) => t.empty), one = ts.length === 1 ? ts[0] : null;
-  return head('Filament', sel.length ? '' : 'Tap one tool, or several', `<button class="chip" data-act="selfull">All loaded</button><button class="chip" data-act="selempty">All empty</button>`) +
-   `<div class="fil"><div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, 'sel', { on: ui.sel.has(t.n) })).join('')}</div>
-    <div class="side"><h2>${one ? `Tool ${one.n}` : sel.length ? `${sel.length} tools` : 'No tool chosen'}</h2><p>${printing() ? 'A print is running. Change its filament on the print page.' : one ? (one.empty ? 'Nothing loaded' : `${esc(one.vendor)} ${esc(one.type)}<br>${esc(one.name)}`) : sel.length ? `Tools ${sel.join(', ')}, one after another` : 'Choose at the left what to load, change or unload.'}</p>
-    ${ts.length && !full.length ? btn('Load', 'pick', { arg: 'load', cls: 'primary', off }) : btn('Change', 'pick', { arg: 'change', cls: 'primary', off: off || !full.length || none.length > 0 })}
-    ${full.length && none.length ? btn(`Load ${none.length} empty`, 'pick', { arg: 'load', off }) : ''}
-    ${btn('Unload', 'pick', { arg: 'unload', off: off || !full.length })}${btn('Purge 25 mm', 'pick', { arg: 'purge', off: off || !full.length })}</div></div>`;
+export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
+
+// Stands at the left of Home while tools are selected
+export function selection() {
+  const sel = [...ui.sel].sort(), ts = sel.map(tool), off = s.running > 0, full = ts.filter((t) => !t.empty), none = ts.filter((t) => t.empty);
+  return `<div class="side seln"><h2>${sel.length === 1 ? `Tool ${sel[0]}` : sel.length ? `${sel.length} tools` : 'Tap the tools'}<button class="x" data-act="selend" aria-label="Done selecting">${icon('close', 36)}</button></h2>
+   <div class="pair"><button class="chip" data-act="selfull">All loaded</button><button class="chip" data-act="selempty">All empty</button></div>
+   <p>${sel.length > 1 ? `T${sel.join(', T')}, one after another` : ''}</p>
+   ${btn(none.length ? `Load ${none.length > 1 ? none.length + ' empty' : 'T' + none[0].n}` : 'Load', 'pick', { arg: 'load', cls: full.length ? '' : 'primary', off: off || !none.length })}${btn(full.length > 1 ? `Change ${full.length}` : 'Change', 'pick', { arg: 'change', cls: full.length ? 'primary' : '', off: off || !full.length })}
+   <div class="pair">${btn('Unload', 'pick', { arg: 'unload', off: off || !full.length })}${btn('Purge', 'pick', { arg: 'purge', off: off || !full.length })}</div></div>`;
 }
+acts.selfrom = (n) => { if (!printing()) set({ selecting: true, sel: new Set([...(ui.selecting ? ui.sel : []), +n]), sheet: null }); };
+acts.select = () => set({ selecting: true, sel: new Set() });
+acts.selend = () => set({ selecting: false, sel: new Set() });
 acts.sel = (n) => { ui.sel.has(+n) ? ui.sel.delete(+n) : ui.sel.add(+n); set({}); };
 acts.selfull = () => set({ sel: new Set(tools().filter((t) => !t.empty).map((t) => t.n)) });
 acts.selempty = () => set({ sel: new Set(tools().filter((t) => t.empty).map((t) => t.n)) });
@@ -24,7 +28,7 @@ export function openPicker(kind, list) {
   const ts = list.map(tool).filter((t) => (kind === 'load' ? t.empty : !t.empty)).map((t) => t.n);
   if (!ts.length) return;
   const had = tool(ts[0]).type;
-  set({ view: 'filament', sheet: null, picker: { kind, tools: ts, type: kind === 'change' && had ? had : 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: kind === 'change' && had ? had : 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
 }
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 
@@ -67,5 +71,5 @@ acts.run = () => {
     purge: ts.map((t) => `PURGE_FILAMENT TOOL=${t}`).join('\n'),
   }[kind];
   startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, script);
-  set({ picker: null, sel: new Set() });
+  set({ picker: null, selecting: false, sel: new Set() });
 };
