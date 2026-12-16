@@ -7,7 +7,7 @@ import { binFill } from './care.js';
 import { mapSheet } from './files.js';
 
 acts.sheet = (k) => set({ sheet: k ? { k } : null });
-const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" data-act="none" data-drag="1"><i class="grab"></i><h2>${title}<button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
+const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" data-act="none" data-drag="1" data-sheet role="dialog" aria-labelledby="sheet-title"><i class="grab"></i><h2 tabindex="-1"><span id="sheet-title" class="sheet-title">${title}</span><button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
 acts.none = () => {};
 
 const SHEETS = {

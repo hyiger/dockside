@@ -27,17 +27,61 @@ function view() {
   sample();
   if (printing()) ui.selecting = false;
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain || calRuns;
-  const over = dead ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
+  const otherOverlay = dead ? '' : trouble() || (plain ? dialog(s.prompt) : '');
+  const sheetOverlay = !dead && !otherOverlay && !plain && ui.sheet ? sheet() : '';
+  const over = otherOverlay || sheetOverlay;
   if (calRuns) ui.view = 'care';
-  return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
+  return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''} ${sheetOverlay ? 'tabindex="-1"' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
-   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${sheetOverlay ? 'inert' : ''}>${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); morph(root, view()); };
+let activeSheet = null, sheetKind = null, sheetOpener = null;
+const draw = () => {
+  clearTimeout(due); due = 0; last = performance.now();
+  const focused = document.activeElement;
+  morph(root, view());
+  const panel = root.querySelector('[data-sheet]');
+  const kind = panel ? ui.sheet.k : null;
+  if (panel && !activeSheet && !sheetOpener && root.contains(focused)) sheetOpener = focused;
+  if (panel && (panel !== activeSheet || kind !== sheetKind || document.activeElement === document.body)) {
+    panel.querySelector('h2').focus({ preventScroll: true });
+  } else if (!panel && activeSheet) {
+    if ((!document.activeElement || document.activeElement === document.body) &&
+        sheetOpener?.isConnected && !sheetOpener.disabled && !sheetOpener.closest('[inert]')) {
+      sheetOpener.focus({ preventScroll: true });
+    }
+    sheetOpener = null;
+  }
+  activeSheet = panel; sheetKind = kind;
+};
+
+// A touch can open a sheet without focusing its button. Remember the trigger,
+// but only if the action actually opened a sheet.
+root.addEventListener('click', (e) => {
+  if (ui.sheet || activeSheet) return;
+  const trigger = e.target.closest?.('button:not(:disabled)');
+  if (trigger) queueMicrotask(() => { if (ui.sheet) sheetOpener = trigger; });
+}, true);
+
+root.addEventListener('keydown', (e) => {
+  if (!activeSheet || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'Escape') {
+    e.preventDefault(); acts.sheet(''); return;
+  }
+  if (e.key !== 'Tab') return;
+  // STOP is intentionally available outside the dialog, so just cycle through
+  // its controls and STOP rather than marking the dialog aria-modal.
+  const stops = [...activeSheet.querySelectorAll('button:not(:disabled)')];
+  const stop = root.querySelector('nav .stop:not(:disabled)');
+  if (stop) stops.push(stop);
+  const at = stops.indexOf(document.activeElement);
+  const next = at < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
+  if (stops[next]) { e.preventDefault(); stops[next].focus(); }
+});
 let gone = false;   // the connection was lost: what comes back has started again
 onChange((why) => {
   if (s.link !== 'up') gone = true; else if (gone) { gone = false; ui.off = null; }

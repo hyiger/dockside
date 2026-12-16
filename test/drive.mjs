@@ -32,6 +32,14 @@ export async function open(query, base = 'http://localhost:8127/app/') {
   const js = async (expression) => { const r = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
   const p = {
     js, problems,
+    async key(key, modifiers = 0) {
+      const vk = { Tab: 9, Enter: 13, Escape: 27 }[key];
+      const params = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+      const text = key === 'Enter' && !modifiers ? '\r' : '';
+      await send('Input.dispatchKeyEvent', { ...params, type: 'keyDown', text, unmodifiedText: text });
+      await send('Input.dispatchKeyEvent', { ...params, type: 'keyUp' });
+      await sleep(80);
+    },
     async busy(sec) { await send('Performance.enable'); const at = async () => (await send('Performance.getMetrics')).result.metrics.find((m) => m.name === 'TaskDuration').value; const a = await at(); await sleep(sec * 1000); return (await at() - a) / sec; },
     text: () => js(`document.getElementById('screen').innerText`),
     // until the screen says it

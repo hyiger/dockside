@@ -15,6 +15,26 @@ const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw 
 await test('home, 8 and 4 tools', 'tools=8', async (p) => { await p.see('Galaxy Black'); await p.look('home-8'); });
 await test('home with 4 tools', 'tools=4', async (p) => { await p.see('Galaxy Black'); await p.look('home-4'); eq(await p.js(`document.querySelectorAll('.k').length`), 4, 'cards'); });
 
+await test('sheet keyboard focus and STOP reachability', 'tools=8', async (p) => {
+  const opener = 'main button[data-act=tool][data-arg="3"]';
+  await p.js(`document.querySelector('${opener}').focus()`);
+  await p.key('Enter');
+  await p.see('Tool 3');
+  eq(await p.js("document.activeElement.matches('[data-sheet] h2')"), true, 'focus moves into the sheet');
+  eq(await p.js("document.getElementById(document.querySelector('[role=dialog]').getAttribute('aria-labelledby')).textContent.startsWith('Tool 3')"), true, 'dialog name');
+  eq(await p.js("document.querySelector('main').inert"), true, 'covered controls are inert');
+  await p.key('Tab');
+  eq(await p.js("document.activeElement.matches('[data-sheet] .x')"), true, 'first control');
+  await p.key('Tab', 8);
+  eq(await p.js("document.activeElement.matches('nav .stop')"), true, 'STOP remains reachable');
+  await p.key('Tab');
+  eq(await p.js("document.activeElement.matches('[data-sheet] .x')"), true, 'tab returns to the sheet');
+  await p.key('Escape');
+  await p.gone('Tool 3');
+  eq(await p.js(`document.activeElement.matches('${opener}')`), true, 'focus goes back to the opener');
+  eq(await p.js("document.querySelector('main').inert"), false, 'main is available again');
+});
+
 await test('filament change', 'speed=2', async (p) => {
   await p.tap('4 PETG'); await p.look('tool-sheet'); await p.tap('Change'); await p.see('What goes into tool 4?');
   await p.tap('PLA'); await p.look('filament-spools'); await p.tap('Teal'); await p.see('Hold to start'); await p.tap('0.6 HF'); await p.look('filament-review');
