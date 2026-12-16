@@ -10,7 +10,7 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function open(query, base = 'http://localhost:8127/app/') {
+export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/') {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const browser = await new Promise((r) => { let t = ''; chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });

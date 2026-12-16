@@ -48,6 +48,8 @@ After a change to the app: `node stamp.mjs`. The web server of the public page l
 files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.
 The tests fail if it was forgotten.
 
+On the display of a Raspberry Pi: see [`pi/`](pi/README.md).
+
 ## What is real, what is placeholder
 
 Real:
@@ -167,9 +169,9 @@ A web page without a framework or a build step, in Chromium as a kiosk.
 
 To keep load away from Klipper the page has no running animations, subscribes only to the objects
 it shows, and draws at most 4 times a second. In a print that is about 1.5 % of one core of an M4
-Pro, without the drawing of the browser itself. **Not measured on the Pi.** There, Chromium should run
-as its own systemd service that starts again by itself, with a low CPU weight, a memory limit, and
-kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Klipper is not disturbed.
+Pro, without the drawing of the browser itself. **Not measured on the Pi.** There, Chromium runs as a
+service that starts again by itself, on two of the four cores and with a low priority
+([`pi/`](pi/README.md)). Then a long print has to show that Klipper is not disturbed.
 
 ## Files
 
@@ -180,6 +182,7 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
+    pi/                 the display of the Raspberry Pi: service, light, installer
     stamp.mjs           the version number of the files, for the cache of the browser
 
 ## Licence

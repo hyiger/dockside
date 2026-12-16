@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Dockside on the display of the Raspberry Pi.
+
+Serves the page on 127.0.0.1, switches the light of the display, and runs the
+browser that shows the page (Chromium, in the Wayland compositor cage).  When
+the browser ends or the page says nothing any more, this program ends too and
+systemd starts everything again.  See README.md in this folder.
+"""
+import argparse
+import configparser
+import functools
+import glob
+import http.server
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+CONFIG = '/etc/dockside.conf'
+LIGHTS = os.environ.get('DOCKSIDE_LIGHTS', '/sys/class/backlight')
+DISPLAYS = '/sys/class/drm/card*-*/status'
+# Moonraker accepts a page from 127.0.0.1 because it trusts that address.
+# It refuses "localhost", which is a name.
+HOST, PORT = '127.0.0.1', 8127
+START_TIME = 120.   # the browser must have shown the page by then
+QUIET_TIME = 90.    # the page speaks every 20 seconds
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def settings(path=CONFIG):
+    c = configparser.ConfigParser()
+    c.read(path)
+    get = functools.partial(c.get, 'dockside')
+    turn = get('turn', fallback='90')
+    if turn not in ('0', '90', '180', '270'):
+        raise SystemExit('turn is 0, 90, 180 or 270, not %s' % turn)
+    return {'printer': get('printer', fallback='127.0.0.1:7125'),
+            'control': c.getboolean('dockside', 'control', fallback=False),
+            'turn': turn}
+
+
+class Light:
+    """The light of the display, 0 (off) to 100."""
+    def __init__(self, folder=LIGHTS):
+        self.folder = folder
+        self.last = None
+
+    def _write(self, path, value):
+        with open(path, 'w') as f:
+            f.write('%d' % value)
+
+    def set(self, level):
+        level = max(0, min(100, int(level)))
+        done = False
+        for dev in sorted(glob.glob(os.path.join(self.folder, '*'))):
+            try:
+                with open(os.path.join(dev, 'max_brightness')) as f:
+                    most = int(f.read())
+                # Any level but 0 leaves some light
+                value = max(1, round(most * level / 100.)) if level else 0
+                self._write(os.path.join(dev, 'brightness'), value)
+                done = True
+            except (OSError, ValueError) as e:
+                if level != self.last:
+                    log('The light can not be set: %s' % e)
+        self.last = level
+        return done
+
+
+class Page(http.server.SimpleHTTPRequestHandler):
+    """The files below "app", and the light."""
+    light = None
+    heard = None            # when the page last said something
+
+    def log_message(self, *args):
+        pass
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def _ours(self):
+        # Not by another name: a page from elsewhere could have one that
+        # points here
+        if self.headers.get('Host') == '%s:%d' % (HOST, PORT):
+            return True
+        self.send_error(403)
+        return False
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not self._ours():
+            return
+        path = os.path.normpath(
+            urllib.parse.unquote(urllib.parse.urlsplit(self.path).path))
+        if path != '/app' and not path.startswith('/app/'):
+            return self.send_error(404)
+        if self.command == 'HEAD':
+            return super().do_HEAD()
+        super().do_GET()
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+    def do_PUT(self):
+        if not self._ours():
+            return
+        try:
+            size = int(self.headers.get('Content-Length', 0))
+            if self.path != '/light' or not 0 < size < 200:
+                raise ValueError('only the light can be set')
+            level = json.loads(self.rfile.read(size))['level']
+            done = self.light.set(level)
+        except (ValueError, KeyError, TypeError) as e:
+            return self.send_error(400, str(e))
+        Page.heard = time.monotonic()
+        answer = json.dumps({'light': done}).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+
+def serve(light, root=ROOT):
+    Page.light = light
+    Page.heard = None
+    http.server.ThreadingHTTPServer.allow_reuse_address = True
+    server = http.server.ThreadingHTTPServer(
+        (HOST, PORT), functools.partial(Page, directory=root))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def address(conf):
+    query = {'printer': conf['printer'], 'light': '1'}
+    if conf['control']:
+        query['control'] = '1'
+    return 'http://%s:%d/app/?%s' % (
+        HOST, PORT, urllib.parse.urlencode(query, safe=':'))
+
+
+def has_display(wait=30.):
+    """Is there a display?  It may still be starting."""
+    end = time.monotonic() + wait
+    while True:
+        for path in glob.glob(DISPLAYS):
+            try:
+                with open(path) as f:
+                    if f.read().strip() == 'connected':
+                        return True
+            except OSError:
+                pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1.)
+
+
+def browser(conf, profile):
+    program = shutil.which('chromium') or shutil.which('chromium-browser')
+    if program is None:
+        raise SystemExit('Chromium is not installed')
+    return [program, '--kiosk', '--ozone-platform=wayland',
+            '--user-data-dir=' + profile, '--no-first-run', '--noerrdialogs',
+            '--disable-infobars', '--disable-session-crashed-bubble',
+            '--password-store=basic',
+            # Two fingers and a flick are for the page
+            '--disable-pinch', '--overscroll-history-navigation=0',
+            '--disable-features=Translate,MediaRouter',
+            '--disable-component-update', '--disable-background-networking',
+            '--force-device-scale-factor=1',
+            *os.environ.get('DOCKSIDE_BROWSER_FLAGS', '').split(),
+            address(conf)]
+
+
+def inside(conf):
+    """In the compositor: turn the picture, then become the browser.
+
+    The touch panel is turned to fit by a udev rule of install.sh.
+    """
+    out = subprocess.run(['wlr-randr'], capture_output=True, text=True)
+    names = [line.split()[0] for line in out.stdout.splitlines()
+             if line and not line[0].isspace()]
+    if not names:
+        raise SystemExit('wlr-randr sees no display: %s' % out.stderr)
+    for name in names:
+        turn = 'normal' if conf['turn'] == '0' else conf['turn']
+        subprocess.run(['wlr-randr', '--output', name, '--transform', turn],
+                       check=True)
+    profile = os.path.join(
+        os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'),
+        'dockside')
+    os.makedirs(profile, exist_ok=True)
+    # Left behind when the power was cut; with it the browser does not start
+    # once the host has another name
+    for name in ('SingletonLock', 'SingletonCookie', 'SingletonSocket'):
+        try:
+            os.unlink(os.path.join(profile, name))
+        except FileNotFoundError:
+            pass
+    argv = browser(conf, profile)
+    os.execv(argv[0], argv)
+
+
+def silent(now, started, heard):
+    """Why the page counts as gone, or None."""
+    if heard is None:
+        if now - started > START_TIME:
+            return 'The page did not start'
+    elif now - heard > QUIET_TIME:
+        return 'The page says nothing any more'
+    return None
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--config', default=CONFIG)
+    p.add_argument('--inside', action='store_true',
+                   help='for this program itself: runs in the compositor')
+    args = p.parse_args()
+    conf = settings(args.config)
+    if args.inside:
+        return inside(conf)
+    if not os.environ.get('WLR_BACKENDS') and not has_display():
+        log('No display is connected. Nothing to do.')
+        return 0
+    light = Light()
+    light.set(100)
+    server = serve(light)
+    log('Dockside for %s, %s' % (
+        conf['printer'], 'allowed to act' if conf['control']
+        else 'looking only'))
+    cage = subprocess.Popen(
+        ['cage', '-d', '--', sys.executable, os.path.abspath(__file__),
+         '--config', args.config, '--inside'])
+    stopped = threading.Event()
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *a: stopped.set())
+    started = time.monotonic()
+    why = None
+    while not stopped.wait(1.):
+        if cage.poll() is not None:
+            why = 'The browser has ended (%s)' % cage.returncode
+            break
+        why = silent(time.monotonic(), started, Page.heard)
+        if why:
+            break
+    if cage.poll() is None:
+        cage.terminate()
+        try:
+            cage.wait(10.)
+        except subprocess.TimeoutExpired:
+            cage.kill()
+    server.shutdown()
+    # Whatever happened to the page: not a dark screen
+    light.set(100)
+    if why:
+        log(why)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
