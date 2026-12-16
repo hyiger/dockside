@@ -91,7 +91,9 @@ acts.prompt = async (g) => {
   await gcode(g);
 };
 const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
-const pb = (b) => btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', off: s.running > 0 && ui.flow?.state === 'work' });
+// Answers that start a print or send the head into a dock are held, as on a page
+const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/;
+const pb = (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: s.running > 0 && (hold || ui.flow?.state === 'work') }); };
 // The way on at the right, the way out at the left
 const foot = (p) => `<div class="acts two">${[...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb).join('')}</div>`;
 

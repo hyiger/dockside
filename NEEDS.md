@@ -3,37 +3,45 @@
 The screen does not change the printer's macros or [the port](https://github.com/hyiger/coreone-indx-klipper).
 This is what it wants from them, in the order of how much it matters.
 
+**Where it stands on 2026-12-16.** Items 1, 7, 25, 26 and 27 are installed on the printer (port
+`4f2fa257`, `coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). They are tested in the
+simulated machine only: **nothing of it has moved the real printer yet.**
+
 ## Before the screen may act on the printer
 
-1. **Safe moves as macros.** The screen can not know whether the head is inside the waste bin (a
-   load that was aborted leaves it there), so it must not send `G28`, `INDX_PICK_TOOL` or `P0`
-   by itself. It sends these. They are written since 2026-12-15 (`screen.cfg`), and have not been
-   tried on the printer:
-   - `SCREEN_HOME [AXES=XY]`: out of the bin if the head is in it, home, then to the middle of the
-     bed. With `AXES=XY` without Z, which needs a tool: a new printer has no dock yet to get one from
+1. **Safe moves as macros.** *Installed, to be tried.* The screen can not know whether the head is
+   inside the waste bin (a load that was aborted leaves it there), so it must not send `G28`,
+   `INDX_PICK_TOOL` or `P0` by itself. It sends these:
+   - `SCREEN_HOME [AXES=XY]`: out of the bin if the head is in it, home, then to X 125 Y 105 with Z
+     at 50 or more. With `AXES=XY` without Z, which needs a tool (a new printer has no dock yet to get
+     one from); if Z is not homed the head stays at the back left
    - `SCREEN_PICK TOOL=<n>`: the same way out, then the tool change
    - `SCREEN_PARK`: the same way out, then the tool into its dock
    - `SCREEN_MOVE X= Y= Z=`: a move by so many mm, also X and Y together (a long press on the map of
-     the bed), refused near the docks and the bin, and while an axis is not homed. The screen already greys out the buttons outside of X 5 to 240, Y 10
-     to 200, Z 2 to 265. Those numbers are a guess and have to be checked.
-   A printer without them answers "Unknown command" and nothing moves.
+     the bed). Refused in a dock, in the bin, and while an axis is not homed. The limits are those of
+     the screen: X 5 to 240, Y 10 to 200, Z 2 to 265, and from outside of them only towards them. They
+     are a guess and have to be checked at the printer.
+
+   All are refused in a print, in a pause (except `SCREEN_PICK` with no tool in the head), and while a
+   load or a cold pull waits for an answer. A printer without them answers "Unknown command" and
+   nothing moves.
 2. **The lost nozzle.** The screen says: put it back into its dock by hand, let the head pick it up,
    resume. Whether a paused print really goes on well after that has to be tried.
 3. **Skipping an object.** The bed view sends `EXCLUDE_OBJECT NAME=<name>` in a print. The files of
    the slicer name their objects already (`gcode_label_objects = firmware`). To try: that tool
    changes, purges and the wipe tower stay right when an object is left out.
 4. **The calibrations** are the port's own commands. All that move begin with one of the macros
-   above (`SCREEN_HOME`, `SCREEN_PICK`), so the printer refuses them until those exist. To try with
-   somebody at the printer: each of the nine once from this screen, the docks and the bin first.
+   above (`SCREEN_HOME`, `SCREEN_PICK`), which the printer has now. To try with somebody at the
+   printer: each of the nine once from this screen, the docks and the bin first.
 5. **The heater test** needs `[indx_heater_selftest]`, which the printer did not have on 2026-12-15.
    Until then the screen says "Not set up on this printer".
 6. **Cleaning from anywhere.** `INDX_CLEAN_NOZZLE SEQUENCE=purge_clean` (Care, Upkeep) is sent as it
    is. Does it work from inside the bin, and with nothing homed?
 
-7. **`M600 TOOL=<n>`.** The screen says which tool the filament change is meant for. The macro ignores
-   that today and changes the tool that is in the head when it runs. In a print that can be the next
-   one, if the tool change was already on its way. It should refuse when tool `n` is not in the head.
-   (The temperature has this already: `SET_INDX_TOOL_TEMPERATURE TOOL= TARGET=`.)
+7. **`M600 TOOL=<n>`.** *Installed, to be tried.* The screen says which tool the filament change is
+   meant for, and the macro refuses when that tool is not in the head: in a print it can be the next
+   one, if the tool change was already on its way. While the change waits with the nozzle in the bin,
+   `PAUSE` and `RESUME` are refused, and say so.
 8. **Going on after an unknown nozzle.** In a paused print with no tool in the head the screen asks
    which tool goes on and sends `SCREEN_PICK TOOL=<n>`, then Resume. To try with somebody there.
 
@@ -76,19 +84,18 @@ Nothing new is needed for **preheat and cool down** (`M140`, `SET_INDX_TOOL_TEMP
 `SCREEN_PICK`, `TURN_OFF_HEATERS`), for **past prints** (Moonraker's `[history]`, which the printer
 has) and for **the readings**, except the door.
 
-25. **Feeding by hand: a new macro, `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** Pushes (or pulls, below 0)
-   at most 10 mm at a speed that suits a test. To refuse: in a print, while a load or a cold pull
-   waits, when tool `n` is not in the head, and when it is too cold. Plain `M83` and `G1 E` would
-   leave the printer in relative mode and go past those checks. Until it exists the buttons are grey.
-26. **Releasing a stuck nozzle: a new command, `INDX_RELEASE_NOZZLE`.** Prusa's menu has "Release
-   stuck nozzle", the port has nothing for it. The screen sends this one command and shows the
-   prompts with which it leads. What it has to do is not known here: it has to be worked out at the
-   printer. Until it exists the page says "Not available".
-27. **`PRINT_AFTER` and a full plate: a change to a macro.** It starts the delayed print whether the
-   plate is clear or not. The screen takes such a print back when another one ends, and sets it
-   again after "Plate is clear". **With the screen off nobody does that**, and it would print onto
-   the last part. The macro should remember that a print has run since and refuse until it is told
-   that the plate is clear.
+25. **Feeding by hand: `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** *Installed, to be tried.* Pushes (or
+   pulls, below 0) at most 10 mm. Refused for a tool that is not in the head, and below the nozzle
+   temperature of its filament less 30 degrees, 170 at least. The screen greys its buttons out by the
+   same rule. A printer without the macro has grey buttons and is told why.
+26. **Releasing a stuck nozzle: `INDX_RELEASE_NOZZLE`.** *Installed, to be tried.* It asks and then puts
+   the nozzle into its dock slowly (`INDX_PARK_NOZZLE`, Prusa's `M1984`). If the printer does not know
+   the nozzle it offers each calibrated dock. The screen shows these questions; the answer that moves
+   the head is held.
+27. **`PRINT_AFTER` and a full plate.** *Installed, to be tried.* If another print ran since it was set,
+   it does not start but asks "Is the plate clear?", also with the screen off. With the screen on, the
+   screen takes the delayed print back as soon as the other one ends (`CANCEL=1`, which ends the
+   question too) and sets it again after "Plate is clear".
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in

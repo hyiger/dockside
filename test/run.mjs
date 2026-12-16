@@ -335,13 +335,21 @@ await test('feed by hand: cold, hot, another tool', 'speed=4', async (p) => {
   await p.tap('Heat to 240°'); await p.see('It comes out where the head is now'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm pushed out so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm pushed out so far'); await p.look('feed-hot'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
   // the printer has the last word on what is too cold
   await p.js(`sim.SCREEN_FEED=async()=>{throw new Error('Extrude below minimum temp')}`); await p.tap('Extrude'); await p.see('Extrude below minimum temp'); await p.tap('OK'); await p.see('8 mm pushed out');
+  // hot enough for Klipper, not for this filament
+  await p.js(`delete sim.SCREEN_FEED;sim.o.extruder.target=190`); await p.see('Too cold', 20000); if (!await p.js('sim.o.extruder.can_extrude')) throw new Error('colder than meant'); await dead(p, 'Extrude');
   await p.js('ran.length=0;sim.hold(1)'); await p.see('T3 is not in the head any more'); eq(await ran(p, '/FEED|TEMPERATURE/'), [], 'nothing for the other tool');
 });
 await test('feed and stuck nozzle: a printer without the commands', 'speed=4', async (p) => {
-  await without(p, { commands: ['SCREEN_FEED'] }); await p.tap('3 In head'); await p.tap('Feed by hand'); await p.see('has no SCREEN_FEED'); await dead(p, 'Extrude'); await p.look('feed-none'); await p.tap('Done');
+  await without(p, { commands: ['SCREEN_FEED', 'INDX_RELEASE_NOZZLE'] }); await p.tap('3 In head'); await p.tap('Feed by hand'); await p.see('has no SCREEN_FEED'); await dead(p, 'Extrude'); await p.look('feed-none'); await p.tap('Done');
   await p.tap('Care'); await p.tap('Stuck nozzle'); await p.see('Not available on this printer'); await dead(p, 'Start'); await p.look('stuck-none');
-  // and one that has the command: it asks its own questions
-  await p.tap('Back'); await p.js(`sim.INDX_RELEASE_NOZZLE=async()=>{sim.prompt('Stuck nozzle',['Ready?'],['Continue|_AUTOLOAD_DISMISS|primary'])};sim.restart()`); await p.see('is starting'); await p.see('Stuck nozzle', 20000); await p.tap('Stuck nozzle'); await p.see('asks before each step'); await p.look('stuck'); await p.brush('Start'); await sleep(300); eq(await p.js('!!dockside.s.prompt'), false, 'a short touch'); await p.tap('Start'); await p.see('Ready?'); await p.tap('Continue'); await p.gone('Ready?');
+});
+await test('stuck nozzle: the printer asks, a known nozzle and an unknown one', 'speed=4', async (p) => {
+  const start = async () => { await p.tap('Care'); await p.tap('Stuck nozzle'); await p.see('asks before it moves'); };
+  await ear(p); await start(); await p.look('stuck'); await p.brush('Start'); await sleep(300); eq(await p.js('!!dockside.s.prompt'), false, 'a short touch'); await p.tap('Start'); await p.see('Dock 3 has to be empty'); await sleep(550); await p.look('stuck-ask');
+  await p.brush('Release'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on the answer'); await p.tap('Cancel'); await p.gone('has to be empty'); eq(await p.js('sim.o.indx_toolchanger.tool'), 3, 'nothing moved');
+  await start(); await p.tap('Start'); await p.see('Dock 3 has to be empty'); await sleep(550); await p.tap('Release'); await p.gone('has to be empty'); await sleep(1200); eq([await ran(p, '/_RELEASE_NOZZLE_RUN/'), await p.js('sim.o.indx_toolchanger.tool')], [['_RELEASE_NOZZLE_RUN DOCK=3'], -1], 'in its dock');
+  // a nozzle that the printer does not know: one button for each dock
+  await p.js(`sim.o.indx_head.nozzle_present='present';ran.length=0;sim.script('INDX_RELEASE_NOZZLE')`); await p.see('Which dock is it from?'); await sleep(550); await p.look('stuck-which'); await p.brush('Dock 5'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on a dock'); await p.tap('Dock 5'); await p.gone('Which dock'); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), ['_RELEASE_NOZZLE_RUN DOCK=5'], 'that dock');
 });
 const cancel = async (p) => { await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Cancelled'); await sleep(900); };
 await test('the plate: after a print, before the next', 'speed=3', async (p) => {
@@ -360,6 +368,13 @@ await test('the plate: a delayed print waits for it', 'speed=3', async (p) => {
   await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('waits for the plate'); await p.js('dockside.s.plate.wait.at=Date.now()-1000;ran.length=0'); await p.tap('Plate is clear'); await p.see('Start print'); eq(await ran(p, '/PRINT_AFTER|SDCARD/'), [], 'sent'); eq(await p.js('dockside.ui.file'), 'm600_test.gcode', 'its page');
   // and one that nobody wants any more
   await p.tap('Start later'); await p.tap('1 h'); await p.see('starts later'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.tap('Close'); await p.see('Preheat'); await p.tap('Cancel it'); await p.gone('waits for the plate'); eq(await p.js('sim.db.plate.wait'), null, 'forgotten');
+});
+await test('the plate: the printer asks by itself', 'speed=3', async (p) => {
+  await ear(p); await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('It is time for m600_test'); await sleep(550); await p.look('plate-asks');
+  await p.brush('Clear, start'); await sleep(300); eq(await ran(p, '/_PRINT_AFTER_CLEAR/'), [], 'a short touch'); await p.tap('Drop it'); await p.gone('It is time'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'dropped');
+  await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('It is time for m600_test'); await sleep(550); await p.tap('Clear, start'); await p.see('Getting ready'); await p.see('Printing', 60000); await cancel(p);
+  // nobody has said here that the plate is clear: the screen holds it back, and the question goes
+  await p.js(`sim.script('PRINT_AFTER FILE="cable_clip_4x.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('cable_clip_4x waits for the plate'); await p.gone('It is time'); eq(await p.js(`[sim.o['gcode_macro PRINT_AFTER'].asking,dockside.s.prompt]`), [false, null], 'one question, not two');
 });
 await test('stock: too little, a backup, other tools, not known', 'speed=4', async (p) => {
   await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.see('6 g left'); await p.find('Print anyway'); await p.look('stock-short'); await p.tap('Start later'); await p.see('T0 has 6 g, the print takes 9.2 g'); await p.look('stock-later'); await p.tap('Back');

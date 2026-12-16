@@ -11,7 +11,7 @@ import { AREA, bedSvg, placeOf } from './bed.js';
 //   SCREEN_HOME             out of the bin if it is in it, then home
 //   SCREEN_PICK TOOL=<n>    the same, then the tool change
 //   SCREEN_PARK             the same, then the tool into its dock
-//   SCREEN_MOVE X= Y= Z=    a move of so many mm, refused near the edge
+//   SCREEN_MOVE X= Y= Z=    a move of so many mm, refused outside of AREA (bed.js)
 const TABS = [['move', 'Move'], ['air', 'Fans and light']];
 const pos = (i) => s.p.gcode_move?.gcode_position?.[i] ?? 0;
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);

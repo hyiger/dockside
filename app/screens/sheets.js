@@ -47,9 +47,10 @@ const SHEETS = {
      <div class="goal"><div><span>${icon('bed', 30)}Bed</span><b>${bed}°</b></div><div class="${t ? '' : 'same'}"><span>${icon('nozzle', 30)}${t ? `Nozzle T${on}` : 'Nozzle'}</span><b>${t ? noz + '°' : 'stays as it is'}</b></div></div>${note}`,
       btn('Back', 'sheet') + btn(t ? `Heat bed and T${on}` : 'Heat the bed', 'phgo', { cls: 'primary', hold: true, off, sub: 'Hold to start' }), 'wide');
   },
-  // A little filament forth or back, to see whether it moves at all
+  // A little filament forth or back, to see whether it moves at all.  What
+  // is too cold is the rule of SCREEN_FEED
   feed: ({ tool: n, mm }) => {
-    const t = tool(n), e = s.p.extruder || {}, want = MATERIAL[t.type]?.[0] || 215, ok = can('SCREEN_FEED'), cold = !e.can_extrude, off = !ok || cold || printing() || s.running > 0;
+    const t = tool(n), e = s.p.extruder || {}, want = MATERIAL[t.type]?.[0] || 215, ok = can('SCREEN_FEED'), fil = s.p.filaments || {}, cold = !e.can_extrude || e.temperature < Math.max(170, fil.has_parameters ? fil.nozzle - 30 : 0), off = !ok || cold || printing() || s.running > 0;
     return box(`Feed by hand<em>T${n}, ${t.empty ? 'empty' : esc(t.type)}</em>`, `<div class="feed"><div class="ft ${e.target > 0 ? 'hot' : ''}"><b>${deg(e.temperature)}</b><span>${e.target > 0 ? `to ${deg(e.target)}` : 'heater off'}</span></div>
       <div class="fs"><div class="seg">${[2, 5, 10].map((x) => `<button class="${x === mm ? 'on' : ''}" data-act="feedmm" data-arg="${x}">${x} mm</button>`).join('')}</div><div class="pair">${btn('Retract', 'feedgo', { arg: -1, ico: 'up', off })}${btn('Extrude', 'feedgo', { arg: 1, ico: 'down', off })}</div></div></div>
       <p class="${!ok || cold ? 'w' : ''}">${!ok ? 'This printer can not do it yet: its configuration has no SCREEN_FEED.' : cold ? `Too cold to move filament. Heat the nozzle first, ${esc(t.type || 'PLA')} wants ${want}°.` : ui.fed ? `${Math.abs(ui.fed)} mm ${ui.fed > 0 ? 'pushed out' : 'pulled back'} so far. It comes out where the head is now.` : 'It comes out where the head is now. Look at the nozzle while you press.'}</p>`,
@@ -58,7 +59,7 @@ const SHEETS = {
   // The printer leads through it with its own questions
   stuck: () => {
     const ok = can(RELEASE), off = printing() || s.running > 0;
-    return box('Release a stuck nozzle', `<p>For a nozzle that does not come off the head. If it is clogged, use the cold pull instead. If it fell off, the screen asks about it by itself.</p>${ok ? '<p>The printer asks before each step. Stay with it, the nozzle may be hot.</p>' : `<p class="w">Not available on this printer. Its software has no ${RELEASE}.</p>`}`,
+    return box('Release a stuck nozzle', `<p>For a nozzle that does not come off the head. If it is clogged, use the cold pull instead. If it fell off, the screen asks about it by itself.</p>${ok ? '<p>The printer asks before it moves. Stay with it, the nozzle may be hot.</p>' : `<p class="w">Not available on this printer. Its software has no ${RELEASE}.</p>`}`,
       btn('Back', 'sheet') + (ok ? btn('Start', 'stuckgo', { cls: 'primary', hold: true, off, sub: 'Hold to start' }) : ''));
   },
   adjust: () => {

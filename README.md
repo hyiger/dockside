@@ -61,8 +61,8 @@ Placeholder:
   pushes it in some seconds after it is asked to.
 - Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
 - The files and their pictures.
-- The macros `SCREEN_HOME`, `SCREEN_PICK`, `SCREEN_PARK` and `SCREEN_MOVE` (written, not tried on a
-  printer) and `SCREEN_FEED` (does not exist yet), see `NEEDS.md`.
+- The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
+  `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16, not tried there yet, see `NEEDS.md`.
 - What is left on the spools, and the list of past prints.
 
 ## How it behaves
@@ -71,7 +71,8 @@ Placeholder:
   to 6, 4 x 2 up to 8.
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
   The long press on the map counts as that. The move arrows and the answers to a prompt are
-  plain taps. A prompt takes no answer
+  plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
+  are held too. A prompt takes no answer
   in its first half second, so that a tap meant for the page below does not answer it.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop.

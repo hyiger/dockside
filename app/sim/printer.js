@@ -64,7 +64,7 @@ export class SimPrinter {
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
-      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0 },
+      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0 },
     };
     this.applyCalibration();
   }
@@ -182,16 +182,28 @@ export class SimPrinter {
   // Commands that menus use
   async T(t) { await this.pick(t); }
   async INDX_PICK_TOOL(a) { this.msg(`Picking T${a.TOOL}`); await this.pick(+a.TOOL); this.msg(); }
-  // The macros that the port does not have yet (NEEDS.md)
+  // --- screen.cfg ---------------------------------------------------------
   async SCREEN_HOME(a) { await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
   async SCREEN_PICK(a) { await this.INDX_PICK_TOOL(a); }
   async SCREEN_PARK() { await this.P0(); }
   async SCREEN_MOVE(a) { const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
   async SCREEN_FEED(a) {
-    const mm = +a.LENGTH; this.refusePrint('SCREEN_FEED'); if (this.o.indx_toolchanger.tool < 0) throw new Error('There is no tool in the head');
-    if (!this.o.extruder.can_extrude) throw new Error("Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details");
+    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, this.fil(held)[0] - 30); this.refusePrint('SCREEN_FEED');
+    if (!mm || Math.abs(mm) > 10) throw new Error('SCREEN_FEED TOOL=<n> LENGTH=<mm>: 10 mm at the most, below 0 to pull');
+    if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
+    if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);
+    if (t < need) throw new Error(`SCREEN_FEED: the nozzle has ${Math.floor(t)} C, and the filament moves from ${need} C on: heat it first`);
     this.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await this.wait(Math.abs(mm) / 5); this.msg();
   }
+  async INDX_RELEASE_NOZZLE() {
+    const { tool } = this.o.indx_toolchanger; this.refusePrint('INDX_RELEASE_NOZZLE');
+    if (this.o.indx_head.nozzle_present !== 'present') throw new Error('There is no nozzle in the head');
+    const keep = 'Keep your hands away.', no = 'Cancel|RESPOND TYPE=command MSG=action:prompt_end|secondary';
+    if (tool >= 0) return this.prompt('Release a stuck nozzle', [`The head holds the nozzle of tool ${tool}. Dock ${tool} has to be empty: look at it.`, `The head goes into the dock slowly, opens its lock and backs out. ${keep}`], [`Release|_RELEASE_NOZZLE_RUN DOCK=${tool}|primary`, no]);
+    const n = Array.from({ length: this.tools }, (_, i) => i);
+    this.prompt('Release a stuck nozzle', ['The printer does not know which nozzle the head holds. Which dock is it from? That dock has to be empty.', `The head goes into it slowly, opens its lock and backs out. ${keep}`], [no], n.map((i) => `Dock ${i}|_RELEASE_NOZZLE_RUN DOCK=${i}|secondary`));
+  }
+  async _RELEASE_NOZZLE_RUN(a) { this.end(); this.o.extruder.target = 0; await this.INDX_PARK_NOZZLE(a); }
   async P0() { this.msg('Parking'); await this.dock(); }
   async G28(a) { this.msg('Homing'); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true); await this.wait(2.5); this.o.toolhead.homed_axes = 'X' in a ? 'xy' : 'xyz'; this.msg(); }
   async G91() { this.rel = true; } async G90() { this.rel = false; }
@@ -221,9 +233,18 @@ export class SimPrinter {
   async _AUTOLOAD_DISMISS() { this.end(); }
   async _AUTOLOAD_LOAD(a) { this.end(); await this.LOAD_FILAMENT(a); }
   async PRINT_AFTER(a) {
-    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; return this.respond(say('The delayed print is cancelled.')); }
+    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(say('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60;
     this.respond(say(`The print of ${a.FILE} starts in ${+a.HOURS} h, if the printer is free then.`));
+  }
+  // Its time has come, and another print ran since: the printer asks
+  async _PRINT_AFTER_START() {
+    const m = this.o['gcode_macro PRINT_AFTER']; if (!m.file || m.asking) return; m.asking = true;
+    this.prompt('Is the plate clear?', [`It is time for ${m.file}, but another print ran since it was set.`, 'Take the other print off the plate. Then this one can start.'], ['Clear, start|_PRINT_AFTER_CLEAR|primary', 'Drop it|PRINT_AFTER CANCEL=1|error']);
+  }
+  async _PRINT_AFTER_CLEAR() {
+    const m = this.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking) throw new Error('No delayed print waits for the plate');
+    m.asking = false; m.file = ''; this.end(); await this.SDCARD_PRINT_FILE({ FILENAME: f });
   }
 
   // --- filament.cfg ------------------------------------------------------
@@ -372,6 +393,7 @@ export class SimPrinter {
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
     const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
+    const on1 = o.filaments.loaded[o.indx_toolchanger.tool]; o.filaments.has_parameters = !!TEMPS[on1]; o.filaments.nozzle = (TEMPS[on1] || TEMPS.PLA)[0];
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = o.gcode_move.gcode_position, w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;

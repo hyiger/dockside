@@ -23,8 +23,9 @@ let asked = '';
 export function watchPlate() {
   if (!s.plate || !st().state) return;
   if (s.plate.clear !== false && (printing() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
-  // The printer starts a delayed print whether the plate is clear or not.
-  // So it waits here until somebody has looked.
+  // Its time may come before somebody has looked: so it waits here.  (The
+  // printer asks by itself then, for when no screen is on; CANCEL=1 ends
+  // that question too.)
   const file = macro('PRINT_AFTER').file;
   if (!file) asked = '';
   else if (!printing() && !plateClear() && asked !== file && !lookOnly()) {
@@ -45,7 +46,7 @@ export async function later(file, minutes, at = Date.now() + minutes * 60000) {
   return ok;
 }
 // The delayed print that the printer has, and when, if this screen set it
-export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : `${fname(f)} starts later${d?.file === f ? `, at ${clock(new Date(d.at))}` : ''}`; };
+export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : macro('PRINT_AFTER').asking ? `${fname(f)} waits for the plate` : `${fname(f)} starts later${d?.file === f ? `, at ${clock(new Date(d.at))}` : ''}`; };
 export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} waits for the plate, to start at ${clock(new Date(w.at))}` : `${fname(w.file)} waits for the plate`; };
 
 // On the page of a print that is over
