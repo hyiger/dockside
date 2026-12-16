@@ -223,7 +223,7 @@ async function loadPrefs() {
   s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
   // The printer forgets this one at every start
   const auto = s.p['gcode_macro AUTOLOAD'];
-  if (auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  if (!lookOnly() && auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
 }
 export function setPref(o) {
   Object.assign(s.prefs, o); changed('ui');

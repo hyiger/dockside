@@ -31,22 +31,35 @@ DISPLAYS = '/sys/class/drm/card*-*/status'
 HOST, PORT = '127.0.0.1', 8127
 START_TIME = 120.   # the browser must have shown the page by then
 QUIET_TIME = 90.    # the page speaks every 20 seconds
+PROGRAMS = ('cage', 'wlr-randr')
+NO_USE = 78         # ends with this when another start would not help either
 
 
 def log(text):
     print(text, flush=True)
 
 
+def no_use(text):
+    print(text, file=sys.stderr, flush=True)
+    raise SystemExit(NO_USE)
+
+
 def settings(path=CONFIG):
-    c = configparser.ConfigParser()
-    c.read(path)
-    get = functools.partial(c.get, 'dockside')
-    turn = get('turn', fallback='90')
+    c = configparser.ConfigParser(interpolation=None)
+    try:
+        # Not c.read(): that says nothing of a file it may not read
+        if os.path.exists(path):
+            with open(path) as f:
+                c.read_file(f)
+        control = c.getboolean('dockside', 'control', fallback=False)
+    except (OSError, ValueError, configparser.Error) as e:
+        no_use('%s can not be used: %s' % (path, e))
+    turn = c.get('dockside', 'turn', fallback='90')
     if turn not in ('0', '90', '180', '270'):
-        raise SystemExit('turn is 0, 90, 180 or 270, not %s' % turn)
-    return {'printer': get('printer', fallback='127.0.0.1:7125'),
-            'control': c.getboolean('dockside', 'control', fallback=False),
-            'turn': turn}
+        no_use('%s: turn is 0, 90, 180 or 270, not %s' % (path, turn))
+    return {'printer': c.get('dockside', 'printer',
+                             fallback='127.0.0.1:7125'),
+            'control': control, 'turn': turn}
 
 
 class Light:
@@ -168,11 +181,12 @@ def has_display(wait=30.):
         time.sleep(1.)
 
 
+def chromium():
+    return shutil.which('chromium') or shutil.which('chromium-browser')
+
+
 def browser(conf, profile):
-    program = shutil.which('chromium') or shutil.which('chromium-browser')
-    if program is None:
-        raise SystemExit('Chromium is not installed')
-    return [program, '--kiosk', '--ozone-platform=wayland',
+    return [chromium(), '--kiosk', '--ozone-platform=wayland',
             '--user-data-dir=' + profile, '--no-first-run', '--noerrdialogs',
             '--disable-infobars', '--disable-session-crashed-bubble',
             '--password-store=basic',
@@ -229,13 +243,28 @@ def main():
     p.add_argument('--config', default=CONFIG)
     p.add_argument('--inside', action='store_true',
                    help='for this program itself: runs in the compositor')
+    p.add_argument('--display', action='store_true',
+                   help='for the service: is a display connected?')
+    p.add_argument('--show', action='store_true',
+                   help='for install.sh: printer, control and turn, as read')
     args = p.parse_args()
+    if args.display:
+        if os.environ.get('WLR_BACKENDS') or has_display():
+            return 0
+        log('No display is connected. Nothing to do.')
+        return 1
     conf = settings(args.config)
+    if args.show:
+        log('%s %s %s' % (conf['printer'], 'yes' if conf['control'] else 'no',
+                          conf['turn']))
+        return 0
     if args.inside:
         return inside(conf)
-    if not os.environ.get('WLR_BACKENDS') and not has_display():
-        log('No display is connected. Nothing to do.')
-        return 0
+    missing = [name for name in PROGRAMS if shutil.which(name) is None]
+    if chromium() is None:
+        missing.append('chromium')
+    if missing:
+        no_use('Not installed: %s' % ', '.join(missing))
     light = Light()
     light.set(100)
     server = serve(light)

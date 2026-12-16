@@ -1,10 +1,13 @@
 """python3 -m unittest pi/test_kiosk.py"""
+import contextlib
 import http.client
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -57,8 +60,43 @@ class SettingsTest(Case):
         self.assertTrue(kiosk.address(conf).endswith('&control=1'))
 
     def test_wrong_turn(self):
-        path = self.write('c', '[dockside]\nturn: 45\n')
-        self.assertRaises(SystemExit, kiosk.settings, path)
+        self.refused('[dockside]\nturn: 45\n')
+
+    def refused(self, text, mode=0o644):
+        path = self.write('c', text)
+        os.chmod(path, mode)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaises(SystemExit) as e:
+                kiosk.settings(path)
+        self.assertEqual(e.exception.code, kiosk.NO_USE)
+        self.assertIn(path, said.getvalue())
+
+    def test_no_use(self):
+        self.refused('[dockside]\ncontrol: perhaps\n')
+        self.refused('control: yes\n')
+        if os.getuid():
+            self.refused('[dockside]\nturn: 270\n', 0)
+
+    def test_show(self):
+        # What install.sh reads is what the page is opened with
+        for text, shown in (('control: true\nturn: 0', 'x:1 yes 0'),
+                            ('control = on', 'x:1 yes 90'),
+                            ('control: no', 'x:1 no 90'), ('', 'x:1 no 90')):
+            path = self.write('c', '[dockside]\nprinter: x:1\n%s\n' % text)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                with unittest.mock.patch.object(
+                        sys, 'argv', ['kiosk.py', '--config', path, '--show']):
+                    self.assertEqual(kiosk.main(), 0)
+            self.assertEqual(out.getvalue().strip(), shown)
+
+    def test_not_installed(self):
+        with unittest.mock.patch.object(kiosk.shutil, 'which',
+                                        lambda name: None):
+            with unittest.mock.patch.object(
+                    sys, 'argv', ['kiosk.py', '--config', self.dir + '/no']):
+                with contextlib.redirect_stderr(io.StringIO()) as said:
+                    self.assertRaises(SystemExit, kiosk.main)
+        self.assertIn('cage, wlr-randr, chromium', said.getvalue())
 
 
 class SilentTest(unittest.TestCase):
