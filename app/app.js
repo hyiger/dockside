@@ -3,6 +3,7 @@ import { morph } from './morph.js';
 import { s, connect, onChange, rpc } from './store.js';
 import { ui, set, acts, icon, printing, esc, fault } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
+import { watchPlate } from './screens/plate.js';
 import { files } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
@@ -12,6 +13,7 @@ import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
+import { readings, trouble$ } from './screens/readings.js';
 import { listen, settle } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
 
@@ -20,7 +22,7 @@ const VIEWS = { home, files, control, care, settings };
 const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 'control', 'Control'], ['care', 'care', 'Care'], ['settings', 'settings', 'Settings']];
 
 function view() {
-  afterPrint();
+  afterPrint(); watchPlate();
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   if (ui.sleep) return asleep();
   const dead = fatal();
@@ -28,11 +30,14 @@ function view() {
   sample();
   if (printing()) ui.selecting = false;
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain || calRuns;
-  const over = dead ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
+  // The readings lie over the fault they were opened from.  Another fault,
+  // or a question of the printer, puts them away.
+  if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
+  const over = dead || ui.readings ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
   if (calRuns) ui.view = 'care';
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
-   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${over ? 'inert' : ''}>${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${over ? 'inert' : ''}>${ui.readings ? readings(dead) : dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
@@ -79,11 +84,13 @@ acts.estop = () => {
 
 // A flick sideways: back where there is a way back, else the next tab
 acts.flick = (d) => {
+  if (ui.readings) return d < 0 ? acts.unread() : undefined;
   if (ui.sheet || s.prompt || ui.flow || s.link !== 'up' || s.klippy !== 'ready') return;
   if (d < 0 && ui.viewer) return acts.unview();
   if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
   if (d < 0 && ui.selecting) return acts.selend();
   if (d < 0 && ui.file) return acts.file('');
+  if (d < 0 && ui.view === 'files' && ui.dir) return acts.dir(ui.dir.split('/').slice(0, -1).join('/'));
   if (ui.cal) return d < 0 ? acts.uncal() : undefined;
   if (ui.view === 'care') return acts.caretab(d > 0 ? 'cal' : 'up');
   if (ui.view === 'control') acts.ctab(d > 0 ? 'air' : 'move');

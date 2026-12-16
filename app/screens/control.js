@@ -6,8 +6,8 @@ import { AREA, bedSvg, placeOf } from './bed.js';
 // Nothing here knows a way past the docks and the waste bin.  Where the
 // head is when a button is pressed is not known to this screen (a load
 // that was stopped leaves it inside the bin), so these are macros of the
-// printer's configuration.  They do not exist yet (see NEEDS.md): until
-// then the printer refuses them, and nothing moves.
+// printer's configuration (screen.cfg, see NEEDS.md).  A printer that does
+// not have them refuses them, and nothing moves.
 //   SCREEN_HOME             out of the bin if it is in it, then home
 //   SCREEN_PICK TOOL=<n>    the same, then the tool change
 //   SCREEN_PARK             the same, then the tool into its dock

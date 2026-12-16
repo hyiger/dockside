@@ -36,7 +36,7 @@ function picker() {
   const { kind, tools: ts, type } = ui.picker, have = s.p.filaments?.available || [], types = order.filter((t) => have.includes(t));
   return `<header>${back('unpick')}<h1>What goes into ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?</h1></header>
    <div class="types">${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="type" data-arg="${t}">${t}</button>`).join('')}</div>
-   <div class="spools scroll">${LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.type === type).map(([x, i]) => `<button class="sp" data-act="spool" data-arg="${i}" data-key="${i}"><i style="background:${x.color}"></i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}</span></button>`).join('')}
+   <div class="spools scroll">${LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.type === type).map(([x, i]) => `<button class="sp" data-act="spool" data-arg="${i}" data-key="${i}"><i style="background:${x.color}"></i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}, ${x.left} g</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No colour</span></button></div>`;
 }
 acts.unpick = () => set({ picker: null });
@@ -45,7 +45,6 @@ acts.spool = (i) => set({ picker: { ...ui.picker, to: LIBRARY[+i] || { type: ui.
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null } });
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];
-const heat = { PLA: 215, PETG: 240, TPU: 230, ASA: 260, ABS: 255, PC: 275, PA: 285 };
 function review() {
   const { kind, tools: ts, to, nozzle } = ui.picker, one = ts.length === 1 ? tool(ts[0]) : null, t0 = tool(ts[0]);
   const verb = { load: 'Load', change: 'Change', unload: 'Unload', purge: 'Purge' }[kind], what = one ? `tool ${one.n}` : `${ts.length} tools`;

@@ -2,26 +2,28 @@
 // not known, a command that was refused
 import { s, gcode, rpc } from '../store.js';
 import { busy } from './calibrate.js';
+import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, printing, fault } from '../ui.js';
 
+const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
 
 // Takes the whole page: there is nothing else to do
 export function fatal() {
   if (ui.off === 'off') return page('calm', 'check', 'Switched off', `<p>Wait until the green light of the Raspberry Pi is out, then you can cut the power.</p>${s.simulated ? '<p class="dimt">In this prototype: reload the page to switch it on.</p>' : ''}`);
   if (ui.off === 'reboot') return page('calm', 'clock', 'The Raspberry Pi restarts', '<p>This takes about a minute.</p>');
-  if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'No connection to the printer', s.link === 'connecting' ? '' : '<p>It tries again by itself. A print that was running goes on without this screen.</p>');
+  if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'No connection to the printer', s.link === 'connecting' ? '' : '<p>It tries again by itself. A print that was running goes on without this screen.</p>', s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return '';
   if (s.klippy === 'startup' || s.klippy === 'disconnected') return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
   const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');
-  return page('red', 'stop', webhook ? 'Stopped' : 'The printer stopped itself', `<p class="why">${webhook ? 'STOP was pressed. Heaters and motors are off.' : esc(lines[0] || 'No reason given')}</p><p>${webhook ? 'A print that was running is over.' : 'Heaters and motors are off. A print that was running is over.'} Look at the printer, take away what is in the way, then restart.</p>`, btn('Restart the printer', 'restart', { cls: 'primary', hold: true, sub: 'Hold' }));
+  return page('red', 'stop', webhook ? 'Stopped' : 'The printer stopped itself', `<p class="why">${webhook ? 'STOP was pressed. Heaters and motors are off.' : esc(lines[0] || 'No reason given')}</p><p>${webhook ? 'A print that was running is over.' : 'Heaters and motors are off. A print that was running is over.'} Look at the printer, take away what is in the way, then restart.</p>`, btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart the printer', 'restart', { cls: 'primary', hold: true, sub: 'Hold' }));
 }
 acts.restart = () => rpc('printer.firmware_restart');
 
 // A dialog that asks for an answer.  "key" says which one it is: a new one
 // takes the focus of the keyboard.  (Not aria-modal: STOP is outside of it.)
 export const ask = (key, title, body, { cls = '', esc: away = '' } = {}) => `<div class="veil"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(key)}" data-esc="${away}"><h2 tabindex="-1">${title}</h2>${body}</section></div>`;
-const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span>`;
+const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span>${look()}`;
 const docks = () => `<div class="docks n${tools().length}">${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
 // A print that waits without a tool in the head: which one goes on
 const pickBtn = () => btn(ui.guess == null ? 'Pick it up' : `Pick up T${ui.guess}`, 'repick', { arg: ui.guess ?? '', cls: 'primary', hold: true, off: ui.guess == null || s.running > 0, sub: 'Hold' });

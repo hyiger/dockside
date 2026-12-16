@@ -15,13 +15,18 @@ export const s = {
   shaper: null,         // [input_shaper] of the configuration
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
+  cmds: null,           // the names of all commands and macros of this printer
+  history: null,        // { jobs, none, failed }: what Moonraker has of past prints
+  plate: null,          // see screens/plate.js
+  idle: null,           // after so many seconds without use the heaters go off
+  at: 0,                // when the printer last said something
   running: 0,           // g-code scripts of this screen that have not ended
 };
 
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
   'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
-  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan',
+  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
@@ -64,23 +69,25 @@ async function printerState() {
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
-  s.p = (await api.call('printer.objects.subscribe', { objects: want })).status;
+  s.p = (await api.call('printer.objects.subscribe', { objects: want })).status; s.at = Date.now();
+  s.cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null);
   // A prompt that was asked before this screen was there
   const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] }));
   s.prompt = null;
   for (const l of store.gcode_store) if (l.type === 'response') promptLine(l.message);
   const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({}));
-  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null;
+  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
   await loadSpools();
   await loadPrefs();
+  s.plate = await api.call('server.database.get_item', { namespace: 'dockside', key: 'plate' }).then((r) => r?.value, () => null) || { clear: true };
   changed('klippy');
-  loadFiles();
+  loadFiles(); loadHistory();
 }
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
     for (const [k, v] of Object.entries(params[0])) s.p[k] = { ...s.p[k], ...v };
-    changed('status');
+    s.at = Date.now(); changed('status');
   } else if (method === 'notify_gcode_response') {
     line(params[0]);
   } else if (method === 'notify_klippy_ready') {
@@ -92,6 +99,8 @@ function notify(method, params) {
     printerState().catch(() => {});
   } else if (method === 'notify_filelist_changed') {
     loadFiles();
+  } else if (method === 'notify_history_changed') {
+    loadHistory();
   }
 }
 
@@ -150,6 +159,9 @@ export async function rpc(method, params) {
   catch (e) { if (s.klippy === 'ready' && s.link === 'up') addError(e.message); return null; }
   finally { s.running--; changed('run'); }
 }
+// Does the printer have this command?  When it did not say, let it refuse
+export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
+export const lookOnly = () => api.control === false;
 export const fileUrl = (p) => api.fileUrl(p);
 
 async function loadFiles() {
@@ -165,6 +177,12 @@ export async function readFile(f) {
   f.failed = false; changed('files');
   try { f.meta = tidy(await api.call('server.files.metadata', { filename: f.path })); }
   catch { f.failed = !f.meta; }
+  changed('files');
+}
+// The prints of before.  "none": this Moonraker keeps no list
+export async function loadHistory() {
+  try { s.history = { jobs: (await api.call('server.history.list', { limit: 50, start: 0, order: 'desc' })).jobs || [] }; }
+  catch (e) { s.history = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
   changed('files');
 }
 // PrusaSlicer's lists arrive as JSON in a string
@@ -191,6 +209,11 @@ export function setSpool(tool, spool) {
   s.spools = list;
   changed('spools');
   api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+}
+// Whether the plate was said to be clear, and which print waits for that
+export function setPlate(o) {
+  s.plate = { ...s.plate, ...o }; changed('ui');
+  api.call('server.database.post_item', { namespace: 'dockside', key: 'plate', value: s.plate }).catch(() => {});
 }
 // What is set on the Settings page, in the same place
 async function loadPrefs() {

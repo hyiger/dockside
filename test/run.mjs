@@ -278,6 +278,96 @@ await test('the page around it: the way back stays in view', 'page', async (p) =
     await p.js('scrollTo({top:1e5,behavior:"instant"})'); await sleep(250); eq((await back())[0], true, `${w} x ${h}, at the end`); await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js('scrollY'), 0, 'back');
   }
 });
+// --- preheat, history, readings, feeding, the plate, stock -------------
+const dead = async (p, label) => { try { await p.find(label); } catch { return; } throw new Error(`"${label}" can be pressed`); };
+// The printer starts again without some of its objects, commands or calls
+const without = async (p, { objects = [], commands = [], calls = [] }) => {
+  await p.js(`(()=>{const a=sim.answer.bind(sim),O=${JSON.stringify(objects)},C=${JSON.stringify(commands)},M=${JSON.stringify(calls)};sim.answer=async(m,q)=>{if(M.includes(m))throw new Error('Method not found');const r=await a(m,q);if(m==='printer.objects.list')return{objects:r.objects.filter(x=>!O.includes(x))};if(m==='printer.gcode.help')for(const c of C)delete r[c];return r};sim.restart()})()`);
+  await p.see('is starting'); await p.see('Ready', 20000); await sleep(300);
+};
+await test('preheat: bed alone, bed and a nozzle, cool down', 'speed=4', async (p) => {
+  await ear(p); await dead(p, 'Cool down'); await p.tap('Preheat'); await p.look('preheat'); await p.tap('Bed only'); await p.tap('ASA'); await p.see('stays as it is'); await p.look('preheat-bed');
+  await p.brush('Heat the bed'); await sleep(300); eq(await ran(p, '/M140/'), [], 'a short touch'); await p.tap('Heat the bed'); await p.see('to 105°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [105, 0, 3], 'bed alone');
+  await p.tap('Preheat'); await p.tap('T5 TPU'); await p.see('T5 is picked up first'); await p.tap('PC'); await p.see('T5 has TPU in it, not PC'); await p.look('preheat-other'); await p.tap('TPU'); await p.tap('Heat bed and T5'); await p.see('Nozzle T5'); await p.see('to 230°');
+  eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [50, 230, 5], 'bed and T5');
+  await p.js('sim.o.indx_toolchanger.targets[1]=200'); await p.tap('Cool down'); await p.gone('to 230°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,...new Set(sim.o.indx_toolchanger.targets)]'), [0, 0, 0], 'all off'); await dead(p, 'Cool down');
+  // a tool that can not be picked: nothing heats.  And not in a print
+  await p.js(`sim.SCREEN_PICK=async()=>{throw new Error('It can not be picked')}`); await p.tap('Preheat'); await p.tap('T0'); await p.tap('Heat bed and T0'); await p.see('can not be picked'); eq(await p.js('sim.o.heater_bed.target'), 0, 'the bed'); await p.tap('OK');
+  await p.tap('Preheat'); await p.sim('print'); await p.see('Printing'); await sleep(400); await dead(p, 'Heat bed'); await p.js(`dockside.acts.sheet('')`); await sleep(200); eq(/Preheat|Cool down/.test(await p.text()), false, 'in a print');
+});
+await test('preheat with 4 tools', 'tools=4', async (p) => { await p.look('home-4-heat'); await p.tap('Preheat'); await p.look('preheat-4'); });
+await test('files: folders, by name', 'speed=4', async (p) => {
+  const names = () => p.js(`[...document.querySelectorAll('.f')].map(f=>f.dataset.arg.replace('.gcode',''))`);
+  await p.tap('Files'); await p.see('fan_duct'); eq((await names()).slice(0, 2), ['runout_test', 'm600_test'], 'newest first'); eq((await names()).length, 10, 'all of them');
+  await p.tap('A to Z'); eq(await names(), ['brackets', 'calibration', 'benchy4_224', 'cable_clip_4x', 'cable_clip_petg', 'checker8_clean', 'fan_duct_asa_tpu', 'm600_test', 'runout_test'], 'by name'); await p.look('files-az');
+  await p.tap('brackets'); eq(await names(), ['brackets/hook_small', 'brackets/shelf_bracket_v3'], 'folder'); await p.look('files-folder'); await p.tap('brackets/hook_small, 9 min'); await p.see('Start print'); await p.tap('Back'); eq((await names()).length, 2, 'still in the folder'); await p.fingers([p.line([400, 500], [700, 505])], 200); eq((await names()).length, 9, 'out of it');
+});
+await test('history: how it went, and again', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.tap('History'); for (const w of ['Finished', 'Cancelled', 'Error', 'Printer stopped', 'the file was deleted', '24.6 g']) await p.see(w); await p.look('printed'); await dead(p, 'spool_holder_v2');
+  await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.tap('Back'); await p.see('spool_holder_v2');
+  await p.sim('print'); await sleep(600); await p.see('Printing now'); await p.js(`dockside.acts.go('home')`); await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Cancelled'); await p.tap('Files'); await sleep(300); eq(await p.js(`(t=>[t.includes('Printing now'),t.includes('Cancelled')])(document.querySelector('.job').innerText)`), [false, true], 'the new one');
+  // deleted after it was printed
+  await p.js(`sim.call('server.files.delete_file',{path:'gcodes/cable_clip_4x.gcode'})`); await p.see('the file was deleted'); await sleep(400); await dead(p, 'cable_clip_4x');
+});
+await test('history: no list, an empty one, one that can not be read', 'speed=6', async (p) => {
+  await without(p, { calls: ['server.history.list'] }); await p.tap('Files'); await p.tap('History'); await p.see('keeps no list of past prints'); await p.look('printed-none');
+  await p.js(`(()=>{const a=sim.answer.bind(sim);window.broken=true;sim.jobs=[];sim.answer=(m,q)=>m!=='server.history.list'?a(m,q):broken?Promise.reject(new Error('Timeout')):Promise.resolve({count:0,jobs:[]})})()`); await p.tap('Newest'); await p.tap('History'); await p.see('can not be read'); await p.look('printed-failed'); await p.js('window.broken=false'); await p.tap('Try again'); await p.see('Nothing was printed yet');
+});
+const reading = (p, label) => p.js(`[...document.querySelectorAll('.rd')].find(r=>r.firstChild.innerText===${JSON.stringify(label)})?.lastChild.innerText.trim()`);
+await test('readings: 8 tools, live, lost connection', 'speed=4', async (p) => {
+  await p.tap('Care'); await p.tap('Readings'); await p.look('readings'); eq([await reading(p, 'X'), await reading(p, 'Active tool'), await reading(p, 'Door'), await reading(p, 'Chamber')], ['Not homed', 'T3', 'Not reported by this printer', '0% set, speed not measured'], 'readings');
+  eq(await p.js(`document.querySelectorAll('.dk').length`), 8, 'docks'); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=true;sim.o.indx_filament_sensors.filament_detected[1]=false;sim.o.toolhead.homed_axes='xy'`); await p.see('set as empty'); await p.see('set as PLA'); eq([(await reading(p, 'X')).slice(0, 5), await reading(p, 'Z')], ['Homed', 'Not homed'], 'homed');
+  await p.sim('offline'); await p.see('None of them is live'); await p.look('readings-old'); eq(await p.js(`document.querySelectorAll('.see h2 em').length`), 4, 'each part says so'); await p.tap('Back'); await p.see('No connection to the printer'); await p.look('offline'); await p.tap('Last readings'); await p.see('None of them is live'); await p.see('Live', 20000);
+});
+await test('readings: 4 tools, and what is missing', 'speed=6&tools=4', async (p) => {
+  await p.js(`sim.boot=(b=>function(){b.call(this);this.o['gcode_button door']={state:'RELEASED'};this.o.indx_head.heatbreak_fan_rpm=undefined})(sim.boot)`);
+  await without(p, { objects: ['indx_filament_sensors', 'fan_generic dock_fan'] }); await p.js(`dockside.s.p.indx_head.heatbreak_fan_rpm=null;dockside.s.p.indx_head.print_fan_rpm=null`); await p.tap('Care'); await p.tap('Readings'); eq([await p.js(`document.querySelectorAll('.dk').length`), await reading(p, 'Docks'), await reading(p, 'Door')], [4, 'Not reported by this printer', 'Open'], 'readings'); await p.see('Not reported'); await p.look('readings-4');
+  await p.js(`dockside.s.p.toolhead.homed_axes=null;dockside.set({})`); await p.see('No reading now'); await p.js(`sim.o['gcode_button door'].state='PRESSED'`); await p.see('Closed');
+});
+await test('readings: from a fault and back', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.look('fault-readings'); await p.tap('Readings'); await p.see('What the printer sees'); await sleep(600); await p.look('readings-fault'); await p.tap('Recover nozzle'); await p.see('fell off the head'); await p.tap('Readings'); await p.tap('Back'); await p.see('fell off the head');
+  // another question of the printer does not wait behind it
+  await p.tap('Readings'); await p.sim('binfull'); await p.see('fell off the head'); await p.tap('Later'); await p.see('The waste bin is full'); await sleep(550); await p.tap('Later');
+  await p.sim('shutdown'); await p.see('Timer too close'); await p.tap('Last readings'); await p.see('The printer has stopped'); await p.tap('Back'); await p.tap('Restart the printer'); await p.see('Home', 20000);
+});
+await test('feed by hand: cold, hot, another tool', 'speed=4', async (p) => {
+  await ear(p); await p.tap('1 PLA'); await p.see('Only in the head'); await dead(p, 'Feed by hand'); await p.tap('Close'); await p.tap('3 In head'); await p.look('tool-feed'); await p.tap('Feed by hand'); await p.see('Too cold'); await dead(p, 'Extrude'); await dead(p, 'Retract'); await p.look('feed-cold');
+  await p.tap('Heat to 240°'); await p.see('It comes out where the head is now'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm pushed out so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm pushed out so far'); await p.look('feed-hot'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
+  // the printer has the last word on what is too cold
+  await p.js(`sim.SCREEN_FEED=async()=>{throw new Error('Extrude below minimum temp')}`); await p.tap('Extrude'); await p.see('Extrude below minimum temp'); await p.tap('OK'); await p.see('8 mm pushed out');
+  await p.js('ran.length=0;sim.hold(1)'); await p.see('T3 is not in the head any more'); eq(await ran(p, '/FEED|TEMPERATURE/'), [], 'nothing for the other tool');
+});
+await test('feed and stuck nozzle: a printer without the commands', 'speed=4', async (p) => {
+  await without(p, { commands: ['SCREEN_FEED'] }); await p.tap('3 In head'); await p.tap('Feed by hand'); await p.see('has no SCREEN_FEED'); await dead(p, 'Extrude'); await p.look('feed-none'); await p.tap('Done');
+  await p.tap('Care'); await p.tap('Stuck nozzle'); await p.see('Not available on this printer'); await dead(p, 'Start'); await p.look('stuck-none');
+  // and one that has the command: it asks its own questions
+  await p.tap('Back'); await p.js(`sim.INDX_RELEASE_NOZZLE=async()=>{sim.prompt('Stuck nozzle',['Ready?'],['Continue|_AUTOLOAD_DISMISS|primary'])};sim.restart()`); await p.see('is starting'); await p.see('Stuck nozzle', 20000); await p.tap('Stuck nozzle'); await p.see('asks before each step'); await p.look('stuck'); await p.brush('Start'); await sleep(300); eq(await p.js('!!dockside.s.prompt'), false, 'a short touch'); await p.tap('Start'); await p.see('Ready?'); await p.tap('Continue'); await p.gone('Ready?');
+});
+const cancel = async (p) => { await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Cancelled'); await sleep(900); };
+await test('the plate: after a print, before the next', 'speed=3', async (p) => {
+  await p.sim('print'); await p.see('Printing'); for (let i = 0; i < 4; i++) { await p.sim('skip'); await sleep(250); } await p.see('Finished'); await p.see('Take the print off the plate'); await p.see(/Bed at \d+°/); await p.look('plate'); await p.tap('Print again'); await p.see('Is the plate clear?'); await dead(p, 'Start print'); await p.look('plate-file');
+  await p.js(`dockside.acts.start('cable_clip_4x.gcode')`); await sleep(400); eq(await p.js('sim.o.print_stats.state'), 'complete', 'not started'); await p.tap('Plate is clear'); await p.tap('Start print'); await p.see('Getting ready'); eq(await p.js('sim.db.plate.clear'), false, 'asked again'); await p.see('Printing', 60000);
+  await cancel(p); await p.see('Take the print off'); await p.see(/Bed at \d+°/); await p.tap('Plate is clear'); await p.see('The plate is clear'); await p.look('plate-clear'); await p.tap('Close'); await p.see('Print a file'); await p.tap('Print a file'); await p.tap('cable_clip_4x'); await p.find('Start print'); await p.tap('Back'); await p.tap('Home');
+  // closed without saying so, and after a stop: it is still asked
+  await p.sim('print'); await p.see('Printing'); await p.sim('shutdown'); await p.see('Timer too close'); await p.tap('Restart the printer'); await p.see('Ready', 20000); await p.tap('Files'); await p.press('m600_test, 9 min'); await p.see('Is the plate clear?'); await p.tap('Open'); await dead(p, 'Start print'); await p.tap('Plate is clear'); await p.find('Start print');
+});
+await test('the plate: a delayed print waits for it', 'speed=3', async (p) => {
+  const set = () => p.js(`sim.o['gcode_macro PRINT_AFTER'].file`);
+  await ear(p); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('4 h'); await p.see('starts later'); await p.sim('print'); await p.see('Printing'); eq(await set(), 'm600_test.gcode', 'while it prints'); await cancel(p);
+  eq(await set(), '', 'taken back'); await p.see('m600_test waits for the plate, to start at'); await p.look('plate-waits'); await p.tap('Close'); await p.see('waits for the plate'); await p.see('Preheat'); await p.look('plate-waits-home'); await p.tap('Files'); await p.press('cable_clip_4x'); await p.see('Is the plate clear?'); await p.tap('Close'); await p.tap('Home');
+  await p.tap('Plate is clear'); await p.see('m600_test starts later'); eq(await set(), 'm600_test.gcode', 'set again'); const min = +/MINUTES=(\d+)/.exec((await ran(p, '/PRINT_AFTER FILE/')).at(-1))[1]; if (min < 235 || min > 240) throw new Error('starts in ' + min);
+  // its time went by while the plate was full: nothing starts by itself
+  await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('waits for the plate'); await p.js('dockside.s.plate.wait.at=Date.now()-1000;ran.length=0'); await p.tap('Plate is clear'); await p.see('Start print'); eq(await ran(p, '/PRINT_AFTER|SDCARD/'), [], 'sent'); eq(await p.js('dockside.ui.file'), 'm600_test.gcode', 'its page');
+  // and one that nobody wants any more
+  await p.tap('Start later'); await p.tap('1 h'); await p.see('starts later'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.tap('Close'); await p.see('Preheat'); await p.tap('Cancel it'); await p.gone('waits for the plate'); eq(await p.js('sim.db.plate.wait'), null, 'forgotten');
+});
+await test('stock: too little, a backup, other tools, not known', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.see('6 g left'); await p.find('Print anyway'); await p.look('stock-short'); await p.tap('Start later'); await p.see('T0 has 6 g, the print takes 9.2 g'); await p.look('stock-later'); await p.tap('Back');
+  await p.tap('0 PLA'); await p.look('stock-sheet'); await p.tap('T2 goes on'); await p.tap('Done'); await p.see('then T2, 365 g'); await p.gone('too little'); await p.find('Start print'); await p.look('stock-backup');
+  await p.js('dockside.s.spools[2].left=3;dockside.set({})'); await p.see('T0 has too little filament'); await p.js('dockside.s.spools[2].left=null;dockside.set({})'); await p.gone('too little');   // 6 + 3 are not enough; nobody knows is no shortage
+  await p.tap('As sliced'); await p.see('too little'); await p.tap('0 PLA'); await p.tap('1 PLA'); await p.tap('Done'); await p.see('812 g left'); await p.gone('too little'); await p.find('Start print'); await p.tap('Back');
+  await p.tap('cable_clip_petg'); await p.tap('Match for me'); await p.see('Stock unknown'); await p.gone('too little'); await p.look('stock-unknown'); await p.js('for(const x of dockside.s.spools)if(x)delete x.left;dockside.set({})'); await sleep(200); eq(await p.js(`document.querySelectorAll('.mrow').length===document.querySelector('.needs').innerText.split('Stock unknown').length-1`), true, 'nothing is known');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad ? 1 : 0);

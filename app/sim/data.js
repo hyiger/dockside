@@ -1,13 +1,14 @@
-// Placeholder data of the simulated printer
+// Placeholder data of the simulated printer.  "left": grams on the spool,
+// null where nobody has weighed it
 export const SPOOLS = [
-  { vendor: 'Prusament', name: 'Galaxy Black', type: 'PLA', color: '#2f3137' },
-  { vendor: 'Prusament', name: 'Lipstick Red', type: 'PLA', color: '#c9252d' },
-  { vendor: 'Prusament', name: 'Vanilla White', type: 'PLA', color: '#f1efe8' },
-  { vendor: 'Prusament', name: 'Ocean Blue', type: 'PETG', color: '#1f6fb8' },
-  { vendor: 'Prusament', name: 'Signal Yellow', type: 'PETG', color: '#f2c21a' },
-  { vendor: 'Polymaker', name: 'Leaf Green', type: 'TPU', color: '#4ea84a' },
+  { vendor: 'Prusament', name: 'Galaxy Black', type: 'PLA', color: '#2f3137', left: 6 },
+  { vendor: 'Prusament', name: 'Lipstick Red', type: 'PLA', color: '#c9252d', left: 812 },
+  { vendor: 'Prusament', name: 'Vanilla White', type: 'PLA', color: '#f1efe8', left: 365 },
+  { vendor: 'Prusament', name: 'Ocean Blue', type: 'PETG', color: '#1f6fb8', left: 640 },
+  { vendor: 'Prusament', name: 'Signal Yellow', type: 'PETG', color: '#f2c21a', left: null },
+  { vendor: 'Polymaker', name: 'Leaf Green', type: 'TPU', color: '#4ea84a', left: 210 },
   null,
-  { vendor: 'Prusament', name: 'Prusa Orange', type: 'ASA', color: '#f26a2e' },
+  { vendor: 'Prusament', name: 'Prusa Orange', type: 'ASA', color: '#f26a2e', left: 31 },
 ];
 // An isometric picture of blocks, for files that carry a thumbnail
 export function blocks(cells) {
@@ -42,6 +43,15 @@ export const FILES = [
     meta: meta({ estimated_time: 540, object_height: 4, layer_count: 20, filament_total: 800, filament_weight_total: 2.4, filament_type: M(['PLA']), filament_colors: ['#FF8000'], filament_weights: [2.4] }) },
   { path: 'runout_test.gcode', size: 194710, modified: now - 1200, thumb: blocks([[0, 0, 0, 4, EXT[0]], [1, 0, 0, 4, EXT[0]], [0, 1, 0, 4, EXT[0]], [1, 1, 0, 4, EXT[0]]]),
     meta: meta({ estimated_time: 1320, object_height: 12, layer_count: 60, filament_total: 3100, filament_weight_total: 9.2, filament_type: M(['PLA']), filament_colors: ['#FF8000'], filament_weights: [9.2] }) },
+];
+// Files in folders
+FILES.push({ ...FILES[6], path: 'brackets/shelf_bracket_v3.gcode', modified: now - 700000, thumb: null }, { ...FILES[5], path: 'brackets/hook_small.gcode', modified: now - 800000 }, { ...FILES[5], path: 'calibration/first_layer.gcode', modified: now - 900000 });
+// Past prints, in the shape of Moonraker's [history], newest first
+const job = (job_id, filename, status, ago, sec, part, exists = true) => { const f = FILES.find((x) => x.path === filename)?.meta || { filament_total: 4100, filament_weight_total: 12.3 };
+  return { job_id, filename, status, exists, start_time: now - ago, end_time: now - ago + sec, total_duration: sec, print_duration: sec - 120, filament_used: f.filament_total * part, metadata: f }; };
+export const HISTORY = [
+  job('00002C', 'cable_clip_4x.gcode', 'completed', 12000, 3610, 1), job('00002B', 'runout_test.gcode', 'cancelled', 62000, 640, .41), job('00002A', 'brackets/shelf_bracket_v3.gcode', 'completed', 90000, 1490, 1),
+  job('000029', 'spool_holder_v2.gcode', 'completed', 180000, 9240, 1, false), job('000028', 'fan_duct_asa_tpu.gcode', 'error', 270000, 5230, .38), job('000027', 'benchy4_224.gcode', 'klippy_shutdown', 420000, 2110, .2), job('000026', 'checker8_clean.gcode', 'completed', 700000, 1790, 1),
 ];
 // The temperatures of [filaments] (nozzle, bed)
 export const TEMPS = { PLA: [215, 60], PETG: [240, 85], TPU: [230, 50], FLEX: [240, 50], ASA: [260, 105], ABS: [255, 100], PC: [275, 110], PA: [285, 90], NYLON: [285, 90], PP: [240, 100], PVB: [215, 75], HIPS: [220, 100], TPE: [240, 50], POLYCARBONATE: [275, 110] };

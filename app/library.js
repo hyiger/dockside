@@ -1,5 +1,6 @@
 // Placeholder: the spools to choose from.  Later from Filament DB.
-const L = (type, vendor, ...list) => list.map(([name, color]) => ({ type, vendor, name, color }));
+// "left" is what is still on the spool, in grams.
+const L = (type, vendor, ...list) => list.map(([name, color], i) => ({ type, vendor, name, color, left: [1000, 640, 310][i % 3] }));
 export const LIBRARY = [
   ...L('PLA', 'Prusament', ['Galaxy Black', '#2f3137'], ['Lipstick Red', '#c9252d'], ['Vanilla White', '#f1efe8'], ['Azure Blue', '#1c72c4'], ['Pineapple Yellow', '#f4c71d'], ['Army Green', '#5d6b3a']),
   ...L('PLA', 'Polymaker', ['Lavender', '#9c86c4'], ['Sakura Pink', '#eba9bd'], ['Teal', '#17857f']),

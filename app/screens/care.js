@@ -14,8 +14,10 @@ export function care() {
   return head('Care', printing() ? 'Most of this waits for the print to end' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
    ${c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
    ${c('clean', 'brush', 'Clean the nozzle', 'Purge and brush')}
+   ${c('stuck', 'target', 'Stuck nozzle', 'It does not come off the head')}
    <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">${Math.round(fill * 100)}% full by count</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>
-   ${c('changer', 'many', 'Tool changer', `${s.p.indx_toolchanger?.stats?.changes ?? 0} changes, ${s.p.indx_toolchanger?.stats?.lost_nozzles ?? 0} lost nozzles`)}</div>`;
+   ${c('changer', 'many', 'Tool changer', `${s.p.indx_toolchanger?.stats?.changes ?? 0} changes, ${s.p.indx_toolchanger?.stats?.lost_nozzles ?? 0} lost nozzles`)}
+   <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>What the printer sees now</span></button></div>`;
 }
 acts.caretab = (k) => set({ care: k });
 acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); };

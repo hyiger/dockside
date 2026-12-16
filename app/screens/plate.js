@@ -1,0 +1,55 @@
+// Is the plate clear?  The printer can not see it, so somebody has to say
+// so after every print, before the next one can be started here.
+//
+// s.plate, kept in Moonraker's database, so that it outlives this page:
+//   clear   somebody said so, and no print has begun since
+//   job     the print that it was said after
+//   due     { file, at }: the delayed print that this screen has set up
+//   wait    { file, at }: a delayed print that was taken back from the
+//           printer, because the last one may still lie there
+import { s, gcode, setPlate, lookOnly } from '../store.js';
+import { set, acts, icon, btn, esc, deg, fname, clock, printing, macro, toast } from '../ui.js';
+
+const st = () => s.p.print_stats || {};
+export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
+const job = () => `${st().filename} ${Math.round(st().total_duration || 0)}`;
+export const plateClear = () => !!s.plate && !printing() && s.plate.clear !== false && (!over() || s.plate.job === job());
+export const waiting = () => s.plate?.wait || null;
+const due = (w) => w.at && w.at - Date.now() > 60000;
+
+// Before every drawing.  A print has begun, or ended while this screen was
+// off: what was said before is not true any more.
+let asked = '';
+export function watchPlate() {
+  if (!s.plate || !st().state) return;
+  if (s.plate.clear !== false && (printing() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
+  // The printer starts a delayed print whether the plate is clear or not.
+  // So it waits here until somebody has looked.
+  const file = macro('PRINT_AFTER').file;
+  if (!file) asked = '';
+  else if (!printing() && !plateClear() && asked !== file && !lookOnly()) {
+    asked = file; const d = s.plate.due;
+    gcode('PRINT_AFTER CANCEL=1').then((ok) => ok && setPlate({ wait: { file, at: d?.file === file ? d.at : null } }));
+  }
+}
+acts.plateok = async () => {
+  const w = waiting(); setPlate({ clear: true, job: over() ? job() : null, wait: null });
+  if (!w) return;
+  if (due(w)) { if (await later(w.file, (w.at - Date.now()) / 60000, w.at)) toast(`Starts at ${clock(new Date(w.at))}`); }
+  else set({ view: 'files', file: w.file, sheet: null });   // its time is over: somebody starts it, or not
+};
+acts.unwait = () => setPlate({ wait: null });
+export async function later(file, minutes, at = Date.now() + minutes * 60000) {
+  const ok = await gcode(`PRINT_AFTER FILE="${file}" MINUTES=${Math.ceil(minutes)}`);
+  if (ok) setPlate({ due: { file, at } });
+  return ok;
+}
+// The delayed print that the printer has, and when, if this screen set it
+export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : `${fname(f)} starts later${d?.file === f ? `, at ${clock(new Date(d.at))}` : ''}`; };
+export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} waits for the plate, to start at ${clock(new Date(w.at))}` : `${fname(w.file)} waits for the plate`; };
+
+// On the page of a print that is over
+export function plateRow() {
+  const bed = s.p.heater_bed?.temperature, ok = plateClear();
+  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Take the print off the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed at ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints come off by themselves when it is cold.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0 })}</div>`;
+}

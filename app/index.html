@@ -6,30 +6,32 @@
 <title>Dockside, a touchscreen for INDX printers</title>
 <meta name="description" content="A clickable prototype of a touchscreen for a Klipper printer with the INDX tool changer. Runs against a simulated printer.">
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=2110127f9f">
+<link rel="stylesheet" href="style.css?v=75e054981b">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=2110127f9f",
-  "./gestures.js": "./gestures.js?v=2110127f9f",
-  "./library.js": "./library.js?v=2110127f9f",
-  "./morph.js": "./morph.js?v=2110127f9f",
-  "./screens/bed.js": "./screens/bed.js?v=2110127f9f",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=2110127f9f",
-  "./screens/care.js": "./screens/care.js?v=2110127f9f",
-  "./screens/charts.js": "./screens/charts.js?v=2110127f9f",
-  "./screens/control.js": "./screens/control.js?v=2110127f9f",
-  "./screens/filament.js": "./screens/filament.js?v=2110127f9f",
-  "./screens/files.js": "./screens/files.js?v=2110127f9f",
-  "./screens/flow.js": "./screens/flow.js?v=2110127f9f",
-  "./screens/home.js": "./screens/home.js?v=2110127f9f",
-  "./screens/problem.js": "./screens/problem.js?v=2110127f9f",
-  "./screens/settings.js": "./screens/settings.js?v=2110127f9f",
-  "./screens/sheets.js": "./screens/sheets.js?v=2110127f9f",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=2110127f9f",
-  "./sim/data.js": "./sim/data.js?v=2110127f9f",
-  "./sim/printer.js": "./sim/printer.js?v=2110127f9f",
-  "./store.js": "./store.js?v=2110127f9f",
-  "./ui.js": "./ui.js?v=2110127f9f"
+  "./api/moonraker.js": "./api/moonraker.js?v=75e054981b",
+  "./gestures.js": "./gestures.js?v=75e054981b",
+  "./library.js": "./library.js?v=75e054981b",
+  "./morph.js": "./morph.js?v=75e054981b",
+  "./screens/bed.js": "./screens/bed.js?v=75e054981b",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=75e054981b",
+  "./screens/care.js": "./screens/care.js?v=75e054981b",
+  "./screens/charts.js": "./screens/charts.js?v=75e054981b",
+  "./screens/control.js": "./screens/control.js?v=75e054981b",
+  "./screens/filament.js": "./screens/filament.js?v=75e054981b",
+  "./screens/files.js": "./screens/files.js?v=75e054981b",
+  "./screens/flow.js": "./screens/flow.js?v=75e054981b",
+  "./screens/home.js": "./screens/home.js?v=75e054981b",
+  "./screens/plate.js": "./screens/plate.js?v=75e054981b",
+  "./screens/problem.js": "./screens/problem.js?v=75e054981b",
+  "./screens/readings.js": "./screens/readings.js?v=75e054981b",
+  "./screens/settings.js": "./screens/settings.js?v=75e054981b",
+  "./screens/sheets.js": "./screens/sheets.js?v=75e054981b",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=75e054981b",
+  "./sim/data.js": "./sim/data.js?v=75e054981b",
+  "./sim/printer.js": "./sim/printer.js?v=75e054981b",
+  "./store.js": "./store.js?v=75e054981b",
+  "./ui.js": "./ui.js?v=75e054981b"
  }
 }</script>
 </head>
@@ -42,7 +44,7 @@
     <p>A touchscreen for a Klipper printer with the INDX tool changer. The printer behind it is simulated, so you can press everything, STOP too. Filaments and files are examples. Reload the page to start again.</p>
     <p class="go"><a class="main" href="https://github.com/hyiger/dockside/issues/new?template=feedback.yml" target="_blank" rel="noopener">Give feedback</a> <button id="full">Full screen</button> <a href="?tools=8">8 tools</a> <a href="?tools=4">4 tools</a></p></section>
   <section><h2>Things to try</h2>
-    <ol><li>Change the filament of tool 4 to another colour.</li><li>Long press a tool, then take in others, and unload them together.</li><li>Press "Print, 42% done" below, then press "4 objects" and skip one of them.</li><li>Press "Nozzle falls off" in that print, and get it going again.</li><li>In Control, home the printer and send the head to a corner with a long press.</li><li>In Care, Calibration: look at the bed, or measure the docks.</li><li>Open the file cable_clip_petg, find it other tools, and print it.</li></ol>
+    <ol><li>Change the filament of tool 4 to another colour.</li><li>Long press a tool, then take in others, and unload them together.</li><li>Press "Print, 42% done" below, then press "4 objects" and skip one of them.</li><li>Press "Nozzle falls off" in that print, and get it going again.</li><li>In Control, home the printer and send the head to a corner with a long press.</li><li>In Care, Calibration: look at the bed, or measure the docks.</li><li>Open the file cable_clip_petg, find it other tools, and print it.</li><li>Open the file runout_test: its spool is nearly empty. Let another tool go on.</li><li>In Files, History: print something again. After a print the screen asks whether the plate is clear.</li><li>In Care, Readings: then press "Connection lost" below.</li></ol>
     <p>Buttons that start something want to be held for half a second. With a mouse, pinch on the trackpad, or hold ctrl and turn the wheel.</p></section>
   <section><h2>Make something happen</h2>
     <div><button data-sim="print">Print, 42% done</button><button data-sim="skip">Skip ahead 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Push filament into an empty tool</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unknown nozzle in the head</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><button data-sim="fresh">New printer, nothing calibrated</button><button data-sim="slip">Next dock is measured wrong</button></div></section>
@@ -67,6 +69,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=2110127f9f"></script>
+<script type="module" src="app.js?v=75e054981b"></script>
 </body>
 </html>

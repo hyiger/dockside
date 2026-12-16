@@ -61,8 +61,9 @@ Placeholder:
   pushes it in some seconds after it is asked to.
 - Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
 - The files and their pictures.
-- The macros `SCREEN_HOME`, `SCREEN_PICK`, `SCREEN_PARK` and `SCREEN_MOVE`. The printer does not
-  have them yet, see `NEEDS.md`.
+- The macros `SCREEN_HOME`, `SCREEN_PICK`, `SCREEN_PARK` and `SCREEN_MOVE` (written, not tried on a
+  printer) and `SCREEN_FEED` (does not exist yet), see `NEEDS.md`.
+- What is left on the spools, and the list of past prints.
 
 ## How it behaves
 
@@ -108,6 +109,24 @@ Placeholder:
   on a row chooses one by hand. A tool prints one colour, so choosing one that is taken swaps the two.
   The same sheet says who goes on when a tool runs empty. Sent before the start: `M863`, `M864`.
   A file that names more tools than the printer has can not be started.
+- **Is there enough filament?** The same rows show the grams that the file needs and what is left on
+  the spool. If that is too little the page says so, and the button is "Print anyway". A tool that
+  goes on when the first is empty is shown apart and counts. "Stock unknown" is no shortage.
+- **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
+  somebody has to press "Plate is clear" before a file can be started here, now or later. If a
+  delayed print is due after another one, the screen takes it back from the printer and sets it
+  again once the plate is clear. If its time is over by then, its page opens and nothing starts by
+  itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
+  Mainsail is not held back.
+- **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
+  its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off.
+- **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with
+  how they ended. A tap opens the file with all its checks, a file that was deleted stays readable.
+- **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
+  filament moves. What the printer has no command for is grey, with the reason.
+- **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
+  fault and a lost connection have a button to them, and the arrow leads back. "Not reported by this
+  printer", "No reading now" and "not live" are three different things.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
@@ -123,7 +142,7 @@ Placeholder:
   | Pinch | files: 2 to 6 in a row | "Size" |
   | Slide | fans, light, temperatures, speed, flow | a tap is one step |
   | Drag down | a sheet: away | the cross |
-  | Flick right | back | the arrow |
+  | Flick right | back, also out of a folder | the arrow |
   | Flick sideways | Control: the other tab | the tabs |
 
   Without a touchscreen: a mouse does all but the pinch. For that, pinch on the trackpad, or hold

@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, TEMPS } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS } from './data.js';
 
 const say = (t) => `// ${t}`;
 class Stopped extends Error {}
@@ -16,6 +16,7 @@ export class SimPrinter {
     this.tools = tools;
     this.db = { spools: SPOOLS.slice(0, tools) };
     this.saved = this.calibrated(tools);
+    this.jobs = structuredClone(HISTORY);
     this.up = false;
     this.boot();
     setInterval(() => this.tick(.1), 100);
@@ -42,7 +43,7 @@ export class SimPrinter {
       webhooks: { state: 'ready', state_message: 'Printer is ready' },
       indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, tool_count: n, targets: each(() => 0), calibrating: null,
         stats: { changes: 0, failed_changes: 0, park_retries: 0, pickup_retries: 0, lost_nozzles: 0 } },
-      indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, voltage: 22.98, board_temp: 34 },
+      indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, heatbreak_fan_rpm: 0, print_fan_rpm: 0, voltage: 22.98, board_temp: 34 },
       filaments: { active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
       indx_filament_sensors: { state: 'ok', filament_detected: each((i) => loaded[i] !== '---'), runout_tool: null },
       indx_nozzles: nozzles,
@@ -57,7 +58,7 @@ export class SimPrinter {
       toolhead: { homed_axes: '', axis_minimum: [-1, -34.5, -5, 0], axis_maximum: [262, 206.5, 270, 0] },
       gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0] },
       motion_report: { live_position: [125, 105, 50, 0], live_velocity: 0 },
-      fan: { speed: 0 }, 'fan_generic chamber_fans': { speed: 0 }, 'fan_generic filtration_fan': { speed: 0 },
+      fan: { speed: 0, rpm: null }, 'fan_generic chamber_fans': { speed: 0, rpm: null }, 'fan_generic filtration_fan': { speed: 0, rpm: null }, 'fan_generic dock_fan': { speed: 0, rpm: 0 },
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
@@ -91,6 +92,8 @@ export class SimPrinter {
       case 'server.files.delete_file': { const i = FILES.findIndex((x) => 'gcodes/' + x.path === p.path); if (i < 0) throw new Error('File not found'); FILES.splice(i, 1); this.notify('notify_filelist_changed', { action: 'delete_file' }); return {}; }
       case 'server.database.get_item': return { value: this.db[p.key] ?? null };
       case 'server.database.post_item': this.db[p.key] = p.value; return { value: p.value };
+      case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k)); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
+      case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);
       case 'printer.print.start': return this.script(`SDCARD_PRINT_FILE FILENAME="${p.filename}"`);
       case 'printer.print.pause': return this.script('PAUSE');
@@ -184,6 +187,11 @@ export class SimPrinter {
   async SCREEN_PICK(a) { await this.INDX_PICK_TOOL(a); }
   async SCREEN_PARK() { await this.P0(); }
   async SCREEN_MOVE(a) { const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
+  async SCREEN_FEED(a) {
+    const mm = +a.LENGTH; this.refusePrint('SCREEN_FEED'); if (this.o.indx_toolchanger.tool < 0) throw new Error('There is no tool in the head');
+    if (!this.o.extruder.can_extrude) throw new Error("Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details");
+    this.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await this.wait(Math.abs(mm) / 5); this.msg();
+  }
   async P0() { this.msg('Parking'); await this.dock(); }
   async G28(a) { this.msg('Homing'); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true); await this.wait(2.5); this.o.toolhead.homed_axes = 'X' in a ? 'xy' : 'xyz'; this.msg(); }
   async G91() { this.rel = true; } async G90() { this.rel = false; }
@@ -332,7 +340,7 @@ export class SimPrinter {
     const sq = (n, x, y, r) => ({ name: n, center: [x, y], polygon: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] });
     this.o.exclude_object = { objects: f.path.startsWith('cable') ? [sq('CABLE_CLIP_ID_0_COPY_0', 85, 130, 18), sq('CABLE_CLIP_ID_0_COPY_1', 155, 130, 18), sq('CABLE_CLIP_ID_0_COPY_2', 85, 65, 18), sq('CABLE_CLIP_ID_0_COPY_3', 155, 65, 18)] : [sq('BOX_1', 125, 102, 24)], excluded_objects: [], current_object: null };
     this.o.virtual_sdcard.is_active = true; this.o.virtual_sdcard.progress = at; this.o.heater_bed.target = f.meta.first_layer_bed_temp; this.o.toolhead.homed_axes = 'xyz';
-    this.o['led chamber_light'].color_data = [[0, 0, 0, .5]];
+    this.o['led chamber_light'].color_data = [[0, 0, 0, .5]]; this.jobs.unshift({ job_id: String(Date.now()), filename: f.path, status: 'in_progress', exists: true, start_time: Date.now() / 1000 - this.job.at, end_time: null, total_duration: 0, print_duration: 0, filament_used: 0, metadata: f.meta }); this.notify('notify_history_changed', { action: 'added' });
     this.hold(used[0]); this.o.extruder.target = this.fil(used[0])[0];
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
   }
@@ -352,13 +360,19 @@ export class SimPrinter {
   async RESUME() { if (!this.o.pause_resume.is_paused) return; const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }
   async SDCARD_RESET_FILE() { Object.assign(this.o.print_stats, { filename: '', state: 'standby', print_duration: 0, total_duration: 0, info: { total_layer: null, current_layer: null } }); this.o.virtual_sdcard.progress = 0; }
-  finish(state) { this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; this.o['gcode_macro M600'].step = ''; this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
+  // Moonraker writes down how a print ended
+  ended(status) {
+    const j = this.jobs[0], st = this.o.print_stats; if (j?.status !== 'in_progress') return;
+    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' });
+  }
+  finish(state) { this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; this.o['gcode_macro M600'].step = ''; this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
 
   tick(dt) {
     const o = this.o, k = dt * this.speed, on = o.webhooks.state === 'ready';
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
     const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
+    o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = o.gcode_move.gcode_position, w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
     ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
@@ -378,7 +392,7 @@ export class SimPrinter {
   shutdown(why) {
     const told = `${why}\nOnce the underlying issue is corrected, use the\n"FIRMWARE_RESTART" command to reset the firmware, reload the\nconfig, and restart the host software.\nPrinter is shutdown\n`;
     this.epoch++; Object.assign(this.o.webhooks, { state: 'shutdown', state_message: told }); this.o.extruder.target = this.o.heater_bed.target = 0;
-    if (this.printing) this.o.print_stats.state = 'error'; this.job = null; this.store = [];
+    if (this.printing) { this.ended('klippy_shutdown'); this.o.print_stats.state = 'error'; } this.job = null; this.store = [];
     this.publish(); this.notify('notify_klippy_shutdown');
   }
   restart() {

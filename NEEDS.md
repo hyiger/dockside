@@ -7,7 +7,8 @@ This is what it wants from them, in the order of how much it matters.
 
 1. **Safe moves as macros.** The screen can not know whether the head is inside the waste bin (a
    load that was aborted leaves it there), so it must not send `G28`, `INDX_PICK_TOOL` or `P0`
-   by itself. It sends these, and they do not exist yet:
+   by itself. It sends these. They are written since 2026-12-15 (`screen.cfg`), and have not been
+   tried on the printer:
    - `SCREEN_HOME [AXES=XY]`: out of the bin if the head is in it, home, then to the middle of the
      bed. With `AXES=XY` without Z, which needs a tool: a new printer has no dock yet to get one from
    - `SCREEN_PICK TOOL=<n>`: the same way out, then the tool change
@@ -15,7 +16,7 @@ This is what it wants from them, in the order of how much it matters.
    - `SCREEN_MOVE X= Y= Z=`: a move by so many mm, also X and Y together (a long press on the map of
      the bed), refused near the docks and the bin, and while an axis is not homed. The screen already greys out the buttons outside of X 5 to 240, Y 10
      to 200, Z 2 to 265. Those numbers are a guess and have to be checked.
-   Until then the printer answers "Unknown command" and nothing moves.
+   A printer without them answers "Unknown command" and nothing moves.
 2. **The lost nozzle.** The screen says: put it back into its dock by hand, let the head pick it up,
    resume. Whether a paused print really goes on well after that has to be tried.
 3. **Skipping an object.** The bed view sends `EXCLUDE_OBJECT NAME=<name>` in a print. The files of
@@ -68,6 +69,31 @@ This is what it wants from them, in the order of how much it matters.
    only then. The macro would have to keep the mapping with the file.
 19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
    sends it again at every start.
+
+## For preheat, history, readings, feeding, the plate and the stock
+
+Nothing new is needed for **preheat and cool down** (`M140`, `SET_INDX_TOOL_TEMPERATURE`,
+`SCREEN_PICK`, `TURN_OFF_HEATERS`), for **past prints** (Moonraker's `[history]`, which the printer
+has) and for **the readings**, except the door.
+
+25. **Feeding by hand: a new macro, `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** Pushes (or pulls, below 0)
+   at most 10 mm at a speed that suits a test. To refuse: in a print, while a load or a cold pull
+   waits, when tool `n` is not in the head, and when it is too cold. Plain `M83` and `G1 E` would
+   leave the printer in relative mode and go past those checks. Until it exists the buttons are grey.
+26. **Releasing a stuck nozzle: a new command, `INDX_RELEASE_NOZZLE`.** Prusa's menu has "Release
+   stuck nozzle", the port has nothing for it. The screen sends this one command and shows the
+   prompts with which it leads. What it has to do is not known here: it has to be worked out at the
+   printer. Until it exists the page says "Not available".
+27. **`PRINT_AFTER` and a full plate: a change to a macro.** It starts the delayed print whether the
+   plate is clear or not. The screen takes such a print back when another one ends, and sets it
+   again after "Plate is clear". **With the screen off nobody does that**, and it would print onto
+   the last part. The macro should remember that a print has run since and refuse until it is told
+   that the plate is clear.
+28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
+   is a section in `printer.cfg` with the pin of the switch, no macro.
+29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
+   grams without the spool, next to colour and name (item 9). In the prototype the numbers are made
+   up; the real ones have to come from Filament DB, and go down with every print.
 
 ## For the Pi, when the display is there
 

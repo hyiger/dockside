@@ -30,7 +30,7 @@ SimPrinter.prototype.applyCalibration = function () {
   o.bed_mesh = c.mesh ? { ...c.mesh } : { profile_name: '', mesh_min: [0, 0], mesh_max: [0, 0], probed_matrix: [[]], mesh_matrix: [[]], profiles: {} };
   o.indx_accelerometer = { errors: 0, overflows: 0, clipped: 0 };
   o.indx_tool_offset = { running: false, sensor_position: [256.744, 9.756], last_result: {} };
-  o.configfile = { save_config_pending: false, save_config_pending_items: {}, settings: { bed_mesh: { mesh_min: [10, 10], mesh_max: [240, 195], probe_count: [7, 7] }, input_shaper: c.shaper ? { shaper_type_x: c.shaper.x[0], shaper_freq_x: c.shaper.x[1], shaper_type_y: c.shaper.y[0], shaper_freq_y: c.shaper.y[1] } : {} } };
+  o.configfile = { save_config_pending: false, save_config_pending_items: {}, settings: { idle_timeout: { timeout: 600 }, bed_mesh: { mesh_min: [10, 10], mesh_max: [240, 195], probe_count: [7, 7] }, input_shaper: c.shaper ? { shaper_type_x: c.shaper.x[0], shaper_freq_x: c.shaper.x[1], shaper_type_y: c.shaper.y[0], shaper_freq_y: c.shaper.y[1] } : {} } };
   this.sensorStates();
 };
 SimPrinter.prototype.sensorStates = function () { const f = this.o.indx_filament_sensors; f.sensors = this.cal.sensors.map((ok, i) => (!ok ? 'not_calibrated' : f.filament_detected[i] ? 'has_filament' : 'no_filament')); };

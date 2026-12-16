@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed } from './store.js';
 
-export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, slide: null, aim: null, armed: 0, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', readings: null, fed: 0, slide: null, aim: null, armed: 0, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
@@ -16,6 +16,7 @@ const P = {
   filament: '<circle cx="11" cy="12" r="8"/><circle cx="11" cy="12" r="2.600"/><path d="M19 12v8.500"/>',
   control: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   care: '<rect x="3" y="7.500" width="18" height="12.500" rx="2.500"/><path d="M8.500 7.500v-3h7v3M12 10.500v6.500M8.750 13.750h6.500"/>',
+  plate: '<path d="M3 18.500h18M6.500 14.500 12 17l5.500-2.500v-6L12 6 6.500 8.500zM6.500 8.500 12 11l5.500-2.500M12 11v6"/>', eye: '<path d="M2.500 12S6 5.800 12 5.800 21.500 12 21.500 12 18 18.200 12 18.200 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>', folder: '<path d="M3.500 6.500h6l2 2.500h9v10h-17z"/>',
   stop: '<path d="M8 3.500h8L20.500 8v8L16 20.500H8L3.500 16V8z"/><path d="M8.500 12h7"/>',
   light: '<path d="M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.400 11v3h6.800v-3a6 6 0 0 0-3.400-11z"/>',
   play: '<path d="M7 4.500v15l12-7.500z"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="3.400"/>',
@@ -43,6 +44,8 @@ export const ink = (hex) => { const [r, g, b] = rgb(hex), dark = '#14181a', one 
 // A filament that is not in use: its colour sinks into the page, the
 // number on it does not
 export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '#' + a.map((v, i) => Math.round(v * .34 + b[i] * .66).toString(16).padStart(2, '0')).join(''); };
+// What each material wants: nozzle and bed (the table of [filaments])
+export const MATERIAL = { PLA: [215, 60], PETG: [240, 85], TPU: [230, 50], ASA: [260, 105], ABS: [255, 100], PC: [275, 110], PA: [285, 90] };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
@@ -52,7 +55,7 @@ export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, 
 export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
   const empty = !type || type === '---';
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '',
+  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '', left: empty ? null : spool?.left ?? null,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null };
 }
@@ -63,7 +66,7 @@ export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 export const fault = () => { const tc = s.p.indx_toolchanger || {}; return tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
 export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : '');
 export const faultText = () => (fault() === 'unknown' ? 'The nozzle in the head is not known' : fault());
-acts.recover = () => set({ hushed: null, sheet: null });
+acts.recover = () => set({ hushed: null, sheet: null, readings: null });
 export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);

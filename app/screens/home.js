@@ -1,10 +1,14 @@
 // Home: the printer when it does not print, and the print when it does
 import { s, gcode, rpc, fileUrl } from '../store.js';
 import { filling, selection } from './filament.js';
+import { plateRow, waiting, lateText, plateClear } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
+// Also a tool in its dock can have a temperature waiting for it
+const hot = () => s.p.extruder?.target > 0 || s.p.heater_bed?.target > 0 || !!s.p.indx_toolchanger?.targets?.some((t) => t > 0);
+acts.cooldown = () => gcode('TURN_OFF_HEATERS');
 acts.light = () => gcode(`SET_LED LED=chamber_light WHITE=${lit() ? 0 : 0.5}\nSET_PIN PIN=aux_light VALUE=${lit() ? 0 : 1}`);
 
 export function temps(cls = '') {
@@ -18,7 +22,8 @@ function status() {
   if (fault()) return `<span class="w">${esc(faultText())}</span>`;
   if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">The chamber is too hot</span>';
   if (p.display_status?.message) return esc(p.display_status.message);
-  if (late) return `${fname(late)} starts later`;
+  if (waiting()) return `<span class="w">${fname(waiting().file)} waits for the plate</span>`;
+  if (late) return lateText();
   const bed = p.heater_bed;
   if (bed?.target > 0 && bed.temperature < bed.target - 2) return 'Bed heating';
   return n >= 0 ? `T${n} in the head` : 'No tool in the head';
@@ -28,8 +33,8 @@ export function home() {
   if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy;
-  return head(busy ? 'Working' : 'Ready', status(), recover() + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
-    `<div class="home">${many ? selection() : `<div class="left">${temps()}${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
+  return head(busy ? 'Working' : 'Ready', status(), recover() + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel it</button>' : '') + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many || waiting() ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
+    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: s.running > 0 })}${btn('Cool down', 'cooldown', { off: s.running > 0 || !hot() })}</div>${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
 
@@ -53,12 +58,12 @@ function print() {
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${left == null ? '--' : hm(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
-   <div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>
-   <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: 'primary', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
+   ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>`}
+   <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
     : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
-acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set(), cal: null });
+acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, readings: null, dir: '', selecting: false, sel: new Set(), cal: null });
 // When a print is over the next one starts with its own tools.  (The end
 // of the print should do it too: this screen may be off then.)
 let before = '';

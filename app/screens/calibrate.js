@@ -5,10 +5,10 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { s, gcode, rpc, onLine, changed } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast, MATERIAL } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 
-const TEMPS = { PLA: 215, PVB: 215, PETG: 240, TPU: 230, FLEX: 240, ASA: 260, ABS: 255, PC: 275, PA: 285, HIPS: 220, PP: 240 };
+const TEMPS = { PVB: 215, FLEX: 240, HIPS: 220, PP: 240, ...Object.fromEntries(Object.entries(MATERIAL).map(([k, [t]]) => [k, t])) };
 const has = (o) => s.have?.has(o);
 const docks = () => s.p.indx_toolchanger?.docks || [];
 const mesh = () => { const m = s.p.bed_mesh?.probed_matrix; return m?.[0]?.length ? m : null; };
