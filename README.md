@@ -44,6 +44,10 @@ hosted page talk to a printer in your network.
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
 
+After a change to the app: `node stamp.mjs`. The web server of the public page lets a browser keep
+files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.
+The tests fail if it was forgotten.
+
 ## What is real, what is placeholder
 
 Real:
@@ -156,6 +160,7 @@ kept off one or two cores (`AllowedCPUs`). Then a long print has to show that Kl
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
+    stamp.mjs           the version number of the files, for the cache of the browser
 
 ## Licence
 

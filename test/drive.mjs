@@ -33,6 +33,7 @@ export async function open(query, base = 'http://localhost:8127/app/') {
   const p = {
     js, problems,
     async busy(sec) { await send('Performance.enable'); const at = async () => (await send('Performance.getMetrics')).result.metrics.find((m) => m.name === 'TaskDuration').value; const a = await at(); await sleep(sec * 1000); return (await at() - a) / sec; },
+    reload: () => send('Page.reload'),   // as the button of the browser does
     text: () => js(`document.getElementById('screen').innerText`),
     // until the screen says it
     async see(words, ms = 15000) {

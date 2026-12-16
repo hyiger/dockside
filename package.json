@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node --experimental-websocket test/run.mjs && node --experimental-websocket test/socket.mjs"
+    "stamp": "node stamp.mjs",
+    "test": "node stamp.mjs --check && node --experimental-websocket test/run.mjs && node --experimental-websocket test/socket.mjs && node --experimental-websocket test/cache.mjs"
   },
   "license": "GPL-3.0-only"
 }
