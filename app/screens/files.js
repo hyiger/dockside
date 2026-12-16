@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode } from '../store.js';
+import { s, rpc, gcode, readFile } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast } from '../ui.js';
 import { thumb } from './home.js';
 
@@ -7,11 +7,13 @@ import { thumb } from './home.js';
 // enough the middle goes: the end is what tells two versions apart.
 const ROOM = { 2: 70, 3: 46, 4: 34, 5: 26, 6: 21 };
 const short = (p) => { const n = p.split('/').pop().replace(/\.gcode$/i, ''), max = ROOM[ui.cols]; return esc(n.length > max ? `${n.slice(0, max - 10)}…${n.slice(-9)}` : n).replace(/[_.-]/g, '$&<wbr>'); };
+// The whole name, for who hears the list instead of seeing it
+const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
 export function files() {
   if (ui.file) return one(s.files?.find((f) => f.path === ui.file));
   const list = s.files;
   return head('Files', list ? `${list.length} on the printer, newest first` : 'Reading', `<button class="chip" data-act="cols">${icon('grid', 30)}Size</button>`) +
-    `<div class="files scroll n${ui.cols}" data-grid="1">${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || '<p class="empty">No files yet. Send one from the slicer, or drop it into Mainsail.</p>'}</div>`;
+    `<div class="files scroll n${ui.cols}" data-grid="1">${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || '<p class="empty">No files yet. Send one from the slicer, or drop it into Mainsail.</p>'}</div>`;
 }
 // --- which tool prints which colour ------------------------------------
 // "to" is by the number that the file uses: the tool that does it.  Every
@@ -45,28 +47,30 @@ function matched(f) {
   }
   return m;
 }
-// Why a file can not be started later, the same wherever it is asked
+// Why a file can not be started, the same wherever it is asked.  As long as
+// the printer has not said what is in the file, nobody knows if it fits.
+const notNow = (f) => (!f ? 'This file is gone' : printing() ? 'A print is running' : !f.meta ? (f.failed ? 'Not read' : 'Reading the file') : check(f).some((u) => u.none) ? 'Not on this printer' : '');
+// ... and why not later
 export function notLater(f) {
-  if (!f) return 'This file is gone';
-  if (printing()) return 'A print is running';
-  const m = mapOf(f);
-  if (check(f, m).some((u) => u.none)) return 'Not on this printer';
+  const why = notNow(f), m = f && mapOf(f);
+  if (why) return why;
   if (macro('PRINT_AFTER').file) return 'Another print waits';
   return changedMap(m) || Object.keys(m.join).length ? 'Only as sliced' : '';
 }
 function one(f) {
   if (!f) return head('Files', '', '') + '<p class="empty">This file is gone.</p>';
-  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
+  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), no = notNow(f), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
   const better = canMap() && bad.length && check(f, matched(f)).filter((u) => u.bad).length < bad.length;
   const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};color:${ink(c || '#22363e')}">${n}</b>`;
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Larger picture">${thumb(f)}</button>
    <dl class="facts"><div><dt>Time</dt><dd>${meta.estimated_time ? hm(meta.estimated_time) : '--'}</dd></div><div><dt>Filament</dt><dd>${meta.filament_weight_total ? meta.filament_weight_total.toFixed(1) + ' g' : '--'}</dd></div><div><dt>Bed</dt><dd>${meta.first_layer_bed_temp ? meta.first_layer_bed_temp + '°' : '--'}</dd></div></dl></div>
-   <div class="needs"><div class="nhead"><h2>${bad.length ? `${bad.length} of ${uses.length} tools do not match` : stale.length ? 'Filament matches' : 'Ready to print'}</h2>${better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
+   <div class="needs"><div class="nhead"><h2>${!f.meta ? (f.failed ? 'This file can not be read' : 'Reading the file') : bad.length ? `${bad.length} of ${uses.length} tools do not match` : stale.length ? 'Filament matches' : 'Ready to print'}</h2>${f.failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
    <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.stale ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.stale ? icon('warn', 26) + 'Not measured' : esc(u.t.name)}${u.join != null ? `<small>then T${u.join}</small>` : ''}</em></button></li>`).join('')}</ul>
-   <p class="dimt">${none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
-   <div class="acts two">${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: bad.length ? 'warn' : 'primary', ico: 'play', hold: true, off: none || printing() || s.running > 0, sub: printing() ? 'A print is running' : none ? 'Not on this printer' : 'Hold to start' })}</div>`;
+   <p class="dimt">${!f.meta ? (f.failed ? 'The printer does not say which tools this file needs, so it can not be started from here.' : 'It can be started once the printer has said which tools it needs.') : none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
+   <div class="acts two">${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: bad.length ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0, sub: no || 'Hold to start' })}</div>`;
 }
 export const fileOf = (p) => s.files?.find((f) => f.path === p);
+acts.reread = (p) => { const f = fileOf(p); if (f) readFile(f); };
 acts.mapauto = (p) => set({ map: matched(fileOf(p)) });
 acts.mapreset = () => set({ map: null });
 acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file } });
@@ -86,8 +90,10 @@ acts.fopen = (p) => set({ sheet: null, file: p });
 acts.del = (p) => set({ sheet: { k: 'confirm', title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: 'It is gone from the printer for good.', yes: 'Delete', no: 'Keep it', run: async () => { if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('Deleted'); } } } });
 acts.file = (p) => set({ file: p || null, map: null });
 acts.start = async (p) => {
+  const no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  if (no()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
-  if (canMap() && !(await gcode(mapScript(m)))) return;
+  if (canMap() && !(await gcode(mapScript(m))) || no()) return;
   set({ map: null }); await rpc('printer.print.start', { filename: p }); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
 acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)); if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await gcode(`PRINT_AFTER FILE="${f}" HOURS=${h}`)) toast(`Starts in ${h} h`); };

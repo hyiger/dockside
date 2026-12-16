@@ -241,6 +241,43 @@ await test('the page around it: a scenario brings the screen back', 'page&speed=
   await press('[data-sim=print]'); eq([await p.js('scrollY'), await all()], [0, true], 'after the print'); await press('[data-sim=lost]'); await p.see('fell off'); eq(await p.js(`(()=>{const r=document.querySelector('.dlg').getBoundingClientRect();return [scrollY,r.top>0&&r.bottom<innerHeight]})()`), [0, true], 'the dialog'); await p.shot('page');
   await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js(`document.querySelector('[data-sim=lost]').getBoundingClientRect().top<innerHeight`), true, 'the list'); await p.shot('page-list');
 });
+// What is sent to the printer, from here on
+const ear = (p) => p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)}})()`), ran = (p, re) => p.js(`ran.filter(l=>${re}.test(l))`);
+await test('a hold ends when something covers it', 'speed=3', async (p) => {
+  const during = (press, ms, fn) => Promise.all([press, sleep(ms).then(fn)]), home = '[data-act=home]';
+  await ear(p); await p.tap('Control'); let b = await p.find('Home');
+  await during(p.touch(b.x, b.y, 1000), 200, () => p.sim('push')); await p.see('Load it as'); eq(await ran(p, /SCREEN_HOME/), [], 'a question came'); await sleep(550); await p.tap('Not now');
+  await p.focus(home); await during(p.key('Enter', { ms: 1000 }), 200, () => p.focus('.stop')); eq(await ran(p, /SCREEN_HOME/), [], 'the focus went to STOP');
+  await p.focus(home); await during(p.key('Enter', { ms: 1000 }), 200, () => p.js(`dispatchEvent(new Event('blur'))`)); eq(await ran(p, /SCREEN_HOME/), [], 'another window');
+  // a bar under the finger is not sent either, and a long press selects nothing
+  await p.tap('Fans and light'); const r = await p.js(`(()=>{const r=document.querySelector('[data-slide=fan]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); await during(p.fingers([p.line([r.x, r.y], [r.x + 200, r.y])], 1000), 300, () => p.sim('push')); await p.see('Load it as'); eq(await ran(p, /M106/), [], 'a bar'); await sleep(550); await p.tap('Not now');
+  await p.tap('Home'); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); b = await p.find('1 PLA'); await during(p.touch(b.x, b.y, 900), 200, () => p.sim('push')); await p.see('Load it as'); eq(await p.js('[dockside.ui.selecting,dockside.ui.sel.size]'), [false, 0], 'a long press'); await sleep(550); await p.tap('Not now');
+  await p.tap('Control'); await p.tap('Move'); await p.focus(home); await p.key('Enter', { ms: 800 }); eq((await ran(p, /SCREEN_HOME/)).length, 1, 'held to the end');
+});
+await test('a bar goes on from its own value', 'speed=2&scene=print', async (p) => {
+  const says = () => p.js(`document.activeElement.getAttribute('aria-valuetext')`);
+  await p.see('Adjust'); await ear(p);
+  await p.tap('Adjust'); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); await sleep(350); await p.slide('speed', .2); await p.see('125%'); await sleep(350); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); eq(await says(), '130%', 'after a finger');
+  await sleep(450); await p.tap('100%'); await p.see('100%'); await sleep(300); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); eq(await says(), '105%', 'after the button'); await sleep(450); await p.key('ArrowRight'); eq(await says(), '110%', 'one after the other');
+  await sleep(450); eq(await ran(p, /M220/), ['M220 S105', 'M220 S125', 'M220 S130', 'M220 S100', 'M220 S105', 'M220 S110'], 'sent'); await p.key('Escape');
+  // the bed's number stays with the bed, and goes with its dialog
+  const bed = async () => { await p.js(`dockside.set({sheet:{k:'heat',what:'bed',value:0}})`); await sleep(60); await p.focus('[data-slide=heat]'); };
+  await bed(); await p.key('End'); eq(await says(), '120°', 'bed'); await p.key('Escape'); await p.js(`dockside.set({sheet:{k:'heat',what:'nozzle',tool:dockside.s.p.indx_toolchanger.tool,value:0}})`); await sleep(60); await p.focus('[data-slide=heat]'); await p.key('ArrowUp'); eq(await says(), '5°', 'nozzle'); await p.key('Escape');
+  await bed(); await p.key('End'); await p.key('Escape'); await bed(); await p.key('ArrowUp'); eq(await says(), '5°', 'the bed again');
+});
+await test('files: a card is called by its whole name', '', async (p) => {
+  await p.tap('Files'); await p.see('fan_duct'); await p.js(`for(const x of ['left','right'])dockside.s.files.push({...dockside.s.files[0],path:'a/wall_bracket_for_the_filament_dryer_'+x+'_0.25mm_PETG_v12.gcode',meta:{...dockside.s.files[0].meta,estimated_time:1320,uses:[{tool:0}]}});dockside.set({cols:6})`); await sleep(200);
+  eq(await p.js(`[...document.querySelectorAll('.f')].slice(-2).map(f=>f.getAttribute('aria-label'))`), ['a/wall_bracket_for_the_filament_dryer_left_0.25mm_PETG_v12, 22 min', 'a/wall_bracket_for_the_filament_dryer_right_0.25mm_PETG_v12, 22 min'], 'names');
+});
+await test('the page around it: the way back stays in view', 'page', async (p) => {
+  const back = () => p.js(`(()=>{const m=document.getElementById('more'),r=m.getBoundingClientRect(),h=document.querySelector('#bench h2').getBoundingClientRect();return [r.top>=0&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===m&&/^Back/.test(m.textContent),h.top>=r.bottom||h.left>=r.right||h.right<=r.left]})()`);
+  for (const [w, h, touch] of [[390, 844, true], [320, 568, true], [768, 1024, true], [844, 390, true], [1180, 820, true], [1280, 720, false]]) {
+    await p.size(w, h, touch); await p.js('scrollTo({top:0,behavior:"instant"})'); await sleep(400); await p.js(`document.getElementById('more').click()`); await sleep(900);
+    eq(await back(), [true, true], `${w} x ${h}`); if (w === 390) await p.shot('page-phone');
+    await p.js('scrollTo({top:1e5,behavior:"instant"})'); await sleep(250); eq((await back())[0], true, `${w} x ${h}, at the end`); await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js('scrollY'), 0, 'back');
+  }
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad ? 1 : 0);

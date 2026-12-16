@@ -165,5 +165,5 @@ table{border-collapse:collapse;font-size:22px;width:100%;max-width:460px}th{colo
 .shade{position:absolute;inset:0;background:#000;pointer-events:none;z-index:20}
 .night{position:absolute;inset:0;background:#000;z-index:30;display:grid;place-content:center;justify-items:center;gap:26px;color:#5f757d}.night b{font-size:260px;font-weight:600;line-height:.85;letter-spacing:-.03em}.night small{font-size:96px}.night i{width:760px;height:12px;border-radius:6px;background:#141c1f}.night u{display:block;height:100%;border-radius:6px;background:#3f7581}.night span{font-size:40px;display:flex;align-items:center;gap:18px}.night em{width:30px;height:30px;border-radius:50%;opacity:.7}.night.off span{font-size:64px;color:#1f2a2e}
 /* Under the screen in a browser: the way to the list, and back */
-#more{display:block;margin:8px auto 0;min-height:40px;padding:0 20px;border-radius:10px;background:#4b5256;color:#fff;font:600 16px system-ui,sans-serif}.kiosk #more{display:none}
+#more{display:block;position:sticky;top:8px;z-index:2;margin:8px auto 0;min-height:40px;padding:0 20px;border-radius:10px;background:#4b5256;color:#fff;font:600 16px system-ui,sans-serif}.kiosk #more{display:none}
 @media (pointer:coarse) and (orientation:landscape){#more.side{position:fixed;right:4px;bottom:12px;margin:0;width:58px;min-height:64px;padding:0;font-size:14px}}

@@ -20,12 +20,20 @@ const k = () => parseFloat(getComputedStyle(document.documentElement).getPropert
 const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const usable = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
-const run = (el, name, extra) => acts[name]?.(el.dataset.arg ?? '', extra);
-// A hold is for what the button said when the finger came down.  If it
-// became another one under the finger, it does nothing.
-function holding(el) {
-  const { act, arg } = el.dataset; el.dataset.held = '1';
-  return setTimeout(() => { drop(); spent = true; if (el.isConnected && !el.disabled && el.dataset.act === act && el.dataset.arg === arg) run(el, act); }, 600);
+const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset.arg ?? '', extra); };
+// What a finger or a key holds is the button it came down on, for as long
+// as it can be pressed: not another one that took its place, and not one
+// that a question has covered.
+const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
+const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
+// After every drawing: lets go of what is not there any more
+export function settle() {
+  if (g?.el && !there(g.el, g.id)) { drop(); spent = true; }
+  if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
+}
+function hold(el, more) {
+  const was = id(el); el.dataset.held = '1';
+  g = { kind: 'hold', el, id: was, ...more, timer: setTimeout(() => { drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
 }
 
 function drop() {
@@ -59,17 +67,24 @@ export function slideTo(el, v) {
 // The arrows on a bar.  It shows every step at once and sends the last one
 // when the keys rest, so that a key held down is one command and not fifty.
 const STEP = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 4, PageDown: -4 };
-let typed = null;              // { name, v, timer, t }: t is when it was sent
+// Until the printer says the new value, the next step goes on from what was
+// sent.  That is for this bar only, and over once it shows another value.
+let typed = null;              // { el, id, v, seen, timer, t }: t is when it was sent
+const value = (el) => +el.dataset.value;
+const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (Date.now() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
 function slideKey(el, key) {
-  const { slide: name, min, max, step, value } = el.dataset;
-  const now = typed?.name === name && (!typed.t || Date.now() - typed.t < 1500) ? typed.v : +value;
+  const { min, max, step } = el.dataset, was = pending(el);
   clearTimeout(typed?.timer);
-  typed = { name, v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : now + STEP[key] * step), timer: setTimeout(rest, 350) };
+  typed = { el, id: id(el), seen: was?.seen || new Set([value(el)]), v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : (was ? was.v : value(el)) + STEP[key] * step), timer: setTimeout(rest, 350) };
 }
 function rest() {
   if (!typed || typed.t) return;
-  clearTimeout(typed.timer); typed.t = Date.now(); ui.slide = null;
-  if (document.querySelector(`[data-slide="${typed.name}"]`)) acts[`slide-${typed.name}`]?.(typed.v);
+  clearTimeout(typed.timer); ui.slide = null;
+  if (there(typed.el, typed.id)) send(typed); else typed = null;
+}
+function send(q) {
+  typed = q; q.t = Date.now(); q.seen.add(q.v);
+  Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
 }
 
 export function listen(root) {
@@ -85,11 +100,11 @@ export function listen(root) {
     if (at.size > 2) return;
     drop();
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
-    if (slide) g = { kind: 'slide', el: slide, p, v: +slide.dataset.value, now: +slide.dataset.value };
-    else if (el?.dataset.hold) g = { kind: 'hold', el, p, timer: holding(el) };
+    if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, seen: was?.seen || new Set([value(slide)]) }; }
+    else if (el?.dataset.hold) hold(el, { p });
     else if (long && !long.disabled) {
       long.dataset.held = '1';
-      g = { kind: 'long', el: long, p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
+      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('[data-drag]') };
   });
@@ -124,7 +139,7 @@ export function listen(root) {
       spent = true;
       // a touch that does not slide: one step towards the finger
       if (!q.moved) { const r = q.el.getBoundingClientRect(), { min, max, step } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()); q.now = slideTo(q.el, q.v + (x > (q.v - min) / (max - min) ? 1 : -1) * step); ui.slide = null; }
-      acts[`slide-${q.el.dataset.slide}`]?.(q.now);
+      send({ el: q.el, id: q.id, v: q.now, seen: q.seen });
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };
@@ -152,9 +167,10 @@ export function listen(root) {
     if (e.repeat) return e.key === 'Enter' || e.target.tagName !== 'BUTTON' ? e.preventDefault() : undefined;
     spent = false;
     const el = usable(e);
-    if (el?.dataset.hold) { if (e.key === 'Enter') { e.preventDefault(); drop(); g = { kind: 'hold', el, timer: holding(el) }; } }
+    if (el?.dataset.hold) { if (e.key === 'Enter') { e.preventDefault(); drop(); hold(el, { key: true }); } }
     else if (el && el === e.target && el.tagName !== 'BUTTON') { e.preventDefault(); run(el, el.dataset.act); }   // an object on the bed
   });
-  root.addEventListener('focusout', rest);
+  root.addEventListener('focusout', (e) => { rest(); if (g?.key && g.el === e.target) drop(); });
+  addEventListener('blur', () => { if (g?.kind === 'hold') drop(); });   // the key comes up in another window
   root.addEventListener('keyup', () => { if (g?.kind === 'hold') drop(); });
 }

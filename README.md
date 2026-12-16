@@ -72,7 +72,10 @@ Placeholder:
   touch does nothing, hammering on it works. It is Klipper's emergency stop.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
   the print takes another one meanwhile, the question is void and has to be asked again. A hold
-  does nothing if its button became another one under the finger.
+  ends without doing anything if its button became another one, if a question covers it, or if the
+  keyboard focus leaves it.
+- **A file can be started, now or later, only when the printer has said what is in it.** Until then
+  the page says "Reading the file"; without an answer, "This file can not be read" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
   stays on Home, Print and Control, and the next loss asks again.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the

@@ -37,7 +37,7 @@ const fit = () => {
 };
 fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
 const full = document.getElementById('full'), down = () => scrollY > 40;
-more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench').offsetTop - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench').offsetTop - (more.classList.contains('side') ? 8 : more.offsetHeight + 16), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>

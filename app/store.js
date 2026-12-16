@@ -8,7 +8,7 @@ export const s = {
   prompt: null,         // { title, texts, groups: [[button]], footer: [button] }
   errors: [],           // what the printer refused, newest last
   log: [],              // last lines of the console
-  files: null,          // [{ path, size, modified, meta }]
+  files: null,          // [{ path, size, modified, meta, failed }]: no meta, not read yet
   sys: null,            // the Raspberry Pi: hostname, network, versions
   prefs: { bright: 100, sleep: 10, print: 'show', h24: true, autoload: null },   // of this screen
   have: null,           // the names of all objects of this printer
@@ -157,10 +157,15 @@ async function loadFiles() {
   const old = new Map((s.files || []).map((f) => [f.path + f.modified, f.meta]));
   s.files = list.sort((a, b) => b.modified - a.modified).map((f) => ({ ...f, meta: old.get(f.path + f.modified) || null }));
   changed('files');
-  for (const f of s.files) if (!f.meta) {
-    f.meta = tidy(await api.call('server.files.metadata', { filename: f.path }).catch(() => ({})));
-    changed('files');
-  }
+  for (const f of s.files) if (!f.meta) await readFile(f);
+}
+// Without an answer there is no meta: nothing is known of the file then,
+// and "failed" says that nobody is asking any more
+export async function readFile(f) {
+  f.failed = false; changed('files');
+  try { f.meta = tidy(await api.call('server.files.metadata', { filename: f.path })); }
+  catch { f.failed = !f.meta; }
+  changed('files');
 }
 // PrusaSlicer's lists arrive as JSON in a string
 function tidy(meta) {

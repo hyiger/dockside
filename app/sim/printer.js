@@ -196,7 +196,6 @@ export class SimPrinter {
   }
   async M84() { this.o.toolhead.homed_axes = ''; }
   async M104(a) { this.o.extruder.target = +a.S; }
-  async SET_INDX_TOOL_TEMPERATURE(a) { const tc = this.o.indx_toolchanger; if (+a.TOOL === tc.tool) this.o.extruder.target = +a.TARGET; else tc.targets = tc.targets.map((t, i) => (i === +a.TOOL ? +a.TARGET : t)); }
   async SET_INDX_TOOL_TEMPERATURE(a) { this.o.indx_toolchanger.targets[+a.TOOL] = +a.TARGET; if (this.o.indx_toolchanger.tool === +a.TOOL) this.o.extruder.target = +a.TARGET; }
   async M140(a) { this.o.heater_bed.target = +a.S; }
   async TURN_OFF_HEATERS() { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.indx_toolchanger.targets.fill(0); }

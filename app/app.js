@@ -12,7 +12,7 @@ import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
-import { listen } from './gestures.js';
+import { listen, settle } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
 
 const q = new URLSearchParams(location.search), root = document.getElementById('screen');
@@ -38,7 +38,7 @@ function view() {
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); focusDialog(was); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); settle(); focusDialog(was); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.
