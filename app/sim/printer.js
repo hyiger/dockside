@@ -196,6 +196,7 @@ export class SimPrinter {
   }
   async M84() { this.o.toolhead.homed_axes = ''; }
   async M104(a) { this.o.extruder.target = +a.S; }
+  async SET_INDX_TOOL_TEMPERATURE(a) { const tc = this.o.indx_toolchanger; if (+a.TOOL === tc.tool) this.o.extruder.target = +a.TARGET; else tc.targets = tc.targets.map((t, i) => (i === +a.TOOL ? +a.TARGET : t)); }
   async SET_INDX_TOOL_TEMPERATURE(a) { this.o.indx_toolchanger.targets[+a.TOOL] = +a.TARGET; if (this.o.indx_toolchanger.tool === +a.TOOL) this.o.extruder.target = +a.TARGET; }
   async M140(a) { this.o.heater_bed.target = +a.S; }
   async TURN_OFF_HEATERS() { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.indx_toolchanger.targets.fill(0); }
@@ -277,8 +278,9 @@ export class SimPrinter {
   async _CHANGE_ALL_ABORT() { this.end(); Object.assign(this.o['gcode_macro _FILAMENT_QUEUE'], { loads: [], waiting: false }); this.msg(); this.respond(say('Change aborted: the tools are unloaded and in their docks.')); }
 
   // --- M600, the change in a print ----------------------------------------
-  async M600() {
+  async M600(a = {}) {
     const m = this.o['gcode_macro M600'], t = this.o.indx_toolchanger.tool;
+    if (a.TOOL !== undefined && +a.TOOL !== t) throw new Error(`M600: T${a.TOOL} is not in the head any more`);
     if (!this.printing) throw new Error('M600 is the filament change of a print. Without a print: CHANGE_FILAMENT');
     if (m.step === 'unloaded' || m.step === 'loaded') return this.ask600();
     if (!this.o.pause_resume.is_paused) await this.PAUSE();

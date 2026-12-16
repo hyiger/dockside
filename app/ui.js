@@ -34,7 +34,15 @@ export const icon = (k, n = 32) => `<svg class="ico" width="${n}" height="${n}" 
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '' } = {}) =>
   `<button class="btn ${cls} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${hold ? 'data-hold="1"' : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
 
-export const ink = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255) > 150 ? '#14181a' : '#ffffff'; };
+const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
+export const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+// The colour of a number on a filament: white on the darker ones, as long
+// as it can be read there (3:1)
+export const ink = (hex) => { const [r, g, b] = rgb(hex), dark = '#14181a', one = .3 * r + .59 * g + .11 * b > 150 ? dark : '#ffffff'; return one === dark || contrast(one, hex || '#15262d') >= 3 ? one : dark; };
+// A filament that is not in use: its colour sinks into the page, the
+// number on it does not
+export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '#' + a.map((v, i) => Math.round(v * .34 + b[i] * .66).toString(16).padStart(2, '0')).join(''); };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
@@ -50,10 +58,16 @@ export function tool(n) {
 }
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
+// A nozzle that is lost, or not known.  "Later" puts the question away for
+// this fault only, and the way back to it stays on the page.
+export const fault = () => { const tc = s.p.indx_toolchanger || {}; return tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
+export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : '');
+export const faultText = () => (fault() === 'unknown' ? 'The nozzle in the head is not known' : fault());
+acts.recover = () => set({ hushed: null, sheet: null });
 export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
-export const swatch = (t) => (t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(t.color)};color:${ink(t.color)}"`);
+export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 
 // A long press on a card starts a selection, and sweeping on over others
 // takes them in
@@ -61,10 +75,11 @@ export function toolCard(t, act, { on = false } = {}) {
   return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
     <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : esc(t.nozzle)}</span></div></button>`;
 }
-// A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>']
+// A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>'].
+// With a keyboard: the arrows, Home and End.
 export function slider(name, label, value, { min = 0, max = 100, step = 5, unit = '%', zero = '', off = false } = {}) {
-  const v = ui.slide?.name === name ? ui.slide.v : value, c = Math.min(max, Math.max(min, v));
-  return `<div class="slider ${off ? 'off' : ''}" role="slider" aria-label="${esc(label)}" aria-valuenow="${v}" data-slide="${name}" data-value="${value}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit}" data-zero="${zero}" ${off ? 'data-off="1"' : ''} style="--v: ${(c - min) / (max - min)};"><span>${esc(label)}</span><output>${v === 0 && zero ? zero : v + unit}</output></div>`;
+  const v = ui.slide?.name === name ? ui.slide.v : value, c = Math.min(max, Math.max(min, v)), says = v === 0 && zero ? zero : v + unit;
+  return `<div class="slider ${off ? 'off' : ''}" role="slider" tabindex="${off ? -1 : 0}" aria-disabled="${!!off}" aria-label="${esc(label)}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${c}" aria-valuetext="${says}" data-slide="${name}" data-value="${value}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit}" data-zero="${zero}" ${off ? 'data-off="1"' : ''} style="--v: ${(c - min) / (max - min)};"><span>${esc(label)}</span><output>${says}</output></div>`;
 }
 export const head = (title, sub = '', right = '') => `<header><h1>${title}</h1><span class="sub">${sub}</span><div class="r">${right}</div></header>`;
 export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${arg}" aria-label="Back">${icon('back', 40)}</button>`;

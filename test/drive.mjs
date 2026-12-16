@@ -28,7 +28,7 @@ export async function open(query, base = 'http://localhost:8127/app/') {
   await send('Runtime.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await send('Page.navigate', { url: `${base}?kiosk&${query}` });
+  await send('Page.navigate', { url: `${base}?${/\bpage\b/.test(query) ? '' : 'kiosk&'}${query}` });
   const js = async (expression) => { const r = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
   const p = {
     js, problems,
@@ -61,6 +61,16 @@ export async function open(query, base = 'http://localhost:8127/app/') {
     async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
     async slide(name, dx) { const b = await js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
     async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
+    // a key: down, down again as often as it repeats, and up
+    async key(key, { repeat = 0, ms = 60 } = {}) {
+      const code = { Enter: 13, Tab: 9, Escape: 27, Home: 36, End: 35, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ' ': 32 }[key], o = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: code, ...(key === 'Enter' ? { text: '\r' } : key === ' ' ? { text: ' ' } : {}) };
+      for (let i = 0; i <= repeat; i++) { await send('Input.dispatchKeyEvent', { type: 'keyDown', autoRepeat: i > 0, ...o }); await sleep(i < repeat ? 200 : ms); }
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o, text: undefined }); await sleep(120);
+    },
+    // another window, with a finger or with a mouse
+    async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
+    focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),
+    at: () => js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':(e.getAttribute('aria-label')||e.innerText||e.tagName).replace(/\\s+/g,' ').trim()})()`),
     sim: (name) => js(`sim.scenarios[${JSON.stringify(name)}]()`).catch(() => {}),
     async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },
     // Buttons that are too small for a thumb, and words that do not fit

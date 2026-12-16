@@ -29,47 +29,54 @@ This is what it wants from them, in the order of how much it matters.
 6. **Cleaning from anywhere.** `INDX_CLEAN_NOZZLE SEQUENCE=purge_clean` (Care, Upkeep) is sent as it
    is. Does it work from inside the bin, and with nothing homed?
 
+7. **`M600 TOOL=<n>`.** The screen says which tool the filament change is meant for. The macro ignores
+   that today and changes the tool that is in the head when it runs. In a print that can be the next
+   one, if the tool change was already on its way. It should refuse when tool `n` is not in the head.
+   (The temperature has this already: `SET_INDX_TOOL_TEMPERATURE TOOL= TARGET=`.)
+8. **Going on after an unknown nozzle.** In a paused print with no tool in the head the screen asks
+   which tool goes on and sends `SCREEN_PICK TOOL=<n>`, then Resume. To try with somebody there.
+
 ## To make it complete
 
-7. **Colour, name and vendor per tool.** Kept for now in Moonraker's database (`dockside`,
+9. **Colour, name and vendor per tool.** Kept for now in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. Later from Filament DB: which spool is in which tool,
    and the list of spools to choose from.
-8. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
+10. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
    them. A list (`FILAMENTS=PLA,PETG,...`) would let the screen choose for each tool.
-9. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and
+11. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and
    `benchy4_224.gcode` name thumbnails in their settings, but no picture is in the file. They
    need a PNG that the slicer writes, as it does when it slices in its window.
-10. **The layer.** Comes from `SET_PRINT_STATS_INFO` in the slicer's layer change g-code. Without it
+12. **The layer.** Comes from `SET_PRINT_STATS_INFO` in the slicer's layer change g-code. Without it
    the screen shows "--" for the current layer, and works out the total from height and layer height.
-11. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
+13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
    was to be. Better: tool into its dock, filament cleared. The change in a print (`M600`) has no
    way out at all except STOP.
-12. **M600 with another filament.** It keeps the material of the tool. The screen can not tell it a new
+14. **M600 with another filament.** It keeps the material of the tool. The screen can not tell it a new
    colour or material.
-13. **Pressure advance that stays.** `INDX_PA_CALIBRATE` keeps its result until the next print, and
+15. **Pressure advance that stays.** `INDX_PA_CALIBRATE` keeps its result until the next print, and
    nothing stores it. The screen tells the user to put it into the slicer. A value for each tool or
    filament that the printer keeps would be better.
-14. **How far a calibration is.** Most commands say little on the way. A message (`M117`) with the
+16. **How far a calibration is.** Most commands say little on the way. A message (`M117`) with the
    step, as the filament macros have it, would tell more than "Getting ready".
-15. **Tool mapping.** The choice of tools on the page of a file needs `[indx_tool_mapping]`, which the
+17. **Tool mapping.** The choice of tools on the page of a file needs `[indx_tool_mapping]`, which the
    printer did not have on 2026-12-15; without it the screen shows the tools and lets nobody swap
    them. The mapping stays after a print until somebody resets it. The screen does that (`M863 R`,
    `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
    after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
    should reset it.
-16. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced. The screen offers "Start later"
+18. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced. The screen offers "Start later"
    only then. The macro would have to keep the mapping with the file.
-17. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
+19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
    sends it again at every start.
 
 ## For the Pi, when the display is there
 
-18. Chromium in a kiosk on the display, turned to landscape, with the touch turned too, and with
+20. Chromium in a kiosk on the display, turned to landscape, with the touch turned too, and with
     its own pinch zoom off (`--disable-pinch`), so that two fingers reach the page.
-19. The page served from the Pi, next to Mainsail, with `?printer=localhost:7125&control=1`.
-20. Moonraker must trust the address the page comes from (`trusted_clients`, `cors_domains`).
-21. **The light of the display.** A page can not switch it. Brightness and the dark screen are a black
+21. The page served from the Pi, next to Mainsail, with `?printer=localhost:7125&control=1`.
+22. Moonraker must trust the address the page comes from (`trusted_clients`, `cors_domains`).
+23. **The light of the display.** A page can not switch it. Brightness and the dark screen are a black
    layer in the prototype, and the lamp behind stays on. On the Pi a small local service has to
    write to `/sys/class/backlight`, and the page has to tell it.
-22. **Switching off** goes through Moonraker (`machine.shutdown`, `machine.reboot`), which must be
+24. **Switching off** goes through Moonraker (`machine.shutdown`, `machine.reboot`), which must be
    allowed to: it was set up with `systemd_dbus` on 2026-12-15, not tried.

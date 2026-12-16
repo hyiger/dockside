@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, rpc } from './store.js';
-import { ui, set, acts, icon, printing, esc } from './ui.js';
+import { ui, set, acts, icon, printing, esc, fault } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { files } from './screens/files.js';
 import { control } from './screens/control.js';
@@ -21,6 +21,7 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 
 function view() {
   afterPrint();
+  if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   if (ui.sleep) return asleep();
   const dead = fatal();
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; }
@@ -31,13 +32,30 @@ function view() {
   if (calRuns) ui.view = 'care';
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
-   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}">${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${over ? 'inert' : ''}>${dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); morph(root, view()); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); focusDialog(was); };
+// With a keyboard: a dialog that opens takes the focus to its title, where
+// Enter does nothing, and gives it back when it closes.  The page below is
+// inert meanwhile.  STOP is not, and nothing takes the focus away from it.
+let open = '', opener = null;
+function focusDialog(was) {
+  const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '';
+  if (key === open) return;
+  if (!open && was?.dataset?.act && root.contains(was)) opener = { el: was, act: was.dataset.act, arg: was.dataset.arg };
+  open = key;
+  if (d) { if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
+  const o = opener, same = (e) => e?.isConnected && e.dataset.act === o.act && e.dataset.arg === o.arg; opener = null;
+  if (o && document.activeElement === document.body) (same(o.el) ? o.el : [...root.querySelectorAll('[data-act]')].find(same))?.focus({ preventScroll: true });
+}
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.repeat) return;
+  const away = root.querySelector('.over .dlg')?.dataset.esc; if (away) { e.preventDefault(); acts[away](''); }
+});
 let gone = false;   // the connection was lost: what comes back has started again
 onChange((why) => {
   if (s.link !== 'up') gone = true; else if (gone) { gone = false; ui.off = null; }
@@ -84,7 +102,7 @@ if (q.get('printer')) {
   s.simulated = true;
   connect(sim);
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
-  document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); });
+  document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });
 }
 if (q.has('view')) ui.view = q.get('view');
 window.dockside = { ui, s, acts, set };

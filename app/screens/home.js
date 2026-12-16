@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { s, gcode, rpc, fileUrl } from '../store.js';
 import { filling, selection } from './filament.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
@@ -15,7 +15,7 @@ export function temps(cls = '') {
 
 function status() {
   const p = s.p, n = held(), late = macro('PRINT_AFTER').file;
-  if (p.indx_toolchanger?.notice) return `<span class="w">${esc(p.indx_toolchanger.notice)}</span>`;
+  if (fault()) return `<span class="w">${esc(faultText())}</span>`;
   if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">The chamber is too hot</span>';
   if (p.display_status?.message) return esc(p.display_status.message);
   if (late) return `${fname(late)} starts later`;
@@ -28,7 +28,7 @@ export function home() {
   if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy;
-  return head(busy ? 'Working' : 'Ready', status(), (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
+  return head(busy ? 'Working' : 'Ready', status(), recover() + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -48,14 +48,14 @@ function print() {
   const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tool' : st.print_duration > 0 ? 'Printing' : 'Getting ready', paused: 'Paused', complete: 'Finished', cancelled: 'Cancelled', error: 'Stopped by an error' }[st.state];
   const eta = left > 0 ? clock(new Date(Date.now() + left * 1000)) : '';
-  return head(title, p.indx_toolchanger?.notice ? `<span class="w">${esc(p.indx_toolchanger.notice)}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), topRight()) +
-  `<div class="print"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}${!over && objs > 1 ? `<span class="tag">${objs} objects</span>` : ''}</button>
+  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${left == null ? '--' : hm(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
-   <div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>
+   <div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: 'primary', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
-    : (st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
+    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
 acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, selecting: false, sel: new Set(), cal: null });
@@ -76,4 +76,4 @@ acts.closejob = () => gcode('SDCARD_RESET_FILE');
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.heat = (what) => set({ sheet: { k: 'heat', what, value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } });
+acts.heat = (what) => set({ sheet: { k: 'heat', what, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } });

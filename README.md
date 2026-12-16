@@ -70,6 +70,13 @@ Placeholder:
   in its first half second, so that a tap meant for the page below does not answer it.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop.
+- **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
+  the print takes another one meanwhile, the question is void and has to be asked again. A hold
+  does nothing if its button became another one under the finger.
+- **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
+  stays on Home, Print and Control, and the next loss asks again.
+- **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
+  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
 - **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,

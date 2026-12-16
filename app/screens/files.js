@@ -3,11 +3,15 @@ import { s, rpc, gcode } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast } from '../ui.js';
 import { thumb } from './home.js';
 
+// Two lines for a name, broken where its parts meet.  If that is not
+// enough the middle goes: the end is what tells two versions apart.
+const ROOM = { 2: 70, 3: 46, 4: 34, 5: 26, 6: 21 };
+const short = (p) => { const n = p.split('/').pop().replace(/\.gcode$/i, ''), max = ROOM[ui.cols]; return esc(n.length > max ? `${n.slice(0, max - 10)}…${n.slice(-9)}` : n).replace(/[_.-]/g, '$&<wbr>'); };
 export function files() {
   if (ui.file) return one(s.files?.find((f) => f.path === ui.file));
   const list = s.files;
   return head('Files', list ? `${list.length} on the printer, newest first` : 'Reading', `<button class="chip" data-act="cols">${icon('grid', 30)}Size</button>`) +
-    `<div class="files scroll n${ui.cols}" data-grid="1">${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}"><div class="pic">${thumb(f)}</div><strong>${fname(f.path)}</strong><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}${f.meta?.uses?.length > 1 ? `, ${f.meta.uses.length} tools` : ''}</span></button>`).join('') || '<p class="empty">No files yet. Send one from the slicer, or drop it into Mainsail.</p>'}</div>`;
+    `<div class="files scroll n${ui.cols}" data-grid="1">${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || '<p class="empty">No files yet. Send one from the slicer, or drop it into Mainsail.</p>'}</div>`;
 }
 // --- which tool prints which colour ------------------------------------
 // "to" is by the number that the file uses: the tool that does it.  Every
@@ -41,9 +45,18 @@ function matched(f) {
   }
   return m;
 }
+// Why a file can not be started later, the same wherever it is asked
+export function notLater(f) {
+  if (!f) return 'This file is gone';
+  if (printing()) return 'A print is running';
+  const m = mapOf(f);
+  if (check(f, m).some((u) => u.none)) return 'Not on this printer';
+  if (macro('PRINT_AFTER').file) return 'Another print waits';
+  return changedMap(m) || Object.keys(m.join).length ? 'Only as sliced' : '';
+}
 function one(f) {
   if (!f) return head('Files', '', '') + '<p class="empty">This file is gone.</p>';
-  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), late = macro('PRINT_AFTER').file, own = changedMap(m) || Object.keys(m.join).length > 0;
+  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
   const better = canMap() && bad.length && check(f, matched(f)).filter((u) => u.bad).length < bad.length;
   const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};color:${ink(c || '#22363e')}">${n}</b>`;
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Larger picture">${thumb(f)}</button>
@@ -51,9 +64,9 @@ function one(f) {
    <div class="needs"><div class="nhead"><h2>${bad.length ? `${bad.length} of ${uses.length} tools do not match` : stale.length ? 'Filament matches' : 'Ready to print'}</h2>${better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
    <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.stale ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.stale ? icon('warn', 26) + 'Not measured' : esc(u.t.name)}${u.join != null ? `<small>then T${u.join}</small>` : ''}</em></button></li>`).join('')}</ul>
    <p class="dimt">${none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
-   <div class="acts two">${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: printing() || !!late || own || none, sub: own ? 'Only as sliced' : '' })}${btn(bad.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: bad.length ? 'warn' : 'primary', ico: 'play', hold: true, off: none || printing() || s.running > 0, sub: printing() ? 'A print is running' : none ? 'Not on this printer' : 'Hold to start' })}</div>`;
+   <div class="acts two">${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: bad.length ? 'warn' : 'primary', ico: 'play', hold: true, off: none || printing() || s.running > 0, sub: printing() ? 'A print is running' : none ? 'Not on this printer' : 'Hold to start' })}</div>`;
 }
-const fileOf = (p) => s.files.find((f) => f.path === p);
+export const fileOf = (p) => s.files?.find((f) => f.path === p);
 acts.mapauto = (p) => set({ map: matched(fileOf(p)) });
 acts.mapreset = () => set({ map: null });
 acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file } });
@@ -77,4 +90,4 @@ acts.start = async (p) => {
   if (canMap() && !(await gcode(mapScript(m)))) return;
   set({ map: null }); await rpc('printer.print.start', { filename: p }); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
-acts.laterrun = async (h) => { const f = ui.sheet.file; set({ sheet: null, view: 'home', file: null }); if (await gcode(`PRINT_AFTER FILE="${f}" HOURS=${h}`)) toast(`Starts in ${h} h`); };
+acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)); if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await gcode(`PRINT_AFTER FILE="${f}" HOURS=${h}`)) toast(`Starts in ${h} h`); };

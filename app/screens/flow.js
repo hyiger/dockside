@@ -127,7 +127,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg"><h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

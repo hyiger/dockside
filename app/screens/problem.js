@@ -2,7 +2,7 @@
 // not known, a command that was refused
 import { s, gcode, rpc } from '../store.js';
 import { busy } from './calibrate.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, printing, swatch } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, printing, fault } from '../ui.js';
 
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
 
@@ -18,26 +18,35 @@ export function fatal() {
 }
 acts.restart = () => rpc('printer.firmware_restart');
 
+// A dialog that asks for an answer.  "key" says which one it is: a new one
+// takes the focus of the keyboard.  (Not aria-modal: STOP is outside of it.)
+export const ask = (key, title, body, { cls = '', esc: away = '' } = {}) => `<div class="veil"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(key)}" data-esc="${away}"><h2 tabindex="-1">${title}</h2>${body}</section></div>`;
+const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span>`;
+const docks = () => `<div class="docks n${tools().length}">${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
+// A print that waits without a tool in the head: which one goes on
+const pickBtn = () => btn(ui.guess == null ? 'Pick it up' : `Pick up T${ui.guess}`, 'repick', { arg: ui.guess ?? '', cls: 'primary', hold: true, off: ui.guess == null || s.running > 0, sub: 'Hold' });
+export const pickSheet = (box) => box('Which tool goes on?', `<p>There is no tool in the head. Take the one that printed when the print stopped. It has to be in its dock.</p>${docks()}`, btn('Back', 'sheet') + pickBtn(), 'wide');
+
 // Opens over the page
 export function trouble() {
-  const tc = s.p.indx_toolchanger || {};
-  if (tc.state === 'unknown_nozzle' && ui.hushed !== 'unknown' && !tc.busy) {
+  const tc = s.p.indx_toolchanger || {}, now = fault();
+  if (now === 'unknown' && ui.hushed !== now && !tc.busy) {
     const pick = ui.guess;
-    return `<div class="veil"><section class="dlg wide"><h2>${icon('warn', 44)}Which nozzle is in the head?</h2><p>The head holds one, and the printer does not know which. Look which dock is empty, and tap its number.</p>
-     <div class="docks n${tools().length}">${tools().map((t) => `<button class="${pick === t.n ? 'on' : ''}" data-act="guess" data-arg="${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>
-     <div class="acts">${btn('Later', 'hush', { arg: 'unknown' })}${btn(pick == null ? 'Put it away' : `Put it into dock ${pick}`, 'parkin', { cls: 'primary', hold: true, off: pick == null || s.running > 0, sub: 'Hold. The dock is checked first.' })}</div></section></div>`;
+    return ask('unknown', heading('Which nozzle is in the head?'), `<p>The head holds one, and the printer does not know which. Look which dock is empty, and tap its number.</p>
+     ${docks()}
+     <div class="acts">${btn('Later', 'hush', { arg: 'unknown' })}${btn(pick == null ? 'Put it away' : `Put it into dock ${pick}`, 'parkin', { cls: 'primary', hold: true, off: pick == null || s.running > 0, sub: 'Hold. The dock is checked first.' })}</div>`, { cls: 'wide' });
   }
-  if (tc.notice && ui.hushed !== tc.notice) {
-    const n = /T(\d+)/.exec(tc.notice)?.[1];
-    return `<div class="veil"><section class="dlg"><h2>${icon('warn', 44)}${n ? `Tool ${n} fell off the head` : 'The head lost its nozzle'}</h2><p>${printing() ? 'The print is paused. ' : ''}Its heater is off, but the nozzle may still be hot.</p><p>Find it, and put it back into dock ${n ?? 'it came from'} by hand. Then let the head pick it up again.</p>
-     <div class="acts">${btn('Later', 'hush', { arg: tc.notice })}${n ? btn(`It is in dock ${n}, pick it up`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : ''}</div></section></div>`;
+  if (now && now !== 'unknown' && ui.hushed !== now) {
+    const n = /T(\d+)/.exec(now)?.[1];
+    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The head lost its nozzle'), `<p>${printing() ? 'The print is paused. ' : ''}Its heater is off, but the nozzle may still be hot.</p><p>Find it, and put it back into dock ${n ?? 'it came from'} by hand. Then let the head pick it up again.</p>${n ? '' : docks()}
+     <div class="acts">${btn('Later', 'hush', { arg: tc.notice })}${n ? btn(`It is in dock ${n}, pick it up`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()}</div>`, { cls: n ? '' : 'wide' });
   }
   const e = s.errors.at(-1);
-  if (e && !s.prompt && !busy()) return `<div class="veil"><section class="dlg"><h2>${icon('warn', 44)}The printer said no</h2><p class="why">${esc(e.text)}</p><div class="acts">${btn('OK', 'ok', { cls: 'primary' })}</div></section></div>`;
+  if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading('The printer said no'), `<p class="why">${esc(e.text)}</p><div class="acts">${btn('OK', 'ok', { cls: 'primary' })}</div>`, { esc: 'ok' });
   return '';
 }
 acts.guess = (n) => set({ guess: +n });
 acts.parkin = () => { const n = ui.guess; set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
-acts.repick = (n) => gcode(`SCREEN_PICK TOOL=${n}`);
-acts.hush = (k) => set({ hushed: k });
+acts.repick = (n) => { set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.hush = (k) => set({ hushed: k, guess: null });
 acts.ok = () => { s.errors = []; set({}); };

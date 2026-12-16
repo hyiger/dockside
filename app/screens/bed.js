@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, fileUrl } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink } from '../ui.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
 
@@ -20,14 +20,13 @@ export function bedSvg({ objects = false, target = null, area = false } = {}) {
   const obj = !objects ? '' : (ex.objects || []).map((o) => {
     const p = o.polygon?.length ? o.polygon : o.center ? [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([a, b]) => [o.center[0] + a, o.center[1] + b]) : null; if (!p) return '';
     const c = o.center || p[0], no = gone.has(o.name), cls = `${no ? 'gone' : ''} ${o.name === ex.current_object ? 'cur' : ''} ${ui.object === o.name ? 'on' : ''}`;
-    return `<g class="obj ${cls}" data-act="object" data-arg="${esc(o.name)}" data-key="${esc(o.name)}"><polygon points="${p.map(([a, b]) => `${a},${D - b}`).join(' ')}"/><text x="${c[0]}" y="${D - c[1] + 3}">${no ? 'skipped' : (ex.objects.indexOf(o) + 1)}</text></g>`;
+    return `<g class="obj ${cls}" data-act="object" data-arg="${esc(o.name)}" data-key="${esc(o.name)}" tabindex="0" role="button" aria-pressed="${ui.object === o.name}" aria-label="Object ${ex.objects.indexOf(o) + 1}${no ? ', skipped' : ''}"><polygon points="${p.map(([a, b]) => `${a},${D - b}`).join(' ')}"/><text x="${c[0]}" y="${D - c[1] + 3}">${no ? 'skipped' : (ex.objects.indexOf(o) + 1)}</text></g>`;
   }).join('');
   return `<svg class="bed" viewBox="-6 -6 278 250" preserveAspectRatio="xMidYMid meet"><rect class="plate" width="${W}" height="${D}" rx="5"/><g class="lines">${grid}</g>${area ? `<rect class="area" x="${AREA.X[0]}" y="${D - AREA.Y[1]}" width="${AREA.X[1] - AREA.X[0]}" height="${AREA.Y[1] - AREA.Y[0]}" rx="4"/>` : ''}
-   <rect class="binbox" x="254" y="${D - 90}" width="15" height="54" rx="3"/>${list.map((q) => { const dx = docks?.[q.n]?.[0] ?? 3 + q.n * 35; return `<g><rect x="${Math.max(0, dx - 9)}" y="${D + 12}" width="18" height="20" rx="4" fill="${q.active ? 'none' : esc(q.color || '#26424d')}" stroke="${q.active ? '#6fd0e0' : '#ffffff26'}" stroke-width="1.5"/><text class="dk" x="${Math.max(9, dx)}" y="${D + 26}" fill="${q.active ? '#6fd0e0' : inkOf(q.color)}">${q.n}</text></g>`; }).join('')}
+   <rect class="binbox" x="254" y="${D - 90}" width="15" height="54" rx="3"/>${list.map((q) => { const dx = docks?.[q.n]?.[0] ?? 3 + q.n * 35; return `<g><rect x="${Math.max(0, dx - 9)}" y="${D + 12}" width="18" height="20" rx="4" fill="${q.active ? 'none' : esc(q.color || '#26424d')}" stroke="${q.active ? '#6fd0e0' : '#ffffff26'}" stroke-width="1.5"/><text class="dk" x="${Math.max(9, dx)}" y="${D + 26}" fill="${q.active ? '#6fd0e0' : ink(q.color)}">${q.n}</text></g>`; }).join('')}
    ${obj}${target ? `<circle class="aim" cx="${target.x}" cy="${D - target.y}" r="9"/>` : ''}
    ${known ? `<g class="headm" transform="translate(${x.toFixed(1)} ${(D - y).toFixed(1)})"><circle r="8" fill="${esc(t?.color || '#93abb3')}"/><path d="M-13 0h8M5 0h8M0-13v8M0 5v8"/></g>` : ''}</svg>`;
 }
-const inkOf = (c) => (c && parseInt(c.slice(1, 3), 16) * .3 + parseInt(c.slice(3, 5), 16) * .59 + parseInt(c.slice(5, 7), 16) * .11 > 150 ? '#14181a' : '#fff');
 // A place on the screen as X and Y of the bed
 export function placeOf(el, p) {
   const svg = el.querySelector('svg'), m = svg.getScreenCTM().inverse(), kk = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--k')) || 1;

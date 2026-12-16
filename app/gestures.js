@@ -10,6 +10,7 @@
 //   flick sideways    anywhere else               back, or the next tab
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
+// With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
 import { ui, set, acts } from './ui.js';
 
 const at = new Map();          // fingers that are down
@@ -20,6 +21,12 @@ const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const usable = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
 const run = (el, name, extra) => acts[name]?.(el.dataset.arg ?? '', extra);
+// A hold is for what the button said when the finger came down.  If it
+// became another one under the finger, it does nothing.
+function holding(el) {
+  const { act, arg } = el.dataset; el.dataset.held = '1';
+  return setTimeout(() => { drop(); spent = true; if (el.isConnected && !el.disabled && el.dataset.act === act && el.dataset.arg === arg) run(el, act); }, 600);
+}
 
 function drop() {
   if (!g) return;
@@ -44,14 +51,31 @@ export function slideTo(el, v) {
   v = Math.min(hi, Math.max(lo, Math.round(v / step) * step));
   ui.slide = { name: el.dataset.slide, v };
   el.style.setProperty('--v', (v - lo) / (hi - lo));
-  el.querySelector('output').textContent = v === 0 && zero ? zero : v + unit;
+  const says = v === 0 && zero ? zero : v + unit;
+  el.querySelector('output').textContent = says; el.setAttribute('aria-valuenow', v); el.setAttribute('aria-valuetext', says);
   return v;
+}
+
+// The arrows on a bar.  It shows every step at once and sends the last one
+// when the keys rest, so that a key held down is one command and not fifty.
+const STEP = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 4, PageDown: -4 };
+let typed = null;              // { name, v, timer, t }: t is when it was sent
+function slideKey(el, key) {
+  const { slide: name, min, max, step, value } = el.dataset;
+  const now = typed?.name === name && (!typed.t || Date.now() - typed.t < 1500) ? typed.v : +value;
+  clearTimeout(typed?.timer);
+  typed = { name, v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : now + STEP[key] * step), timer: setTimeout(rest, 350) };
+}
+function rest() {
+  if (!typed || typed.t) return;
+  clearTimeout(typed.timer); typed.t = Date.now(); ui.slide = null;
+  if (document.querySelector(`[data-slide="${typed.name}"]`)) acts[`slide-${typed.name}`]?.(typed.v);
 }
 
 export function listen(root) {
   root.addEventListener('pointerdown', (e) => {
     if (e.button) return;
-    const p = point(e); spent = false; at.set(e.pointerId, p);
+    const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
     if (at.size === 2) {
       const [a, b] = [...at.values()], zoom = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
       drop(); spent = true;
@@ -62,10 +86,8 @@ export function listen(root) {
     drop();
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
     if (slide) g = { kind: 'slide', el: slide, p, v: +slide.dataset.value, now: +slide.dataset.value };
-    else if (el?.dataset.hold) {
-      el.dataset.held = '1';
-      g = { kind: 'hold', el, p, timer: setTimeout(() => { drop(); spent = true; run(el, el.dataset.act); }, 600) };
-    } else if (long && !long.disabled) {
+    else if (el?.dataset.hold) g = { kind: 'hold', el, p, timer: holding(el) };
+    else if (long && !long.disabled) {
       long.dataset.held = '1';
       g = { kind: 'long', el: long, p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
@@ -120,7 +142,19 @@ export function listen(root) {
     else if (e.ctrlKey) { e.preventDefault(); if (grid && Math.abs(turned += e.deltaY) > 25) { set({ cols: Math.min(6, Math.max(2, ui.cols + Math.sign(turned))) }); turned = 0; } }
   }, { passive: false });
   for (const n of ['contextmenu', 'dragstart', 'selectstart']) root.addEventListener(n, (e) => e.preventDefault());
-  // Keyboard: Enter held, as a finger
-  root.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.repeat) return; const el = usable(e); if (el?.dataset.hold) { e.preventDefault(); drop(); el.dataset.held = '1'; g = { kind: 'hold', el, timer: setTimeout(() => { drop(); run(el, el.dataset.act); }, 600) }; } });
+  root.addEventListener('keydown', (e) => {
+    const bar = e.target.closest('[data-slide]:not([data-off])');
+    if (bar && (e.key in STEP || e.key === 'Home' || e.key === 'End')) { e.preventDefault(); return slideKey(bar, e.key); }
+    rest();
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    // A key held down repeats, and a browser makes a tap of every repeat:
+    // STOP would confirm itself
+    if (e.repeat) return e.key === 'Enter' || e.target.tagName !== 'BUTTON' ? e.preventDefault() : undefined;
+    spent = false;
+    const el = usable(e);
+    if (el?.dataset.hold) { if (e.key === 'Enter') { e.preventDefault(); drop(); g = { kind: 'hold', el, timer: holding(el) }; } }
+    else if (el && el === e.target && el.tagName !== 'BUTTON') { e.preventDefault(); run(el, el.dataset.act); }   // an object on the bed
+  });
+  root.addEventListener('focusout', rest);
   root.addEventListener('keyup', () => { if (g?.kind === 'hold') drop(); });
 }

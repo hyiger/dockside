@@ -172,6 +172,75 @@ await test('dark screen: sleeps, wakes, shows the print', 'speed=3', async (p) =
   await p.sim('push'); await sleep(200); await p.see('Load it as'); await sleep(3500); await p.see('Load it as'); await p.tap('Not now'); await p.gone('Brightness', 6000); await p.sim('print'); await p.see('Settings'); await p.see('left', 6000); await p.look('dark-print'); await p.sim('runout'); await p.see('Filament change, tool');
 });
 await test('care: tool changer', 'speed=6', async (p) => { await p.tap('Care'); await p.look('care'); await p.tap('Tool changer'); await p.look('changer'); });
+// --- what the first review found ---------------------------------------
+await test('a question about one tool is not for the next', 'speed=1&scene=print', async (p) => {
+  await p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)}})()`);
+  await p.see('Printing'); await p.tap('Change T1'); await p.see('filament of tool 1?'); await p.js('sim.hold(2)'); await p.see('T1 is not in the head any more'); await p.look('tool-moved'); await p.js('sim.hold(1)'); await sleep(400); await p.see('not in the head any more'); await p.tap('Close');
+  await p.tap('Nozzle T1'); await p.tap('Off'); await p.js('sim.hold(2);sim.o.extruder.target=215'); await p.see('T1 is not in the head any more'); await p.tap('Close');
+  // the tool changes while the finger is on the button
+  await p.tap('Change T2'); const b = await p.find('Change filament'); await Promise.all([p.touch(b.x, b.y, 900), sleep(200).then(() => p.js('sim.hold(1)'))]); await sleep(300);
+  eq(await p.js(`[ran.filter(l=>/M600|M104|TOOL_TEMP/.test(l)),sim.o.print_stats.state]`), [[], 'printing'], 'sent'); await p.js(`dockside.acts.sheet('')`); await p.see('Change T1');
+  // and when the change is quicker than the screen, the command says which tool it means
+  await p.tap('Nozzle T1'); await p.tap('Off'); await p.js(`sim.o.extruder.target=215;sim.hold(2);dockside.s.p.indx_toolchanger.tool=1;dockside.acts.hgo()`); await sleep(300); eq(await p.js('[ran.at(-1),sim.o.extruder.target]'), ['SET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=0', 215], 'the nozzle that prints');
+});
+await test('faults: later, and back to it', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.tap('Later'); await p.gone('fell off'); await p.look('fault-later'); await p.tap('Files'); await p.tap('Print'); await p.tap('Recover nozzle'); await p.see('fell off'); await p.tap('Later'); await p.tap('Control'); await p.look('control-fault'); await p.tap('Recover nozzle');
+  await p.tap('It is in dock'); await p.gone('fell off'); await p.tap('Print'); await p.tap('Resume'); await p.gone('Paused'); await sleep(400); await p.js('sim.hold(1)'); await sleep(400); await p.sim('lost'); await p.see('Tool 1 fell off'); await p.tap('Later');
+  await p.js(`sim.hold(1);sim.o.indx_toolchanger.notice=null`); await sleep(500); await p.sim('lost'); await p.see('Tool 1 fell off');
+});
+await test('faults: which tool it was is not known', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('lost'); await p.js(`sim.o.indx_toolchanger.notice='The head lost its nozzle'`); await p.see('The head lost its nozzle'); await p.tap('Dock 1'); await p.look('fault-lost-which'); await p.tap('Pick up T1'); await p.see('Resume');
+  // the unknown one went into its dock: the print needs a tool again
+  await p.tap('Pause').catch(() => {}); await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('Later'); await p.see('is not known'); await p.look('print-unknown'); await p.tap('Recover nozzle'); await p.tap('Dock 1'); await p.tap('Put it into dock 1'); await p.see('Pick up a tool'); await sleep(400); await p.tap('Pick up a tool'); await p.see('Which tool goes on?'); await p.tap('Dock 1'); await p.look('pick-sheet'); await p.tap('Pick up T1'); await p.see('Resume'); await sleep(400); await p.tap('Resume'); await p.gone('Paused');
+});
+await test('home: an unknown nozzle stays in sight', 'speed=3&tools=4', async (p) => { await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('Later'); await p.see('The nozzle in the head is not known'); await p.look('home-unknown'); await p.tap('Recover nozzle'); await p.see('Which nozzle'); });
+await test('start later: the same answer everywhere', 'speed=2&tools=4', async (p) => {
+  const menu = async (f, why) => { await p.press(f); await p.see(why); const off = await p.js(`document.querySelector('.dlg [data-act=later]').disabled`); await p.look('file-menu-' + why.split(' ')[0].toLowerCase()); await p.tap('Close'); eq(off, true, f + ' can be started later'); };
+  await p.tap('Files'); await menu('checker8_clean', 'Not on this printer'); await p.js(`dockside.set({sheet:{k:'later',file:'checker8_clean.gcode'}});dockside.acts.laterrun(1)`); await sleep(400); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'sent'); await p.js(`dockside.acts.sheet('')`);
+  await p.press('cable_clip_petg'); await p.tap('Start later'); await p.see('do not match'); await p.look('later-mismatch'); await p.tap('1 h'); await p.see('starts later');
+  await p.tap('Files'); await menu('cable_clip_4x', 'Another print waits'); await p.tap('cable_clip_4x'); await p.see('Another print waits'); await p.look('file-waits');
+});
+await test('numbers can be read on every tool', 'scene=print', async (p) => {
+  await p.see('Printing'); await sleep(300);
+  const low = await p.js(`(async()=>{const {contrast,faded,ink}=await import('./ui.js');const hex=(c)=>'#'+c.match(/\\d+/g).slice(0,3).map(v=>(+v).toString(16).padStart(2,'0')).join('');const out=[...document.querySelectorAll('.cell .sw:not(.none)')].map(e=>{const c=getComputedStyle(e);return [e.innerText,+contrast(hex(c.color),hex(c.backgroundColor)).toFixed(2),getComputedStyle(e.parentElement).opacity]}).filter(x=>x[1]<3||x[2]!=='1');
+    for(let i=0;i<4096;i++){const h='#'+[i>>8,i>>4&15,i&15].map(v=>(v*17).toString(16).padStart(2,'0')).join('');for(const b of [h,faded(h)])if(contrast(ink(b),b)<3)out.push(b)}return out})()`);
+  eq(low, [], 'too weak'); await p.look('print-strip');
+});
+await test('files: names and tools at every size', 'speed=4', async (p) => {
+  await p.js(`sim.files?.push?.(0)&&sim.files.pop()`).catch(() => {}); await p.tap('Files'); await p.see('fan_duct');
+  await p.js(`dockside.s.files.push({...dockside.s.files[0],path:'a/wall_bracket_for_the_filament_dryer_left_0.25mm_PETG_v12.gcode',meta:{...dockside.s.files[0].meta,estimated_time:86000,uses:[0,1,2,3,4,5,6,7].map(tool=>({tool}))}})`);
+  for (const n of [2, 3, 4, 5, 6]) { await p.js(`dockside.set({cols:${n}})`); await sleep(150); await p.look('files-' + n);
+    eq(await p.js(`[...document.querySelectorAll('.f')].filter(f=>{const r=f.getBoundingClientRect(),s=f.querySelector('strong'),lines=Math.round(s.getBoundingClientRect().height/parseFloat(getComputedStyle(s).lineHeight));return lines>2||[...f.querySelectorAll('strong,.fm span')].some(e=>{const q=e.getBoundingClientRect();return q.right>r.right-8||q.bottom>r.bottom-6||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline'})}).map(f=>f.innerText)`), [], n + ' columns'); await p.see('v12'); }
+});
+await test('objects: a button, and with the keyboard', 'speed=2&scene=print', async (p) => {
+  await p.see('4 objects'); await p.tap('4 objects'); await p.see('came loose'); await p.focus('.obj'); eq(await p.at(), 'Object 1', 'focus'); await p.key('Tab'); eq(await p.at(), 'Object 2', 'next'); await p.key('Enter'); await p.see('Object 2'); await p.look('view-object-key'); await p.focus('[data-act=skip]'); await p.key('Enter'); eq(await p.js('sim.o.exclude_object.excluded_objects.length'), 0, 'a short Enter'); await p.key('Enter', { ms: 750 }); await p.see('is skipped'); eq(await p.js('sim.o.exclude_object.excluded_objects.length'), 1, 'held');
+});
+await test('STOP with a key: held is one, twice is two', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); await p.focus('.stop'); await p.key('Enter', { repeat: 8 }); await p.see('AGAIN'); eq(await p.js('sim.o.webhooks.state'), 'ready', 'a key held down'); await sleep(4200); await p.key(' ', { repeat: 5 }); eq(await p.js('sim.o.webhooks.state'), 'ready', 'the space bar held down'); await sleep(4200);
+  await p.key('Enter'); await p.key('Enter'); await p.see('STOP was pressed');
+});
+await test('dialogs with the keyboard', 'speed=3', async (p) => {
+  await p.focus('.k[data-arg="3"]'); await p.key('Enter'); eq(await p.at(), 'Tool 3 In the head', 'the title'); eq(await p.js(`[document.querySelector('[role=dialog]').getAttribute('aria-labelledby'),!!document.querySelector('main').inert,document.querySelector('.stop').matches('[inert] *')]`), ['dlg-title', true, false], 'dialog');
+  const seen = []; for (let i = 0; i < 30; i++) { await p.key('Tab'); seen.push(await p.js(`document.activeElement.closest('main')?'main':document.activeElement.closest('.dlg')?'dialog':document.activeElement.className.includes('stop')?'stop':''`)); } eq([seen.includes('main'), seen.includes('dialog'), seen.includes('stop')], [false, true, true], 'where Tab goes');
+  await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg,document.activeElement.className.includes("k ")]'), [null, '3', true], 'back');
+  // one dialog after another: Enter held down does not answer the second
+  await p.tap('Files'); await p.press('runout_test'); await p.focus('.dlg [data-act=del]'); await p.key('Enter', { repeat: 4 }); await p.see('gone from the printer'); eq(await p.js(`dockside.s.files.some(f=>f.path==='runout_test.gcode')`), true, 'still there'); await p.key('Escape');
+  // a question that has to be answered stays, and STOP keeps the focus
+  await p.focus('.stop'); await p.sim('push'); await p.see('Load it as'); eq(await p.at(), 'STOP', 'focus'); await p.key('Escape'); await p.see('Load it as');
+});
+await test('bars with the keyboard', 'speed=2&scene=print', async (p) => {
+  await p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)}})()`);
+  await p.see('Adjust'); await p.tap('Adjust'); await p.focus('[data-slide=speed]'); eq(await p.js(`['min','max','now','text'].map(k=>document.activeElement.getAttribute('aria-value'+k))`), ['50', '150', '100', '100%'], 'bar'); await p.key('ArrowRight', { repeat: 3 }); eq(await p.js(`document.activeElement.getAttribute('aria-valuetext')`), '120%', 'shown'); await sleep(700); await p.key('ArrowLeft'); await sleep(900); eq(await p.js(`[ran.filter(l=>/M220/.test(l)),sim.o.gcode_move.speed_factor]`), [['M220 S120', 'M220 S115'], 1.15], 'sent'); await p.look('bar-key'); await p.tap('Done');
+  await p.tap('Bed'); await p.focus('[data-slide=heat]'); await p.key('Home'); await p.key('ArrowUp'); await p.key('ArrowUp'); await p.key('Tab'); await p.see('Heat to 10°'); eq(await p.js(`ran.some(l=>/M140/.test(l))`), false, 'only held'); await p.key('Escape');
+  await p.tap('Settings'); await p.focus('[data-slide=bright]'); await p.key('ArrowLeft'); await sleep(600); eq(await p.js('dockside.s.prefs.bright'), 90, 'brightness');
+});
+await test('the page around it: a scenario brings the screen back', 'page&speed=2', async (p) => {
+  const all = () => p.js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),m=document.getElementById('more').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight+1&&m.bottom<=innerHeight})()`);
+  for (const [w, h, touch] of [[844, 390, true], [667, 375, true], [1180, 820, true], [1440, 800, false], [1280, 720, false]]) { await p.size(w, h, touch); await sleep(400); eq(await all(), true, `all of it in a window of ${w} x ${h}`); }
+  const press = async (sel) => { await p.js(`document.querySelector('${sel}').scrollIntoView({block:'center',behavior:'instant'})`); await sleep(250); await p.js(`document.querySelector('${sel}').click()`); await sleep(900); };
+  await press('[data-sim=print]'); eq([await p.js('scrollY'), await all()], [0, true], 'after the print'); await press('[data-sim=lost]'); await p.see('fell off'); eq(await p.js(`(()=>{const r=document.querySelector('.dlg').getBoundingClientRect();return [scrollY,r.top>0&&r.bottom<innerHeight]})()`), [0, true], 'the dialog'); await p.shot('page');
+  await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js(`document.querySelector('[data-sim=lost]').getBoundingClientRect().top<innerHeight`), true, 'the list'); await p.shot('page-list');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad ? 1 : 0);

@@ -1,6 +1,6 @@
 // Control: move, fans and light
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, head, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, head, toast, fault, recover } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 
 // Nothing here knows a way past the docks and the waste bin.  Where the
@@ -18,7 +18,7 @@ const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
   const off = printing() || s.running > 0;
-  return head('Control', printing() ? 'Moving by hand is locked while a print runs' : s.running ? esc(s.p.display_status?.message || 'Working') : '', `<div class="tabs">${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
+  return head('Control', fault() ? '' : printing() ? 'Moving by hand is locked while a print runs' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs">${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
 }
 acts.ctab = (k) => set({ control: k });
 function move(off) {
