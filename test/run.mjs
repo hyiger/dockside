@@ -384,6 +384,15 @@ await test('stock: too little, a backup, other tools, not known', 'speed=4', asy
   await p.tap('As sliced'); await p.see('too little'); await p.tap('0 PLA'); await p.tap('1 PLA'); await p.tap('Done'); await p.see('812 g left'); await p.gone('too little'); await p.find('Start print'); await p.tap('Back');
   await p.tap('cable_clip_petg'); await p.tap('Match for me'); await p.see('Stock unknown'); await p.gone('too little'); await p.look('stock-unknown'); await p.js('for(const x of dockside.s.spools)if(x)delete x.left;dockside.set({})'); await sleep(200); eq(await p.js(`document.querySelectorAll('.mrow').length===document.querySelector('.needs').innerText.split('Stock unknown').length-1`), true, 'nothing is known');
 });
+await test("the display's own light", 'speed=4&light=1', async (p) => {
+  await p.js(`window.lit=[];window.fetch=async(u,o)=>{if(u!=='/light'||o.method!=='PUT')throw new Error(u);lit.push(JSON.parse(o.body).level);return{ok:true}}`);
+  const is = async (l, what) => { const end = Date.now() + 4000; while ((await p.js('lit.at(-1)')) !== l) { if (Date.now() > end) throw new Error(`${what}: ${await p.js('lit.at(-1)')}, not ${l}`); await sleep(50); } };
+  await p.tap('Settings'); await p.see('Brightness'); eq(await p.js(`document.querySelectorAll('.shade').length`), 0, 'black layers');
+  await p.js('dockside.acts["slide-bright"](40)'); await is(40, 'less bright');
+  await p.tap('Screen dark now'); await is(0, 'dark'); await p.touch(640, 360); await is(40, 'awake again');
+  await p.sim('print'); await sleep(1500); await p.js('dockside.acts.dark()'); await is(20, 'the progress of a print'); await p.touch(640, 360); await is(40, 'awake in a print');
+  const n = await p.js('lit.length'); await sleep(21000); if (await p.js('lit.length') <= n) throw new Error('not told that the page is alive');
+});
 // --- what a review found: issues 25 to 34 --------------------------------
 const EVIL = `"><img src=x onerror="window.hit=true">`;
 const clean = async (p, what) => { await sleep(150); eq([await p.js('!!window.hit'), await p.js(`document.querySelectorAll('#screen img[src=x]').length`)], [false, 0], what); };

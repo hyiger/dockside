@@ -1,0 +1,59 @@
+# On the display of the Raspberry Pi
+
+For the Raspberry Pi Touch Display 2 (7 inch) on a Raspberry Pi with Raspberry Pi OS 13 ("trixie",
+also as MainsailOS) that runs Klipper and Moonraker. No desktop is needed.
+
+**Tried in a container with a pretend touch panel, not on the display yet.**
+
+## Install
+
+1. With the Raspberry Pi **switched off and without power**, connect the display: the flat cable to a
+   `DISP` socket, the two power wires to 5V and GND as its leaflet shows. The system finds it by itself.
+2. Get the files and install, when nothing is printing:
+
+       git clone https://github.com/hyiger/dockside.git ~/dockside
+       sudo ~/dockside/pi/install.sh
+
+The screen then **only looks**: no button moves or heats anything, and **its STOP does nothing either**.
+It also forgets what you change in Settings, because it may not write to Moonraker's database.
+When picture and touch are right:
+
+    sudo ~/dockside/pi/install.sh --control
+
+| | |
+|---|---|
+| `--control`, `--look-only` | may the screen act on the printer |
+| `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it |
+| `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then |
+| `--remove` | takes it off again. The installed programs stay, and the user stays in the groups `video` and `render` |
+
+What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`.
+
+## What it does
+
+- Installs `cage`, `chromium` and `wlr-randr` from the Raspberry Pi's own package sources.
+- Adds the service `dockside`, a rule in `/etc/udev/rules.d/99-dockside.rules` (turns the touch, lets the
+  group `video` set the light), `/etc/dockside.conf`, and `/etc/systemd/system/user.slice.d/dockside.conf`
+  (see "Klipper goes first"). Puts the user in the groups `video` and `render`. It changes nothing of
+  Klipper, Moonraker or Mainsail.
+- `kiosk.py` serves the page on `http://127.0.0.1:8127`, for this Raspberry Pi only. Moonraker trusts
+  that address already. It does not trust the name `localhost`.
+- **The light of the display** follows the brightness in Settings, and is off when the screen is dark. In
+  a print the dark screen shows the progress at a fifth of the light.
+- **If the browser ends, or the page is silent for 90 seconds,** the light goes on and everything starts
+  again. After 8 starts within half an hour it gives up; then `sudo systemctl reset-failed dockside` and
+  `sudo systemctl start dockside`, or a restart of the Raspberry Pi. Without a display the service does not
+  start and leaves no error.
+- **Klipper goes first:** the browser may use only two of the four cores. The login that the display
+  needs puts it beside your own logins (`user.slice`), not beside the services, so `user.slice` as a whole
+  gets a fifth of the weight that Klipper's side has. That counts only when the processor is busy, and
+  for your own programs in an SSH session too.
+
+## When something is wrong
+
+    systemctl status dockside
+    journalctl -t dockside -b
+
+## Tests
+
+    python3 pi/test_kiosk.py

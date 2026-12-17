@@ -129,12 +129,16 @@ has) and for **the readings**, except the door.
 
 ## For the Pi, when the display is there
 
-20. Chromium in a kiosk on the display, turned to landscape, with the touch turned too, and with
-    its own pinch zoom off (`--disable-pinch`), so that two fingers reach the page.
-21. The page served from the Pi, next to Mainsail, with `?printer=localhost:7125&control=1`.
-22. Moonraker must trust the address the page comes from (`trusted_clients`, `cors_domains`).
-23. **The light of the display.** A page can not switch it. Brightness and the dark screen are a black
-   layer in the prototype, and the lamp behind stays on. On the Pi a small local service has to
-   write to `/sys/class/backlight`, and the page has to tell it.
+*Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*
+
+20. **Chromium as a kiosk**, in landscape, with the touch turned too and its own pinch zoom off.
+    `pi/install.sh`; `--turn 270` if the picture is upside down. To look at: that a tap lands where the
+    finger is, and that two fingers zoom.
+21. **The page served from the Pi**, on `http://127.0.0.1:8127`. It only looks until
+    `pi/install.sh --control`.
+22. **Moonraker** accepts the page from `127.0.0.1` as it is set up now (asked on the printer on
+    2026-12-16). It refuses `localhost`. Nothing has to be changed.
+23. **The light of the display** is set by `pi/kiosk.py`, which the page tells the brightness. To look at:
+    that 0 is really off, and that the lowest step can be read.
 24. **Switching off** goes through Moonraker (`machine.shutdown`, `machine.reboot`), which must be
-   allowed to: it was set up with `systemd_dbus` on 2026-12-15, not tried.
+    allowed to: it was set up with `systemd_dbus` on 2026-12-15, not tried.

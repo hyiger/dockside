@@ -18,7 +18,7 @@ const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5,
 process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
 for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
-export async function open(query, base = 'http://localhost:8127/app/', ms = 15000) {
+export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/', ms = 15000) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);

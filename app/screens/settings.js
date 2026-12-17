@@ -57,7 +57,22 @@ export function nap() {
   const min = s.prefs.sleep, on = printing() && s.prefs.print === 'on';
   if (!ui.sleep && min && !on && Date.now() - touched > min * 60000) set({ sleep: true });
 }
-export const shade = () => `<div class="shade" style="opacity:${((100 - (ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright)) * .0078).toFixed(2)}"></div>`;
+const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
+// On the Raspberry Pi the display's own light is set, by pi/kiosk.py (?light=1).
+// Elsewhere a black layer stands for it.  The light is sent again every 20
+// seconds: so kiosk.py knows that the page is alive.
+const lamp = new URLSearchParams(location.search).get('light') === '1';
+let lit = null, sending = false;
+const level = () => !ui.sleep ? bright() : printing() && s.prefs.print === 'show' ? Math.min(20, bright()) : 0;
+async function light(again) {
+  if (!lamp || sending || (!again && lit === level())) return;
+  const l = level(); sending = true;
+  try { await fetch('/light', { method: 'PUT', body: JSON.stringify({ level: l }) }); lit = l; } catch { lit = null; }   // the next round tries again
+  sending = false;
+  if (lit !== null && lit !== level()) light();
+}
+if (lamp) { setInterval(light, 1000); setInterval(() => light(true), 20000); }
+export const shade = () => { light(); return lamp ? '' : `<div class="shade" style="opacity:${((100 - bright()) * .0078).toFixed(2)}"></div>`; };
 export function asleep() {
   const st = s.p.print_stats || {}, p = s.p.virtual_sdcard?.progress || 0, est = s.files?.find((f) => f.path === st.filename)?.meta?.estimated_time, n = held();
   return printing() && s.prefs.print === 'show' ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : est ? `${hm(est - st.print_duration)} left` : fname(st.filename)}</span></button>`
