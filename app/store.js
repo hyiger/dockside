@@ -1,7 +1,10 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
+export const VERSION = '0.2';
 export const s = {
   link: 'connecting',   // connecting | up | down
+  synced: false,        // "p" is what this connection and this start of Klipper has said
+  syncError: '',        // ... and why not yet, if it was tried
   klippy: 'startup',    // startup | ready | shutdown | error | disconnected
   klippyMessage: '',
   p: {},                // status objects, as printer.objects.query gives them
@@ -18,6 +21,7 @@ export const s = {
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
+  runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something
   ended: null,          // the prompt that was closed last
@@ -42,62 +46,86 @@ export const onLine = (fn) => lineListeners.push(fn);
 let api;
 export function connect(client) {
   api = client;
-  api.on('open', hello);
-  api.on('close', () => { s.link = 'down'; s.prompt = null; building = null; changed('link'); });
+  api.on('open', begin);
+  api.on('close', () => { turn++; s.link = 'down'; s.synced = false; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
   api.on('notify', notify);
   api.start();
 }
+// The printer answers, and what the screen knows of it is from now
+export const live = () => s.link === 'up' && s.klippy === 'ready' && s.synced;
+// An answer that does not come must not be waited for without end
+const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The printer did not answer in time')), ms); })]).finally(() => clearTimeout(t)); };
 
-async function hello() {
+// With every connection and every start of Klipper all is read anew.  Until
+// the printer has said what it does, the old readings are only that, and
+// nothing but STOP and a restart goes out.  What fails is tried again.
+let turn = 0;   // an answer to an earlier try does not count any more
+async function begin() {
+  const t = ++turn, old = () => t !== turn;
+  s.synced = false;
   try {
-    await api.call('server.connection.identify', { client_name: 'Dockside', version: '0.1', type: 'display', url: 'local' });
-    s.link = 'up';
-    await printerState();
-  } catch (e) { console.warn('hello:', e.message); }
+    if (s.link !== 'up') {
+      await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
+      if (old()) return;
+      s.link = 'up'; changed('link');
+    }
+    await printerState(old);
+  } catch (e) {
+    if (old()) return;
+    console.warn('state of the printer:', e.message);
+    s.syncError = e.message; changed('klippy');
+    setTimeout(() => !old() && begin(), 2000);
+  }
 }
 
-async function printerState() {
-  const info = await api.call('server.info');
+async function printerState(old) {
+  const info = await soon(api.call('server.info'), 10000); if (old()) return;
   s.klippy = info.klippy_state;
   if (s.klippy !== 'ready') {
-    const p = await api.call('printer.info').catch(() => null);
+    const p = await soon(api.call('printer.info'), 10000).catch(() => null); if (old()) return;
     s.klippyMessage = p?.state_message || '';
     changed('klippy');
-    if (s.klippy === 'startup' || s.klippy === 'disconnected') setTimeout(() => s.link === 'up' && s.klippy !== 'ready' && printerState().catch(() => {}), 2000);
+    if (s.klippy === 'startup' || s.klippy === 'disconnected') setTimeout(() => !old() && begin(), 2000);
     if (s.klippy !== 'shutdown') return;
   }
-  const have = s.have = new Set((await api.call('printer.objects.list')).objects);
+  const have = new Set((await soon(api.call('printer.objects.list'), 10000)).objects); if (old()) return;
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
-  s.p = (await api.call('printer.objects.subscribe', { objects: want })).status; s.at = Date.now();
-  s.cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null);
+  const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
+  if (!now) throw new Error('The printer did not say its state');
+  s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; changed('status');
+  const cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null); if (old()) return;
+  s.cmds = cmds;
   // A prompt that was asked before this screen was there
-  const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] }));
+  const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] })); if (old()) return;
   s.prompt = null; building = null;
   for (const l of store.gcode_store) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t);
-  const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({}));
+  const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({})); if (old()) return;
   s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
-  await loadSpools();
-  await loadPrefs();
-  s.plate = await api.call('server.database.get_item', { namespace: 'dockside', key: 'plate' }).then((r) => r?.value, () => null) || { clear: true };
+  s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
+  marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
+  await loadSpools(); if (old()) return;
+  await loadPrefs(); if (old()) return;
+  const plate = await api.call('server.database.get_item', { namespace: 'dockside', key: 'plate' }).then((r) => r?.value, () => null); if (old()) return;
+  s.plate = plate || { clear: true };
   changed('klippy');
   loadFiles(); loadHistory();
 }
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
+    if (!s.synced) return;   // a part of something that is not known yet
     for (const [k, v] of Object.entries(params[0])) s.p[k] = { ...s.p[k], ...v };
     s.at = Date.now(); changed('status');
   } else if (method === 'notify_gcode_response') {
     for (const t of blocks(params[0])) line(t);
   } else if (method === 'notify_klippy_ready') {
-    printerState().catch(() => {});
+    begin();
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
     s.prompt = null; building = null;
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
-    changed('klippy');
-    printerState().catch(() => {});
+    begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
     loadFiles();
   } else if (method === 'notify_history_changed') {
@@ -117,22 +145,26 @@ export function blocks(text) {
   }
   return out;
 }
+// What a macro says (RESPOND) begins with "echo:" or what [respond] has
+// instead, what a module says with "//".  Here it is without.
+let marks = ['//', 'echo:'];
+export const spoken = (text) => text.split('\n').map((l) => { const m = marks.find((x) => l.startsWith(x)); return m ? l.slice(m.length).trimStart() : l; }).join('\n');
 function line(text) {
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a lost nozzle has a page of its own, from the status)
     if (text.startsWith('!! ') && !/lost its nozzle/.test(text)) addError(text.slice(3));
   }
-  for (const fn of lineListeners) fn(text);
+  for (const fn of lineListeners) fn(spoken(text));
   changed('line');
 }
 
 // Klipper says an error on the console and again as the answer to the
 // command: once is enough
-export function addError(text) {
+export function addError(text, title) {
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
-  s.errors.push({ text, at: Date.now() });
+  s.errors.push({ text, title, at: Date.now() });
   changed('error');
 }
 
@@ -159,45 +191,109 @@ export function promptLine(text) {
 }
 
 // --- what the screens ask for ------------------------------------------
-// Resolves when the g-code has ended; false if the printer refused it
-export async function gcode(script) {
+// A name in a command.  In quotes, as Klipper reads them: with a space in
+// it, it would be two
+export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
+const UNKNOWN = 'The printer has not said yet what it does. Nothing was sent.';
+// Resolves when the g-code has ended: null, or why the printer refused it
+export async function refusal(script) {
+  if (!s.synced) return UNKNOWN;
   s.running++; changed('run');
-  try { await api.call('printer.gcode.script', { script }); return true; }
-  catch (e) { if (s.klippy === 'ready' && s.link === 'up') addError(e.message); return false; }
+  try { await api.call('printer.gcode.script', { script }); return null; }
+  catch (e) { return e.message; }
   finally { s.running--; changed('run'); }
+}
+// ... the same, and what was refused is shown: true or false
+export async function gcode(script) {
+  const no = await refusal(script);
+  if (no !== null && live()) addError(no);
+  return no === null;
 }
 export async function rpc(method, params) {
+  if (!s.synced && method.startsWith('printer.print.')) return null;
   s.running++; changed('run');
   try { return await api.call(method, params) ?? true; }
-  catch (e) { if (s.klippy === 'ready' && s.link === 'up') addError(e.message); return null; }
+  catch (e) { if (live()) addError(e.message); return null; }
   finally { s.running--; changed('run'); }
 }
-// Does a print run, asked now and not read from the last status?  For what
-// ends one.  Without Klipper none does, and then a restart is what is wanted.
-export async function printsNow() {
-  const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state);
-  try { return runs((await api.call('printer.objects.query', { objects: { print_stats: ['state'] } })).status); }
-  catch { return s.klippy === 'ready' && runs(s.p); }
+// Klipper's emergency stop, always: null, or why it did not get through
+export const estop = () => api.call('printer.emergency_stop').then(() => null, (e) => e.message);
+
+// Asked now, and not read from the last status, which can be a moment old
+export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
+const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state);
+// Does a print run?  For what ends one.  true, false, or null when the
+// printer does not say ("why").  Without Klipper none does, and then a
+// restart is what is wanted.
+export async function jobNow() {
+  if (s.klippy !== 'ready') return { runs: false };
+  try { const p = await statusNow({ print_stats: ['state'] }); if (!p?.print_stats?.state) throw new Error('It has no reading of it'); return { runs: runs(p) }; }
+  catch (e) { return { runs: null, why: e.message }; }
+}
+// Parts of the status, read anew: false if they can not be
+export async function renew(names) {
+  s.running++; changed('run');
+  try { for (const [k, v] of Object.entries(await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))))) s.p[k] = { ...s.p[k], ...v }; return true; }
+  catch { return false; }
+  finally { s.running--; changed('run'); }
+}
+// A command that fails ends its script, and what the next line was to turn
+// off stays on.  So the heat that it asked for goes off here: the bed if it
+// has that target, the nozzle if its target is another one than before.
+// Not when a print has begun since, and not when the printer stopped.
+export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
+  if (!live()) return;
+  const p = await statusNow({ heater_bed: ['target'], extruder: ['target'], indx_toolchanger: ['tool'], print_stats: ['state'] }).catch(() => null);
+  if (!p?.print_stats || runs(p) || !live()) return;
+  const t = p.extruder?.target, n = p.indx_toolchanger?.tool;
+  const off = [...(bed && p.heater_bed?.target === bed ? ['M140 S0'] : []), ...(t > 0 && t !== nozzle && n >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=0`] : [])];
+  if (off.length) await gcode(off.join('\n'));
 }
 // Does the printer have this command?  When it did not say, let it refuse
 export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
 export const lookOnly = () => api.control === false;
 export const fileUrl = (p) => api.fileUrl(p);
 
-async function loadFiles() {
-  const list = await api.call('server.files.list', { root: 'gcodes' }).catch(() => []);
-  const old = new Map((s.files || []).map((f) => [f.path + f.modified, f.meta]));
-  s.files = list.sort((a, b) => b.modified - a.modified).map((f) => ({ ...f, meta: old.get(f.path + f.modified) || null }));
-  changed('files');
-  for (const f of s.files) if (!f.meta) await readFile(f);
+// One list at a time.  Who asks while one is on its way gets another one
+// after it, and ten who ask get the same one: an upload says so many times
+let listing = null, more = false;
+export function loadFiles() {
+  if (listing) { more = true; return listing; }
+  return listing = (async () => { let ok; do { more = false; ok = await readList(); } while (more); return ok; })().finally(() => { listing = null; });
+}
+const key = (f) => `${f.path}|${f.modified}|${f.size}`;
+async function readList() {
+  const list = await api.call('server.files.list', { root: 'gcodes' }).catch(() => null);
+  if (!list) { s.files ||= []; changed('files'); return false; }
+  const old = new Map((s.files || []).map((f) => [key(f), f.meta]));
+  s.files = list.sort((a, b) => b.modified - a.modified).map((f) => ({ ...f, meta: old.get(key(f)) || null }));
+  changed('files'); readAll();
+  return true;
+}
+// What is in them, one after the other, and always of the list that is now
+let reading = false;
+async function readAll() {
+  if (reading) return; reading = true;
+  for (let f; (f = s.files.find((x) => !x.meta && !x.failed));) await readFile(f);
+  reading = false;
 }
 // Without an answer there is no meta: nothing is known of the file then,
-// and "failed" says that nobody is asking any more
-export async function readFile(f) {
-  f.failed = false; changed('files');
-  try { f.meta = tidy(await api.call('server.files.metadata', { filename: f.path })); }
-  catch { f.failed = !f.meta; }
-  changed('files');
+// and "failed" says that nobody is asking any more.  The list can be a new
+// one when the answer comes, so it goes to the file as it is there.
+const asked = new Map();
+export function readFile(f) {
+  const k = key(f); if (asked.has(k)) return asked.get(k);
+  const put = (o) => { for (const x of new Set([f, ...(s.files || []).filter((y) => key(y) === k)])) Object.assign(x, o); changed('files'); };
+  put({ failed: false });
+  const p = api.call('server.files.metadata', { filename: f.path }).then(tidy).then((meta) => put({ meta }), () => put({ failed: !f.meta })).finally(() => asked.delete(k));
+  asked.set(k, p); return p;
+}
+// A file as it is on the printer now: undefined if it is gone, null if the
+// printer does not say
+export async function fileNow(path) {
+  if (!(await loadFiles())) return null;
+  const f = s.files.find((x) => x.path === path); if (f && !f.meta) await readFile(f);
+  return s.files.find((x) => x.path === path);
 }
 // The prints of before.  "none": this Moonraker keeps no list
 export async function loadHistory() {

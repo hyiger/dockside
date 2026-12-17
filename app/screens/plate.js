@@ -4,11 +4,13 @@
 // s.plate, kept in Moonraker's database, so that it outlives this page:
 //   clear   somebody said so, and no print has begun since
 //   job     the print that it was said after
-//   due     { file, at }: the delayed print that this screen has set up
-//   wait    { file, at }: a delayed print that was taken back from the
+//   due     { file, at, rev }: the delayed print that this screen has set
+//           up, and which version of the file was looked at for it
+//   wait    { file, at, rev }: a delayed print that was taken back from the
 //           printer, because the last one may still lie there
-import { s, gcode, setPlate, lookOnly } from '../store.js';
+import { s, gcode, setPlate, lookOnly, quote } from '../store.js';
 import { set, acts, icon, btn, esc, deg, fname, clock, printing, macro, toast } from '../ui.js';
+import { notAgain } from './files.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
@@ -25,6 +27,10 @@ const due = (w) => w.at && w.at - Date.now() > 60000;
 export const AS_SLICED = 'M863 R\nM864 R';
 export const mapped = () => { const m = s.p.indx_tool_mapping; return !!(m?.enabled || m?.joins?.length); };
 export const canMap = () => !!s.have?.has('indx_tool_mapping');
+// Does the printer go on with a joined tool by itself when one is empty?
+// The mapping alone does not say so: if the filament sensors have a
+// runout_gcode, that runs instead, and M600 asks somebody.  Not known is no.
+export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').trim(); return canMap() && g != null && (!g || /\bINDX_SPOOL_JOIN\b/i.test(g)); };
 let putBack = 0;
 function beforeDue(file) {
   const d = s.plate.due;
@@ -46,21 +52,30 @@ export function watchPlate() {
   if (!file) asked = '';
   else if (!printing() && !plateClear() && asked !== file && !lookOnly()) {
     asked = file; const d = s.plate.due;
-    gcode('PRINT_AFTER CANCEL=1').then((ok) => ok && setPlate({ wait: { file, at: d?.file === file ? d.at : null } }));
+    gcode('PRINT_AFTER CANCEL=1').then((ok) => ok && setPlate({ wait: { file, at: d?.file === file ? d.at : null, rev: d?.file === file ? d.rev ?? null : null } }));
   }
 }
+let setting = false;
 acts.plateok = async () => {
-  const w = waiting(); setPlate({ clear: true, job: over() ? job() : null, wait: null });
-  if (!w) return;
-  if (due(w)) { if (await later(w.file, (w.at - Date.now()) / 60000, w.at)) toast(`Starts at ${clock(new Date(w.at))}`); }
-  else set({ view: 'files', file: w.file, sheet: null });   // its time is over: somebody starts it, or not
+  const w = waiting(); setPlate({ clear: true, job: over() ? job() : null });
+  if (!w || setting) return;
+  // Its time is over: somebody starts it, or not.  And so it is when the
+  // file is not any more what was looked at when it was set.
+  const open = (sheet = null) => { setPlate({ wait: null }); set({ view: 'files', file: w.file, sheet }); };
+  if (!due(w)) return open();
+  setting = true; const why = await notAgain(w); setting = false;
+  if (waiting() !== w) return;   // somebody took it back meanwhile
+  if (why) return open({ k: 'notset', file: w.file, why });
+  if (!due(w)) return open();
+  setPlate({ wait: null });
+  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at)) toast(`Starts at ${clock(new Date(w.at))}`);
 };
 acts.unwait = () => setPlate({ wait: null });
-export async function later(file, minutes, at = Date.now() + minutes * 60000) {
+export async function later(file, rev, minutes, at = Date.now() + minutes * 60000) {
   // (the mapping second: if a print runs the printer refuses the first
   // line, and that print keeps its tools)
-  const ok = await gcode(`PRINT_AFTER FILE="${file}" MINUTES=${Math.ceil(minutes)}${canMap() ? '\n' + AS_SLICED : ''}`);
-  if (ok) setPlate({ due: { file, at } });
+  const ok = await gcode(`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}${canMap() ? '\n' + AS_SLICED : ''}`);
+  if (ok) setPlate({ due: { file, at, rev } });
   return ok;
 }
 // The delayed print that the printer has, and when, if this screen set it

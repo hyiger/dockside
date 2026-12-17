@@ -32,7 +32,7 @@ export function shaperBars(axis, a) {
   return `<div class="shx"><h3>${axis.toUpperCase()}<b>${a.best ? `${a.best.freq} Hz` : a.now ? `${a.now} Hz` : ''}</b></h3>${a.fits.length ? a.fits.map((f) => `<div class="sb ${a.best?.name === f.name ? 'on' : ''}"><span>${esc(f.name)}</span><i><u style="width:${Math.max(1, f.vib / top * 100)}%"></u></i><em>${f.vib.toFixed(1)}%</em></div>`).join('') : `<div class="bar"><i style="width:${a.now ? Math.min(100, (a.now - 5) / 128 * 100) : a.done ? 100 : 0}%"></i></div>`}</div>`;
 }
 
-export const paBars = (list) => `<div class="pab">${list.map((t) => `<div class="${t.now ? 'now' : ''}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><i><u style="width:${t.v ? Math.min(100, t.v / .06 * 100) : 0}%"></u></i><em class="${t.failed ? 'w' : ''}">${t.v ? t.v.toFixed(4) : t.failed ? 'No result' : t.now ? 'Measuring' : t.empty ? 'Empty' : '--'}</em></div>`).join('')}</div>`;
+export const paBars = (list) => `<div class="pab">${list.map((t) => `<div class="${t.now ? 'now' : ''}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><i><u style="width:${t.v ? Math.min(100, t.v / .06 * 100) : 0}%"></u></i><em class="${t.failed ? 'w' : ''}">${t.v ? t.v.toFixed(4) : t.failed ? (t.unread ? 'Not read' : 'No result') : t.now ? 'Measuring' : t.empty ? 'Empty' : '--'}</em></div>`).join('')}</div>`;
 
 // One temperature over the time of the test
 export function heatLine(name, pts, top, now, state) {

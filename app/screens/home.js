@@ -74,7 +74,7 @@ export function afterPrint() {
   before = st;
 }
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
-acts.pause = () => rpc('printer.print.pause');
+acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'It cannot be continued afterwards.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
 acts.again = (f) => set({ view: 'files', file: f });

@@ -13,7 +13,7 @@ export function fatal() {
   if (ui.off === 'off') return page('calm', 'check', 'Switched off', `<p>Wait until the green light of the Raspberry Pi is out, then you can cut the power.</p>${s.simulated ? '<p class="dimt">In this prototype: reload the page to switch it on.</p>' : ''}`);
   if (ui.off === 'reboot') return page('calm', 'clock', 'The Raspberry Pi restarts', '<p>This takes about a minute.</p>');
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'No connection to the printer', s.link === 'connecting' ? '' : '<p>It tries again by itself. A print that was running goes on without this screen.</p>', s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
-  if (s.klippy === 'ready') return '';
+  if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Asking the printer what it does', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Until it has said so, nothing but STOP is sent.${s.syncError ? ' It is asked again and again.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
   const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');
   return page('red', 'stop', webhook ? 'Stopped' : 'The printer stopped itself', `<p class="why">${webhook ? 'STOP was pressed. Heaters and motors are off.' : esc(lines[0] || 'No reason given')}</p><p>${webhook ? 'A print that was running is over.' : 'Heaters and motors are off. A print that was running is over.'} Look at the printer, take away what is in the way, then restart.</p>`, btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart the printer', 'restart', { cls: 'primary', hold: true, sub: 'Hold' }));
@@ -29,24 +29,42 @@ const docks = () => `<div class="docks n${tools().length}">${tools().map((t) => 
 const pickBtn = () => btn(ui.guess == null ? 'Pick it up' : `Pick up T${ui.guess}`, 'repick', { arg: ui.guess ?? '', cls: 'primary', hold: true, off: ui.guess == null || s.running > 0, sub: 'Hold' });
 export const pickSheet = (box) => box('Which tool goes on?', `<p>There is no tool in the head. Take the one that printed when the print stopped. It has to be in its dock.</p>${docks()}`, btn('Back', 'sheet') + pickBtn(), 'wide');
 
+// Nobody is asked to reach into the printer, and no tool is picked up,
+// before all has stopped: no print that runs, no tool change, and a head
+// that has not moved for a second.  That a nozzle was lost does not say so:
+// the printer tells that first, and pauses then, if it can.
+let movedAt = 0, later = 0, about = null;
+function still(now) {
+  const p = s.p, st = p.print_stats?.state;
+  if (about !== now || st === 'printing' || (st === 'paused' && p.pause_resume?.is_paused === false) || p.indx_toolchanger?.busy || Math.abs(p.motion_report?.live_velocity || 0) > .5) { about = now; movedAt = Date.now(); }
+  const left = movedAt + 1000 - Date.now(); clearTimeout(later);
+  if (left > 0) later = setTimeout(() => set({}), left + 20);
+  return left <= 0;
+}
+const moving = () => { const runs = s.p.print_stats?.state === 'printing', e = s.errors.at(-1); return `<p class="w">${runs ? 'The print still runs. ' : ''}The head may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause it here, or use STOP at the left.' : 'The printer pauses the print by itself. If it does not, pause it here, or use STOP at the left.') : 'This goes on when it has stopped.'}</p>`; };
+
+// STOP was pressed twice, and the printer did not say that it stopped
+export const unstopped = () => { const { state, why } = ui.halt, no = state === 'failed'; return ask(`halt ${state}`, `${icon('warn', 44)}<span id="dlg-title">${no ? 'STOP did not get through' : 'The printer does not confirm STOP'}</span>`, `${why ? `<p class="why">${esc(why)}</p>` : ''}<p>${no ? 'The printer goes on with what it does.' : 'STOP was sent, and the printer has not said that it stopped.'} It may move and heat.</p><p>If it has to stop now, switch it off at its power switch.</p>`, btn('Close', 'unhalt') + btn('STOP again', 'rehalt', { cls: 'bad', off: s.link !== 'up' })); };
+
 // Opens over the page
 export function trouble() {
-  const tc = s.p.indx_toolchanger || {}, now = fault();
+  const tc = s.p.indx_toolchanger || {}, now = fault(), safe = now && ui.hushed !== now ? still(now) : (about = null);
   if (now === 'unknown' && ui.hushed !== now && !tc.busy) {
     const pick = ui.guess;
     return ask('unknown', heading('Which nozzle is in the head?'), `<p>The head holds one, and the printer does not know which. Look which dock is empty, and tap its number.</p>
-     ${docks()}`, btn('Later', 'hush', { arg: 'unknown' }) + btn(pick == null ? 'Put it away' : `Put it into dock ${pick}`, 'parkin', { cls: 'primary', hold: true, off: pick == null || s.running > 0, sub: 'Hold. The dock is checked first.' }), { cls: 'wide' });
+     ${docks()}${safe ? '' : moving()}`, btn('Later', 'hush', { arg: 'unknown' }) + btn(pick == null ? 'Put it away' : `Put it into dock ${pick}`, 'parkin', { cls: 'primary', hold: true, off: pick == null || !safe || s.running > 0, sub: 'Hold. The dock is checked first.' }), { cls: 'wide' });
   }
   if (now && now !== 'unknown' && ui.hushed !== now) {
     const n = /T(\d+)/.exec(now)?.[1];
-    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The head lost its nozzle'), `<p>${printing() ? 'The print is paused. ' : ''}Its heater is off, but the nozzle may still be hot.</p><p>Find it, and put it back into dock ${n ?? 'it came from'} by hand. Then let the head pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + (n ? btn(`It is in dock ${n}, pick it up`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()), { cls: n ? '' : 'wide' });
+    if (!safe) return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The head lost its nozzle'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (s.p.print_stats?.state === 'printing' ? btn('Pause the print', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }) : btn('Pick it up', 'none', { off: true, sub: 'When it has stopped' })));
+    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The head lost its nozzle'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${printing() ? 'The print is paused. ' : ''}Its heater is off, but the nozzle may still be hot.</p><p>Find it, and put it back into dock ${n ?? 'it came from'} by hand. Then let the head pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + (n ? btn(`It is in dock ${n}, pick it up`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()), { cls: n ? '' : 'wide' });
   }
   const e = s.errors.at(-1);
-  if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading('The printer said no'), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
+  if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'The printer said no')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
 }
 acts.guess = (n) => set({ guess: +n });
 acts.parkin = () => { const n = ui.guess; set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
-acts.repick = (n) => { set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.repick = (n) => { s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
 acts.hush = (k) => set({ hushed: k, guess: null });
 acts.ok = () => { s.errors = []; set({}); };

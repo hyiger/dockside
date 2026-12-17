@@ -6,11 +6,33 @@
 // macros/*.cfg.  Temperatures and times are shortened.
 import { SPOOLS, FILES, HISTORY, TEMPS } from './data.js';
 
-const say = (t) => `// ${t}`;
+// What a module of Klipper says, and what a macro says with RESPOND (the
+// printer has no [respond] default_type of its own)
+const say = (t) => `// ${t}`, echo = (t) => `echo: ${t}`;
+// [indx_filament_sensors] runout_gcode: as coreone/config/machine.cfg has
+// it, and as it has to be for a joined tool to go on (NEEDS.md)
+const RUNOUT = { m600: '\nM600', join: '\n{% if printer.indx_tool_mapping.joins|selectattr(0, "equalto", tool)|list %}\nINDX_SPOOL_JOIN\n{% else %}\nM600\n{% endif %}' };
+// The parameters of a command as Klipper reads them: like a shell does, with
+// quotes.  null: it refuses them
+function parameters(rest) {
+  const words = []; let w = null, q = '';
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i];
+    if (q) { if (c === q) q = ''; else if (c === '\\' && q === '"' && '"\\'.includes(rest[i + 1])) w += rest[++i]; else w += c; }
+    else if (c === '"' || c === "'") { q = c; w ??= ''; }
+    else if (/\s/.test(c)) { if (w !== null) words.push(w); w = null; }
+    else w = (w ?? '') + (c === '\\' ? rest[++i] ?? '' : c);
+  }
+  if (q) return null; if (w !== null) words.push(w);
+  if (words.some((x) => !x.includes('='))) return null;
+  return Object.fromEntries(words.map((x) => [x.slice(0, x.indexOf('=')).toUpperCase(), x.slice(x.indexOf('=') + 1)]));
+}
 class Stopped extends Error {}
 
 export class SimPrinter {
-  constructor({ tools = 8, speed = 1 } = {}) {
+  constructor({ tools = 8, speed = 1, runout = 'join' } = {}) {
+    this.runoutGcode = RUNOUT[runout];
+    this.profiles = {};   // [filaments <NAME>] of the printer: { NAME: [nozzle, bed] }
     this.handlers = { open: [], close: [], notify: [] };
     this.speed = speed;
     this.tools = tools;
@@ -84,7 +106,7 @@ export class SimPrinter {
       case 'machine.shutdown': this.off(); return;
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
-      case 'printer.objects.query': return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
+      case 'printer.objects.query': this.profile(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
       case 'printer.objects.subscribe': this.sent = structuredClone(o); return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
@@ -131,11 +153,10 @@ export class SimPrinter {
   async run(line) {
     line = line.trim(); if (!line) return;
     const [, cmd, rest] = /^(\S+)\s*(.*)$/.exec(line);
-    const a = {};
-    for (const m of rest.matchAll(/(\w+)=("[^"]*"|\S+)/g)) a[m[1].toUpperCase()] = m[2].replaceAll('"', '');
-    if (!Object.keys(a).length) for (const m of rest.matchAll(/([A-Z])(-?[\d.]*)/g)) a[m[1]] = m[2];
-    const name = cmd.toUpperCase();
-    if (name === 'RESPOND') return void this.respond(say(/MSG=("?)(.*)\1$/.exec(rest)[2]));
+    const name = cmd.toUpperCase(), classic = /^[A-Z]\d+$/.test(name) && !rest.includes('='), a = classic ? {} : parameters(rest);
+    if (name !== 'RESPOND' && !a) throw new Error(`Malformed command '${line}'`);
+    if (classic) for (const m of rest.matchAll(/([A-Z])(-?[\d.]*)/g)) a[m[1]] = m[2];
+    if (name === 'RESPOND') return void this.respond((/TYPE=command/i.test(rest) ? say : echo)(/MSG=("?)(.*)\1$/.exec(rest)[2]));
     if (!this[name]) throw new Error(`Unknown command:"${cmd}"`);
     await this[name](a);
   }
@@ -155,7 +176,9 @@ export class SimPrinter {
   }
   end() { this.respond(say('action:prompt_end')); }
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
-  fil(t) { return TEMPS[this.o.filaments.loaded[t]] || TEMPS.PLA; }
+  fil(t) { const x = this.o.filaments.loaded[t]; return this.profiles[x] || TEMPS[x] || TEMPS.PLA; }
+  // What [filaments] says of the tool in the head
+  profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.profiles[x] || TEMPS[x]; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
   refusePrint(name) { if (this.printing) throw new Error(`${name}: not while a print is running or paused`); }
 
   async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.o.extruder.temperature >= t - 1.5); }
@@ -214,8 +237,9 @@ export class SimPrinter {
     if (g.slice(0, 3).some((v, i) => v < lo[i] || v > hi[i])) throw new Error(`Move out of range: ${g.slice(0, 3).map((v) => v.toFixed(3)).join(' ')} [0.000]`);
     await this.wait(.08); this.o.gcode_move.gcode_position = g;
   }
+  async M109(a) { await this.heat(+a.S); }
   async M84() { this.o.toolhead.homed_axes = ''; }
-  async M104(a) { this.o.extruder.target = +a.S; }
+  async M104(a) { const tc = this.o.indx_toolchanger; this.o.extruder.target = +a.S; if (tc.tool >= 0) tc.targets[tc.tool] = +a.S; }
   async SET_INDX_TOOL_TEMPERATURE(a) { this.o.indx_toolchanger.targets[+a.TOOL] = +a.TARGET; if (this.o.indx_toolchanger.tool === +a.TOOL) this.o.extruder.target = +a.TARGET; }
   async M140(a) { this.o.heater_bed.target = +a.S; }
   async TURN_OFF_HEATERS() { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.indx_toolchanger.targets.fill(0); }
@@ -227,15 +251,22 @@ export class SimPrinter {
   async SET_NOZZLE(a) { const i = +a.TOOL; this.o.indx_nozzles.nozzles[i] = { diameter: +a.DIAMETER, high_flow: a.HIGH_FLOW === '1', hardened: a.HARDENED === '1' }; this.cal.stale[i] = true; this.saved.stale[i] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; }
   async INDX_SET_TOOL(a) { this.o.indx_toolchanger.state = 'ready'; this.hold(+a.TOOL); this.o.indx_toolchanger.notice = null; }
   async INDX_PARK_NOZZLE(a) { this.o.indx_toolchanger.busy = true; await this.wait(2.5); Object.assign(this.o.indx_toolchanger, { busy: false, state: 'ready', notice: null }); this.hold(-1); this.respond(say(`The nozzle is in dock ${a.DOCK}: it is tool ${a.DOCK}`)); }
-  async INDX_CLEAN_NOZZLE() { this.msg('Cleaning the nozzle'); await this.wait(4); this.msg(); this.respond(say('The nozzle is clean')); }
+  // FOR_PROBING heats, and leaves the nozzle warm.  A sequence alone does
+  // not heat, and Klipper pushes nothing through a cold nozzle
+  async INDX_CLEAN_NOZZLE(a) {
+    const t = this.o.indx_toolchanger.tool; if (t < 0) throw new Error('There is no tool in the INDX head');
+    if (a.FOR_PROBING) { this.msg('Cleaning the nozzle'); await this.heat(this.fil(t)[0]); await this.wait(2); this.bin(8.6); this.o.extruder.target = this.o.indx_toolchanger.targets[t] = 170; await this.until(() => this.o.extruder.temperature < 172); this.msg(); return; }
+    if (/purge/.test(a.SEQUENCE) && !this.o.extruder.can_extrude) throw new Error("Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details");
+    this.msg('Cleaning the nozzle'); await this.wait(4); this.msg();
+  }
   async WASTEBIN(a) { if (a.EMPTIED) { this.o.save_variables.variables = { ...this.o.save_variables.variables, wastebin_fill: 0 }; this.o['gcode_macro WASTEBIN'].warned = false; } }
   async _WASTEBIN_EMPTIED() { this.end(); await this.WASTEBIN({ EMPTIED: 1 }); }
   async _AUTOLOAD_DISMISS() { this.end(); }
   async _AUTOLOAD_LOAD(a) { this.end(); await this.LOAD_FILAMENT(a); }
   async PRINT_AFTER(a) {
-    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(say('The delayed print is cancelled.')); }
+    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60;
-    this.respond(say(`The print of ${a.FILE} starts in ${+a.HOURS} h, if the printer is free then.`));
+    this.respond(echo(`The print of ${a.FILE} starts in ${+a.HOURS} h, if the printer is free then.`));
   }
   // Its time has come, and another print ran since: the printer asks
   async _PRINT_AFTER_START() {
@@ -253,7 +284,7 @@ export class SimPrinter {
     this.msg(`Unloading T${t}`); await this.pick(t, true); this.msg(`Unloading T${t}`);
     await this.heat(this.fil(t)[0]); await this.wait(2.5);
     this.o.filaments.loaded[t] = '---'; await this.dock();
-    this.respond(say(`Tool ${t} is unloaded: the filament is 55 mm back from the nozzle. Pull it out of the tool by hand.`));
+    this.respond(echo(`Tool ${t} is unloaded: the filament is 55 mm back from the nozzle. Pull it out of the tool by hand.`));
     this.hand(t, false);
   }
   async LOAD_FILAMENT(a) {
@@ -279,9 +310,9 @@ export class SimPrinter {
   }
   async _LOAD_FILAMENT_AGAIN() { this.end(); await this.feed(this.o['gcode_macro LOAD_FILAMENT'].tool); }
   async _LOAD_FILAMENT_DONE() {
-    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.end(); lf.check = false; await this.dock(); this.respond(say(`Tool ${lf.tool} is loaded.`)); await this.next();
+    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.end(); lf.check = false; await this.dock(); this.respond(echo(`Tool ${lf.tool} is loaded.`)); await this.next();
   }
-  async _LOAD_FILAMENT_ABORT() { this.end(); this.o['gcode_macro LOAD_FILAMENT'].waiting = false; this.o['gcode_macro _FILAMENT_QUEUE'].loads = []; this.o.extruder.target = 0; this.msg(); this.respond(say(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`)); }
+  async _LOAD_FILAMENT_ABORT() { this.end(); this.o['gcode_macro LOAD_FILAMENT'].waiting = false; this.o['gcode_macro _FILAMENT_QUEUE'].loads = []; this.o.extruder.target = 0; this.msg(); this.respond(echo(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`)); }
   async next() { const q = this.o['gcode_macro _FILAMENT_QUEUE']; if (q.loads.length) { const l = q.loads[0]; q.loads = q.loads.slice(1); await this.run(`LOAD_FILAMENT ${l} QUEUED=1`); } }
   async CHANGE_FILAMENT(a) {
     const t = +a.TOOL, cf = this.o['gcode_macro CHANGE_FILAMENT'], had = this.o.filaments.loaded[t];
@@ -291,10 +322,10 @@ export class SimPrinter {
     this.prompt(`Change tool ${t}`, [`Pull the old filament out of tool ${t}.${a.NOZZLE ? ` Change the nozzle of tool ${t} now: ${a.NOZZLE}.` : ''} Do not put the new filament in yet: the tool is picked and taken to the waste bin first.`], ['Continue|_CHANGE_FILAMENT_LOAD|primary', 'Abort|_CHANGE_FILAMENT_ABORT|error']);
   }
   async _CHANGE_FILAMENT_LOAD() { const cf = this.o['gcode_macro CHANGE_FILAMENT']; this.end(); cf.waiting = false; this.o.indx_filament_sensors.filament_detected[cf.tool] = false; await this.LOAD_FILAMENT({ ...cf.args, TOOL: cf.tool, FILAMENT: cf.type }); }
-  async _CHANGE_FILAMENT_ABORT() { this.end(); this.o['gcode_macro CHANGE_FILAMENT'].waiting = false; this.msg(); this.respond(say(`Change aborted. Tool ${this.o['gcode_macro CHANGE_FILAMENT'].tool} is in its dock, unloaded; nothing was told about a new filament or nozzle.`)); }
-  async PURGE_FILAMENT(a) { const t = +a.TOOL; this.refusePrint('PURGE_FILAMENT'); this.msg(`Purging T${t}`); await this.pick(t, true); this.msg(`Purging T${t}`); await this.heat(this.fil(t)[0]); await this.wait(3); this.bin(8.6); await this.dock(); this.respond(say(`Tool ${t}: ${(+a.LENGTH || 25).toFixed(1)} mm of filament purged.`)); }
+  async _CHANGE_FILAMENT_ABORT() { this.end(); this.o['gcode_macro CHANGE_FILAMENT'].waiting = false; this.msg(); this.respond(echo(`Change aborted. Tool ${this.o['gcode_macro CHANGE_FILAMENT'].tool} is in its dock, unloaded; nothing was told about a new filament or nozzle.`)); }
+  async PURGE_FILAMENT(a) { const t = +a.TOOL; this.refusePrint('PURGE_FILAMENT'); if (this.o.filaments.loaded[t] === '---') throw new Error(`Tool ${t} has no filament: LOAD_FILAMENT TOOL=${t}`); this.msg(`Purging T${t}`); await this.pick(t, true); this.msg(`Purging T${t}`); await this.heat(this.fil(t)[0]); await this.wait(3); if (!this.o.extruder.can_extrude) throw new Error('Extrude below minimum temp'); this.bin(8.6); await this.dock(); this.respond(echo(`Tool ${t}: ${(+a.LENGTH || 25).toFixed(1)} mm of filament purged.`)); }
   list(a, want) { return a.TOOLS ? a.TOOLS.split(',').map(Number) : this.o.filaments.loaded.map((x, i) => (want(x) ? i : -1)).filter((i) => i >= 0); }
-  async UNLOAD_ALL(a) { const ts = this.list(a, (x) => x !== '---'); for (const t of ts) await this.UNLOAD_FILAMENT({ TOOL: t }); this.respond(say(`Unloaded: tools ${ts.join(', ')}. Each filament is 55 mm back from its nozzle: pull them out of the tools by hand.`)); }
+  async UNLOAD_ALL(a) { const ts = this.list(a, (x) => x !== '---'); for (const t of ts) await this.UNLOAD_FILAMENT({ TOOL: t }); this.respond(echo(`Unloaded: tools ${ts.join(', ')}. Each filament is 55 mm back from its nozzle: pull them out of the tools by hand.`)); }
   async LOAD_ALL(a) { const ts = this.list(a, (x) => x === '---'); this.o['gcode_macro _FILAMENT_QUEUE'].loads = ts.map((t) => `TOOL=${t} FILAMENT=${a.FILAMENT || 'PLA'}`); await this.next(); }
   async CHANGE_ALL(a) {
     const ts = this.list(a, (x) => x !== '---'), q = this.o['gcode_macro _FILAMENT_QUEUE'], was = [...this.o.filaments.loaded];
@@ -303,7 +334,7 @@ export class SimPrinter {
     this.prompt(`Change the filament of tools ${ts.join(', ')}`, ['The tools are unloaded: pull the old filaments out of them by hand.', 'Continue picks each tool in turn and asks for its new filament at the waste bin.'], ['Continue|_CHANGE_ALL_LOAD|primary', 'Abort|_CHANGE_ALL_ABORT|error']);
   }
   async _CHANGE_ALL_LOAD() { this.end(); this.o['gcode_macro _FILAMENT_QUEUE'].waiting = false; this.o.indx_filament_sensors.filament_detected = this.o.filaments.loaded.map((x) => x !== '---'); await this.next(); }
-  async _CHANGE_ALL_ABORT() { this.end(); Object.assign(this.o['gcode_macro _FILAMENT_QUEUE'], { loads: [], waiting: false }); this.msg(); this.respond(say('Change aborted: the tools are unloaded and in their docks.')); }
+  async _CHANGE_ALL_ABORT() { this.end(); Object.assign(this.o['gcode_macro _FILAMENT_QUEUE'], { loads: [], waiting: false }); this.msg(); this.respond(echo('Change aborted: the tools are unloaded and in their docks.')); }
 
   // --- M600, the change in a print ----------------------------------------
   async M600(a = {}) {
@@ -327,7 +358,7 @@ export class SimPrinter {
   }
   async _PRINT_CHANGE_PURGE() { await this.purge600(`Purging T${this.o['gcode_macro M600'].tool}`); }
   async purge600(msg) { const m = this.o['gcode_macro M600']; this.end(); m.step = 'loading'; this.msg(msg); await this.heat(this.fil(m.tool)[0]); await this.wait(3); m.step = 'loaded'; this.ask600(); }
-  async _PRINT_CHANGE_RESUME() { const m = this.o['gcode_macro M600']; this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.wait(2); m.step = ''; this.msg(); this.respond(say(`Filament change of tool ${m.tool} done: the print goes on`)); await this.RESUME(); }
+  async _PRINT_CHANGE_RESUME() { const m = this.o['gcode_macro M600']; this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.wait(2); m.step = ''; this.msg(); this.respond(echo(`Filament change of tool ${m.tool} done: the print goes on`)); await this.RESUME(); }
 
   // --- cold_pull.cfg -----------------------------------------------------
   async COLD_PULL(a) {
@@ -344,7 +375,7 @@ export class SimPrinter {
   _COLD_PULL_PULL() { return this.pull(async () => { this.msg('Pulling'); await this.wait(2.5); this.msg('Remove the filament'); }, 'dock', 'Remove the filament manually', 'The extruder motor is released. Pull the strand out through the top port. Then the nozzle is warmed, wiped and docked.', '_COLD_PULL_DOCK', false); }
   async _COLD_PULL_DOCK() { this.end(); this.msg('Wiping and docking'); await this.heat(170); await this.wait(2); await this.dock(); this.cp(this.o['gcode_macro COLD_PULL'].tool, 'none'); this.msg('Cold pull done'); this.prompt('Cold pull successfully completed', ['Inspect the tip: thin strands with dark debris mean a good pull. Repeat until it comes out clean, then refit the PTFE tube.'], ['Finish|_COLD_PULL_FINISH|primary']); }
   async _COLD_PULL_FINISH() { this.end(); this.cp(-1, 'none'); this.msg(); }
-  async _COLD_PULL_ABORT() { this.end(); await this.dock(); this.cp(-1, 'none'); this.respond(say('Cold pull aborted')); }
+  async _COLD_PULL_ABORT() { this.end(); await this.dock(); this.cp(-1, 'none'); this.respond(echo('Cold pull aborted')); }
 
   bin(x) { const v = this.o.save_variables.variables; this.o.save_variables.variables = { ...v, wastebin_fill: +(v.wastebin_fill + x).toFixed(1) }; }
 
@@ -366,7 +397,7 @@ export class SimPrinter {
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
   }
   async EXCLUDE_OBJECT(a) { const e = this.o.exclude_object; if (!e.excluded_objects.includes(a.NAME)) e.excluded_objects = [...e.excluded_objects, a.NAME]; }
-  async AUTOLOAD(a) { this.o['gcode_macro AUTOLOAD'].enabled = a.ENABLE === '1'; this.respond(say(`Autoload is ${a.ENABLE === '1' ? 'on' : 'off'}`)); }
+  async AUTOLOAD(a) { this.o['gcode_macro AUTOLOAD'].enabled = a.ENABLE === '1'; this.respond(echo(`Autoload is ${a.ENABLE === '1' ? 'on' : 'off'}`)); }
   async M863(a) {
     const m = this.o.indx_tool_mapping; if ('R' in a) return void Object.assign(m, { enabled: false, gcode_to_tool: m.gcode_to_tool.map((_, i) => i) });
     if ('E' in a) return void (m.enabled = a.E === '1'); const g = [...m.gcode_to_tool], o = g.indexOf(+a.P); if (+a.L >= this.tools || +a.P >= this.tools) throw new Error('Invalid mapping'); if (o >= 0) g[o] = -1; g[+a.L] = +a.P; m.gcode_to_tool = g;
@@ -393,12 +424,12 @@ export class SimPrinter {
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
     const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
-    const on1 = o.filaments.loaded[o.indx_toolchanger.tool]; o.filaments.has_parameters = !!TEMPS[on1]; o.filaments.nozzle = (TEMPS[on1] || TEMPS.PLA)[0];
+    this.profile();
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = o.gcode_move.gcode_position, w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
     ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
-    o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0];
+    o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : 0;
     if (!j || o.print_stats.state !== 'printing' || !on) return;
     o.print_stats.total_duration += dt;
     if (!j.warm) { if (o.heater_bed.temperature > o.heater_bed.target - 3 && o.extruder.temperature > o.extruder.target - 4) { j.warm = true; this.msg(); o.fan.speed = .6; } return; }
@@ -431,7 +462,7 @@ export class SimPrinter {
     unknown: () => { this.hold(-1); Object.assign(this.o.indx_toolchanger, { state: 'unknown_nozzle' }); this.o.indx_head.nozzle_present = 'present'; },
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),
     offline: () => { this.up = false; this.emit('close'); setTimeout(() => this.start(), 6000); },
-    runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; if (this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
+    runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; if (/INDX_SPOOL_JOIN/.test(this.runoutGcode) && this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
     push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (!this.o['gcode_macro AUTOLOAD'].enabled) return;
       this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], ['Not now|_AUTOLOAD_DISMISS|secondary'], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x}|primary`)); },
     binfull: () => { this.bin(3000 - this.o.save_variables.variables.wastebin_fill);

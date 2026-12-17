@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool } from '../store.js';
+import { s, gcode, onLine, setSpool, coolAfter } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing } from '../ui.js';
 
@@ -32,7 +32,9 @@ export async function startFlow(flow, script) {
   await follow(script);
 }
 async function follow(script) {
-  const ok = await gcode(script), f = ui.flow;
+  const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow;
+  // (a purge that fails has nothing that still wants the heat)
+  if (!ok && f?.kind === 'purge') { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); s.errors = e; f = ui.flow; }
   if (!f) return;
   // (a question that is not of this flow does not keep it open)
   if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
@@ -88,11 +90,11 @@ const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 
 // What the macros say at the end of a tool
 onLine((text) => {
   const f = ui.flow; let m;
-  if ((m = /^\/\/ Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
-  else if ((m = /^\/\/ Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
-  else if ((m = /^\/\/ Filament change of tool (\d+) done/.exec(text)) && f?.to) setSpool(+m[1], f.to);
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
+  else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text)) && f?.to) setSpool(+m[1], f.to);
   // Led from elsewhere: nothing of ours ends with it
-  if (f && !s.running && /^\/\/ (Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
+  if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
 
 // The finger that tapped the page below does not answer the question
@@ -141,7 +143,7 @@ export function flow() {
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Then tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
   <div class="art">${art(f.step, oldC, newC, f.tool, f.state)}</div><div class="say">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
-  ${f.state === 'ask' && p ? foot(p) : done ? `<div class="acts two">${tool(f.tool).stale && f.kind !== 'unload' && f.kind !== 'purge' ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two"><i></i>${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step cannot be interrupted. STOP at the left stops everything.</div>'}`;
+  ${f.state === 'ask' && p ? foot(p) : done ? `<div class="acts two">${tool(f.tool).stale && f.kind !== 'unload' && f.kind !== 'purge' ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : '<i></i>'}${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step cannot be interrupted. STOP at the left stops everything.</div>'}`;
 }
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
@@ -155,10 +157,10 @@ function working() {
 function finished(f) {
   const t = tool(f.tool), many = f.tools?.length > 1;
   if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament is 55 mm back from the nozzle. Pull it out of the tool by hand.</p>${many ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Still in the tool' : 'It is out'}</p>`}`;
-  if (f.kind === 'purge') return `<h2>Purged</h2><p>25 mm of filament went into the waste bin.</p>`;
+  if (f.kind === 'purge') return `<h2>Purged</h2><p>25 mm of filament went into the waste bin, the nozzle passed over the brush, and the tool is back in its dock.</p>`;
   return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Its offsets are not measured with this nozzle. Measure them before a print with several tools.</span></p>` : ''}`;
 }
-const failed = (f) => `<h2>This did not work</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>Look at the printer before you start again.</p>`;
+const failed = (f) => `<h2>This did not work</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle is still heated, to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'load', 'change'].includes(f.kind) ? ' The head may be in the waste bin. Home on the Control page takes it out.' : ''}</p><p>Look at the printer before you start again.</p>`;
 acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
