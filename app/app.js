@@ -7,8 +7,8 @@ import { watchPlate } from './screens/plate.js';
 import { files } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
-import { busy, sample } from './screens/calibrate.js';
-import { flow, dialog, followPrompt } from './screens/flow.js';
+import { busy, sample, followDock } from './screens/calibrate.js';
+import { flow, dialog, followPrompt, known } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
 import { fatal, trouble } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
@@ -24,12 +24,13 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 function view() {
   afterPrint(); watchPlate();
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
-  if (ui.sleep) return asleep();
   const dead = fatal();
+  if (!dead) followDock();
+  if (ui.sleep) return asleep();
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; }
   sample();
   if (printing()) ui.selecting = false;
-  const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !inFlow, locked = dead || inFlow || plain || calRuns;
+  const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !known(s.prompt), locked = dead || inFlow || plain || calRuns;
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
@@ -53,7 +54,9 @@ function focusDialog(was) {
   if (key === open) return;
   if (!open && was?.dataset?.act && root.contains(was)) opener = { el: was, act: was.dataset.act, arg: was.dataset.arg };
   open = key;
-  if (d) { if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
+  if (d) {
+    const b = d.querySelector('.body'); if (b) b.scrollTop = 0;   // the one before may have been read to its end
+    if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
   const o = opener, same = (e) => e?.isConnected && e.dataset.act === o.act && e.dataset.arg === o.arg; opener = null;
   if (o && document.activeElement === document.body) (same(o.el) ? o.el : [...root.querySelectorAll('[data-act]')].find(same))?.focus({ preventScroll: true });
 }

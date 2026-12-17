@@ -1,7 +1,7 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, setPref } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, fname } from '../ui.js';
+import { s, rpc, gcode, setPref, printsNow } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, fname, toast } from '../ui.js';
 
 const seg = (act, now, list) => `<div class="seg">${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Cable' : 'Wi-Fi', a.address]));
@@ -30,7 +30,12 @@ const POWER = {
   off: ['Switch off?', 'The heaters go off and the Raspberry Pi shuts down. Then you can cut the power. It comes back when the power does.', 'Switch off', 'machine.shutdown'],
 };
 acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text, yes, no: 'Back', good: k !== 'off', run: async () => {
-  if (k !== 'klipper') { if (k === 'off') await gcode('TURN_OFF_HEATERS'); set({ off: k }); }
+  // Somebody else may have started a print since the question came up, or
+  // while the heaters went off
+  const stop = async (text) => { if (!(await printsNow())) return false; toast(text); return true; };
+  if (await stop('A print is running. Nothing was switched off.')) return;
+  if (k === 'off') { await gcode('TURN_OFF_HEATERS'); if (await stop('A print has started, so the printer stays on. Its heaters were turned off: look at it.')) return; }
+  if (k !== 'klipper') set({ off: k });
   if (!(await rpc(method))) set({ off: null });
 } } }); };
 

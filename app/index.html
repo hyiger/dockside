@@ -6,32 +6,32 @@
 <title>Dockside, a touchscreen for INDX printers</title>
 <meta name="description" content="A clickable prototype of a touchscreen for a Klipper printer with the INDX tool changer. Runs against a simulated printer.">
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=5905816cdc">
+<link rel="stylesheet" href="style.css?v=56d2a73e68">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=5905816cdc",
-  "./gestures.js": "./gestures.js?v=5905816cdc",
-  "./library.js": "./library.js?v=5905816cdc",
-  "./morph.js": "./morph.js?v=5905816cdc",
-  "./screens/bed.js": "./screens/bed.js?v=5905816cdc",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=5905816cdc",
-  "./screens/care.js": "./screens/care.js?v=5905816cdc",
-  "./screens/charts.js": "./screens/charts.js?v=5905816cdc",
-  "./screens/control.js": "./screens/control.js?v=5905816cdc",
-  "./screens/filament.js": "./screens/filament.js?v=5905816cdc",
-  "./screens/files.js": "./screens/files.js?v=5905816cdc",
-  "./screens/flow.js": "./screens/flow.js?v=5905816cdc",
-  "./screens/home.js": "./screens/home.js?v=5905816cdc",
-  "./screens/plate.js": "./screens/plate.js?v=5905816cdc",
-  "./screens/problem.js": "./screens/problem.js?v=5905816cdc",
-  "./screens/readings.js": "./screens/readings.js?v=5905816cdc",
-  "./screens/settings.js": "./screens/settings.js?v=5905816cdc",
-  "./screens/sheets.js": "./screens/sheets.js?v=5905816cdc",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=5905816cdc",
-  "./sim/data.js": "./sim/data.js?v=5905816cdc",
-  "./sim/printer.js": "./sim/printer.js?v=5905816cdc",
-  "./store.js": "./store.js?v=5905816cdc",
-  "./ui.js": "./ui.js?v=5905816cdc"
+  "./api/moonraker.js": "./api/moonraker.js?v=56d2a73e68",
+  "./gestures.js": "./gestures.js?v=56d2a73e68",
+  "./library.js": "./library.js?v=56d2a73e68",
+  "./morph.js": "./morph.js?v=56d2a73e68",
+  "./screens/bed.js": "./screens/bed.js?v=56d2a73e68",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=56d2a73e68",
+  "./screens/care.js": "./screens/care.js?v=56d2a73e68",
+  "./screens/charts.js": "./screens/charts.js?v=56d2a73e68",
+  "./screens/control.js": "./screens/control.js?v=56d2a73e68",
+  "./screens/filament.js": "./screens/filament.js?v=56d2a73e68",
+  "./screens/files.js": "./screens/files.js?v=56d2a73e68",
+  "./screens/flow.js": "./screens/flow.js?v=56d2a73e68",
+  "./screens/home.js": "./screens/home.js?v=56d2a73e68",
+  "./screens/plate.js": "./screens/plate.js?v=56d2a73e68",
+  "./screens/problem.js": "./screens/problem.js?v=56d2a73e68",
+  "./screens/readings.js": "./screens/readings.js?v=56d2a73e68",
+  "./screens/settings.js": "./screens/settings.js?v=56d2a73e68",
+  "./screens/sheets.js": "./screens/sheets.js?v=56d2a73e68",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=56d2a73e68",
+  "./sim/data.js": "./sim/data.js?v=56d2a73e68",
+  "./sim/printer.js": "./sim/printer.js?v=56d2a73e68",
+  "./store.js": "./store.js?v=56d2a73e68",
+  "./ui.js": "./ui.js?v=56d2a73e68"
  }
 }</script>
 </head>
@@ -69,6 +69,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=5905816cdc"></script>
+<script type="module" src="app.js?v=56d2a73e68"></script>
 </body>
 </html>

@@ -1,8 +1,9 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, addError } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held } from '../ui.js';
+import { s, gcode, onLine, setSpool } from '../store.js';
+import { AS_SLICED, canMap } from './plate.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing } from '../ui.js';
 
 const STEPS = {
   load: [['pick', 'Pick up the tool'], ['push', 'Push the filament in'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['dock', 'Put the tool away']],
@@ -24,7 +25,7 @@ const CMD = {
 };
 const word = (g) => g.trim().split(/\s+/)[0];
 const buttons = (p) => [...p.groups.flat(), ...p.footer];
-const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
+export const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
 
 export async function startFlow(flow, script) {
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
@@ -33,33 +34,54 @@ export async function startFlow(flow, script) {
 async function follow(script) {
   const ok = await gcode(script), f = ui.flow;
   if (!f) return;
-  if (!ok) { if (!s.prompt) set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = s.prompt ? s.errors : []; }
-  else if (!s.prompt && f.state === 'work') finish();
+  // (a question that is not of this flow does not keep it open)
+  if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
+  else if (!known(s.prompt) && f.state === 'work') ready();
 }
-function finish() {
+let late = 0;   // answers to other questions that wait for their turn
+const ready = () => { if (late) ui.flow.ready = true; else finish(); };
+function finish(now) {
   const f = ui.flow; if (!f) return;
-  if (f.kind === 'm600' || f.kind === 'cold') return set({ flow: null, view: f.kind === 'cold' ? 'care' : 'home' });
+  if (f.kind === 'm600' || f.kind === 'cold') { const o = { flow: null, view: f.kind === 'cold' ? 'care' : 'home' }; return now ? void Object.assign(ui, o) : set(o); }   // (now: while the page is being drawn)
   set({ flow: { ...f, state: 'done', step: STEPS[f.kind].at(-1)[0] } });
 }
 
 // A prompt came, or went: the flow goes to its step
 export function followPrompt() {
+  // A question of something else came in between, and the macro still waits
+  // for the answer to its own: that one again
+  if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = { ...ui.flow.shown, sent: false, at: Date.now() };
   const k = known(s.prompt);
   if (k) {
     const kind = ui.flow?.kind === 'change' && k[0] === 'load' ? 'change' : k[0];
     const n = toolOf(kind, k[1]);
     if (!ui.flow || ui.flow.kind !== kind || ui.flow.step !== k[1] || ui.flow.state !== 'ask' || ui.flow.tool !== n)
-      ui.flow = { tools: [n], ...(ui.flow || {}), kind, step: k[1], tool: n, state: 'ask', note: '', gone: false };
+      ui.flow = { tools: [n], ...(over() ? {} : ui.flow), kind, step: k[1], tool: n, state: 'ask', note: '', gone: false };
+    ui.flow.shown = s.prompt; ui.flow.covered = false;
     // The sensor can not tell the new filament from the old: only after
     // the inlet was empty once is it the new one
     const seen = tool(n).seen;
     if (seen === false) ui.flow.gone = true;
     else if (seen && /sees no filament/.test(ui.flow.note)) ui.flow.note = '';
-  } else if (ui.flow?.state === 'ask') {
+  } else if (s.prompt && ui.flow?.state === 'ask') ui.flow.covered = true;
+  else if (ui.flow?.state === 'ask') {
     // It was answered elsewhere, in Mainsail: the next step runs
     const list = STEPS[ui.flow.kind], i = list.findIndex((x) => x[0] === ui.flow.step);
-    ui.flow = { ...ui.flow, state: 'work', step: list[Math.min(i + 1, list.length - 1)][0] };
+    ui.flow = { ...ui.flow, state: 'work', covered: false, step: list[Math.min(i + 1, list.length - 1)][0] };
   }
+  // Led from elsewhere, and over: nobody here waits for its end.  (A load
+  // and a change say so, see below.)
+  if (ui.flow?.state === 'work' && !s.running && ({ cold: () => (macro('COLD_PULL').step ?? 'none') === 'none', m600: () => !printing() || !macro('M600').step }[ui.flow.kind]?.())) finish(true);
+}
+// Nothing of this flow goes on
+const over = () => !ui.flow || ['done', 'failed'].includes(ui.flow.state);
+// Does the macro still wait for the answer to this step?
+const COLD = { prep: 'pick', tube: 'filament', push: 'flush', flush: 'purge', check: 'pack', pull: 'pull', out: 'dock', look: 'none' };
+function waits({ kind, step }) {
+  if (kind === 'cold') return (macro('COLD_PULL').step || 'none') === COLD[step];
+  if (kind === 'm600') return printing() && macro('M600').step === { swap: 'unloaded', check: 'loaded' }[step];
+  const lf = macro('LOAD_FILAMENT');
+  return !!(step === 'pull' ? macro('CHANGE_FILAMENT').waiting || macro('_FILAMENT_QUEUE').waiting : step === 'push' ? lf.waiting : lf.check);
 }
 const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 'cold' ? macro('COLD_PULL').tool : step === 'pull' ? (macro('_FILAMENT_QUEUE').waiting ? ui.flow?.tool ?? 0 : macro('CHANGE_FILAMENT').tool) : macro('LOAD_FILAMENT').tool);
 
@@ -76,24 +98,36 @@ onLine((text) => {
 // The finger that tapped the page below does not answer the question
 // that just came up
 acts.prompt = async (g) => {
-  if (!s.prompt || Date.now() - s.prompt.at < 500) return;
+  const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   s.errors = [];
-  if (ui.flow && (k || abort)) {
+  if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const was = ui.flow;
     set({ flow: abort ? null : { ...was, step: k[2], state: 'work' } });
-    const shown = s.prompt, ok = await gcode(g);
+    const ok = await gcode(g);
     if (!ok && s.prompt === shown) return set({ flow: { ...was, note: s.errors.at(-1)?.text || '' } }), void (s.errors = []);
-    if (!ok && ui.flow) { set({ flow: { ...ui.flow, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
-    else if (ok && !s.prompt && ui.flow?.state === 'work') finish();
+    if (!ok && ui.flow && !known(s.prompt)) { set({ flow: { ...ui.flow, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
+    else if (ok && !known(s.prompt) && ui.flow?.state === 'work') ready();
     return;
   }
-  await gcode(g);
+  // Any other question.  Its answer can have to wait until the printer has
+  // done what it is at: once is enough.
+  shown.sent = true; late++;
+  const cmd = word(g);
+  if (cmd === '_AUTOLOAD_LOAD' && over()) ui.flow = null;   // a new load: the page of the last one is done with
+  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !printing() ? `${AS_SLICED}\n${g}` : g);
+  shown.sent = false; late--;
+  // It had to wait, and so it has closed the next question of the macro
+  // instead of its own: nobody can have answered that one yet
+  if (ok && !s.prompt && s.ended !== shown && known(s.ended)) s.prompt = { ...s.ended, at: Date.now() };
+  if (!late && ui.flow?.ready) { ui.flow.ready = false; if (!known(s.prompt) && ui.flow.state === 'work') finish(); }
+  if (!ok && ui.flow?.state === 'ask' && known(s.prompt)) { ui.flow.note = s.errors.at(-1)?.text || ''; s.errors = []; }
+  set({});
 };
 const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
 // Answers that start a print or send the head into a dock are held, as on a page
 const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/;
-const pb = (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: s.running > 0 && (hold || ui.flow?.state === 'work') }); };
+const pb = (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!s.prompt?.sent || (hold && s.running > 0) }); };
 // The way on at the right, the way out at the left
 const foot = (p) => `<div class="acts two">${[...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb).join('')}</div>`;
 
@@ -101,7 +135,7 @@ export function flow() {
   // (a row of unloads or purges is one command: which tool it is at is in
   // the message of the printer)
   const now = ui.flow.tools?.length > 1 && /\bT(\d+)$/.exec(s.p.display_status?.message || '')?.[1];
-  const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
+  const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
   const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Then tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
@@ -129,7 +163,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb).join('')}</div>`).join('')}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

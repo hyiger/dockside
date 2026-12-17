@@ -26,8 +26,10 @@ const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset
 // that a question has covered.
 const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
-// After every drawing: lets go of what is not there any more
+// After every drawing: lets go of what is not there any more, and marks a
+// dialog whose text is longer than the screen
 export function settle() {
+  const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
   if (g?.el && !there(g.el, g.id)) { drop(); spent = true; }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
 }
@@ -106,7 +108,7 @@ export function listen(root) {
       long.dataset.held = '1';
       g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
-    else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('[data-drag]') };
+    else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });
 
   addEventListener('pointermove', (e) => {

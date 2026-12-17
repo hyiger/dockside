@@ -1,7 +1,7 @@
 // Files: pictures, then one file with what it needs and a start
 import { s, rpc, gcode, readFile, loadHistory } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock } from '../ui.js';
-import { plateClear, later, waiting } from './plate.js';
+import { plateClear, later, waiting, canMap, AS_SLICED } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
@@ -48,7 +48,6 @@ acts.rehistory = () => loadHistory();
 const count = () => tools().length;
 const asSliced = (f) => ({ file: f.path, to: Array.from({ length: count() }, (_, i) => i), join: {} });
 const mapOf = (f) => (ui.map?.file === f.path && ui.map.to.length === count() ? ui.map : asSliced(f));
-const canMap = () => s.have?.has('indx_tool_mapping');
 const changedMap = (m) => m.to.some((t, i) => t !== i);
 const nozzleOf = (f, i) => { const d = f.meta?.nozzle_diameter, l = Array.isArray(d) ? d : String(d ?? '').split(/[;,]/).map(Number); return l[i] || l[0] || null; };
 const misfit = (f, u, t) => { const d = nozzleOf(f, u.tool); return t.empty ? 'Empty' : u.type && t.type !== u.type ? `${t.type} is loaded` : d && t.noz && Math.abs(t.noz.diameter - d) > .01 ? `${t.noz.diameter} mm nozzle` : ''; };
@@ -66,15 +65,27 @@ const spare = (f, m, n) => { const uses = check(f, m), at = new Set(uses.map((u)
 const prune = (f, m) => { const at = new Set((f.meta?.uses || []).map((u) => m.to[u.tool])); return { ...m, join: Object.fromEntries(Object.entries(m.join).filter(([k, v]) => at.has(+k) && !at.has(v))) }; };
 const swap = (m, g, t) => { const to = [...m.to], o = to.indexOf(t); to[o] = to[g]; to[g] = t; return { ...m, to }; };
 const far = (a, b) => { const v = (h) => [1, 3, 5].map((i) => parseInt((h || '#808080').slice(i, i + 2), 16)), x = v(a), y = v(b); return Math.hypot((x[0] - y[0]) * .55, (x[1] - y[1]) * .77, (x[2] - y[2]) * .33); };
-// What fits stays, the others get the free tool that fits with the
-// nearest colour
+// The best of all ways to share out the tools: as many as can be get one
+// that fits, of those ways the one where most stay as they are, and then
+// the one with the nearest colours.  (Set by set of tools that are taken,
+// and not one after the other: a tool given away too early can be the only
+// one that fits another.)
 function matched(f) {
-  let m = asSliced(f); const uses = (f.meta?.uses || []).filter((u) => u.tool < count()), fixed = new Set(uses.filter((u) => !misfit(f, u, tool(u.tool))).map((u) => u.tool));
-  for (const u of uses) if (!fixed.has(u.tool)) {
-    const t = tools().filter((x) => !fixed.has(x.n) && !misfit(f, u, x)).sort((a, b) => far(a.color, u.color) - far(b.color, u.color))[0];
-    if (t) { m = swap(m, u.tool, t.n); fixed.add(t.n); }
-  }
-  return m;
+  const uses = (f.meta?.uses || []).filter((u) => u.tool < count()), all = tools(), seen = new Map();
+  const cost = uses.map((u) => all.map((t) => (misfit(f, u, t) ? null : (t.n === u.tool ? 0 : 1e5) + (far(t.color, u.color) || 0))));
+  const best = (i, taken) => {
+    if (i === uses.length) return { sum: 0, to: [] };
+    const key = `${i} ${taken}`; if (seen.has(key)) return seen.get(key);
+    const rest = best(i + 1, taken); let b = { sum: rest.sum + 1e8, to: [null, ...rest.to] };
+    cost[i].forEach((c, n) => { if (c === null || taken & 1 << n) return; const r = best(i + 1, taken | 1 << n); if (r.sum + c < b.sum) b = { sum: r.sum + c, to: [n, ...r.to] }; });
+    seen.set(key, b); return b;
+  };
+  // Who got none, and who the file does not use, has its own if it is
+  // free, or one that is left over
+  const m = asSliced(f), to = m.to.map(() => null), free = new Set(m.to);
+  best(0, 0).to.forEach((n, i) => { if (n !== null) { to[uses[i].tool] = n; free.delete(n); } });
+  to.forEach((n, g) => { if (n === null && free.delete(g)) to[g] = g; });
+  return { ...m, to: to.map((n) => { if (n !== null) return n; const [x] = free; free.delete(x); return x; }) };
 }
 // Why a file can not be started, the same wherever it is asked.  As long as
 // the printer has not said what is in the file, nobody knows if it fits.
@@ -113,7 +124,7 @@ export function mapSheet(box, { g, file }) {
    <div class="srow"><span>When T${now.n} is empty</span><div class="group">${btn('Ask me', 'mapjoin', { arg: `${now.n},-1`, cls: m.join[now.n] == null ? 'on' : '' })}${sp.map((t) => btn(`T${t.n} goes on`, 'mapjoin', { arg: `${now.n},${t.n}`, sub: grams(t), cls: m.join[now.n] === t.n ? 'on' : '' })).join('')}</div></div>${sp.length ? '' : `<p class="dimt">No other tool has ${esc(now.type || 'this filament')} to spare.</p>`}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
 }
 // Sent before every start: what the print before had set must not stay
-export const mapScript = (m) => ['M863 R', 'M864 R', ...(changedMap(m) ? [...m.to.map((t, g) => `M863 M P${t} L${g}`), 'M863 E1'] : []), ...Object.entries(m.join).map(([a, b]) => `M864 J A${a} B${b}`)].join('\n');
+export const mapScript = (m) => [AS_SLICED, ...(changedMap(m) ? [...m.to.map((t, g) => `M863 M P${t} L${g}`), 'M863 E1'] : []), ...Object.entries(m.join).map(([a, b]) => `M864 J A${a} B${b}`)].join('\n');
 acts.cols = () => set({ cols: { 4: 5, 5: 6, 6: 2, 2: 3, 3: 4 }[ui.cols] });
 acts.fmenu = (p) => set({ sheet: { k: 'fmenu', file: p } });
 acts.fopen = (p) => set({ sheet: null, file: p });
@@ -123,7 +134,9 @@ acts.start = async (p) => {
   const no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   if (no()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
-  if (canMap() && !(await gcode(mapScript(m))) || no()) return;
-  set({ map: null }); await rpc('printer.print.start', { filename: p }); };
+  // When it does not start, its tools must not stay for the next one
+  const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !printing() && s.klippy === 'ready' && s.link === 'up') return gcode(AS_SLICED); };
+  if (canMap() && !(await gcode(mapScript(m))) || no()) return undo();
+  set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
 acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)); if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await later(f, h * 60)) toast(`Starts in ${h} h`); };

@@ -17,6 +17,21 @@ export const plateClear = () => !!s.plate && !printing() && s.plate.clear !== fa
 export const waiting = () => s.plate?.wait || null;
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
+// Which tool does the work of which is for one print.  A delayed one is as
+// sliced, so what is set is put back when it is sent, right before its
+// time (another screen may have set something since), and when somebody
+// says here that the plate is clear.  With this screen off only the
+// printer itself could do it: see NEEDS.md.
+export const AS_SLICED = 'M863 R\nM864 R';
+export const mapped = () => { const m = s.p.indx_tool_mapping; return !!(m?.enabled || m?.joins?.length); };
+export const canMap = () => !!s.have?.has('indx_tool_mapping');
+let putBack = 0;
+function beforeDue(file) {
+  const d = s.plate.due;
+  if (!mapped() || printing() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
+  putBack = Date.now(); gcode(AS_SLICED);
+}
+
 // Before every drawing.  A print has begun, or ended while this screen was
 // off: what was said before is not true any more.
 let asked = '';
@@ -27,6 +42,7 @@ export function watchPlate() {
   // printer asks by itself then, for when no screen is on; CANCEL=1 ends
   // that question too.)
   const file = macro('PRINT_AFTER').file;
+  if (file) beforeDue(file);
   if (!file) asked = '';
   else if (!printing() && !plateClear() && asked !== file && !lookOnly()) {
     asked = file; const d = s.plate.due;
@@ -41,7 +57,9 @@ acts.plateok = async () => {
 };
 acts.unwait = () => setPlate({ wait: null });
 export async function later(file, minutes, at = Date.now() + minutes * 60000) {
-  const ok = await gcode(`PRINT_AFTER FILE="${file}" MINUTES=${Math.ceil(minutes)}`);
+  // (the mapping second: if a print runs the printer refuses the first
+  // line, and that print keeps its tools)
+  const ok = await gcode(`PRINT_AFTER FILE="${file}" MINUTES=${Math.ceil(minutes)}${canMap() ? '\n' + AS_SLICED : ''}`);
   if (ok) setPlate({ due: { file, at } });
   return ok;
 }
