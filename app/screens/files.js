@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, fileNow, renew, live, addError, loadHistory } from '../store.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, renew, live, addError, loadHistory } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock } from '../ui.js';
 import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED } from './plate.js';
 import { thumb } from './home.js';
@@ -16,7 +16,7 @@ export function files() {
   if (ui.lib === 'done') return head('Files', '', tabs) + printed();
   const { dirs, list } = shelf(), dir = ui.lib === 'name' && ui.dir, n = list?.length;
   return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', list ? `${s.files.length} on the printer` : 'Reading', tabs + size)) +
-    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || (dirs.length ? '' : `<p class="empty">${dir ? 'Nothing in this folder.' : 'No files yet. Send one from the slicer, or drop it into Mainsail.'}</p>`)}</div>`;
+    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>The printer does not say which files it has.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${dir ? 'Nothing in this folder.' : 'No files yet. Send one from the slicer, or drop it into Mainsail.'}</p>`)}</div>`;
 }
 // "Newest" shows all files, wherever they are.  "A to Z" goes by folder.
 function shelf() {
@@ -108,7 +108,8 @@ function matched(f) {
 }
 // Why a file can not be started, the same wherever it is asked.  As long as
 // the printer has not said what is in the file, nobody knows if it fits.
-const notNow = (f) => (!f ? 'This file is gone' : printing() ? 'A print is running' : !f.meta ? (f.failed ? 'Not read' : 'Reading the file') : check(f).some((u) => u.none) ? 'Not on this printer' : !plateClear() ? 'Is the plate clear?' : '');
+// After a lost connection the list is one of before, until it was read again.
+const notNow = (f) => (!s.listed ? (s.listed === false ? 'Not read' : 'Reading the file') : !f ? 'This file is gone' : printing() ? 'A print is running' : !f.meta ? (f.failed ? 'Not read' : 'Reading the file') : check(f).some((u) => u.none) ? 'Not on this printer' : !plateClear() ? 'Is the plate clear?' : '');
 // ... and why not later
 export function notLater(f) {
   const why = notNow(f), m = f && mapOf(f);
@@ -127,20 +128,21 @@ export async function notAgain(w) {
   return { 'Not read': 'The printer does not say what is in the file' }[notNow(f)] || notNow(f) || (macro('PRINT_AFTER').file ? 'Another print waits' : '');
 }
 function one(f) {
-  if (!f) return `<header>${back('file')}<h1>${fname(ui.file)}</h1></header>${s.files ? '<p class="empty">This file is gone.</p>' : '<p class="empty">Reading</p>'}`;
-  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), few = uses.filter((u) => u.short), clear = !!f.meta && !none && !printing() && !plateClear(), no = notNow(f), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
+  if (!f) return `<header>${back('file')}<h1>${fname(ui.file)}</h1></header>${s.files && s.listed ? '<p class="empty">This file is gone.</p>' : '<p class="empty">Reading</p>'}`;
+  const unread = !f.meta || !s.listed, failed = s.listed === false || (s.listed && f.failed);
+  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), few = uses.filter((u) => u.short), clear = !unread && !none && !printing() && !plateClear(), no = notNow(f), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
   const better = canMap() && bad.length && check(f, matched(f)).filter((u) => u.bad).length < bad.length;
   const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};color:${ink(c || '#22363e')}">${n}</b>`;
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Larger picture">${thumb(f)}</button>
    <dl class="facts"><div><dt>Time</dt><dd>${meta.estimated_time ? hm(meta.estimated_time) : '--'}</dd></div><div><dt>Filament</dt><dd>${meta.filament_weight_total ? meta.filament_weight_total.toFixed(1) + ' g' : '--'}</dd></div><div><dt>Bed</dt><dd>${meta.first_layer_bed_temp ? meta.first_layer_bed_temp + '°' : '--'}</dd></div></dl></div>
-   <div class="needs"><div class="nhead"><h2>${!f.meta ? (f.failed ? 'This file can not be read' : 'Reading the file') : bad.length ? `${bad.length} of ${uses.length} tools do not match` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${f.failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
+   <div class="needs"><div class="nhead"><h2>${unread ? (failed ? 'This file can not be read' : 'Reading the file') : bad.length ? `${bad.length} of ${uses.length} tools do not match` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
    <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.stale || u.short ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.stale ? icon('warn', 26) + 'Not measured' : u.short ? icon('warn', 26) + 'Too little' : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.join != null ? `<small class="then">then T${u.join}${tool(u.join).left != null ? `, ${tool(u.join).left} g` : ''}</small>` : u.t && m.lost[u.t.n] ? `<small class="then w">${esc(m.lost[u.t.n])}</small>` : ''}</em></button></li>`).join('')}</ul>
-   <p class="dimt">${!f.meta ? (f.failed ? 'The printer does not say which tools this file needs, so it can not be started from here.' : 'It can be started once the printer has said which tools it needs.') : none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
+   <p class="dimt">${unread ? (s.listed === false ? 'The printer does not say which files it has, so this one can not be started from here.' : failed ? 'The printer does not say which tools this file needs, so it can not be started from here.' : 'It can be started once the printer has said which tools it needs.') : none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
    <div class="acts two">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0, sub: 'The last print is off' }) : btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length || few.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: clear ? '' : bad.length || few.length ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0, sub: no || 'Hold to start' })}</div>`;
 }
 const grams = (t) => (t.left == null ? 'Stock unknown' : `${t.left} g left`);
 export const fileOf = (p) => s.files?.find((f) => f.path === p);
-acts.reread = (p) => { const f = fileOf(p); if (f) readFile(f); };
+acts.reread = (p) => { if (s.listed === false) return void loadFiles(); const f = fileOf(p); if (f) readFile(f); };
 acts.mapauto = (p) => { const f = fileOf(p); if (f?.meta) set({ map: matched(f) }); };
 acts.mapreset = () => set({ map: null });
 acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file, rev: fileOf(ui.file)?.modified } });
@@ -163,13 +165,15 @@ acts.fopen = (p) => set({ sheet: null, file: p });
 acts.del = (p) => set({ sheet: { k: 'confirm', title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: 'It is gone from the printer for good.', yes: 'Delete', no: 'Keep it', run: async () => { if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('Deleted'); } } } });
 acts.file = (p) => set({ file: p || null, map: null });
 // What its page says of it: the same file, tools and warnings?
-const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, f?.size, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
 acts.start = async (p) => {
   const no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('Something has changed. Look at it again'); return true; };
   if (no()) return;
   // Somebody may have changed a tool in this moment
   if (!(await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats']))) return addError('It does not say what is in its tools now. Try it again.', 'The print was not started');
+  // ... or have sent another version of the file
+  if (await fileNow(p) === null) return addError('It does not say which files it has now. Try it again.', 'The print was not started');
   if (no() || other()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
   // When it does not start, its tools must not stay for the next one
@@ -177,4 +181,10 @@ acts.start = async (p) => {
   if (canMap() && !(await gcode(mapScript(m))) || no() || other()) return undo();
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
-acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified; if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60)) toast(`Starts in ${h} h`); };
+acts.laterrun = async (h) => {
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified, was = says(f); if (why) return toast(why);
+  const now = await fileNow(f); if (ui.sheet !== o) return;
+  if (now === null) return set({ sheet: null }), addError('It does not say which files it has now. Try it again.', 'The print was not set');
+  if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('Something has changed. Look at it again');
+  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60)) toast(`Starts in ${h} h`);
+};
