@@ -85,4 +85,4 @@ export function slider(name, label, value, { min = 0, max = 100, step = 5, unit 
   return `<div class="slider ${off ? 'off' : ''}" role="slider" tabindex="${off ? -1 : 0}" aria-disabled="${!!off}" aria-label="${esc(label)}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${c}" aria-valuetext="${says}" data-slide="${name}" data-value="${value}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit}" data-zero="${zero}" ${off ? 'data-off="1"' : ''} style="--v: ${(c - min) / (max - min)};"><span>${esc(label)}</span><output>${says}</output></div>`;
 }
 export const head = (title, sub = '', right = '') => `<header><h1>${title}</h1><span class="sub">${sub}</span><div class="r">${right}</div></header>`;
-export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${arg}" aria-label="Back">${icon('back', 40)}</button>`;
+export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${esc(arg)}" aria-label="Back">${icon('back', 40)}</button>`;

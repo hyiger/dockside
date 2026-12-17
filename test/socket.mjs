@@ -25,4 +25,9 @@ await test('a file that can not be read', 'control=1', async (p) => {
   await p.tap('Try again'); await sleep(300); await p.see('can not be read'); broken = false; await p.tap('Try again'); await p.see('Not on this printer'); await p.tap('Back');
   broken = true; await p.tap('cable_clip_4x').catch(() => {}); await p.see('can not be read'); broken = false; await p.tap('Try again'); await p.gone('can not be read'); eq(await off(p), [false, false], 'good now'); await p.tap(/mismatch/.test(await p.text()) ? 'Print anyway' : 'Start print').catch(() => p.tap('Print anyway')); await sleep(500); eq(sent, ['printer.print.start'], 'starts');
 }, { tools: 4, before });
+await test('pictures of files in folders', '', async (p) => {
+  const src = (f) => p.js(`(async()=>{dockside.set({view:'files',file:${JSON.stringify(f)}});await new Promise(r=>setTimeout(r,200));return document.querySelector('.thumb img')?.getAttribute('src')})()`), at = `http://localhost:${PORT}/server/files/gcodes/`;
+  await p.js(`dockside.s.files=['root','parts/review','my parts/in here/a b'].map(n=>({path:n+'.gcode',modified:1,meta:{uses:[],thumbnails:[{relative_path:'.thumbs/'+n.split('/').pop()+'.png'}]}}))`);
+  eq([await src('root.gcode'), await src('parts/review.gcode'), await src('my parts/in here/a b.gcode')], [`${at}.thumbs/root.png`, `${at}parts/.thumbs/review.png`, `${at}my%20parts/in%20here/.thumbs/a%20b.png`], 'where they are');
+});
 process.exit(bad);

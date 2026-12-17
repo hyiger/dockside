@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, rpc, onLine, changed } from '../store.js';
+import { s, gcode, rpc, onLine, changed, printsNow } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast, MATERIAL } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 
@@ -69,7 +69,7 @@ export function calibration() {
   return `<div class="cals">${ORDER.map((k, i) => { const c = CAL[k], ok = has(c.object), [t, cls] = ok ? c.state() : ['Not set up on this printer', '']; return `<button class="cal ${ok ? '' : 'off'}" data-act="cal" data-arg="${k}" ${ok ? '' : 'disabled'}><i>${i + 1}</i><div><strong>${c.title}</strong><span class="${cls}">${cls === 'good' ? icon('check', 24) : cls === 'w' ? icon('warn', 24) : ''}${esc(t)}</span></div></button>`; }).join('')}</div>
    ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Not saved yet: ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: printing() || s.running > 0 })}</div>` : `<p class="tip">On a new printer, go from 1 to 9. Later only what has changed.</p>`}`;
 }
-acts.calsave = () => set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${unsaved().join(', ')}. Klipper starts again for that, which takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: () => { set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } });
+acts.calsave = () => set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${unsaved().join(', ')}. Klipper starts again for that, which takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: async () => { if (await printsNow()) return toast('A print is running. Save when it is done.'); set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } });
 
 // --- one calibration ---------------------------------------------------
 const fresh = (k) => ({
@@ -108,19 +108,33 @@ acts.calrun = async (a) => {
   if (ui.cal) up(ok ? { state: 'result' } : { state: 'failed', note: failure() });
 };
 
-// Docks: one at a time, the hand in between
+// Docks: one at a time, the hand in between.  The printer says which dock
+// waits for the hand (calibrating), and refuses everything else until it is
+// answered.  So that step is here whoever began it: this page before it was
+// loaded again or lost the printer, or another screen.
+let ended = null;   // { n, till }: answered here, and the printer has not said so yet
+export function followDock() {
+  const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && busy();
+  if (n === null || (ended && Date.now() > ended.till)) ended = null;
+  if (s.running || (n !== null && ended?.n === n)) return;
+  if (n !== null) {
+    const state = tc.busy ? 'run' : 'hand';
+    if (mine && c.at === n && c.state === state) { c.seen = true; return; }
+    Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: { ...(mine ? c : { ...fresh('docks'), pick: [] }), state, at: n, note: tc.busy ? 'in' : '', queue: mine && c.at === n ? c.queue : [], seen: true } });
+  } else if (mine && c.seen && c.state !== 'next') ui.cal = { ...fresh('docks'), results: c.results, state: Object.keys(c.results).length ? 'result' : 'intro' };   // answered elsewhere
+}
 async function dock(n, queue) {
-  up({ state: 'run', at: n, queue, note: '' });
+  ended = null; up({ state: 'run', at: n, queue, note: '' });
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
   if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
 }
 acts.dockin = async () => {
   const n = ui.cal.at; up({ state: 'run', note: 'in' });
-  const ok = await gcode('INDX_DOCK_ACCEPT'); if (!ui.cal) return;
+  const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (!ui.cal) return;
   if (!ok) return up({ state: 'failed', note: failure() });
-  up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '' });
+  up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
-acts.dockabort = async () => { await gcode('INDX_DOCK_ABORT'); up({ state: Object.keys(ui.cal?.results || {}).length ? 'result' : 'intro', note: '' }); };
+acts.dockabort = async () => { const n = ui.cal.at; if (await gcode('INDX_DOCK_ABORT')) ended = { n, till: Date.now() + 2000 }; up({ seen: false, state: Object.keys(ui.cal?.results || {}).length ? 'result' : 'intro', note: '' }); };
 acts.docknext = () => dock(ui.cal.queue[0], ui.cal.queue.slice(1));
 acts.dockagain = () => dock(ui.cal.at, ui.cal.queue);
 

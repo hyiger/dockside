@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
-import { s, gcode, rpc, fileUrl } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, lateText, plateClear } from './plate.js';
+import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
@@ -39,8 +39,9 @@ export function home() {
 }
 
 export const thumb = (f) => {
+  // (the printer names it from the folder that the file is in)
   const t = f?.meta?.thumbnails?.at(-1)?.relative_path;
-  if (t) return `<img src="${esc(fileUrl(t))}" alt="" draggable="false">`;
+  if (t) return `<img src="${esc(fileUrl(t.startsWith('data:') ? t : f.path.slice(0, f.path.lastIndexOf('/') + 1) + t))}" alt="" draggable="false">`;
   const u = f?.meta?.uses || [];
   return `<div class="nothumb">${icon('files', 56)}<span>No picture</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
@@ -68,8 +69,8 @@ acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: n
 // of the print should do it too: this screen may be off then.)
 let before = '';
 export function afterPrint() {
-  const st = s.p.print_stats?.state, m = s.p.indx_tool_mapping;
-  if (['printing', 'paused'].includes(before) && ['complete', 'cancelled', 'error'].includes(st) && (m?.enabled || m?.joins?.length)) gcode('M863 R\nM864 R');
+  const st = s.p.print_stats?.state;
+  if (['printing', 'paused'].includes(before) && ['complete', 'cancelled', 'error'].includes(st) && mapped() && !lookOnly()) gcode(AS_SLICED);
   before = st;
 }
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');

@@ -10,15 +10,21 @@ import { pickSheet } from './problem.js';
 acts.sheet = (k) => set({ sheet: k ? { k } : null, guess: null });
 // Which dialog it is: see ask() in problem.js
 const name = ({ k, tool: t, n, g, file, what, title, gone }) => [k, t ?? n ?? g ?? '', file ?? what ?? title ?? '', gone ? 'gone' : ''].join(' ');
-const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(name(ui.sheet))}" data-esc="sheet" data-act="none" data-drag="1"><i class="grab"></i><h2 tabindex="-1"><span id="dlg-title">${title}</span><button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
+const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(name(ui.sheet))}" data-esc="sheet" data-act="none" data-drag="1"><i class="grab"></i><h2 tabindex="-1"><span id="dlg-title">${title}</span><button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body ? `<div class="body">${body}</div>` : ''}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
 acts.none = () => {};
 // A question about the tool in the head is only good for that tool.  In a
 // print another one can come while it is open: then it has to be asked anew.
 const moved = (o) => { if (o.tool == null || !['m600', 'heat', 'feed'].includes(o.k)) return false; if (held() !== o.tool) o.gone = true; return !!o.gone; };
 const gone = (o) => box(`T${o.tool} is not in the head any more`, '<p>The printer changed tools while this was open. Nothing was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+// A question that was asked without a print is not answered for one that
+// began since, nor the one about a print for the next print.
+const job = () => (printing() ? `print ${s.p.print_stats.filename}` : '');
+const changed = (o) => { if (o.k !== 'confirm') return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+const other = (o) => box(o.job ? 'That print is over' : 'A print has started', '<p>Something changed while this question was open. Nothing was done. Ask again if you still want it.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
 const SHEETS = {
-  confirm: (o) => box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad' })),
+  confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   // Everything about one tool
   tool: ({ tool: n }) => {
@@ -79,7 +85,7 @@ const SHEETS = {
   changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Second tries</dt><dd>${(st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Its fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Stuck' : 'Good'}</dd></div><div><dt>Faults</dt><dd>${h.latched_faults?.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counted since Klipper started. A second try is a tool that was parked or picked up only when it was done again.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>0.2</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map((l) => l.replace(/^\/\/ /, '')).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
-export const sheet = () => (moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
+export const sheet = () => (changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
 const RELEASE = 'INDX_RELEASE_NOZZLE';
 acts.stuckgo = () => { set({ sheet: null }); gcode(RELEASE); };
 acts.preheat = () => { const t = held() >= 0 ? tool(held()) : null, own = t && MATERIAL[t.type]; set({ sheet: { k: 'preheat', type: own ? t.type : 'PLA', on: own ? t.n : -1 } }); };
@@ -95,7 +101,7 @@ acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } });
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });
 acts.feedheat = (v) => { const o = ui.sheet; if (moved(o)) return set({}); gcode(`SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`); };
 acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
-acts.yes = () => { const run = ui.sheet.run; set({ sheet: null }); run(); };
+acts.yes = () => { const o = ui.sheet; if (changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } });

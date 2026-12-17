@@ -73,8 +73,12 @@ simulated machine only: **nothing of it has moved the real printer yet.**
    `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
    after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
    should reset it.
-18. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced. The screen offers "Start later"
-   only then. The macro would have to keep the mapping with the file.
+18. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced, so the screen offers "Start
+   later" only then. The screen puts the mapping back when it sends the delayed print, again right
+   before its time, and when "Clear, start" is pressed on it. **With the screen off, a mapping that
+   somebody sets in between is used for the delayed print**, and it prints with the wrong tools.
+   `_PRINT_AFTER_START` should send `M863 R` and `M864 R` right before `SDCARD_PRINT_FILE`, where the
+   printer has `[indx_tool_mapping]`. Better still, it would keep the mapping with the file.
 19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
    sends it again at every start.
 

@@ -20,6 +20,7 @@ export const s = {
   plate: null,          // see screens/plate.js
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something
+  ended: null,          // the prompt that was closed last
   running: 0,           // g-code scripts of this screen that have not ended
 };
 
@@ -73,8 +74,8 @@ async function printerState() {
   s.cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null);
   // A prompt that was asked before this screen was there
   const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] }));
-  s.prompt = null;
-  for (const l of store.gcode_store) if (l.type === 'response') promptLine(l.message);
+  s.prompt = null; building = null;
+  for (const l of store.gcode_store) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t);
   const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({}));
   s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
   await loadSpools();
@@ -89,7 +90,7 @@ function notify(method, params) {
     for (const [k, v] of Object.entries(params[0])) s.p[k] = { ...s.p[k], ...v };
     s.at = Date.now(); changed('status');
   } else if (method === 'notify_gcode_response') {
-    line(params[0]);
+    for (const t of blocks(params[0])) line(t);
   } else if (method === 'notify_klippy_ready') {
     printerState().catch(() => {});
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
@@ -104,6 +105,18 @@ function notify(method, params) {
   }
 }
 
+// One answer of the printer can have many lines.  Those of a prompt count
+// one by one, and so does an error; what else it says stays together.
+const single = (l) => /^\/\/\s*action:prompt_/.test(l);
+export function blocks(text) {
+  const out = []; let open = false;
+  for (const l of String(text ?? '').split(/\r?\n/)) {
+    if (open && !single(l) && !l.startsWith('!! ') && !(out.at(-1).startsWith('!! ') && l.startsWith('// '))) out[out.length - 1] += '\n' + l;
+    else out.push(l);
+    open = !single(l);
+  }
+  return out;
+}
 function line(text) {
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
@@ -134,7 +147,7 @@ export function promptLine(text) {
   if (!m) return false;
   const [, what, arg] = m;
   if (what === 'begin') { building = { title: arg, texts: [], groups: [], footer: [], at: 0 }; group = null; }
-  else if (what === 'end') { s.prompt = null; building = null; }
+  else if (what === 'end') { s.ended = s.prompt; s.prompt = null; building = null; }
   else if (!building) return true;
   else if (what === 'text') building.texts.push(arg);
   else if (what === 'button_group_start') { group = []; building.groups.push(group); }
@@ -158,6 +171,13 @@ export async function rpc(method, params) {
   try { return await api.call(method, params) ?? true; }
   catch (e) { if (s.klippy === 'ready' && s.link === 'up') addError(e.message); return null; }
   finally { s.running--; changed('run'); }
+}
+// Does a print run, asked now and not read from the last status?  For what
+// ends one.  Without Klipper none does, and then a restart is what is wanted.
+export async function printsNow() {
+  const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state);
+  try { return runs((await api.call('printer.objects.query', { objects: { print_stats: ['state'] } })).status); }
+  catch { return s.klippy === 'ready' && runs(s.p); }
 }
 // Does the printer have this command?  When it did not say, let it refuse
 export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
