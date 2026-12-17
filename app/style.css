@@ -193,3 +193,4 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .dks{display:grid;gap:10px;margin-bottom:4px}.dks.c4{grid-template-columns:1fr 1fr}.dks.c3{grid-template-columns:1fr 1fr}.dk{display:flex;gap:12px;align-items:center;min-width:0}.dk .num{width:48px;height:46px;font-size:25px}.dk span{min-width:0;display:flex;gap:10px;align-items:baseline;white-space:nowrap}.dk strong{font-size:23px}.dk small{font-size:20px;color:var(--dim)}
 .see.old b,.see.old strong,.see.old .num{opacity:.55}.stale{display:flex;gap:14px;align-items:center;background:var(--card);border-radius:14px;padding:12px 20px;color:var(--hot);font-size:24px;flex:none}
 .chip.look{margin-left:auto;background:var(--up);font-size:22px;flex:none}.prob .acts:has(.btn+.btn){width:640px}
+.unread{margin:auto;padding:40px;font-size:32px;color:var(--ink)}

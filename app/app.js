@@ -106,8 +106,9 @@ listen(root);
 if (q.get('printer')) {
   connect(new Moonraker(q.get('printer'), { control: q.get('control') === '1' }));
 } else {
-  const { SimPrinter } = await import('./sim/printer.js');
-  await import('./sim/calibrations.js');
+  const part = (p) => p.catch((e) => { again(); throw e; });   // again, arrived: in index.html
+  const { SimPrinter } = await part(import('./sim/printer.js'));
+  await part(import('./sim/calibrations.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1) });
   s.simulated = true;
   connect(sim);
@@ -116,4 +117,4 @@ if (q.get('printer')) {
 }
 if (q.has('view')) ui.view = q.get('view');
 window.dockside = { ui, s, acts, set };
-draw();
+draw(); arrived();

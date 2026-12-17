@@ -5,33 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dockside, a touchscreen for INDX printers</title>
 <meta name="description" content="A clickable prototype of a touchscreen for a Klipper printer with the INDX tool changer. Runs against a simulated printer.">
+<script>
+// One file of the page that does not arrive, and nothing of it would show:
+// so it is loaded again by itself, soon at first, then every 10 seconds
+let tries = 0, waits = 0; try { tries = +sessionStorage.tries || 0; } catch {}
+const again = () => {
+  if (waits) return;
+  try { sessionStorage.tries = tries + 1; } catch {}
+  waits = setTimeout(() => location.reload(), [300, 1000, 3000][tries] ?? 10000);
+  if (tries > 2) document.getElementById('screen').innerHTML = '<p class="unread">The page did not load completely. It tries again by itself.</p>';
+};
+const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
+</script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=2a29d32f35">
+<link rel="stylesheet" href="style.css?v=518dd82050" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=2a29d32f35",
-  "./gestures.js": "./gestures.js?v=2a29d32f35",
-  "./library.js": "./library.js?v=2a29d32f35",
-  "./morph.js": "./morph.js?v=2a29d32f35",
-  "./screens/bed.js": "./screens/bed.js?v=2a29d32f35",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=2a29d32f35",
-  "./screens/care.js": "./screens/care.js?v=2a29d32f35",
-  "./screens/charts.js": "./screens/charts.js?v=2a29d32f35",
-  "./screens/control.js": "./screens/control.js?v=2a29d32f35",
-  "./screens/filament.js": "./screens/filament.js?v=2a29d32f35",
-  "./screens/files.js": "./screens/files.js?v=2a29d32f35",
-  "./screens/flow.js": "./screens/flow.js?v=2a29d32f35",
-  "./screens/home.js": "./screens/home.js?v=2a29d32f35",
-  "./screens/plate.js": "./screens/plate.js?v=2a29d32f35",
-  "./screens/problem.js": "./screens/problem.js?v=2a29d32f35",
-  "./screens/readings.js": "./screens/readings.js?v=2a29d32f35",
-  "./screens/settings.js": "./screens/settings.js?v=2a29d32f35",
-  "./screens/sheets.js": "./screens/sheets.js?v=2a29d32f35",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=2a29d32f35",
-  "./sim/data.js": "./sim/data.js?v=2a29d32f35",
-  "./sim/printer.js": "./sim/printer.js?v=2a29d32f35",
-  "./store.js": "./store.js?v=2a29d32f35",
-  "./ui.js": "./ui.js?v=2a29d32f35"
+  "./api/moonraker.js": "./api/moonraker.js?v=518dd82050",
+  "./gestures.js": "./gestures.js?v=518dd82050",
+  "./library.js": "./library.js?v=518dd82050",
+  "./morph.js": "./morph.js?v=518dd82050",
+  "./screens/bed.js": "./screens/bed.js?v=518dd82050",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=518dd82050",
+  "./screens/care.js": "./screens/care.js?v=518dd82050",
+  "./screens/charts.js": "./screens/charts.js?v=518dd82050",
+  "./screens/control.js": "./screens/control.js?v=518dd82050",
+  "./screens/filament.js": "./screens/filament.js?v=518dd82050",
+  "./screens/files.js": "./screens/files.js?v=518dd82050",
+  "./screens/flow.js": "./screens/flow.js?v=518dd82050",
+  "./screens/home.js": "./screens/home.js?v=518dd82050",
+  "./screens/plate.js": "./screens/plate.js?v=518dd82050",
+  "./screens/problem.js": "./screens/problem.js?v=518dd82050",
+  "./screens/readings.js": "./screens/readings.js?v=518dd82050",
+  "./screens/settings.js": "./screens/settings.js?v=518dd82050",
+  "./screens/sheets.js": "./screens/sheets.js?v=518dd82050",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=518dd82050",
+  "./sim/data.js": "./sim/data.js?v=518dd82050",
+  "./sim/printer.js": "./sim/printer.js?v=518dd82050",
+  "./store.js": "./store.js?v=518dd82050",
+  "./ui.js": "./ui.js?v=518dd82050"
  }
 }</script>
 </head>
@@ -69,6 +81,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=2a29d32f35"></script>
+<script type="module" src="app.js?v=518dd82050" onerror="again()"></script>
 </body>
 </html>
