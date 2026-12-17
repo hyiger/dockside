@@ -12,6 +12,7 @@ export const s = {
   errors: [],           // what the printer refused, newest last
   log: [],              // last lines of the console
   files: null,          // [{ path, size, modified, meta, failed }]: no meta, not read yet
+  listed: null,         // "files" is what this connection has said (null: not yet, false: it did not)
   sys: null,            // the Raspberry Pi: hostname, network, versions
   prefs: { bright: 100, sleep: 10, print: 'show', h24: true, autoload: null },   // of this screen
   have: null,           // the names of all objects of this printer
@@ -47,7 +48,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; s.link = 'down'; s.synced = false; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
+  api.on('close', () => { turn++; conn++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
   api.on('notify', notify);
   api.start();
 }
@@ -59,6 +60,7 @@ const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => 
 // With every connection and every start of Klipper all is read anew.  Until
 // the printer has said what it does, the old readings are only that, and
 // nothing but STOP and a restart goes out.  What fails is tried again.
+let conn = 0;   // which connection this is
 let turn = 0;   // an answer to an earlier try does not count any more
 async function begin() {
   const t = ++turn, old = () => t !== turn;
@@ -263,7 +265,10 @@ export function loadFiles() {
 }
 const key = (f) => `${f.path}|${f.modified}|${f.size}`;
 async function readList() {
-  const list = await api.call('server.files.list', { root: 'gcodes' }).catch(() => null);
+  const c = conn; if (!s.listed) { s.listed = null; changed('files'); }
+  const list = await soon(api.call('server.files.list', { root: 'gcodes' }), 20000).catch(() => null);
+  if (c !== conn) return false;   // what another connection has said
+  s.listed = !!list;
   if (!list) { s.files ||= []; changed('files'); return false; }
   const old = new Map((s.files || []).map((f) => [key(f), f.meta]));
   s.files = list.sort((a, b) => b.modified - a.modified).map((f) => ({ ...f, meta: old.get(key(f)) || null }));
@@ -291,9 +296,9 @@ export function readFile(f) {
 // A file as it is on the printer now: undefined if it is gone, null if the
 // printer does not say
 export async function fileNow(path) {
-  if (!(await loadFiles())) return null;
-  const f = s.files.find((x) => x.path === path); if (f && !f.meta) await readFile(f);
-  return s.files.find((x) => x.path === path);
+  const at = () => s.files.find((x) => x.path === path), read = async () => { if (!(await loadFiles())) return null; const f = at(); if (f && !f.meta) await readFile(f); return s.listed ? at() : null; };
+  s.running++; changed('run');
+  try { return await soon(read(), 25000); } catch { return null; } finally { s.running--; changed('run'); }
 }
 // The prints of before.  "none": this Moonraker keeps no list
 export async function loadHistory() {

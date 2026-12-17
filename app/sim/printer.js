@@ -178,7 +178,7 @@ export class SimPrinter {
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
   fil(t) { const x = this.o.filaments.loaded[t]; return this.profiles[x] || TEMPS[x] || TEMPS.PLA; }
   // What [filaments] says of the tool in the head
-  profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.profiles[x] || TEMPS[x]; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
+  profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.profiles[x] || TEMPS[x]; f.name = x ?? '---'; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
   refusePrint(name) { if (this.printing) throw new Error(`${name}: not while a print is running or paused`); }
 
   async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.o.extruder.temperature >= t - 1.5); }
