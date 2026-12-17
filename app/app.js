@@ -1,16 +1,16 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
-import { s, connect, onChange, rpc } from './store.js';
-import { ui, set, acts, icon, printing, esc, fault } from './ui.js';
+import { s, connect, onChange, estop, lookOnly, live } from './store.js';
+import { ui, set, acts, icon, printing, esc, fault, toast } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files } from './screens/files.js';
+import { files, watchMap } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
 import { flow, dialog, followPrompt, known } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
-import { fatal, trouble } from './screens/problem.js';
+import { fatal, trouble, unstopped } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
@@ -21,8 +21,14 @@ const q = new URLSearchParams(location.search), root = document.getElementById('
 const VIEWS = { home, files, control, care, settings };
 const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 'control', 'Control'], ['care', 'care', 'Care'], ['settings', 'settings', 'Settings']];
 
+// A page with a mistake in it must not take the others with it, and STOP
+// least of all
+const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
+const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>This page can not be shown</h1><p>The printer goes on. Choose another page at the left.</p></div>`;
+
 function view() {
-  afterPrint(); watchPlate();
+  if (s.synced) { afterPrint(); watchPlate(); watchMap(); }
+  if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   const dead = fatal();
   if (!dead) followDock();
@@ -34,12 +40,13 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = dead || ui.readings ? '' : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '');
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : ''), '');
+  const look = lookOnly();
   if (calRuns) ui.view = 'care';
   return `<nav class="${locked ? 'locked' : ''}">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
-   <button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button></nav>
-   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${over ? 'inert' : ''}>${ui.readings ? readings(dead) : dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   ${look ? `<button class="stop none" disabled aria-label="This screen only looks. STOP does not work here">${icon('eye', 36)}<b>Look only</b><span>no STOP</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
+   <main class="${inFlow ? 'inflow' : 'v-' + ui.view}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
+   ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP was sent. Waiting for the printer to say so.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
@@ -76,19 +83,28 @@ setInterval(nap, 1000);
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
-// stray touch does nothing, hammering on it does.
+// stray touch does nothing, hammering on it does.  Whether the printer has
+// stopped is what its status says, not that the command was sent.
 let armedAt = 0;
 acts.estop = () => {
+  if (lookOnly()) return toast('This screen only looks. It can not stop the printer');
   const t = performance.now();
-  if (ui.armed && t - armedAt > 120) { set({ armed: 0 }); return rpc('printer.emergency_stop'); }
+  if (ui.armed && t - armedAt > 120) return halt();
   armedAt = t; set({ armed: t });
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);
 };
+async function halt() {
+  const h = { state: 'sent', why: '' }, to = (o) => { if (ui.halt === h) { Object.assign(h, o); set({}); } };
+  set({ armed: 0, halt: h }); setTimeout(() => h.state === 'sent' && to({ state: 'late' }), 2500);
+  const why = await estop(); if (why !== null) to({ state: 'failed', why });
+}
+acts.rehalt = () => { halt(); };
+acts.unhalt = () => set({ halt: null });
 
 // A flick sideways: back where there is a way back, else the next tab
 acts.flick = (d) => {
   if (ui.readings) return d < 0 ? acts.unread() : undefined;
-  if (ui.sheet || s.prompt || ui.flow || s.link !== 'up' || s.klippy !== 'ready') return;
+  if (ui.sheet || s.prompt || ui.flow || ui.halt || !live()) return;
   if (d < 0 && ui.viewer) return acts.unview();
   if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
   if (d < 0 && ui.selecting) return acts.selend();
@@ -109,7 +125,7 @@ if (q.get('printer')) {
   const part = (p) => p.catch((e) => { again(); throw e; });   // again, arrived: in index.html
   const { SimPrinter } = await part(import('./sim/printer.js'));
   await part(import('./sim/calibrations.js'));
-  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1) });
+  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join' });
   s.simulated = true;
   connect(sim);
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);

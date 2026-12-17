@@ -1,7 +1,7 @@
 // The bed from above: where the head is, and in a print what lies on it.
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
-import { s, gcode, fileUrl } from '../store.js';
+import { s, gcode, quote } from '../store.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink } from '../ui.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
@@ -49,4 +49,4 @@ acts.unview = () => set({ viewer: null, object: null });
 acts.vtab = (tab) => set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null });
 acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
 acts.object = (n) => set({ object: ui.object === n ? null : n || null });
-acts.skip = (n) => gcode(`EXCLUDE_OBJECT NAME=${n}`);
+acts.skip = (n) => gcode(`EXCLUDE_OBJECT NAME=${quote(n)}`);

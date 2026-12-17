@@ -10,13 +10,28 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function open(query, base = 'http://localhost:8127/app/') {
+// Each test has a browser and a profile of its own.  Both go with it, also
+// when the page does not come, and when the tests end in the middle.
+const left = new Set();
+const gone = (chrome) => (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid ? Promise.resolve() : new Promise((r) => { chrome.once('exit', r); setTimeout(() => { chrome.kill('SIGKILL'); setTimeout(r, 2000); }, 3000).unref(); chrome.kill(); }));
+const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
+for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
+
+export async function open(query, base = 'http://localhost:8127/app/', ms = 15000) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const browser = await new Promise((r) => { let t = ''; chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
+  const own = { chrome, dir, ws: null }; left.add(own);
+  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); };
+  try { return await start(own, close, query, base, ms); }
+  catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
+}
+async function start(own, close, query, base, ms) {
+  const { chrome } = own;
+  const browser = await new Promise((r, no) => { let t = ''; chrome.once('error', no); chrome.once('exit', (c) => no(new Error(`The browser ended by itself (${c})\n${t}`))); chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
   const host = new URL(browser).host;
   const page = (await (await fetch(`http://${host}/json`)).json()).find((x) => x.type === 'page');
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  const ws = own.ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   let id = 0; const wait = new Map(), problems = [];
   ws.onmessage = (e) => {
@@ -48,6 +63,8 @@ export async function open(query, base = 'http://localhost:8127/app/') {
       return at;
     },
     async touch(x, y, ms = 60) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(ms); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(120); },
+    // a button is grey until the printer has answered the command before
+    async ready(label, ms = 5000) { for (const end = Date.now() + ms; ;) { try { return await p.find(label); } catch (e) { if (Date.now() > end) throw e; await sleep(60); } } },
     async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.find(label); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
     // fingers: a list of paths, each a list of [x, y]
     async fingers(paths, ms = 300) {
@@ -77,8 +94,8 @@ export async function open(query, base = 'http://localhost:8127/app/') {
     // Buttons that are too small for a thumb, and words that do not fit
     audit: () => js(`(()=>{const out=[];for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(r.width&&(r.width<64||r.height<64))out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+b.innerText.slice(0,30))}
       for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());if(!own)continue;if(parseFloat(getComputedStyle(e).fontSize)<20)out.push('tiny text: '+e.innerText.slice(0,30));const r=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1&&!e.querySelector('.x')&&getComputedStyle(e).display!=='inline'&&e.clientWidth)out.push('cut: '+e.innerText.slice(0,40));if(!e.closest('.scroll,.dlg .body')&&r.width&&(r.right>1281||r.bottom>721))out.push('off screen: '+e.innerText.slice(0,40))}return [...new Set(out)]})()`),
-    async close() { ws.close(); chrome.kill(); await sleep(300); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
+    close,
   };
-  await p.see('STOP'); await p.see(/Ready|Printing/); await sleep(150);
+  await p.see('STOP', ms); await p.see(/Ready|Printing/, ms); await sleep(150);
   return p;
 }
