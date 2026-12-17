@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, setPref, printsNow } from '../store.js';
+import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, fname, toast } from '../ui.js';
 
 const seg = (act, now, list) => `<div class="seg">${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
@@ -31,10 +31,14 @@ const POWER = {
 };
 acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text, yes, no: 'Back', good: k !== 'off', run: async () => {
   // Somebody else may have started a print since the question came up, or
-  // while the heaters went off
-  const stop = async (text) => { if (!(await printsNow())) return false; toast(text); return true; };
+  // while the heaters went off.  If the printer does not say, nothing is done.
+  const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (runs === null) addError(`It can not be said whether a print runs: ${why}. ${done}Try it again, or look at the printer.`, 'Nothing was switched off'); else if (runs) toast(text); return runs !== false; };
   if (await stop('A print is running. Nothing was switched off.')) return;
-  if (k === 'off') { await gcode('TURN_OFF_HEATERS'); if (await stop('A print has started, so the printer stays on. Its heaters were turned off: look at it.')) return; }
+  // (a Klipper that has stopped has no heater on, and takes no command)
+  if (k === 'off' && s.klippy === 'ready') {
+    const no = await refusal('TURN_OFF_HEATERS'); if (no !== null) return addError(`The heaters did not go off: ${no}`, 'Nothing was switched off');
+    if (await stop('A print has started, so the printer stays on. Its heaters were turned off: look at it.', 'The heaters were turned off. ')) return;
+  }
   if (k !== 'klipper') set({ off: k });
   if (!(await rpc(method))) set({ off: null });
 } } }); };
@@ -45,7 +49,7 @@ export const touch = () => { touched = Date.now(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
-const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || ui.off || ui.flow || ['run', 'hand', 'next'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
+const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
   const st = s.p.print_stats?.state || '';
   if (was === null) was = st;

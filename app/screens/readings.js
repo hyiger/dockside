@@ -34,7 +34,7 @@ export function readings(dead) {
   const axis = (k, i) => row(k.toUpperCase(), read('toolhead', at, (a) => (a.includes(k) ? [pos?.[i] != null ? `Homed, at ${pos[i].toFixed(1)}` : 'Homed', 'good'] : ['Not homed', 'w'])));
   const h2 = (t) => `<h2>${t}${dead ? '<em>not live</em>' : ''}</h2>`;
   return `<header>${back('unread')}<h1>What the printer sees</h1><span class="sub">${dead ? '' : 'Live'}</span><div class="r">${!dead && fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : ''}</div></header>
-   ${dead ? `<p class="stale">${icon('warn', 30)}<span>${s.link !== 'up' ? 'No connection' : 'The printer has stopped'}. These are the last readings, from ${s.at ? `${clock(new Date(s.at))}:${String(new Date(s.at).getSeconds()).padStart(2, '0')}` : 'before'}. None of them is live.</span></p>` : ''}
+   ${dead ? `<p class="stale">${icon('warn', 30)}<span>${s.link !== 'up' ? 'No connection' : s.klippy === 'ready' ? 'The printer has not said yet what it does' : 'The printer has stopped'}. These are the last readings, from ${s.at ? `${clock(new Date(s.at))}:${String(new Date(s.at).getSeconds()).padStart(2, '0')}` : 'before'}. None of them is live.</span></p>` : ''}
    <div class="see ${dead ? 'old' : ''}"><div class="card">${h2('Filament sensors')}<div class="dks c${cols(list.length)}">${list.map(dock).join('')}</div>
      ${h2('Head and door')}
      ${row('Nozzle in the head', read('indx_head', h.nozzle_present, (v) => (v === 'present' ? ['Yes', ''] : v === 'absent' ? ['No', n >= 0 ? 'w' : ''] : ['Not sure', 'w'])))}

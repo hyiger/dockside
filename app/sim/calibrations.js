@@ -30,7 +30,7 @@ SimPrinter.prototype.applyCalibration = function () {
   o.bed_mesh = c.mesh ? { ...c.mesh } : { profile_name: '', mesh_min: [0, 0], mesh_max: [0, 0], probed_matrix: [[]], mesh_matrix: [[]], profiles: {} };
   o.indx_accelerometer = { errors: 0, overflows: 0, clipped: 0 };
   o.indx_tool_offset = { running: false, sensor_position: [256.744, 9.756], last_result: {} };
-  o.configfile = { save_config_pending: false, save_config_pending_items: {}, settings: { idle_timeout: { timeout: 600 }, bed_mesh: { mesh_min: [10, 10], mesh_max: [240, 195], probe_count: [7, 7] }, input_shaper: c.shaper ? { shaper_type_x: c.shaper.x[0], shaper_freq_x: c.shaper.x[1], shaper_type_y: c.shaper.y[0], shaper_freq_y: c.shaper.y[1] } : {} } };
+  o.configfile = { save_config_pending: false, save_config_pending_items: {}, settings: { idle_timeout: { timeout: 600 }, respond: { default_type: 'echo', default_prefix: 'echo:' }, indx_filament_sensors: { pause_on_runout: true, runout_gcode: this.runoutGcode }, bed_mesh: { mesh_min: [10, 10], mesh_max: [240, 195], probe_count: [7, 7] }, input_shaper: c.shaper ? { shaper_type_x: c.shaper.x[0], shaper_freq_x: c.shaper.x[1], shaper_type_y: c.shaper.y[0], shaper_freq_y: c.shaper.y[1] } : {} } };
   this.sensorStates();
 };
 SimPrinter.prototype.sensorStates = function () { const f = this.o.indx_filament_sensors; f.sensors = this.cal.sensors.map((ok, i) => (!ok ? 'not_calibrated' : f.filament_detected[i] ? 'has_filament' : 'no_filament')); };
@@ -136,8 +136,8 @@ Object.assign(SimPrinter.prototype, {
     const o = this.o, t = o.indx_toolchanger.tool, p = o.indx_pressure_advance; if (t < 0) throw new Error('There is no tool in the INDX head');
     p.running = true; this.msg(`Into the waste bin, T${t}`);
     try { await this.heat(+a.TEMP); this.msg(`Measuring T${t}`); let k = 0; for (const s of [0, .9, 1.06, 1]) { k = near(PA[t] * s, .0008); await this.wait(1.3); } this.bin(8.6); o.extruder.target = 0;
-      if (o.filaments.loaded[t] === 'TPU') { p.failures = p.failures.map((x, i) => (i === t ? 'no_force' : x)); return this.respond(say(`Pressure advance of tool ${t} was not calibrated: force does not follow the flow`)); }
-      const v = +(PA[t] + (Math.random() - .5) * .0016).toFixed(4); p.results = p.results.map((x, i) => (i === t ? v : x)); this.respond(say(`Pressure advance T${t}: ${v.toFixed(4)}`)); } finally { p.running = false; this.msg(); }
+      if (o.filaments.loaded[t] === 'TPU') { p.results = p.results.map((x, i) => (i === t ? null : x)); p.failures = p.failures.map((x, i) => (i === t ? 'no_force' : x)); return this.respond(say(`Pressure advance of tool ${t} was not calibrated: force does not follow the flow`)); }
+      const v = +(PA[t] + (Math.random() - .5) * .0016).toFixed(4); p.failures = p.failures.map((x, i) => (i === t ? null : x)); p.results = p.results.map((x, i) => (i === t ? v : x)); this.respond(say(`Pressure advance T${t}: ${v.toFixed(4)}`)); } finally { p.running = false; this.msg(); }
   },
 });
 SimPrinter.prototype.more = {

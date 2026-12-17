@@ -1,6 +1,6 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, printing, held, head, macro, ink, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tool, printing, held, head, toast } from '../ui.js';
 import { startFlow } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 
@@ -21,5 +21,8 @@ export function care() {
 }
 acts.caretab = (k) => set({ care: k });
 acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); };
-acts.cleanrun = () => { set({ sheet: null }); gcode('INDX_CLEAN_NOZZLE SEQUENCE=purge_clean'); };
+// The macro for the whole of it: home if need be, into the bin, heat and
+// wait, purge, brush, out of the bin, and the tool into its dock.  (The
+// sequence of the cleaner alone heats nothing, and stays in the bin.)
+acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || printing()) return set({}); set({ sheet: null }); startFlow({ kind: 'purge', tool: n, tools: [n], from: [tool(n)] }, `PURGE_FILAMENT TOOL=${n}`); };
 acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('The count starts again at 0')); };

@@ -34,6 +34,7 @@ Then open <http://localhost:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen |
+| `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not before `NEEDS.md` is done |
 | `/directions/` | the three first drafts of the home screen |
@@ -75,7 +76,11 @@ Placeholder:
   are held too. A prompt takes no answer
   in its first half second, so that a tap meant for the page below does not answer it.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
-  touch does nothing, hammering on it works. It is Klipper's emergency stop.
+  touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
+  or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
+  screen that only looks has no STOP, and shows that in its place.
+- **After a lost connection** the screen asks the printer what it does. Until the answer is there it
+  shows the old readings as old, and sends nothing but STOP.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
   the print takes another one meanwhile, the question is void and has to be asked again. A hold
   ends without doing anything if its button became another one, if a question covers it, or if the
@@ -83,7 +88,8 @@ Placeholder:
 - **A file can be started, now or later, only when the printer has said what is in it.** Until then
   the page says "Reading the file"; without an answer, "This file can not be read" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
-  stays on Home, Print and Control, and the next loss asks again.
+  stays on Home, Print and Control, and the next loss asks again. "Put it back by hand" is only said
+  when the print has paused and the head has stood still for a second.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
@@ -108,7 +114,9 @@ Placeholder:
   and which tool of the printer gets it, with the filament and the nozzle that are there. "Match for
   me" leaves what fits and gives the others the free tool that fits with the nearest colour; a tap
   on a row chooses one by hand. A tool prints one colour, so choosing one that is taken swaps the two.
-  The same sheet says who goes on when a tool runs empty. Sent before the start: `M863`, `M864`.
+  The same sheet says who goes on when a tool runs empty, if the printer can do that (`NEEDS.md`, 30).
+  If somebody puts other filament or another nozzle into that tool, it does not count any more, and
+  the page says why. Sent before the start: `M863`, `M864`.
   A file that names more tools than the printer has can not be started.
 - **Is there enough filament?** The same rows show the grams that the file needs and what is left on
   the spool. If that is too little the page says so, and the button is "Print anyway". A tool that
@@ -116,8 +124,8 @@ Placeholder:
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later. If a
   delayed print is due after another one, the screen takes it back from the printer and sets it
-  again once the plate is clear. If its time is over by then, its page opens and nothing starts by
-  itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
+  again once the plate is clear. If its time is over by then, or the file was replaced, its page opens
+  and nothing starts by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
   Mainsail is not held back.
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
   its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off.
@@ -128,6 +136,8 @@ Placeholder:
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
   fault and a lost connection have a button to them, and the arrow leads back. "Not reported by this
   printer", "No reading now" and "not live" are three different things.
+- **Switching off, restarting and saving** ask the printer first whether a print runs, and do
+  nothing if it does not answer. Switching off also needs the heaters to go off.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.

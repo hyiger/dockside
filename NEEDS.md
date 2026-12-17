@@ -35,8 +35,10 @@ simulated machine only: **nothing of it has moved the real printer yet.**
    printer: each of the nine once from this screen, the docks and the bin first.
 5. **The heater test** needs `[indx_heater_selftest]`, which the printer did not have on 2026-12-15.
    Until then the screen says "Not set up on this printer".
-6. **Cleaning from anywhere.** `INDX_CLEAN_NOZZLE SEQUENCE=purge_clean` (Care, Upkeep) is sent as it
-   is. Does it work from inside the bin, and with nothing homed?
+6. **Cleaning the nozzle** (Care, Upkeep) sends `PURGE_FILAMENT TOOL=<n>`, the same as Purge on the
+   card of a tool: it heats, purges, brushes, leaves the bin and puts the tool into its dock. If it
+   fails on the way the screen turns the nozzle heater off and says that the head may be in the bin.
+   It does not move the head then.
 
 7. **`M600 TOOL=<n>`.** *Installed, to be tried.* The screen says which tool the filament change is
    meant for, and the macro refuses when that tool is not in the head: in a print it can be the next
@@ -79,6 +81,25 @@ simulated machine only: **nothing of it has moved the real printer yet.**
    somebody sets in between is used for the delayed print**, and it prints with the wrong tools.
    `_PRINT_AFTER_START` should send `M863 R` and `M864 R` right before `SDCARD_PRINT_FILE`, where the
    printer has `[indx_tool_mapping]`. Better still, it would keep the mapping with the file.
+30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
+   `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
+   `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
+   name `INDX_SPOOL_JOIN`, the screen offers no other tool to go on, says that the print will ask for
+   new filament, and keeps the warning about too little of it. To have both:
+
+       runout_gcode:
+           {% if 'indx_tool_mapping' in printer and
+                 printer.indx_tool_mapping.joins|selectattr(0, 'equalto', tool)|list %}
+           INDX_SPOOL_JOIN
+           {% else %}
+           M600
+           {% endif %}
+
+   Written from the code of the port, not tried on a printer.
+31. **A bed level that fails leaves its heat on.** The script of the screen ends at the error, and the
+   lines that turn the heaters off come after it. The screen turns them off then, if no print has
+   begun since. With the screen off or its connection lost in that moment, the heat stays until the
+   idle timeout. A command of the printer that cleans up after itself would be better.
 19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
    sends it again at every start.
 

@@ -1,7 +1,7 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadHistory } from '../store.js';
+import { s, rpc, gcode, readFile, fileNow, renew, live, addError, loadHistory } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock } from '../ui.js';
-import { plateClear, later, waiting, canMap, AS_SLICED } from './plate.js';
+import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
@@ -44,10 +44,12 @@ acts.rehistory = () => loadHistory();
 // --- which tool prints which colour ------------------------------------
 // "to" is by the number that the file uses: the tool that does it.  Every
 // tool does one, as the printer has it, so choosing a tool that is taken
-// swaps the two.  "join" is by tool: the one that goes on when it is empty.
+// swaps the two.  "join" is by tool: the one that goes on when it is empty,
+// and "lost" why one that was chosen for that does not any more.  All of it
+// is for one version of the file ("rev").
 const count = () => tools().length;
-const asSliced = (f) => ({ file: f.path, to: Array.from({ length: count() }, (_, i) => i), join: {} });
-const mapOf = (f) => (ui.map?.file === f.path && ui.map.to.length === count() ? ui.map : asSliced(f));
+const asSliced = (f) => ({ file: f.path, rev: f.modified, to: Array.from({ length: count() }, (_, i) => i), join: {}, lost: {} });
+const mapOf = (f) => (ui.map?.file === f.path && ui.map.rev === f.modified && ui.map.to.length === count() ? ui.map : asSliced(f));
 const changedMap = (m) => m.to.some((t, i) => t !== i);
 const nozzleOf = (f, i) => { const d = f.meta?.nozzle_diameter, l = Array.isArray(d) ? d : String(d ?? '').split(/[;,]/).map(Number); return l[i] || l[0] || null; };
 const misfit = (f, u, t) => { const d = nozzleOf(f, u.tool); return t.empty ? 'Empty' : u.type && t.type !== u.type ? `${t.type} is loaded` : d && t.noz && Math.abs(t.noz.diameter - d) > .01 ? `${t.noz.diameter} mm nozzle` : ''; };
@@ -60,10 +62,27 @@ export function check(f, m = mapOf(f)) {
     return { ...u, t, none: !t, bad, stale: t && !bad && t.stale, join, few, more, short: few && (join == null || (more != null && t.left + more < u.weight)) };
   });
 }
-// Who may go on when tool n is empty: the same filament, and not at work
-const spare = (f, m, n) => { const uses = check(f, m), at = new Set(uses.map((u) => u.t?.n)), u = uses.find((x) => x.t?.n === n), taken = new Set(Object.entries(m.join).filter(([k]) => +k !== n).map(([, v]) => v)); return tools().filter((t) => !at.has(t.n) && !taken.has(t.n) && u && !misfit(f, u, t) && t.type === tool(n).type); };
+// Why tool b can not go on when tool n is empty: it has to have the same
+// filament, fit the file, and not be at work itself
+function unfit(f, m, n, b) {
+  const uses = check(f, { ...m, join: {} }), u = uses.find((x) => x.t?.n === n), t = tool(b), fs = s.p.indx_filament_sensors, st = fs?.sensors?.[n];
+  if (!joinsItself()) return 'it does not go on by itself';
+  if (!u || uses.some((x) => x.t?.n === b)) return 'it is in use';
+  if (['not_calibrated', 'disconnected'].includes(st) || fs?.enabled?.[n] === false) return `T${n} has no sensor`;
+  return (t.empty ? 'empty' : misfit(f, u, t)) || (t.type !== tool(n).type ? `${t.type} is loaded` : '');
+}
+const spare = (f, m, n) => { const taken = new Set(Object.entries(m.join).filter(([k]) => +k !== n).map(([, v]) => v)); return tools().filter((t) => t.n !== n && !taken.has(t.n) && !unfit(f, m, n, t.n)); };
+// Before every drawing: somebody may have put something else into the tool
+// that was to go on.  Then it does not, and its grams do not count.
+export function watchMap() {
+  const m = ui.map; if (!m || !Object.keys(m.join).length) return;
+  const f = fileOf(m.file); if (!f?.meta || mapOf(f) !== m) return;
+  const join = { ...m.join }, lost = { ...m.lost };
+  for (const [n, b] of Object.entries(m.join)) { const why = unfit(f, m, +n, b); if (why) { delete join[n]; lost[n] = `T${b}: ${why}`; } }
+  if (Object.keys(join).length < Object.keys(m.join).length) ui.map = { ...m, join, lost };
+}
 const prune = (f, m) => { const at = new Set((f.meta?.uses || []).map((u) => m.to[u.tool])); return { ...m, join: Object.fromEntries(Object.entries(m.join).filter(([k, v]) => at.has(+k) && !at.has(v))) }; };
-const swap = (m, g, t) => { const to = [...m.to], o = to.indexOf(t); to[o] = to[g]; to[g] = t; return { ...m, to }; };
+const swap = (m, g, t) => { const to = [...m.to], o = to.indexOf(t); to[o] = to[g]; to[g] = t; return { ...m, to, lost: {} }; };
 const far = (a, b) => { const v = (h) => [1, 3, 5].map((i) => parseInt((h || '#808080').slice(i, i + 2), 16)), x = v(a), y = v(b); return Math.hypot((x[0] - y[0]) * .55, (x[1] - y[1]) * .77, (x[2] - y[2]) * .33); };
 // The best of all ways to share out the tools: as many as can be get one
 // that fits, of those ways the one where most stay as they are, and then
@@ -97,31 +116,44 @@ export function notLater(f) {
   if (macro('PRINT_AFTER').file || waiting()) return 'Another print waits';
   return changedMap(m) || Object.keys(m.join).length ? 'Only as sliced' : '';
 }
+// Why a delayed print that waited for the plate is not set again.  It was
+// looked at before, and the file can be another one since.
+export async function notAgain(w) {
+  const f = await fileNow(w.file);
+  if (f === null) return 'The printer does not say which files it has';
+  if (!f) return 'The file was deleted';
+  if (w.rev == null) return 'It is not known whether the file is still the same';
+  if (f.modified !== w.rev) return 'The file was replaced since then';
+  return { 'Not read': 'The printer does not say what is in the file' }[notNow(f)] || notNow(f) || (macro('PRINT_AFTER').file ? 'Another print waits' : '');
+}
 function one(f) {
-  if (!f) return head('Files', '', '') + '<p class="empty">This file is gone.</p>';
+  if (!f) return `<header>${back('file')}<h1>${fname(ui.file)}</h1></header>${s.files ? '<p class="empty">This file is gone.</p>' : '<p class="empty">Reading</p>'}`;
   const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale), few = uses.filter((u) => u.short), clear = !!f.meta && !none && !printing() && !plateClear(), no = notNow(f), later = notLater(f), own = changedMap(m) || Object.keys(m.join).length > 0;
   const better = canMap() && bad.length && check(f, matched(f)).filter((u) => u.bad).length < bad.length;
   const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};color:${ink(c || '#22363e')}">${n}</b>`;
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Larger picture">${thumb(f)}</button>
    <dl class="facts"><div><dt>Time</dt><dd>${meta.estimated_time ? hm(meta.estimated_time) : '--'}</dd></div><div><dt>Filament</dt><dd>${meta.filament_weight_total ? meta.filament_weight_total.toFixed(1) + ' g' : '--'}</dd></div><div><dt>Bed</dt><dd>${meta.first_layer_bed_temp ? meta.first_layer_bed_temp + '°' : '--'}</dd></div></dl></div>
    <div class="needs"><div class="nhead"><h2>${!f.meta ? (f.failed ? 'This file can not be read' : 'Reading the file') : bad.length ? `${bad.length} of ${uses.length} tools do not match` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${f.failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better ? btn('Match for me', 'mapauto', { arg: f.path, cls: 'slim primary' }) : own ? btn('As sliced', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
-   <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.stale || u.short ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.stale ? icon('warn', 26) + 'Not measured' : u.short ? icon('warn', 26) + 'Too little' : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.join != null ? `<small class="then">then T${u.join}${tool(u.join).left != null ? `, ${tool(u.join).left} g` : ''}</small>` : ''}</em></button></li>`).join('')}</ul>
+   <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.stale || u.short ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.stale ? icon('warn', 26) + 'Not measured' : u.short ? icon('warn', 26) + 'Too little' : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.join != null ? `<small class="then">then T${u.join}${tool(u.join).left != null ? `, ${tool(u.join).left} g` : ''}</small>` : u.t && m.lost[u.t.n] ? `<small class="then w">${esc(m.lost[u.t.n])}</small>` : ''}</em></button></li>`).join('')}</ul>
    <p class="dimt">${!f.meta ? (f.failed ? 'The printer does not say which tools this file needs, so it can not be started from here.' : 'It can be started once the printer has said which tools it needs.') : none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
    <div class="acts two">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0, sub: 'The last print is off' }) : btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length || few.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: clear ? '' : bad.length || few.length ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0, sub: no || 'Hold to start' })}</div>`;
 }
 const grams = (t) => (t.left == null ? 'Stock unknown' : `${t.left} g left`);
 export const fileOf = (p) => s.files?.find((f) => f.path === p);
 acts.reread = (p) => { const f = fileOf(p); if (f) readFile(f); };
-acts.mapauto = (p) => set({ map: matched(fileOf(p)) });
+acts.mapauto = (p) => { const f = fileOf(p); if (f?.meta) set({ map: matched(f) }); };
 acts.mapreset = () => set({ map: null });
-acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file } });
-acts.mapto = (a) => { const [g, t] = a.split(',').map(Number), f = fileOf(ui.file); set({ map: prune(f, swap(mapOf(f), g, t)) }); };
-acts.mapjoin = (a) => { const [n, t] = a.split(',').map(Number), f = fileOf(ui.file), m = mapOf(f), join = { ...m.join }; if (t < 0) delete join[n]; else join[n] = t; set({ map: { ...m, join } }); };
-export function mapSheet(box, { g, file }) {
-  const f = fileOf(file); if (!f) return '';
+acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file, rev: fileOf(ui.file)?.modified } });
+// (the row that the dialog is about has to be there still)
+const rowOf = (o) => { const f = fileOf(o.file); return !o.gone && f?.meta && f.modified === o.rev && check(f).some((u) => u.tool === o.g && u.t) ? f : null; };
+acts.mapto = (a) => { const [g, t] = a.split(',').map(Number), f = rowOf(ui.sheet); if (f) set({ map: prune(f, swap(mapOf(f), g, t)) }); };
+acts.mapjoin = (a) => { const [n, t] = a.split(',').map(Number), f = rowOf(ui.sheet); if (!f) return; const m = mapOf(f), join = { ...m.join }, lost = { ...m.lost }; delete lost[n]; if (t < 0) delete join[n]; else join[n] = t; set({ map: { ...m, join, lost } }); };
+export function mapSheet(box, o) {
+  const { g } = o, f = rowOf(o);
+  if (!f) { o.gone = true; return box('This file has changed', '<p>The printer has another version of it now, or it is gone. What was chosen here does not count any more.</p>', btn('Close', 'sheet', { cls: 'primary' })); }
   const m = mapOf(f), uses = check(f, m), u = uses.find((x) => x.tool === g), by = new Map(uses.filter((x) => x.t).map((x) => [x.t.n, x.tool])), now = u.t, sp = spare(f, m, now.n);
   return box(`Tool ${g} of the file<em>${esc(u.type)}${u.weight ? `, ${u.weight.toFixed(1)} g` : ''}</em>`, `<div class="mapg">${tools().map((t) => { const why = misfit(f, u, t), o = by.get(t.n); return `<button class="${t.n === now.n ? 'on' : ''} ${why ? 'no' : ''}" data-act="mapto" data-arg="${g},${t.n}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><small class="${/nozzle/.test(why) ? 'w' : ''}">${/nozzle/.test(why) ? esc(why) : o != null && t.n !== now.n ? `Swaps with ${o}` : esc(t.name)}</small>${t.empty ? '' : `<small class="${u.weight && t.left != null && t.left < u.weight ? 'w' : ''}">${grams(t)}</small>`}</span></button>`; }).join('')}</div>
-   <div class="srow"><span>When T${now.n} is empty</span><div class="group">${btn('Ask me', 'mapjoin', { arg: `${now.n},-1`, cls: m.join[now.n] == null ? 'on' : '' })}${sp.map((t) => btn(`T${t.n} goes on`, 'mapjoin', { arg: `${now.n},${t.n}`, sub: grams(t), cls: m.join[now.n] === t.n ? 'on' : '' })).join('')}</div></div>${sp.length ? '' : `<p class="dimt">No other tool has ${esc(now.type || 'this filament')} to spare.</p>`}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+   ${!joinsItself() ? `<p class="dimt">When T${now.n} is empty the print stops and asks you for new filament. This printer does not go on with another tool by itself.</p>` : `<div class="srow"><span>When T${now.n} is empty</span><div class="group">${btn('Ask me', 'mapjoin', { arg: `${now.n},-1`, cls: m.join[now.n] == null ? 'on' : '' })}${sp.map((t) => btn(`T${t.n} goes on`, 'mapjoin', { arg: `${now.n},${t.n}`, sub: grams(t), cls: m.join[now.n] === t.n ? 'on' : '' })).join('')}</div></div>${m.lost[now.n] ? `<p class="w">${esc(m.lost[now.n])}. Choose again.</p>` : ''}${sp.length ? '' : `<p class="dimt">No other tool has ${esc(now.type || 'this filament')} to spare.</p>`}`}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
 }
 // Sent before every start: what the print before had set must not stay
 export const mapScript = (m) => [AS_SLICED, ...(changedMap(m) ? [...m.to.map((t, g) => `M863 M P${t} L${g}`), 'M863 E1'] : []), ...Object.entries(m.join).map(([a, b]) => `M864 J A${a} B${b}`)].join('\n');
@@ -130,13 +162,19 @@ acts.fmenu = (p) => set({ sheet: { k: 'fmenu', file: p } });
 acts.fopen = (p) => set({ sheet: null, file: p });
 acts.del = (p) => set({ sheet: { k: 'confirm', title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: 'It is gone from the printer for good.', yes: 'Delete', no: 'Keep it', run: async () => { if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('Deleted'); } } } });
 acts.file = (p) => set({ file: p || null, map: null });
+// What its page says of it: the same file, tools and warnings?
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
 acts.start = async (p) => {
   const no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('Something has changed. Look at it again'); return true; };
   if (no()) return;
+  // Somebody may have changed a tool in this moment
+  if (!(await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats']))) return addError('It does not say what is in its tools now. Try it again.', 'The print was not started');
+  if (no() || other()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
   // When it does not start, its tools must not stay for the next one
-  const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !printing() && s.klippy === 'ready' && s.link === 'up') return gcode(AS_SLICED); };
-  if (canMap() && !(await gcode(mapScript(m))) || no()) return undo();
+  const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !printing() && live()) return gcode(AS_SLICED); };
+  if (canMap() && !(await gcode(mapScript(m))) || no() || other()) return undo();
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
-acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)); if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await later(f, h * 60)) toast(`Starts in ${h} h`); };
+acts.laterrun = async (h) => { const f = ui.sheet.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified; if (why) return toast(why); set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60)) toast(`Starts in ${h} h`); };
