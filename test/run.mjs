@@ -657,4 +657,4 @@ await test('58: a pressure advance of 0 is a result', 'speed=8', async (p) => {
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
-process.exit(bad ? 1 : 0);
+process.exit(bad || Object.keys(audits).length ? 1 : 0);
