@@ -83,12 +83,14 @@ somebody at the printer.
    `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
    after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
    should reset it.
-18. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced, so the screen offers "Start
-   later" only then. The screen puts the mapping back when it sends the delayed print, again right
-   before its time, and when "Clear, start" is pressed on it. **With the screen off, a mapping that
-   somebody sets in between is used for the delayed print**, and it prints with the wrong tools.
-   `_PRINT_AFTER_START` should send `M863 R` and `M864 R` right before `SDCARD_PRINT_FILE`, where the
-   printer has `[indx_tool_mapping]`. Better still, it would keep the mapping with the file.
+18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), not on the printer
+   yet.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
+   the mapping back when it sends the delayed print, again right before its time, and when "Clear,
+   start" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
+   delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
+   joins when it is sent (`INDX_TOOL_MAPPING KEEP=1`) and `_PRINT_AFTER_START` puts them back right
+   before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
+   noted. The screen does not read that yet: it could offer "Start later" with a mapping too.
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
