@@ -3,13 +3,21 @@
 The screen does not change the printer's macros or [the port](https://github.com/hyiger/coreone-indx-klipper).
 This is what it wants from them, in the order of how much it matters.
 
-**Where it stands on 2026-12-16.** Items 1, 7, 25, 26 and 27 are installed on the printer (port
-`4f2fa257`, `coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). They are tested in the
-simulated machine only: **nothing of it has moved the real printer yet.**
+**Where it stands on 2026-12-18.** Items 1, 7, 25, 26 and 27 are installed on the printer since
+2026-12-16 (`coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). Of them, `SCREEN_HOME`,
+`SCREEN_MOVE` and `SCREEN_PICK` have run on the real printer, sent by this screen in a browser on
+2026-12-17: a home, two moves and six tool changes, without an error. **Everything else is tested in the
+simulated machine only.** The screen has not been on the display yet.
 
-## Before the screen may act on the printer
+## What acting on the printer rests on
 
-1. **Safe moves as macros.** *Installed, to be tried.* The screen can not know whether the head is
+Whether the screen may act is the choice of whoever installs it: `pi/install.sh --control` on the
+display, `&control=1` in a browser, and the SD card image of the port is to come with it switched on.
+None of that waits for this list. So what is not tried here should be tried for the first time with
+somebody at the printer.
+
+1. **Safe moves as macros.** *Installed. Home, move and tool change have run on the printer;
+   `SCREEN_PARK` and a start from inside the bin not yet.* The screen can not know whether the head is
    inside the waste bin (a load that was aborted leaves it there), so it must not send `G28`,
    `INDX_PICK_TOOL` or `P0` by itself. It sends these:
    - `SCREEN_HOME [AXES=XY]`: out of the bin if the head is in it, home, then to X 125 Y 105 with Z
@@ -75,12 +83,14 @@ simulated machine only: **nothing of it has moved the real printer yet.**
    `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
    after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
    should reset it.
-18. **`PRINT_AFTER` with a mapping.** A delayed print starts as sliced, so the screen offers "Start
-   later" only then. The screen puts the mapping back when it sends the delayed print, again right
-   before its time, and when "Clear, start" is pressed on it. **With the screen off, a mapping that
-   somebody sets in between is used for the delayed print**, and it prints with the wrong tools.
-   `_PRINT_AFTER_START` should send `M863 R` and `M864 R` right before `SDCARD_PRINT_FILE`, where the
-   printer has `[indx_tool_mapping]`. Better still, it would keep the mapping with the file.
+18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), not on the printer
+   yet.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
+   the mapping back when it sends the delayed print, again right before its time, and when "Clear,
+   start" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
+   delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
+   joins when it is sent (`INDX_TOOL_MAPPING KEEP=1`) and `_PRINT_AFTER_START` puts them back right
+   before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
+   noted. The screen does not read that yet: it could offer "Start later" with a mapping too.
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not

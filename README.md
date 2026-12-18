@@ -19,8 +19,10 @@ This is a **prototype**, and advice is what it is here for:
 **[give feedback](https://github.com/hyiger/dockside/issues/new?template=feedback.yml)**. What did you
 look for and not find? What is in the way? Is it right for a printer with 4 tools, or 5?
 
-It has never controlled a real printer, and it has not been on the display yet. "Dockside" is a working
-name. This is a private project, not connected with Prusa Research or Bondtech.
+On a real printer it has homed, moved the head and changed tools so far (2026-12-17, from a browser).
+No print, no filament and no calibration has been run from it there, and it has not been on the display
+yet. "Dockside" is a working name. This is a private project, not connected with Prusa Research or
+Bondtech.
 
 ## Run it yourself
 
@@ -36,7 +38,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?kiosk` | the bare 1280 x 720 screen |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent |
-| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not before `NEEDS.md` is done |
+| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
@@ -44,7 +46,7 @@ hosted page talk to a printer in your network. Open that copy as `http://127.0.0
 number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
 (the page gets no connection then). The server answers the computer it runs on only. For another
 device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on
-an SD card image of the port.
+an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
@@ -70,7 +72,8 @@ Placeholder:
 - Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
 - The files and their pictures.
 - The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
-  `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16, not tried there yet, see `NEEDS.md`.
+  `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16. Home, moves and tool changes have run
+  there, the others not yet, see `NEEDS.md`.
 - What is left on the spools, and the list of past prints.
 
 ## How it behaves
