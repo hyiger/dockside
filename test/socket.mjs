@@ -89,6 +89,46 @@ await test('47: after a lost connection nothing goes out before the state is kno
 await test('52: one version, to the printer and on the screen', '', async (p) => {
   await p.tap('Settings'); await p.tap('About and messages'); await p.see('Moonraker'); eq(await p.js(`[...document.querySelectorAll('.ver div')].find(d=>d.innerText.startsWith('Dockside')).querySelector('dd').innerText`), was.version, 'version'); if (!/^\d+\.\d+/.test(was.version)) throw new Error(was.version);
 }, { before: (sim) => { const call = sim.call.bind(sim); sim.call = (m, a) => { if (m === 'server.connection.identify') was.version = a.version; return call(m, a); }; } });
+// --- 69: two screens at one printer, and the spool of a filament change ------
+// (what each of them writes into the printer's database, in its order)
+const writes = (s) => { const list = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (m === 'server.database.post_item' && a.key === 'spools') list.push(a.value); return call(m, a); }; return list; };
+const answers = async (p) => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); };
+await test('69: a spool named at one screen is not taken away by another', 'control=1', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = s.sim.db.spools[n], type = s.sim.o.filaments.loaded[n], sent = writes(s);
+    eq([!!was.name, await q.js(`dockside.s.spools[${n}].name`)], [true, was.name], 'the spool before');
+    // led from elsewhere.  The old filament comes out: both say that its spool is gone, and nothing else
+    s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await q.see('55 mm back'); await sleep(400);
+    eq([s.sim.db.spools[n], sent.length > 0, sent.every((l) => l[n] === null)], [null, true, true], 'gone when it came out'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'at the other screen'); eq(s.sim.db.spools.filter(Boolean).length, s.sim.o.filaments.loaded.filter((x) => x && x !== '---').length - 1, 'the other tools keep theirs');
+    // one screen names the new spool, the other answers the printer's questions and names nothing
+    const other = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was.name)}).name})()`);
+    await p.tap('Which spool goes in?'); await p.tap(other); await p.see('Going in:'); const before = sent.length;
+    await answers(q); await p.see('Printing'); await sleep(1800);
+    eq(s.sim.db.spools[n]?.name, other, 'kept'); eq(sent.slice(before).map((l) => l[n]?.name ?? null), [other], 'one write at the end, of the screen with the answer');
+    eq([await p.js(`dockside.s.spools[${n}].name`), await q.js(`dockside.s.spools[${n}]?.name`)], [other, other], 'on both screens');
+    // nobody names one: it stays unknown, and no screen writes at the end
+    s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await sleep(400); const then = sent.length; await answers(p); await q.see('Printing'); await sleep(1500);
+    eq([s.sim.db.spools[n], sent.length - then], [null, 0], 'not said'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'not said, at the other screen');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
+await test('69: the same kind again, in a change that was led from elsewhere', 'control=1', async (p, { s }) => {
+  s.sim.scenarios.print(); await p.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = { ...s.sim.db.spools[n] };
+  s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await sleep(300); eq(s.sim.db.spools[n], null, 'gone when it came out');
+  await p.tap('Which spool goes in?'); await p.see(was.name); await p.tap('Same kind, new spool'); await p.see('Going in:'); await p.see(was.name); await answers(p); await sleep(400);
+  eq([s.sim.db.spools[n].name, s.sim.db.spools[n].color, 'left' in s.sim.db.spools[n]], [was.name, was.color, false], 'its colour again');
+});
+await test('69: a screen that only looks writes nothing, and reads what the other one said', '', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, type = s.sim.o.filaments.loaded[n], was = s.sim.db.spools[n];
+    s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await q.see('55 mm back'); await sleep(400); eq(await p.js(`dockside.s.spools[${n}]`), null, 'gone here too');
+    const other = await q.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was.name)}).name})()`);
+    await q.tap('Which spool goes in?'); await q.tap(other); await answers(q); await p.see('Printing'); await sleep(1800); eq([s.sim.db.spools[n].name, await p.js(`dockside.s.spools[${n}]?.name`)], [other, other], 'read');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
 await test('42: over the websocket, a load that another client ends', 'control=1', async (p, { s }) => {
   s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); await p.see('Filament seen'); s.sim.script('_LOAD_FILAMENT_RUN'); await p.see('Did filament'); s.sim.script('_LOAD_FILAMENT_DONE'); await p.see('Ready'); s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); s.sim.script('_LOAD_FILAMENT_ABORT'); await p.see('Ready');
 });

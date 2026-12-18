@@ -323,12 +323,35 @@ async function loadSpools() {
   const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'spools' }).catch(() => null);
   s.spools = r?.value || [];
 }
-export function setSpool(tool, spool) {
-  const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => s.spools[i] || null);
-  list[tool] = spool;
-  s.spools = list;
-  changed('spools');
-  api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+// One tool's spool goes into the list as the database has it now, not as
+// this screen saw it last: another screen can have written since.  What was
+// said here and is not kept yet stays on top of what is read; one write
+// after the other, so that two from here keep their order.
+const unkept = new Map();
+let spoolLine = Promise.resolve();
+const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
+export function setSpool(tool, spool, still) {
+  unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
+  if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
+  const t = turn;
+  return (spoolLine = spoolLine.then(async () => {
+    const r = await stored('spools'), go = t === turn && (!still || still());
+    // (still: what was to be written is of a moment that can be over when
+    // the list has been read.  Then it is not written, and what is kept counts)
+    if (!go && unkept.get(tool) === spool) unkept.delete(tool);
+    if (t !== turn) return;
+    const list = spoolList(r.read && Array.isArray(r.value) ? r.value : s.spools);
+    s.spools = list; changed('spools');
+    if (!go) return;
+    await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+    if (unkept.get(tool) === spool) unkept.delete(tool);
+  }));
+}
+// What another screen has said in the meantime.  An answer that did not come
+// changes nothing here.
+export async function readSpools() {
+  const t = turn, r = await stored('spools');
+  if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
 }
 // What this screen keeps in Moonraker's database.  A key that is not there
 // (Moonraker says so with an error, 404) is not the same as an answer that
