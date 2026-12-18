@@ -26,6 +26,8 @@ When picture and touch are right:
 | `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it |
 | `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then |
 | `--remove` | takes it off again. The installed programs stay, and the user stays in the groups `video` and `render` |
+| `--user <name>` | for another user than the one that calls it |
+| `--image` | in the build of an SD card image: installs and switches the service on, starts nothing and asks no printer |
 
 What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`.
 
@@ -36,6 +38,8 @@ What is not named stays as it was. After an update of the files: `sudo systemctl
   group `video` set the light), `/etc/dockside.conf`, and `/etc/systemd/system/user.slice.d/dockside.conf`
   (see "Klipper goes first"). Puts the user in the groups `video` and `render`. It changes nothing of
   Klipper, Moonraker or Mainsail.
+- The service names the user by number, and Dockside's files from the home of that user. So it goes on
+  when the account gets another name, as MainsailOS gives it the owner's at the first start.
 - `kiosk.py` serves the page on `http://127.0.0.1:8127`, for this Raspberry Pi only. Moonraker trusts
   that address already. It does not trust the name `localhost`.
 - **The light of the display** follows the brightness in Settings, and is off when the screen is dark. In
