@@ -30,7 +30,10 @@ function parameters(rest) {
 class Stopped extends Error {}
 
 export class SimPrinter {
-  constructor({ tools = 8, speed = 1, runout = 'join' } = {}) {
+  // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
+  // (the port since 2026-12-18).  Without it: a printer from before.
+  constructor({ tools = 8, speed = 1, runout = 'join', keep = true } = {}) {
+    if (!keep) this.INDX_TOOL_MAPPING = null;
     this.runoutGcode = RUNOUT[runout];
     this.profiles = {};   // [filaments <NAME>] of the printer: { NAME: [nozzle, bed] }
     this.handlers = { open: [], close: [], notify: [] };
@@ -53,6 +56,7 @@ export class SimPrinter {
   boot() {
     const n = this.tools, each = (f) => Array.from({ length: n }, (_, i) => f(i));
     this.epoch = (this.epoch || 0) + 1;   // what ran before a stop does not go on
+    this.kept = null;
     this.mutex = Promise.resolve();
     this.store = [];
     this.sent = {};
@@ -86,7 +90,7 @@ export class SimPrinter {
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
-      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0 },
+      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
     this.applyCalibration();
   }
@@ -112,9 +116,9 @@ export class SimPrinter {
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
       case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
       case 'server.files.delete_file': { const i = FILES.findIndex((x) => 'gcodes/' + x.path === p.path); if (i < 0) throw new Error('File not found'); FILES.splice(i, 1); this.notify('notify_filelist_changed', { action: 'delete_file' }); return {}; }
-      case 'server.database.get_item': return { value: this.db[p.key] ?? null };
+      case 'server.database.get_item': if (this.db[p.key] == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); return { value: this.db[p.key] };
       case 'server.database.post_item': this.db[p.key] = p.value; return { value: p.value };
-      case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k)); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
+      case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k) && this[k]); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
       case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);
       case 'printer.print.start': return this.script(`SDCARD_PRINT_FILE FILENAME="${p.filename}"`);
@@ -266,6 +270,7 @@ export class SimPrinter {
   async PRINT_AFTER(a) {
     const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60;
+    if (this.INDX_TOOL_MAPPING) await this.INDX_TOOL_MAPPING({ KEEP: '1' });   // the tools that it is to print with: as they are mapped now
     this.respond(echo(`The print of ${a.FILE} starts in ${+a.HOURS} h, if the printer is free then.`));
   }
   // Its time has come, and another print ran since: the printer asks
@@ -275,7 +280,15 @@ export class SimPrinter {
   }
   async _PRINT_AFTER_CLEAR() {
     const m = this.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking) throw new Error('No delayed print waits for the plate');
-    m.asking = false; m.file = ''; this.end(); await this.SDCARD_PRINT_FILE({ FILENAME: f });
+    m.asking = false; m.file = ''; this.end(); await this.late(f);
+  }
+  // The delayed print starts, with the tools as they were mapped when it was set
+  async late(f) { if (this.o.indx_tool_mapping.kept) await this.INDX_TOOL_MAPPING({ RESTORE: '1' }); await this.SDCARD_PRINT_FILE({ FILENAME: f }); }
+  async INDX_TOOL_MAPPING(a) {
+    const m = this.o.indx_tool_mapping;
+    if (a.KEEP === '1') { this.kept = structuredClone({ enabled: m.enabled, gcode_to_tool: m.gcode_to_tool, joins: m.joins }); m.kept = true; }
+    else if (a.RESTORE === '1') { if (!this.kept) throw new Error('No tool mapping was noted: INDX_TOOL_MAPPING KEEP=1 does that'); Object.assign(m, this.kept, { kept: false }); this.kept = null; }
+    else throw new Error('INDX_TOOL_MAPPING KEEP=1 or RESTORE=1');
   }
 
   // --- filament.cfg ------------------------------------------------------

@@ -36,12 +36,15 @@ function picker() {
   const { kind, tools: ts, type } = ui.picker, have = s.p.filaments?.available || [], types = order.filter((t) => have.includes(t));
   return `<header>${back('unpick')}<h1>What goes into ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?</h1></header>
    <div class="types">${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="type" data-arg="${t}">${t}</button>`).join('')}</div>
-   <div class="spools scroll">${LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.type === type).map(([x, i]) => `<button class="sp" data-act="spool" data-arg="${i}" data-key="${i}"><i style="background:${x.color}"></i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}, ${x.left} g</span></button>`).join('')}
+   <div class="spools scroll">${LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.type === type).map(([x, i]) => `<button class="sp" data-act="spool" data-arg="${i}" data-key="${i}"><i style="background:${x.color}"></i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}${s.simulated ? `, ${x.left} g` : ''}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No colour</span></button></div>`;
 }
 acts.unpick = () => set({ picker: null });
 acts.type = (t) => set({ picker: { ...ui.picker, type: t } });
-acts.spool = (i) => set({ picker: { ...ui.picker, to: LIBRARY[+i] || { type: ui.picker.type, name: 'No colour set', vendor: '', color: '#8fa6ad' } } });
+// (the grams of the list are examples: on a real printer nobody has weighed
+// that spool, and what is left on it is not known)
+const fromList = (x) => { if (!x || s.simulated) return x; const { left, ...spool } = x; return spool; };
+acts.spool = (i) => set({ picker: { ...ui.picker, to: fromList(LIBRARY[+i]) || { type: ui.picker.type, name: 'No colour set', vendor: '', color: '#8fa6ad' } } });
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null } });
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];

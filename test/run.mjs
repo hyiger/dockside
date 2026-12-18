@@ -449,7 +449,7 @@ await test('match for me finds the way that fits all', 'tools=4', async (p) => {
   eq(await match(['PLA', 'PETG', 'PLA', 'ASA'], ['', 'PLA', null, null], [.4, .4, .6, .4]), [1, 0, 2, 3], 'the only one that fits another'); eq(await match(['PLA', 'PETG', 'PLA', 'ASA'], ['PLA', 'PETG', 'PLA', 'ASA']), [0, 1, 2, 3], 'what fits stays'); eq((await match(['PLA', 'PETG', 'ASA', 'ASA'], ['PETG', 'PC', 'PLA', null])).slice(0, 3), [1, 3, 0].map((x, i) => i === 1 ? 2 : x), 'as many as can be');
   eq([...await match(['PLA', 'PLA', 'PLA', 'ASA'], ['ASA', 'PC', 'PC', 'PLA'])].sort(), [0, 1, 2, 3], 'every tool once');
 });
-await test('a start that fails leaves no tools swapped', 'speed=6', async (p) => {
+await test('a start that fails leaves no tools swapped', 'speed=6&keep=0', async (p) => {
   await ear(p); const map = () => p.js('[sim.o.indx_tool_mapping.enabled,sim.o.indx_tool_mapping.gcode_to_tool[0]]');
   await p.js(`(()=>{const c=sim.call.bind(sim);window.fail=true;sim.call=(m,q)=>m==='printer.print.start'&&fail?(fail=false,Promise.reject(new Error('File not found'))):c(m,q)})()`);
   await p.tap('Files'); await p.tap('cable_clip_petg'); await p.tap('Match for me'); await p.tap('Start print').catch(() => p.tap('Print anyway')); await p.see('File not found'); await sleep(300); eq(await map(), [false, 0], 'after the failed start'); eq((await ran(p, '/M863 E1/')).length, 1, 'it was set'); await p.tap('OK');
@@ -458,6 +458,28 @@ await test('a start that fails leaves no tools swapped', 'speed=6', async (p) =>
   await set(); await sleep(400); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('1 h'); await p.see('starts later'); eq(await map(), [false, 0], 'when it is set');
   await set(); await sleep(600); eq(await map(), [true, 4], 'left alone before its time'); await p.js('dockside.s.plate.due.at=Date.now()+20000;dockside.set({})'); await sleep(400); eq(await map(), [false, 0], 'right before its time');
   await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await set(); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('It is time for'); await p.tap('Clear, start'); await p.see('Getting ready'); eq(await map(), [false, 0], 'when it starts'); await p.see('Printing', 60000); eq(await p.js('sim.job.used[0]'), 0, 'the tool that prints');
+  eq(await ran(p, '/INDX_TOOL_MAPPING/'), [], 'a printer from before is not asked to note anything');
+});
+// --- 64: a printer that notes the mapping with a delayed print -------------
+await test('64: a delayed print keeps the tools that were looked at', 'speed=6', async (p) => {
+  await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length])(sim.o.indx_tool_mapping)'), kept = () => p.js('sim.kept&&[sim.kept.enabled,sim.kept.gcode_to_tool[0],sim.kept.joins.length]');
+  const set = () => p.js(`sim.script('M863 M P4 L0\\nM863 M P0 L4\\nM863 E1\\nM864 J A2 B3')`);
+  // another screen has left a mapping and a join: the printer notes them with the delayed print, and after them what was looked at here
+  await set(); await sleep(400); eq(await map(), [true, 4, 1], 'left by another screen'); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('1 h'); await p.see('starts later');
+  eq((await ran(p, '/PRINT_AFTER FILE|M86[34] R|INDX_TOOL_MAPPING/')).map((l) => l.split(' ').slice(0, 2).join(' ')), ['PRINT_AFTER FILE="m600_test.gcode"', 'M863 R', 'M864 R', 'INDX_TOOL_MAPPING KEEP=1'], 'in this order');
+  eq(await map(), [false, 0, 0], 'when it is set'); eq(await kept(), [false, 0, 0], 'what the printer noted');
+  // somebody maps again while it waits: that is for another print, the screen leaves it, and the printer puts back its own
+  await set(); await sleep(600); await p.js('dockside.s.plate.due.at=Date.now()+20000;dockside.set({})'); await sleep(500); eq(await map(), [true, 4, 1], 'left alone right before its time');
+  await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('It is time for'); await sleep(550); await p.tap('Clear, start'); await p.see('Getting ready');
+  await p.see('Printing', 60000); eq(await p.js('[sim.job.used[0],sim.o.indx_tool_mapping.kept]'), [0, false], 'the tool that prints');
+});
+await test('64: a delayed print that the printer refuses changes no tools', 'speed=6', async (p) => {
+  await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length,m.kept])(sim.o.indx_tool_mapping)');
+  await p.js(`sim.script('M863 M P4 L0\\nM863 M P0 L4\\nM863 E1\\nM864 J A2 B3')`); await sleep(400);
+  // a print begins in the moment in which the delayed one is sent
+  await p.js(`(()=>{const r=sim.script.bind(sim);sim.script=(t)=>{if(/PRINT_AFTER FILE/.test(t))sim.scenarios.print();return r(t)}})()`);
+  await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('1 h'); await p.see('not while a print is running'); await sleep(300);
+  eq(await map(), [true, 4, 1, false], 'the print that runs keeps its tools'); eq(await ran(p, '/M86[34] R|INDX_TOOL_MAPPING/'), [], 'nothing after the refusal'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'not set');
 });
 await test('a dock that waits for the hand, after a lost connection', 'speed=5', async (p) => {
   const at = () => p.js('sim.o.indx_toolchanger.calibrating'), begin = async () => { await p.js(`dockside.acts.go('care');dockside.acts.cal('docks');dockside.acts.calpick(0)`); if (!await p.js('dockside.ui.cal.pick.includes(0)')) await p.js('dockside.acts.calpick(0)'); await p.js('dockside.acts.calrun()'); await p.see('Push the head into dock 0'); };

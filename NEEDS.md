@@ -90,7 +90,10 @@ somebody at the printer.
    delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
    joins when it is sent (`INDX_TOOL_MAPPING KEEP=1`) and `_PRINT_AFTER_START` puts them back right
    before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
-   noted. The screen does not read that yet: it could offer "Start later" with a mapping too.
+   noted. For such a printer the screen sends `INDX_TOOL_MAPPING KEEP=1` once more after its own
+   `M863 R` and `M864 R`: `PRINT_AFTER` has noted what was there before them, which can be the mapping
+   of somebody else. Right before the start it leaves the tools alone then. It still offers "Start
+   later" only for a print as sliced; with a mapping it could now, too.
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not

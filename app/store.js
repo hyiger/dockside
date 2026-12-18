@@ -109,8 +109,7 @@ async function printerState(old) {
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
   await loadPrefs(); if (old()) return;
-  const plate = await api.call('server.database.get_item', { namespace: 'dockside', key: 'plate' }).then((r) => r?.value, () => null); if (old()) return;
-  s.plate = plate || { clear: true };
+  await loadPlate(old); if (old()) return;
   changed('klippy');
   loadFiles(); loadHistory();
 }
@@ -331,10 +330,65 @@ export function setSpool(tool, spool) {
   changed('spools');
   api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
 }
-// Whether the plate was said to be clear, and which print waits for that
+// What this screen keeps in Moonraker's database.  A key that is not there
+// (Moonraker says so with an error, 404) is not the same as an answer that
+// did not come: only the first says that nothing was ever kept.
+async function stored(key) {
+  try { const r = await soon(api.call('server.database.get_item', { namespace: 'dockside', key }), 10000); return { read: true, value: r?.value ?? null }; }
+  catch (e) { return { read: e.code === 404 || /^(Key|Namespace) '.*not found/.test(e.message), value: null }; }
+}
+
+// Whether the plate was said to be clear, and which print waits for that.
+// If the printer does not say what it has kept, nothing is known, and not
+// known is not clear ("unread"): somebody says so here, or the next try
+// reads it.  What can not be kept is tried again; and that the plate is
+// full is noted in this browser too, for a page that is loaded anew before
+// the printer has taken it.  (Not for the simulated printer: what that one
+// keeps is gone with the page.)
+const full = () => `dockside.plate.full ${api.host}`;
+const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
+const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
+let plateDirty = false;   // what is here is newer than what the printer has kept
+let plateSeq = 0;
+let plateLater = null;    // what was set while nothing could be read
+async function loadPlate(old) {
+  const got = await stored('plate'); if (old()) return;
+  if (got.read) return takePlate(got.value);
+  if (!plateDirty || !s.plate) s.plate = { clear: false, job: null, unread: true };
+  const again = () => setTimeout(async () => {
+    if (old()) return; const g = await stored('plate'); if (old()) return;
+    if (g.read) { takePlate(g.value); changed('ui'); } else again();
+  }, 3000);
+  again();
+}
+function takePlate(value) {
+  const kept = value || { clear: true };
+  if (plateDirty && s.plate && !s.plate.unread) {
+    // Said here since, and not kept yet.  Full wins: another screen may know more
+    if (kept.clear === false && s.plate.clear !== false) s.plate = { ...s.plate, clear: false, job: null };
+    return savePlate();
+  }
+  s.plate = { ...kept, ...plateLater };
+  const was = marked() && s.plate.clear !== false;
+  if (was) s.plate = { ...s.plate, clear: false, job: null };
+  if (plateLater || was) savePlate();
+  plateLater = null;
+}
+function savePlate() {
+  const n = ++plateSeq, t = turn, value = s.plate; plateDirty = true;
+  api.call('server.database.post_item', { namespace: 'dockside', key: 'plate', value }).then(() => { if (n === plateSeq) { plateDirty = false; mark(false); } }, () => {
+    if (n !== plateSeq) return;
+    if (value.clear === false) mark(true);
+    // (a new connection reads first, and then keeps what is here)
+    if (!lookOnly()) setTimeout(() => n === plateSeq && t === turn && savePlate(), 3000);
+  });
+}
 export function setPlate(o) {
-  s.plate = { ...s.plate, ...o }; changed('ui');
-  api.call('server.database.post_item', { namespace: 'dockside', key: 'plate', value: s.plate }).catch(() => {});
+  // Not read yet, and nothing said about the plate itself: it waits for what the printer has kept
+  if (s.plate?.unread && !('clear' in o)) { plateLater = { ...plateLater, ...o }; s.plate = { ...s.plate, ...o }; return changed('ui'); }
+  const { unread, ...was } = s.plate || {};
+  s.plate = { ...was, ...plateLater, ...o }; plateLater = null; changed('ui');
+  savePlate();
 }
 // What is set on the Settings page, in the same place
 async function loadPrefs() {
