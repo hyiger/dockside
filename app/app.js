@@ -8,7 +8,7 @@ import { files, watchMap } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, watchSpool } from './screens/flow.js';
 import { sheet } from './screens/sheets.js';
 import { fatal, trouble, unstopped } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
@@ -27,7 +27,7 @@ const safely = (draw, instead) => { try { return draw(); } catch (e) { reportErr
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>This page can not be shown</h1><p>The printer goes on. Choose another page at the left.</p></div>`;
 
 function view() {
-  if (s.synced) { afterPrint(); watchPlate(); watchMap(); }
+  if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   const dead = fatal();

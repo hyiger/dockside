@@ -48,6 +48,18 @@ export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '
 export const MATERIAL = { PLA: [215, 60], PETG: [240, 85], TPU: [230, 50], ASA: [260, 105], ABS: [255, 100], PC: [275, 110], PA: [285, 90] };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
+// How long the print still takes: { sec, about }, or null if nobody can say.
+// The slicer's time less what has run, as long as that leaves something.  A
+// print that has overrun it (slowed down, long tool changes) is not nearly
+// done because of that: then it goes by how far the file is, and that is
+// "about".  So it is for a file without a time from the slicer.
+export function timeLeft() {
+  const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
+  const est = s.files?.find((f) => f.path === st.filename)?.meta?.estimated_time;
+  if (est && (est - run >= 60 || prog >= .98)) return { sec: Math.max(0, est - run), about: false };
+  return prog > .02 && run > 0 ? { sec: run / prog - run, about: true } : null;
+}
+export const leftText = (l) => (l ? (l.about ? 'about ' : '') + hm(l.sec) : '--');
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
 export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, ''));
 

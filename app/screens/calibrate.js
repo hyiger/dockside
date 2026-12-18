@@ -18,7 +18,14 @@ const list = (ts) => ts.map((t) => `T${t}`).join(', ');
 // card, [text, 'good' | 'w' | '']
 const CAL = {
   sensors: { icon: 'filament', title: 'Filament sensors', time: 'a few seconds', object: 'indx_filament_sensors',
-    state: () => { const b = (s.p.indx_filament_sensors?.sensors || []).filter((x) => x === 'not_calibrated').length; return b ? [`${b} not set`, 'w'] : ['All set', 'good']; },
+    // ("All set" only when every tool has a sensor that says what it sees)
+    state: () => {
+      const a = s.p.indx_filament_sensors?.sensors; if (!Array.isArray(a)) return ['No reading now', ''];
+      const all = tools().map((t) => a[t.n]), count = (...k) => all.filter((x) => k.includes(x)).length;
+      const unset = count('not_calibrated'), off = count('disconnected'), none = all.length - unset - off - count('has_filament', 'no_filament');
+      const bad = [unset && `${unset} not set`, off && `${off} no sensor`, none && `${none} no reading`].filter(Boolean);
+      return bad.length ? [bad.join(', '), 'w'] : ['All set', 'good'];
+    },
     what: 'Each sensor has to learn what it sees with filament in it. Nothing moves and nothing heats.',
     need: ['Filament in all the tools, or in none of them', 'The picture at the left shows what each sensor says now'] },
   homing: { icon: 'home', title: 'Homing', time: '1 min', object: 'corexy_home_refine',

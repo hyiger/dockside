@@ -70,8 +70,13 @@ somebody at the printer.
 13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
    was to be. Better: tool into its dock, filament cleared. The change in a print (`M600`) has no
    way out at all except STOP.
-14. **M600 with another filament.** It keeps the material of the tool. The screen can not tell it a new
-   colour or material.
+14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
+   another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
+   kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one
+   screen at the printer: each one that sees the old filament come out (step `unloaded`) takes the old
+   spool off the list, and at the end only the screen where the new one was named writes it. A page that
+   is opened when the filament is out already has not seen it come out and changes nothing. The printer
+   says nothing about the spool, so a change that nobody names one for at a screen ends as "not known".
 15. **Pressure advance that stays.** `INDX_PA_CALIBRATE` keeps its result until the next print, and
    nothing stores it. The screen tells the user to put it into the slicer. A value for each tool or
    filament that the printer keeps would be better.

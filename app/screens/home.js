@@ -2,7 +2,7 @@
 import { s, gcode, rpc, fileUrl, lookOnly } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
@@ -48,16 +48,17 @@ export const thumb = (f) => {
 
 function print() {
   const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
-  const prog = p.virtual_sdcard?.progress || 0, est = f?.meta?.estimated_time, left = est ? est - st.print_duration : prog > .02 ? st.print_duration / prog - st.print_duration : null;
+  const prog = p.virtual_sdcard?.progress || 0, left = timeLeft();
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
   const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tool' : st.print_duration > 0 ? 'Printing' : 'Getting ready', paused: 'Paused', complete: 'Finished', cancelled: 'Cancelled', error: 'Stopped by an error' }[st.state];
-  const eta = left > 0 ? clock(new Date(Date.now() + left * 1000)) : '';
+  // (a pause has no end that anybody knows)
+  const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
   return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
-     <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${left == null ? '--' : hm(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
+     <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>`}
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })

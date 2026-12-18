@@ -1,7 +1,7 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
 import { s } from '../store.js';
-import { LIBRARY } from '../library.js';
+import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing } from '../ui.js';
 import { startFlow } from './flow.js';
 
@@ -41,10 +41,7 @@ function picker() {
 }
 acts.unpick = () => set({ picker: null });
 acts.type = (t) => set({ picker: { ...ui.picker, type: t } });
-// (the grams of the list are examples: on a real printer nobody has weighed
-// that spool, and what is left on it is not known)
-const fromList = (x) => { if (!x || s.simulated) return x; const { left, ...spool } = x; return spool; };
-acts.spool = (i) => set({ picker: { ...ui.picker, to: fromList(LIBRARY[+i]) || { type: ui.picker.type, name: 'No colour set', vendor: '', color: '#8fa6ad' } } });
+acts.spool = (i) => set({ picker: { ...ui.picker, to: fromList(LIBRARY[+i], !s.simulated) || { type: ui.picker.type, name: 'No colour set', vendor: '', color: '#8fa6ad' } } });
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null } });
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];

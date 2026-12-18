@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, coolAfter } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, coolAfter } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing } from '../ui.js';
 
@@ -90,12 +90,35 @@ function waits({ kind, step }) {
 }
 const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 'cold' ? macro('COLD_PULL').tool : step === 'pull' ? (macro('_FILAMENT_QUEUE').waiting ? ui.flow?.tool ?? 0 : macro('CHANGE_FILAMENT').tool) : macro('LOAD_FILAMENT').tool);
 
+// The filament change of a print.  When the old filament is out, the tool's
+// spool is not that one any more: colour, name and what is left are not
+// known until somebody names the new one, also when the change is led from
+// the printer's own screen or from elsewhere.  Every screen that sees the
+// filament come out says so, and all say the same; nobody can have named the
+// new spool yet, that is written at the end only.  (A page that is loaded
+// when the filament is out already has not seen it come out, and leaves
+// what is kept as it is.)
+let lastStep; const out = {};
+export const wasIn = (n) => out[n] || null;   // the spool that came out, for "the same kind"
+export function watchSpool() {
+  const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
+  lastStep = now;
+  if (was === undefined || was === now || m.step !== 'unloaded' || !(n >= 0)) return;
+  if (/^(unloading)?:/.test(was)) out[n] = null;   // a new change, not the load of this one again
+  if (s.spools[n]) out[n] = tool(n);
+  setSpool(n, null, () => { const x = macro('M600'); return !!x.step && x.tool === n; });
+}
+
 // What the macros say at the end of a tool
 onLine((text) => {
   const f = ui.flow; let m;
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text)) && f?.to) setSpool(+m[1], f.to);
+  // (another spool is in the tool now: the one that was named here.  A
+  // screen where nobody named one writes nothing, or it would take away
+  // the answer given at another screen: it reads what is kept.  That the
+  // old spool is gone was said when it came out, see watchSpool)
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; if (to.name) setSpool(+m[1], to); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
   if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
@@ -154,7 +177,7 @@ export function flow() {
   // the message of the printer)
   const now = ui.flow.tools?.length > 1 && /\bT(\d+)$/.exec(s.p.display_status?.message || '')?.[1];
   const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
-  const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
+  const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Then tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
@@ -164,6 +187,7 @@ export function flow() {
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
   return `<h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
+    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="sheet" data-arg="spoolin">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>Going in: <b>${esc(f.to.name)}</b></span>` : `<i class="none"></i><span>Which spool goes in?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament seen at the inlet' : 'No filament at the inlet yet'}</p>` : '')}`;
 }
 function working() {
