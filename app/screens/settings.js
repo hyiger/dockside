@@ -1,7 +1,7 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
 import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, fname, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, timeLeft, leftText, fname, toast } from '../ui.js';
 
 const seg = (act, now, list) => `<div class="seg">${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Cable' : 'Wi-Fi', a.address]));
@@ -74,7 +74,7 @@ async function light(again) {
 if (lamp) { setInterval(light, 1000); setInterval(() => light(true), 20000); }
 export const shade = () => { light(); return lamp ? '' : `<div class="shade" style="opacity:${((100 - bright()) * .0078).toFixed(2)}"></div>`; };
 export function asleep() {
-  const st = s.p.print_stats || {}, p = s.p.virtual_sdcard?.progress || 0, est = s.files?.find((f) => f.path === st.filename)?.meta?.estimated_time, n = held();
-  return printing() && s.prefs.print === 'show' ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : est ? `${hm(est - st.print_duration)} left` : fname(st.filename)}</span></button>`
+  const st = s.p.print_stats || {}, p = s.p.virtual_sdcard?.progress || 0, left = timeLeft(), n = held();
+  return printing() && s.prefs.print === 'show' ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : fname(st.filename)}</span></button>`
     : `<button class="night off" data-act="wake" aria-label="Wake the screen"><span>${clock()}</span></button>`;
 }

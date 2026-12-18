@@ -460,6 +460,44 @@ await test('a start that fails leaves no tools swapped', 'speed=6&keep=0', async
   await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await set(); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('It is time for'); await p.tap('Clear, start'); await p.see('Getting ready'); eq(await map(), [false, 0], 'when it starts'); await p.see('Printing', 60000); eq(await p.js('sim.job.used[0]'), 0, 'the tool that prints');
   eq(await ran(p, '/INDX_TOOL_MAPPING/'), [], 'a printer from before is not asked to note anything');
 });
+// --- 69, 70, 71: what the screen says without knowing it ------------------
+// (the simulated printer stands still, and the screen is told what it has to show)
+const still = (p) => p.js(`sim.publish=()=>{};sim.tick=()=>{}`), told = async (p, js) => { await p.js(`(()=>{const s=dockside.s;${js};dockside.set({})})()`); await sleep(350); };
+await test('71: the time left of a print that overruns the slicer', 'speed=1', async (p) => {
+  const dd = () => p.js(`[...document.querySelectorAll('.prog dl dd')].slice(0,2).map(d=>d.innerText.trim())`), job = (est, run, prog, state = 'printing') => told(p, `s.files.find(f=>f.path===s.p.print_stats.filename).meta.estimated_time=${est};Object.assign(s.p.print_stats,{print_duration:${run},state:'${state}'});s.p.virtual_sdcard.progress=${prog}`);
+  await p.sim('print'); await p.see('Printing'); await still(p);
+  await job(3600, 600, .2); eq((await dd())[0], '50 min', 'by the slicer'); if (/about|--/.test((await dd())[1])) throw new Error('done at: ' + (await dd())[1]);
+  // twice the slicer's time has run, and the file is at 40%
+  await job(3600, 7200, .4); let [left, at] = await dd(); eq(left, 'about 3 h 0 min', 'overrun'); if (!/^about \d/.test(at)) throw new Error('done at: ' + at); await p.look('print-overrun');
+  await job(3600, 3590, .4); eq((await dd())[0], 'about 1 h 30 min', 'seconds before the slicer\'s time is over');
+  await job(3600, 3700, .99); eq(await dd(), ['under 1 min', '--'], 'overrun at the very end');
+  await job(0, 600, .5); eq((await dd())[0], 'about 10 min', 'no time from the slicer'); await job(0, 30, .01); eq(await dd(), ['--', '--'], 'too early to say');
+  await job(3600, 600, .2, 'paused'); eq(await dd(), ['50 min', '--'], 'paused: no end that anybody knows');
+});
+await test('70: a summary is good only when every reading says so', 'speed=4', async (p) => {
+  const card = () => p.js(`[...document.querySelectorAll('.cal')].find(b=>b.innerText.includes('Filament sensors')).innerText.replace(/\\s+/g,' ')`), sensors = (v) => told(p, `s.p.indx_filament_sensors.sensors=${v}`);
+  await p.tap('Care'); await p.tap('Calibration'); if (!/All set/.test(await card())) throw new Error(await card()); await still(p);
+  await sensors(`Array(8).fill('disconnected')`); if (!/8 no sensor/.test(await card()) || /All set/.test(await card())) throw new Error('no sensors: ' + await card());
+  await sensors(`['has_filament','no_filament','not_calibrated','disconnected','has_filament']`); if (!/1 not set, 1 no sensor, 3 no reading/.test(await card())) throw new Error('a part of them: ' + await card()); await p.look('cal-sensors-partly');
+  await sensors('undefined'); if (!/No reading now/.test(await card())) throw new Error('no list: ' + await card());
+  await sensors(`['has_filament','no_filament','no_filament','has_filament','no_filament','has_filament','has_filament','no_filament']`); if (!/All set/.test(await card())) throw new Error('all of them: ' + await card());
+  // the fan of the head, on the sheet of the tool changer
+  const fan = async (v) => { await told(p, `s.p.indx_head.heatbreak_fan_ok=${v};dockside.acts.sheet('changer')`); return p.js(`[...document.querySelectorAll('.dlg .facts div')].find(d=>d.innerText.includes('Its fan')).querySelector('dd').innerText`); };
+  eq([await fan('true'), await fan('undefined'), await fan('false')], ['Good', 'No reading', 'Stuck'], 'the fan');
+  await told(p, `delete s.p.indx_head.latched_faults;s.p.indx_toolchanger.stats={}`); eq(await p.js(`[...document.querySelectorAll('.dlg .facts dd')].map(d=>d.innerText).filter(t=>t==='None'||t==='0')`), [], 'nothing that was not said'); await p.look('changer-unknown');
+});
+await test('69: the spool after a filament change in a print', 'speed=4', async (p) => {
+  const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), was = await spool(), type = await p.js(`sim.o.filaments.loaded[${n}]`);
+  // somebody says which spool goes in: of the same material only
+  await change(); await p.see('Which spool goes in?'); await p.look('m600-which'); await p.tap('Which spool goes in?'); await p.see(`Which spool goes into tool ${n}?`); await sleep(300); await p.look('m600-spools');
+  eq(await p.js(`[...document.querySelectorAll('.spin button')].length>3`), true, 'spools to choose from'); const other = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was.name)}).name})()`);
+  await p.tap(other); await p.see('Going in:'); await p.see(other); await on(); eq((await spool()).name, other, 'the spool that was named'); eq(Object.keys(await spool()).filter((k) => k === 'same' || k === 'plain'), [], 'nothing of the sheet is kept');
+  // the same kind, from another spool: its colour stays, and what was left on the old one does not
+  await change(); await p.tap('Which spool goes in?'); await p.tap('Same kind, new spool'); await p.see('Going in:'); await on(); eq([(await spool()).name, 'left' in await spool()], [other, false], 'the same kind');
+  // nobody says anything: it is not known any more
+  await change(); await on(); eq(await spool(), null, 'not said'); await p.js(`dockside.acts.tool(${n})`).catch(() => {}); await p.see('No colour set');
+});
 // --- 64: a printer that notes the mapping with a delayed print -------------
 await test('64: a delayed print keeps the tools that were looked at', 'speed=6', async (p) => {
   await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length])(sim.o.indx_tool_mapping)'), kept = () => p.js('sim.kept&&[sim.kept.enabled,sim.kept.gcode_to_tool[0],sim.kept.joins.length]');

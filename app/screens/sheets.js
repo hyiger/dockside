@@ -2,6 +2,7 @@
 import { s, gcode, jobNow, addError, can, spoken, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, MATERIAL, toast } from '../ui.js';
 import { openPicker } from './filament.js';
+import { LIBRARY, fromList } from '../library.js';
 import { startFlow } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, check, notLater, fileOf } from './files.js';
@@ -40,6 +41,14 @@ const SHEETS = {
   },
   // One heater: the tile that was tapped
   pick: () => pickSheet(box),
+  // In a filament change of a print: the spool that goes in.  The material stays
+  spoolin: () => {
+    const f = ui.flow, t = f && tool(f.tool), old = f?.from?.find((x) => x.n === f.tool) || t; if (!f || f.kind !== 'm600') return '';
+    const one = (arg, color, name, sub, on) => `<button class="${on ? 'on' : ''}" data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${esc(sub)}</small></span></button>`;
+    const is = (x) => !!f.to && f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color;
+    return box(`Which spool goes into tool ${f.tool}?`, `<p>The tool keeps its material, ${esc(t.type || 'the same')}. If nobody says which spool it is, the screen does not know its colour afterwards, nor what is left on it.</p>
+      <div class="spin">${old.name && old.name !== 'No colour set' ? one('same', old.color, 'Same kind, new spool', old.name, f.to?.same) : ''}${LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.type === t.type && !(old.name === x.name && old.vendor === x.vendor)).map(([x, i]) => one(i, x.color, x.name, x.vendor, is(x) && !f.to.same)).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+  },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = bed ? [['Off', 0], ['TPU', 50], ['PLA', 60], ['PETG', 85], ['ASA', 105]] : [['Off', 0], ['PLA', 215], ['TPU', 230], ['PETG', 240], ['ASA', 260]];
     return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group">${sets.map(([l, v]) => btn(l, 'hset', { arg: v, cls: v === value ? 'on' : '', sub: v ? v + '°' : '' })).join('')}</div>${slider('heat', 'Heat to', value, { max: bed ? 120 : 290, unit: '°', zero: 'Off' })}`,
@@ -85,7 +94,7 @@ const SHEETS = {
   clean: () => box('Clean the nozzle', held() < 0 ? '<p>There is no tool in the head. Pick one up first: tap it on Home.</p>' : tool(held()).empty ? `<p class="w">T${held()} has no filament, so there is nothing to purge with. Load it first.</p>` : `<p>T${held()} heats over the waste bin, pushes 25 mm of ${esc(tool(held()).type)} into it and passes over the brush. Then its heater goes off, and it goes back into its dock.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || tool(held()).empty || printing() || s.running > 0, sub: 'Hold' })),
   notset: ({ file, why }) => box(`${fname(file)} does not start by itself`, `<p class="w">${esc(why)}.</p><p>So it was not set to start again. Look at it here, and start it now or later.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
   bin: () => box('Waste bin', `<p>About ${Math.round(binFill() * 100)}% full. That is a count of purges and tool changes, nothing weighs the bin.</p>`, btn('Back', 'sheet') + btn('I emptied it', 'emptied', { cls: 'primary' })),
-  changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Second tries</dt><dd>${(st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Its fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Stuck' : 'Good'}</dd></div><div><dt>Faults</dt><dd>${h.latched_faults?.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counted since Klipper started. A second try is a tool that was parked or picked up only when it was done again.</p>`, btn('Close', 'sheet'), 'wide'); },
+  changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Second tries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Its fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Stuck' : h.heatbreak_fan_ok === true ? 'Good' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counted since Klipper started. A second try is a tool that was parked or picked up only when it was done again.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
 export const sheet = () => (changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
@@ -113,6 +122,13 @@ acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } 
 acts.hgo = () => { const o = ui.sheet; if (moved(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
 acts['slide-speed'] = (v) => gcode(`M220 S${v}`);
 acts['slide-flow'] = (v) => gcode(`M221 S${v}`);
+acts.spoolin = (a) => {
+  const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
+  const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
+  // (the same kind is another spool all the same: what was left on the old one does not go with it)
+  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, same: true } : a === 'none' ? { ...plain, plain: true } : fromList(LIBRARY[+a], !s.simulated) || plain;
+  set({ sheet: null });
+};
 acts.m600go = (n) => { if (moved(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}`); };
 acts.nzone = (n) => set({ sheet: { k: 'nzone', n: +n } });
 acts.nzset = async (a) => {

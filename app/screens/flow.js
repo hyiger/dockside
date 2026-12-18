@@ -95,7 +95,10 @@ onLine((text) => {
   const f = ui.flow; let m;
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text)) && f?.to) setSpool(+m[1], f.to);
+  // (another spool is in the tool now.  If nobody has said here which one,
+  // colour, name and what is left are not known any more: also when the
+  // change was led from the printer's own screen or from elsewhere)
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; setSpool(+m[1], to.name ? to : null); }
   // Led from elsewhere: nothing of ours ends with it
   if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
@@ -164,6 +167,7 @@ export function flow() {
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
   return `<h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
+    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="sheet" data-arg="spoolin">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>Going in: <b>${esc(f.to.name)}</b></span>` : `<i class="none"></i><span>Which spool goes in?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament seen at the inlet' : 'No filament at the inlet yet'}</p>` : '')}`;
 }
 function working() {
