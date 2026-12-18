@@ -9,6 +9,10 @@
 #                                     a print runs
 #   sudo pi/install.sh --remove       takes it off again
 #
+#   --user <name>   for another user than the one that calls it
+#   --image         in the build of an SD card image: nothing is started
+#                   there, and no printer is asked
+#
 # Run it again to change something.  What is not named stays as it was.
 set -euo pipefail
 # What is written here has to be readable for the service
@@ -23,7 +27,7 @@ HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
 die() { echo "$*" >&2; exit 1; }
 
-new_turn='' new_control='' remove='' unchecked=''
+new_turn='' new_control='' new_user='' remove='' unchecked='' image=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --control) new_control=yes ;;
@@ -31,8 +35,11 @@ while [ $# -gt 0 ]; do
         --turn) [ $# -gt 1 ] || die "--turn takes 0, 90, 180 or 270"
                 shift; new_turn="$1" ;;
         --unchecked) unchecked=1 ;;
+        --user) [ $# -gt 1 ] || die "--user takes a name"
+                shift; new_user="$1" ;;
+        --image) image=1 ;;
         --remove) remove=1 ;;
-        -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) die "Unknown: $1 (see --help)" ;;
     esac
     shift
@@ -41,7 +48,9 @@ done
 [ "$(id -u)" = 0 ] || die "Run it with sudo: sudo $0"
 
 if [ -n "$remove" ]; then
+    # (the service names the user by number, an older one by name)
     user="$(sed -n 's/^User=//p' "$UNIT" 2>/dev/null || true)"
+    [ -z "$user" ] || user="$(id -nu "$user" 2>/dev/null || true)"
     systemctl disable --now dockside.service 2>/dev/null || true
     if [ -f "$SLICE" ]; then
         rm -f "$SLICE"
@@ -65,9 +74,24 @@ if [ -n "$remove" ]; then
     exit 0
 fi
 
-user="${SUDO_USER:-}"
+user="${new_user:-${SUDO_USER:-}}"
 [ -n "$user" ] && [ "$user" != root ] \
-    || die "Run it with sudo as the user that Klipper runs as, not as root"
+    || die "Run it with sudo as the user that Klipper runs as, not as root
+(or name that user: --user)"
+uid="$(id -u "$user" 2>/dev/null)" || die "There is no user $user"
+home="$(getent passwd "$user" | cut -d: -f6)"
+
+# The service names the user by number and its files from the home of that
+# user, where they are in it: an account can get another name (MainsailOS
+# gives it the owner's at the first start), and the service is to go on then.
+case "$HERE" in
+    *[\'\"\`\$%\\]*) die "A service can not name the folder $HERE: move Dockside" ;;
+esac
+if [ -n "$home" ] && [ "${HERE#"$home"/}" != "$HERE" ]; then
+    kiosk="\$\$HOME/${HERE#"$home"/}/kiosk.py"
+else
+    kiosk="$HERE/kiosk.py"
+fi
 
 # Read by the program that uses it, so that both understand the same
 was="$(python3 "$HERE/kiosk.py" --config "$CONF" --show)" \
@@ -88,7 +112,7 @@ esac
 
 # Unpacking a browser is work that a print should not have beside it.
 # 503 is what Moonraker says when Klipper does not run.
-state="$(python3 - "$printer" <<'PY' || true
+[ -n "$image" ] || state="$(python3 - "$printer" <<'PY' || true
 import json, sys, urllib.error, urllib.request
 url = 'http://%s/printer/objects/query?print_stats' % sys.argv[1]
 try:
@@ -100,7 +124,8 @@ except (OSError, ValueError, KeyError):
     pass
 PY
 )"
-case "$state" in
+case "${image:+image}${state:-}" in
+    image) ;;
     printing|paused) die "The printer is $state. Run this after the print." ;;
     "") [ -n "$unchecked" ] || die "Moonraker at $printer does not say whether a print runs.
 If none is: run this again with --unchecked." ;;
@@ -117,10 +142,12 @@ if [ -n "$missing" ]; then
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive apt-get install -q -y \
         --no-install-recommends $missing
+    # (the image is not to carry the packages a second time)
+    [ -z "$image" ] || apt-get clean
 fi
 
 cat > "$CONF" <<END
-# Dockside, the touchscreen. Written by $HERE/install.sh:
+# Dockside, the touchscreen. Written by pi/install.sh of Dockside:
 # change it there (--help), the touch panel has to be turned with the picture.
 [dockside]
 printer: $printer
@@ -161,8 +188,9 @@ StartLimitIntervalSec=1800
 StartLimitBurst=8
 
 [Service]
-User=$user
-ExecStart=/usr/bin/python3 "$HERE/kiosk.py"
+# (by number, and the files from its home: the account may get another name)
+User=$uid
+ExecStart=/bin/sh -c 'exec /usr/bin/python3 "$kiosk"'
 # A console of its own: cage gets the display from logind through it
 PAMName=login
 TTYPath=/dev/tty7
@@ -174,7 +202,7 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 # Without a display the console stays where it is
-ExecCondition=/usr/bin/python3 "$HERE/kiosk.py" --display
+ExecCondition=/bin/sh -c 'exec /usr/bin/python3 "$kiosk" --display'
 ExecStartPre=+/usr/bin/chvt 7
 ExecStopPost=+/bin/sh -c 'read -r vt < /sys/class/tty/tty0/active; [ "\$\$vt" != tty7 ] || chvt 1'
 Restart=on-failure
@@ -188,13 +216,18 @@ Nice=10
 WantedBy=multi-user.target
 END
 
-systemctl daemon-reload
-udevadm control --reload
-udevadm trigger --action=change --subsystem-match=backlight \
-    --subsystem-match=input
-systemctl enable -q dockside.service
-systemctl reset-failed dockside.service 2>/dev/null || true
-systemctl restart --no-block dockside.service
+if [ -n "$image" ]; then
+    # (no system runs there that could be told)
+    systemctl enable -q dockside.service
+else
+    systemctl daemon-reload
+    udevadm control --reload
+    udevadm trigger --action=change --subsystem-match=backlight \
+        --subsystem-match=input
+    systemctl enable -q dockside.service
+    systemctl reset-failed dockside.service 2>/dev/null || true
+    systemctl restart --no-block dockside.service
+fi
 
 if [ "$control" = yes ]; then
     may="It may act on the printer."
