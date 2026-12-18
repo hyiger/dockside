@@ -23,7 +23,7 @@ export function serve(port, options) {
         const mask = buf.subarray(o, o + 4), body = Buffer.from(buf.subarray(o + 4, o + 4 + n)).map((x, i) => x ^ mask[i % 4]), op = buf[0] & 15; buf = buf.subarray(o + 4 + n);
         if (op === 8) return k.end(); if (op !== 1) continue;
         const { id, method, params } = JSON.parse(body.toString());
-        sim.call(method, params).then((result) => k.write(frame(JSON.stringify({ jsonrpc: '2.0', result, id }))), (e) => k.write(frame(JSON.stringify({ jsonrpc: '2.0', error: { code: 400, message: `{'error': 'WebRequestError', 'message': '${e.message.replace(/'/g, "\\'")}'}` }, id }))));
+        sim.call(method, params).then((result) => k.write(frame(JSON.stringify({ jsonrpc: '2.0', result, id }))), (e) => k.write(frame(JSON.stringify({ jsonrpc: '2.0', error: e.code ? { code: e.code, message: e.message } : { code: 400, message: `{'error': 'WebRequestError', 'message': '${e.message.replace(/'/g, "\\'")}'}` }, id }))));
       }
     });
   });

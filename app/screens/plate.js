@@ -20,13 +20,16 @@ export const waiting = () => s.plate?.wait || null;
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
 // Which tool does the work of which is for one print.  A delayed one is as
-// sliced, so what is set is put back when it is sent, right before its
-// time (another screen may have set something since), and when somebody
-// says here that the plate is clear.  With this screen off only the
-// printer itself could do it: see NEEDS.md.
+// sliced, so what is set is put back when it is sent.  A printer that notes
+// the mapping with the delayed print (INDX_TOOL_MAPPING KEEP=1, the port
+// since 2026-12-18) puts that back at the start by itself.  For one from
+// before, the screen does it right before its time (another screen may have
+// set something since) and when somebody says here that the plate is clear;
+// with this screen off nobody does: see NEEDS.md.
 export const AS_SLICED = 'M863 R\nM864 R';
 export const mapped = () => { const m = s.p.indx_tool_mapping; return !!(m?.enabled || m?.joins?.length); };
 export const canMap = () => !!s.have?.has('indx_tool_mapping');
+export const keeps = () => canMap() && (s.p.indx_tool_mapping?.kept !== undefined || !!s.cmds?.has('INDX_TOOL_MAPPING'));
 // Does the printer go on with a joined tool by itself when one is empty?
 // The mapping alone does not say so: if the filament sensors have a
 // runout_gcode, that runs instead, and M600 asks somebody.  Not known is no.
@@ -34,7 +37,7 @@ export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').tr
 let putBack = 0;
 function beforeDue(file) {
   const d = s.plate.due;
-  if (!mapped() || printing() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
+  if (!mapped() || s.p.indx_tool_mapping?.kept || printing() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
   putBack = Date.now(); gcode(AS_SLICED);
 }
 
@@ -46,11 +49,13 @@ export function watchPlate() {
   if (s.plate.clear !== false && (printing() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
   // Its time may come before somebody has looked: so it waits here.  (The
   // printer asks by itself then, for when no screen is on; CANCEL=1 ends
-  // that question too.)
+  // that question too.)  Not while the printer has not said what was kept
+  // here: nothing is known of the plate then, and the printer's own check
+  // stays as it is.
   const file = macro('PRINT_AFTER').file;
   if (file) beforeDue(file);
   if (!file) asked = '';
-  else if (!printing() && !plateClear() && asked !== file && !lookOnly()) {
+  else if (!s.plate.unread && !printing() && !plateClear() && asked !== file && !lookOnly()) {
     asked = file; const d = s.plate.due;
     gcode('PRINT_AFTER CANCEL=1').then((ok) => ok && setPlate({ wait: { file, at: d?.file === file ? d.at : null, rev: d?.file === file ? d.rev ?? null : null } }));
   }
@@ -73,8 +78,10 @@ acts.plateok = async () => {
 acts.unwait = () => setPlate({ wait: null });
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000) {
   // (the mapping second: if a print runs the printer refuses the first
-  // line, and that print keeps its tools)
-  const ok = await gcode(`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}${canMap() ? '\n' + AS_SLICED : ''}`);
+  // line, and that print keeps its tools.  A printer that notes the mapping
+  // has noted in that first line what was there, maybe from somebody else:
+  // so it notes again, what was looked at here.)
+  const ok = await gcode([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
   if (ok) setPlate({ due: { file, at, rev } });
   return ok;
 }

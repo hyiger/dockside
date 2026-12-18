@@ -36,7 +36,7 @@ export class Moonraker {
     if (msg.id !== undefined && this.pending.has(msg.id)) {
       const { resolve, reject } = this.pending.get(msg.id);
       this.pending.delete(msg.id);
-      if (msg.error) reject(new Error(cleanError(msg.error.message)));
+      if (msg.error) reject(Object.assign(new Error(cleanError(msg.error.message)), { code: msg.error.code }));
       else resolve(msg.result);
     } else if (msg.method) {
       this.emit('notify', msg.method, msg.params || []);

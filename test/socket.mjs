@@ -2,16 +2,23 @@
 import { open, sleep } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
 const PORT = 7199; let bad = 0;
+const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 const test = async (name, query, fn, { before = () => {}, ...more } = {}) => { const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=localhost:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in the head'); });
 await test('look only: nothing is sent', '', async (p, { s }) => { let sent = 0; const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/script|print\.|stop|restart|post/.test(m)) sent++; return call(m, a); };
   await p.tap('Chamber light'); await p.see('set to look only'); await p.tap('OK'); await p.see('Look only'); await p.shot('look-only'); await p.js(`dockside.acts.estop();dockside.acts.estop()`); await p.see('can not stop the printer'); await sleep(400); if (sent) throw new Error(sent + ' calls got through'); if (s.sim.o.webhooks.state !== 'ready') throw new Error('stopped'); });
 await test('a load and a refusal, allowed to act', 'control=1', async (p) => { await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); });
+// --- 65: the grams of the example list are not the stock of a real printer --
+await test('65: a spool from the list has no made-up weight on a real printer', 'control=1', async (p, { s }) => {
+  await p.tap('6 Empty'); await p.tap('Load'); await p.see('Teal'); const row = await p.js(`[...document.querySelectorAll('.sp')].find(b=>b.innerText.includes('Teal')).innerText`); if (/\d\s*g\b/.test(row)) throw new Error('grams in the list: ' + row);
+  await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(300);
+  const kept = s.sim.db.spools[6]; eq([kept.name, kept.type, 'left' in kept], ['Teal', 'PLA', false], 'what is kept'); eq(await p.js(`'left' in dockside.s.spools[6]`), false, 'on the screen');
+  await p.tap('Done'); await p.tap('6 PLA'); await p.see('PLA, Teal'); if (/g left/.test(await p.js(`document.querySelector('.trow').innerText`))) throw new Error('grams on the card of the tool');
+});
 await test('connects again by itself', 'control=1', async (p, box) => { await p.see('Ready'); box.s.stop(); await p.see('No connection'); await sleep(2500); box.s = serve(PORT, { speed: 4 }); await p.see('Galaxy Black'); await p.gone('No connection'); });
 // What the printer says of a file comes late, or not at all
 const sent = [], replies = {};
 const before = (sim) => { const call = sim.call.bind(sim); sent.length = 0; sim.call = async (m, a) => { if (m === 'server.files.metadata' && replies[a.filename]) await replies[a.filename](); if (m === 'printer.print.start' || /PRINT_AFTER/.test(a?.script)) sent.push(m); return call(m, a); }; };
-const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 const off = (p) => p.js(`['later','start'].map(a=>document.querySelector('.acts [data-act='+a+']').disabled)`);
 const anyway = async (p, f) => { await p.js(`(async()=>{dockside.set({sheet:{k:'later',file:'${f}'}});await dockside.acts.laterrun(1);dockside.acts.sheet('');await dockside.acts.start('${f}')})()`); await sleep(300); eq(sent, [], 'sent'); };
 let free; replies['checker8_clean.gcode'] = () => new Promise((r) => { free = r; });
@@ -30,6 +37,36 @@ await test('pictures of files in folders', '', async (p) => {
   await p.js(`dockside.s.files=['root','parts/review','my parts/in here/a b'].map(n=>({path:n+'.gcode',modified:1,meta:{uses:[],thumbnails:[{relative_path:'.thumbs/'+n.split('/').pop()+'.png'}]}}))`);
   eq([await src('root.gcode'), await src('parts/review.gcode'), await src('my parts/in here/a b.gcode')], [`${at}.thumbs/root.png`, `${at}parts/.thumbs/review.png`, `${at}my%20parts/in%20here/.thumbs/a%20b.png`], 'where they are');
 });
+// --- 63: whether the plate is clear, when the printer does not say or keep it
+const db = {}, dbx = (sim) => { const call = sim.call.bind(sim); db.get = db.post = false; sim.call = async (m, a) => { if (a?.key === 'plate' && ((m === 'server.database.get_item' && db.get) || (m === 'server.database.post_item' && db.post))) throw new Error('Timeout waiting for the database'); return call(m, a); }; };
+const plate = (p) => p.js('dockside.s.plate'), file = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); }, start = (p) => p.js(`document.querySelector('.acts [data-act=start]').disabled`);
+await test('63: a plate state that can not be read is not a clear plate', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); eq(await plate(p), { clear: false, job: null, unread: true }, 'not read'); await file(p); await p.see('Is the plate clear?'); await p.see('The printer did not say'); eq(await start(p), true, 'Start print');
+  await p.js(`dockside.acts.start('m600_test.gcode')`); await sleep(300); eq(s.sim.o.print_stats.state, 'standby', 'nothing starts'); await p.shot('plate-unread');
+  // the next try reads it: a print was left there
+  db.get = false; await sleep(3800); eq(await plate(p), { clear: false, job: null }, 'what was kept'); await p.see('The last print is off'); eq(await start(p), true, 'Start print, still');
+  await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(s.sim.db.plate, { clear: true, job: null }, 'kept');
+}, { before: (sim) => { dbx(sim); db.get = true; sim.db.plate = { clear: false, job: null }; } });
+await test('63: somebody says that the plate is clear while it can not be read', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await file(p); await p.see('The printer did not say'); await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200);
+  eq(await plate(p), { clear: true, job: null }, 'on the screen'); eq(s.sim.db.plate, { clear: true, job: null }, 'kept, and nothing of "not read" with it');
+}, { before: (sim) => { dbx(sim); db.get = true; } });
+await test('63: a delayed print stays with the printer while the plate state can not be read', 'control=1', async (p, { s }) => {
+  const set = () => s.sim.o['gcode_macro PRINT_AFTER'].file;
+  await p.see('Ready'); await s.sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1'); await sleep(900); eq([(await plate(p)).unread, set()], [true, 'm600_test.gcode'], 'not taken back');
+  db.get = false; await sleep(3800); eq([await plate(p), set()], [{ clear: true }, 'm600_test.gcode'], 'read: the plate is clear, and it stays');
+}, { before: (sim) => { dbx(sim); db.get = true; } });
+await test('63: nothing kept yet is a clear plate', 'control=1', async (p) => { await p.see('Ready'); eq(await plate(p), { clear: true }, 'a new printer'); await file(p); await p.find('Start print'); }, { before: dbx });
+await test('63: a full plate that the printer did not keep is full after a reload', 'control=1', async (p, { s }) => {
+  const note = () => p.js(`localStorage.getItem('dockside.plate.full localhost:${PORT}')`);
+  await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await sleep(400); eq([s.sim.db.plate, await note()], [undefined, '1'], 'not kept by the printer, noted in the browser');
+  // over and closed: nothing at the printer says any more that a print ran
+  await s.sim.script('CANCEL_PRINT'); await p.see('Cancelled'); await sleep(900); await p.tap('Close'); await p.see('Print a file'); eq(s.sim.o.print_stats.state, 'standby', 'closed');
+  await p.reload(); await p.see('Print a file'); await sleep(500); eq((await plate(p)).clear, false, 'after the reload'); await file(p); await p.see('Is the plate clear?'); eq(await start(p), true, 'Start print');
+  // the printer keeps things again: it is told without anybody asking
+  db.post = false; await sleep(3800); eq([s.sim.db.plate?.clear, await note()], [false, null], 'kept at the next try');
+  await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(s.sim.db.plate.clear, true, 'said to be clear');
+}, { before: (sim) => { dbx(sim); db.post = true; } });
 // --- 45, 47 and 52: what goes out when the printer is not heard -----------
 const note = (sim, box) => { const call = sim.call.bind(sim); box.calls = []; box.fail = []; box.hold = []; sim.call = async (m, a) => { const t = a?.script || m; box.calls.push(t); const x = box.fail.find(([r]) => r.test(t)); if (box.hold.some((r) => r.test(t))) await new Promise(() => {}); if (x) throw new Error(x[1]); return call(m, a); }; };
 const was = {}, lost = (s) => { const tc = s.sim.o.indx_toolchanger; s.sim.hold(-1); tc.notice = 'The head lost the nozzle of T3'; };
