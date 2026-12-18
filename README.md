@@ -26,7 +26,7 @@ name. This is a private project, not connected with Prusa Research or Bondtech.
 
     node serve.mjs
 
-Then open <http://localhost:8127/app/>. Needs Node 20, nothing to install.
+Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 
 | Address | What |
 |---|---|
@@ -40,7 +40,11 @@ Then open <http://localhost:8127/app/>. Needs Node 20, nothing to install.
 | `/directions/` | the three first drafts of the home screen |
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
-hosted page talk to a printer in your network.
+hosted page talk to a printer in your network. Open that copy as `http://127.0.0.1:8127/...`, with the
+number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
+(the page gets no connection then). The server answers the computer it runs on only. For another
+device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on
+an SD card image of the port.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
@@ -54,7 +58,8 @@ On the display of a Raspberry Pi: see [`pi/`](pi/README.md).
 ## What is real, what is placeholder
 
 Real:
-- The pages, and all the steps and prompts. The wording of the prompts is that of `macros/*.cfg`.
+- The pages, and all the steps and prompts. The wording of the prompts is that of the port's
+  `coreone/macros/*.cfg`.
 - The commands it sends and the status objects it reads, as the port had them on 2026-12-15.
 - The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
   with the simulated printer behind it. It connects again by itself.

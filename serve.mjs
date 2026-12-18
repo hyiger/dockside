@@ -1,5 +1,6 @@
 // Static server for the prototype: node serve.mjs [port]
-// Serves this folder on localhost only, and never lets the browser cache.
+// Serves this folder for this computer only, and never lets the browser cache.
+// (The address it prints has the number: Moonraker refuses a page from "localhost".)
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
@@ -23,4 +24,4 @@ http.createServer(async (req, res) => {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('not found');
   }
-}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/app/`));
+}).listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${port}/app/`));
