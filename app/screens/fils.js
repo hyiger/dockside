@@ -36,12 +36,12 @@ const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendo
 acts.fils = () => set({ fils: { type: null }, sheet: null });
 acts.filsback = () => set({ fils: null });
 acts.filstype = (t) => set({ fils: { ...ui.fils, type: t || null } });
-acts.filshide = () => saveOwn((o) => ({ ...o, hide: !s.own.hide }));
+acts.filshide = () => { const hide = !s.own.hide; saveOwn((o) => ({ ...o, hide })); };   // (what it is to be, said once: the change is made twice)
 export function filaments() {
   if (ui.fil) return editor();
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
   const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
-  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.list.length} of your own${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show the examples' : 'Put the examples away', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.list.length} of your own${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}"><button class="chip ${type ? '' : 'on'}" data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
 }
@@ -78,7 +78,7 @@ function editor() {
   return `<header>${back('filback')}<h1>${x.id ? 'Your filament' : x.copy ? 'A copy of your own' : 'New filament'}</h1><span class="sub">${look ? 'This screen only looks' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
    <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'No name yet')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
     <div class="card">${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Type a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
-     <button class="trow" data-act="filcolor"><span>Colour</span><i class="dot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
+     <button class="trow" data-act="filcolor"><span>Colour</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
      <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} is not on the printer's own list of materials.</p>`}</div></div>`;
 }
 

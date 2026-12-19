@@ -149,6 +149,14 @@ Placeholder:
   sheet says which entry they are from. If the printer does not say them, nothing is taken in their place.
 - **Materials** are those that the printer reports, the usual ones first; a material that it knows under
   several names (TPU, its FLEX) has one button. Every one can be loaded without a spool from the list.
+- **Your own filaments.** Settings, "Filaments": a list of material, name, vendor and colour that you
+  add to, change and delete from. A word is typed on the screen (the display has no keyboard; one that
+  is there works too), a colour is taken from a row of usual ones, set with three bars, or typed as its
+  code. The material is one of the printer's or a name of your own, and the screen says which
+  temperatures the printer has for it. When a tool is loaded, your own come first, and "Add your own"
+  makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
+  database, `dockside` / `filaments`), so every screen of it has the same; a screen that only looks can
+  read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.
 - **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with

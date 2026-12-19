@@ -32,7 +32,7 @@ export function typing() {
   const key = (c) => `<button class="key" data-act="key" data-arg="${esc(c)}">${esc(abc && up ? c.toUpperCase() : c)}</button>`;
   return `<header>${back('keyback')}<h1>${esc(k.title)}</h1><span class="sub">${esc(k.note || '')}</span></header>
    <div class="typed" aria-live="polite"><b>${esc(k.value)}<i class="caret"></i></b><span>${k.value.length} of ${k.max}</span></div>
-   <div class="hints">${k.hints.slice(0, 8).map((h, i) => `<button class="chip" data-act="keyhint" data-arg="${i}">${esc(h)}</button>`).join('')}</div>
+   <div class="hints">${k.hints.slice(0, 18).map((h, i) => `<button class="chip" data-act="keyhint" data-arg="${i}">${esc(h)}</button>`).join('')}</div>
    <div class="keys"><div>${[...rows[0]].map(key).join('')}</div><div>${[...rows[1]].map(key).join('')}</div>
     <div>${abc && !k.upper ? `<button class="key wide ${k.shift ? 'on' : ''}" data-act="keyshift" aria-label="Capital letter" aria-pressed="${!!k.shift}">Shift</button>` : ''}${[...rows[2]].map(key).join('')}<button class="key wide" data-act="keydel" aria-label="Delete the last character">Delete</button></div>
     <div><button class="key wide" data-act="keylayer">${abc ? '123' : 'abc'}</button><button class="key space" data-act="keyspace" aria-label="Space">Space</button>${btn('Done', 'keydone', { cls: 'primary' })}</div></div>`;

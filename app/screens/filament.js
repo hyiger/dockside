@@ -37,7 +37,7 @@ function picker() {
    <div class="types ${types.length > 10 ? 'many scroll' : ''}">${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${choices().filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}${x.left != null ? `${x.vendor ? ', ' : ''}${x.left} g` : ''}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No colour</span></button>
-   <button class="sp add" data-act="spoolnew" data-key="new"><i>+</i><strong>Add your own</strong><span>Name, vendor, colour</span></button></div>`;
+   <button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add your own"><i aria-hidden="true">+</i><strong>Add your own</strong><span>Name and colour</span></button></div>`;
 }
 acts.unpick = () => set({ picker: null });
 acts.type = (t) => set({ picker: { ...ui.picker, type: t } });

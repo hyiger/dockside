@@ -165,6 +165,25 @@ await test('69: a screen that only looks writes nothing, and reads what the othe
     if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
 });
+// --- your own filaments, at a real Moonraker -----------------------------------
+const add = async (p, name, color) => { await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.see('New filament'); await p.js(`Object.assign(dockside.ui.fil,{name:${JSON.stringify(name)},vendor:'Own',color:${JSON.stringify(color)}});dockside.set({})`); await p.tap('Add'); await p.see(name); await sleep(400); };
+await test('editor: kept at the printer, and a screen that only looks reads it', '', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    await add(q, 'Slate', '#445566'); eq(s.sim.db.filaments.list.map((x) => [x.type, x.name, x.vendor, x.color, 'left' in x]), [['PLA', 'Slate', 'Own', '#445566', false]], 'kept at the printer');
+    // the other screen has it when it is loaded anew.  It can look at it, and not change it
+    await p.reload(); await p.see('Look only'); await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Slate'); await p.see('Your filament'); await p.see('This screen only looks');
+    eq(await p.js(`['filsave','fildel'].map(a=>document.querySelector('[data-act="'+a+'"]').dataset.look)`), ['1', '1'], 'marked'); await p.tap('Save'); await p.see(LOOKS); await sleep(300); eq(s.sim.db.filaments.list.map((x) => x.name), ['Slate'], 'as it was');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
+await test('editor: two screens add one each, and both are kept', 'control=1', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    await add(p, 'First', '#112233'); await add(q, 'Second', '#332211'); eq(s.sim.db.filaments.list.map((x) => x.name).sort(), ['First', 'Second'], 'both'); eq(await q.js('dockside.s.own.list.map(x=>x.name).sort()'), ['First', 'Second'], 'and the second screen has the first one now');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
 await test('42: over the websocket, a load that another client ends', 'control=1', async (p, { s }) => {
   s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); await p.see('Filament seen'); s.sim.script('_LOAD_FILAMENT_RUN'); await p.see('Did filament'); s.sim.script('_LOAD_FILAMENT_DONE'); await p.see('Ready'); s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); s.sim.script('_LOAD_FILAMENT_ABORT'); await p.see('Ready');
 });
