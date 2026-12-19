@@ -35,10 +35,10 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/` | 8 tools |
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
-| `/app/?kiosk` | the bare 1280 x 720 screen |
+| `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
-| `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent |
+| `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
 
@@ -90,6 +90,11 @@ Placeholder:
   touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
   screen that only looks has no STOP, and shows that in its place.
+- **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
+  something to the printer is dimmed before anybody presses it: every button that is held, the bars,
+  and the plain buttons such as the light, pause and cancel. A press says "This screen only looks", and
+  that is the screen's own word: "The printer said no" is kept for what the printer refuses. Its own
+  settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
   shows the old readings as old, and sends nothing but STOP.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If

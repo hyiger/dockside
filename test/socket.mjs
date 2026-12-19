@@ -5,8 +5,44 @@ const PORT = 7199; let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 const test = async (name, query, fn, { before = () => {}, ...more } = {}) => { const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=localhost:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in the head'); });
-await test('look only: nothing is sent', '', async (p, { s }) => { let sent = 0; const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/script|print\.|stop|restart|post/.test(m)) sent++; return call(m, a); };
-  await p.tap('Chamber light'); await p.see('set to look only'); await p.tap('OK'); await p.see('Look only'); await p.shot('look-only'); await p.js(`dockside.acts.estop();dockside.acts.estop()`); await p.see('can not stop the printer'); await sleep(400); if (sent) throw new Error(sent + ' calls got through'); if (s.sim.o.webhooks.state !== 'ready') throw new Error('stopped'); });
+// --- 75: a screen that only looks says so before a button is pressed ---------
+const LOOKS = 'This screen only looks. Nothing is sent';
+const sendsOf = (s) => { const box = { n: 0 }, call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/script|print\.|stop|restart|post|delete/.test(m)) box.n++; return call(m, a); }; return box; };
+const open75 = () => `[...document.querySelectorAll('#screen [data-hold], #screen [data-slide]:not([data-off])')].filter(b=>!b.disabled&&!b.dataset.look).map(b=>b.dataset.slide||b.innerText)`;
+await test('look only: nothing is sent', '', async (p, { s }) => { const sent = sendsOf(s);
+  // what would send is marked, and a press says why at once: that is not the printer saying no
+  eq(await p.js(`(()=>{const b=document.querySelector('#screen [data-act="light"]');return [b.dataset.look,b.getAttribute('aria-disabled'),b.disabled]})()`), ['1', 'true', false], 'marked before a press');
+  await p.tap('Chamber light'); await p.see(LOOKS); eq([await p.js('dockside.s.errors.length'), (await p.text()).includes('said no')], [0, false], 'no error of the printer'); await p.see('Look only'); await p.shot('look-only');
+  await p.js(`dockside.acts.estop();dockside.acts.estop()`); await p.see('can not stop the printer'); await sleep(400);
+  // every button that is held and every bar, on the pages where they are
+  for (const page of ['Control', 'Care', 'Settings', 'Home']) { await p.tap(page); await sleep(300); eq(await p.js(open75()), page === 'Settings' ? ['bright'] : [], `not marked on ${page}`); }
+  await p.tap('Control'); await p.gone(LOOKS, 6000);
+  for (const tab of await p.js(`[...document.querySelectorAll('#screen .tabs [data-act="ctab"]')].map(b=>b.dataset.arg)`)) { await p.js(`dockside.acts.ctab(${JSON.stringify(tab)})`); await sleep(250); eq(await p.js(open75()), [], `not marked in Control, ${tab}`); }
+  await p.js(`dockside.acts.ctab('air')`); await sleep(250); eq(await p.js(`document.querySelector('[data-slide="fan"]').getAttribute('aria-disabled')`), 'true', 'a bar says so too'); await p.slide('fan', .3); await p.see(LOOKS); await sleep(500);
+  // looking goes on: a file with what it needs, and its start is marked
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Start print'); eq(await p.js(`(()=>{const b=[...document.querySelectorAll('#screen [data-act="start"]')];return b.length>0&&b.every(x=>x.dataset.look==='1'&&x.dataset.hold)})()`), true, 'the start of a print'); await p.shot('look-only-file');
+  // ... and holding it fills nothing and starts nothing: it says why
+  await p.gone(LOOKS, 6000); const h = await p.find('Start print'); await p.touch(h.x, h.y, 400); eq(await p.js(`!!document.querySelector('[data-held]')`), false, 'nothing fills'); await p.touch(h.x, h.y, 760); await p.see(LOOKS); eq(s.sim.o.print_stats.state, 'standby', 'no print');
+  // something that is not on the list still sends nothing, and the screen says whose word that is
+  await p.js(`dockside.s.errors=[];dockside.acts.closejob()`); await p.see('This screen only looks'); await p.see('Nothing was sent to the printer.'); eq((await p.text()).includes('said no'), false, 'not the printer'); await p.tap('OK');
+  if (sent.n) throw new Error(sent.n + ' calls got through'); if (s.sim.o.webhooks.state !== 'ready') throw new Error('stopped'); });
+await test('75: the screen\'s own settings are kept in the browser when it only looks', '', async (p, { s }) => { const sent = sendsOf(s);
+  await p.js(`dockside.acts.ph24('false');dockside.acts.psleep(30)`); await sleep(300); eq([sent.n, s.sim.db.prefs?.sleep === 30], [0, false], 'nothing to the printer');
+  await p.reload(); await p.see('Look only'); await sleep(600); eq(await p.js('[dockside.s.prefs.h24,dockside.s.prefs.sleep]'), [false, 30], 'kept here'); eq(sent.n, 0, 'still nothing');
+});
+await test('75: with control nothing is marked', 'control=1', async (p) => { for (const page of ['Home', 'Control', 'Care']) { await p.tap(page); await sleep(250); eq(await p.js(`document.querySelectorAll('[data-look]').length`), 0, page); } await p.tap('Home'); await p.tap('Chamber light'); await sleep(300); eq((await p.text()).includes('only looks'), false, 'no note'); });
+// --- 66: a real printer in a browser window that is not 1280 x 720 -----------
+const box66 = (p) => p.js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),d=document.documentElement,c=document.body.classList;return{k:+getComputedStyle(d).getPropertyValue('--k'),l:Math.round(r.left),t:Math.round(r.top),r:Math.round(r.right),b:Math.round(r.bottom),live:c.contains('live'),kiosk:c.contains('kiosk'),turn:getComputedStyle(document.getElementById('turn')).display,bench:getComputedStyle(document.getElementById('bench')).display}})()`);
+await test('66: a real printer in a browser is fitted to the window', 'control=1&page', async (p) => {
+  let b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.live, b.kiosk, b.bench, b.turn], [1, 0, 0, 1280, 720, true, false, 'none', 'none'], 'a window of the size of the display');
+  await p.size(1024, 600); await sleep(400); b = await box66(p); eq([b.k, b.l >= 0, b.t >= 0, b.r <= 1024, b.b <= 600], [.8, true, true, true, true], '1024 x 600: all of it is in the window');
+  // a press lands on what is shown, in every corner: the pages at the left, STOP, the last tool
+  await p.tap('Files'); await p.see('cable_clip'); await p.tap('Home'); await p.find('Chamber light'); const stop = await p.find('STOP'); eq([stop.x < 1024, stop.y < 600], [true, true], 'STOP is in the window'); await p.tap('STOP'); await p.see('Tap STOP again'); await p.shot('fit-1024'); await sleep(3500);
+  await p.size(844, 390); await sleep(400); b = await box66(p); eq([b.r <= 844, b.b <= 390, b.turn], [true, true, 'none'], 'a phone held sideways');
+  await p.size(390, 844); await sleep(400); b = await box66(p); eq([b.r <= 390, b.b <= 844, b.turn], [true, true, 'block'], 'a phone held upright: all of it, and how it gets larger'); await p.shot('fit-upright');
+  await p.size(1920, 1080, false); await sleep(400); b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b], [1, 320, 180, 1600, 900], 'a large window: not larger than the display, in the middle');
+});
+await test('66: the kiosk keeps the size of its display', 'control=1', async (p) => { await p.size(1024, 600); await sleep(400); const b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.kiosk, b.live], [1, 0, 0, 1280, 720, true, false], 'as it is'); });
 await test('a load and a refusal, allowed to act', 'control=1', async (p) => { await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); });
 // --- 65: the grams of the example list are not the stock of a real printer --
 await test('65: a spool from the list has no made-up weight on a real printer', 'control=1', async (p, { s }) => {

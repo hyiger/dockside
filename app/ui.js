@@ -1,9 +1,19 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed } from './store.js';
+import { s, changed, lookOnly } from './store.js';
 
 export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
+// A screen that only looks sends nothing (no control=1 in its address).  What
+// would send is shown as not there before somebody presses it, and a press
+// says why: every button that is held, every bar that sets something at the
+// printer, and the plain buttons below.  (A button that is missing here still
+// sends nothing: the client refuses it, and the screen says so afterwards.)
+export const LOOK = 'This screen only looks. Nothing is sent to the printer.';
+const SENDS = new Set(['light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'cooldown', 'dockabort', 'pickup',
+  'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
+export const sends = (name) => lookOnly() && SENDS.has(name);
+export const looks = (el) => lookOnly() && !!(el.dataset.hold || SENDS.has(el.dataset.act) || SENDS.has(el.dataset.long) || (el.dataset.slide && SENDS.has(`slide-${el.dataset.slide}`)));
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
 
 const E = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

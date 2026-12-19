@@ -16,6 +16,9 @@ button:focus-visible,.slider:focus-visible{outline:4px solid var(--ink);outline-
 #fit{width:calc(1280px*var(--k,1));height:calc(720px*var(--k,1));margin:12px auto 0;overflow:hidden}
 #screen{width:1280px;height:720px;transform:scale(var(--k,1));transform-origin:0 0;position:relative;overflow:hidden;background:var(--bg);display:grid;grid-template-columns:124px 1fr;user-select:none;-webkit-user-select:none}
 .kiosk{overflow:hidden;background:var(--bg)}.kiosk #fit{margin:0;width:1280px;height:720px}.kiosk #bench{display:none}
+/* A real printer in a browser: the screen alone, fitted to the window */
+.live{overflow:hidden;background:#0d191e}.live #bench,.live #more{display:none}
+#turn{display:none}.live.upright #turn{display:block;margin:20px 24px 0;text-align:center;color:#c9d6da;font:500 18px/1.35 system-ui,sans-serif}
 
 nav{background:var(--rail);display:flex;flex-direction:column;padding:10px;z-index:5}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;color:var(--dim);font-size:20px}
@@ -40,7 +43,9 @@ header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{
 .btn>*{position:relative}.btn small{display:block;font-size:20px;font-weight:500;opacity:.78;margin-top:3px}
 .btn:active{background:#2a4852}.btn.primary{background:var(--acc);color:var(--acc-ink);font-weight:700}.btn.primary:active{background:#57b6c6}
 .btn.bad{background:#4a2329;color:#ffc9cd}.btn.bad:active{background:#642e36}.btn.warn{background:var(--hot);color:#3a2000;font-weight:700}.btn.on{box-shadow:inset 0 0 0 4px var(--acc)}
-.btn:disabled{opacity:.35}.btn.big{font-size:28px;min-height:96px}
+.btn:disabled{opacity:.35}
+/* A screen that only looks: what would send something to the printer */
+[data-look]{opacity:.42}.btn.big{font-size:28px;min-height:96px}
 .hold::before{content:"";position:absolute;inset:0;background:#ffffff59;transform:scaleX(0);transform-origin:0 0}.hold[data-held]::before{transform:scaleX(1);transition:transform .6s linear}
 .acts{display:flex;gap:14px;flex:none}.acts>*{flex:1}.acts.two>:last-child{flex:1.5}.acts.two>i{flex:1}.acts.note{height:88px;align-items:center;color:var(--dim);font-size:24px;display:flex}
 .chip{min-height:64px;padding:0 24px;border-radius:14px;background:var(--card);font-weight:600;font-size:23px}.chip.on{background:var(--acc);color:var(--acc-ink)}.chip:active{background:var(--up)}

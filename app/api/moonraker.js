@@ -6,6 +6,9 @@
 //   on(event, fn)            'open', 'close', 'notify' (method, params)
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
 // sim/printer.js is the simulated printer behind the same four.
+// What a call gets that this screen may not send (no control=1): said by the
+// screen itself, the printer has not heard of it
+export const LOOK_ONLY = 'This screen is set to look only. Nothing was sent to the printer.';
 export class Moonraker {
   // host: "name:port".  control: without it every call that could change
   // something on the printer is refused here, before it is sent.
@@ -46,7 +49,7 @@ export class Moonraker {
   // filament change takes minutes.
   call(method, params = {}) {
     if (!this.control && !READ_ONLY.has(method))
-      return Promise.reject(new Error('This screen is set to look only. Nothing was sent to the printer.'));
+      return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {

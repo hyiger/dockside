@@ -11,7 +11,7 @@
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
-import { ui, set, acts } from './ui.js';
+import { ui, set, acts, toast, looks, LOOK } from './ui.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
@@ -29,6 +29,8 @@ const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && 
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
 export function settle() {
+  // (first, before anything is measured: what a screen that only looks can not do)
+  for (const el of document.querySelectorAll('#screen [data-act], #screen [data-slide], #screen [data-long]')) if (looks(el) && !el.disabled && !el.dataset.off) { el.dataset.look = '1'; el.setAttribute('aria-disabled', 'true'); }
   const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
   if (g?.el && !there(g.el, g.id)) { drop(); spent = true; }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
@@ -102,11 +104,12 @@ export function listen(root) {
     if (at.size > 2) return;
     drop();
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
-    if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, seen: was?.seen || new Set([value(slide)]) }; }
-    else if (el?.dataset.hold) hold(el, { p });
+    if (slide && looks(slide)) { spent = true; toast(LOOK); }
+    else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, seen: was?.seen || new Set([value(slide)]) }; }
+    else if (el?.dataset.hold) { if (!looks(el)) hold(el, { p }); }   // (a screen that only looks: the lift says why)
     else if (long && !long.disabled) {
       long.dataset.held = '1';
-      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
+      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });
@@ -148,7 +151,7 @@ export function listen(root) {
   addEventListener('pointerup', (e) => end(e, false));
   addEventListener('pointercancel', (e) => end(e, true));
 
-  root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = usable(e); if (el && !el.dataset.hold) run(el, el.dataset.act); });
+  root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = usable(e); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) run(el, el.dataset.act); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
   // Two fingers belong to this page, not to the browser
   root.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -161,7 +164,7 @@ export function listen(root) {
   for (const n of ['contextmenu', 'dragstart', 'selectstart']) root.addEventListener(n, (e) => e.preventDefault());
   root.addEventListener('keydown', (e) => {
     const bar = e.target.closest('[data-slide]:not([data-off])');
-    if (bar && (e.key in STEP || e.key === 'Home' || e.key === 'End')) { e.preventDefault(); return slideKey(bar, e.key); }
+    if (bar && (e.key in STEP || e.key === 'Home' || e.key === 'End')) { e.preventDefault(); return looks(bar) ? toast(LOOK) : slideKey(bar, e.key); }
     rest();
     if (e.key !== 'Enter' && e.key !== ' ') return;
     // A key held down repeats, and a browser makes a tap of every repeat:
@@ -169,7 +172,7 @@ export function listen(root) {
     if (e.repeat) return e.key === 'Enter' || e.target.tagName !== 'BUTTON' ? e.preventDefault() : undefined;
     spent = false;
     const el = usable(e);
-    if (el?.dataset.hold) { if (e.key === 'Enter') { e.preventDefault(); drop(); hold(el, { key: true }); } }
+    if (el?.dataset.hold) { if (e.key === 'Enter') { e.preventDefault(); drop(); if (looks(el)) toast(LOOK); else hold(el, { key: true }); } }
     else if (el && el === e.target && el.tagName !== 'BUTTON') { e.preventDefault(); run(el, el.dataset.act); }   // an object on the bed
   });
   root.addEventListener('focusout', (e) => { rest(); if (g?.key && g.el === e.target) drop(); });
