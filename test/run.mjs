@@ -512,6 +512,9 @@ await test('68: preheat takes the printer\'s temperatures', 'speed=6', async (p)
   // a material of its own, and one that takes the temperatures of another
   await p.js(`sim.profiles['PETG-CF']=[265,95];sim.o.filaments.loaded[4]='PETG-CF';sim.o.filaments.loaded[0]='PLA-CF'`); await sleep(400); await p.tap('Preheat'); await p.tap('T4 PETG-CF'); await p.see('265°'); eq([await goal(), await head()], [['95°', '265°'], 'PETG-CF, as the printer has it, set in its configuration'], 'its own material');
   await p.tap('T0 PLA-CF'); await p.see('215°'); eq([await goal(), await head()], [['60°', '215°'], `PLA-CF: the printer's PLA`], 'from the one it begins with');
+  // ... which is one of the printer's built-in ones only: not the PETG-CF of its configuration, and not a material of that alone
+  await p.js(`sim.profiles.MYMAT=[250,70];sim.o.filaments.loaded[2]='PETG-CF2';sim.o.filaments.loaded[7]='MYMAT-X'`); await sleep(400); await p.tap('Back'); await p.tap('Preheat'); await p.tap('T2 PETG-CF2'); await p.see('260°'); eq([await goal(), await head(), await p.js('sim.temps("PETG-CF2")')], [['90°', '260°'], `PETG-CF2: the printer's PETG, set in its configuration`, [260, 90]], 'the built-in one, as the printer has it');
+  await p.tap('T7 MYMAT-X'); await p.see('The printer has no temperatures for MYMAT-X'); eq(await p.js('sim.temps("MYMAT-X")'), null, 'as the printer'); await dead(p, 'Heat bed'); await p.tap('T4 PETG-CF');
   // a tool in its dock is picked up first, and gets its own
   await p.tap('T4 PETG-CF'); await p.see('T4 is picked up first'); await p.js('ran.length=0'); await p.tap('Heat bed and T4'); await p.see('Nozzle T4'); eq(await ran(p, '/SCREEN_PICK|M140|SET_INDX_TOOL_TEMPERATURE/'), ['SCREEN_PICK TOOL=4', 'M140 S95', 'SET_INDX_TOOL_TEMPERATURE TOOL=4 TARGET=265'], 'sent'); await p.tap('Cool down');
   // one that the printer has no temperatures for: nothing is taken in their place

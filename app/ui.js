@@ -70,11 +70,16 @@ export function materials(more = []) {
 }
 // Nozzle and bed for a material, from what the printer listed (store:
 // readProfiles), found as the printer finds them: its own entry, else the
-// material it is another name for, else the longest one it begins with
-// (PETG-CF: PETG).  "from" is the entry they come from.  null: not known.
+// material it is another name for, else the longest of the printer's
+// built-in materials that it begins with (PETG-CF: PETG).  Only those: a
+// material that a configuration adds is not taken for names that begin with
+// it (PETG-CF2 is PETG, though there is a PETG-CF), and one that the
+// printer builds in later is not known here, so nothing is heated for it
+// by a guess.  "from" is the entry they come from.  null: not known.
+const BUILT_IN = ['PLA', 'PETG', 'ASA', 'PC', 'PVB', 'ABS', 'HIPS', 'PP', 'FLEX', 'PA'];
 export function profileOf(name) {
   const l = s.profiles?.list; if (!l || !name) return null;
-  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : Object.keys(l).filter((k) => name.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : BUILT_IN.filter((k) => l[k] && name.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   return from ? { ...l[from], from } : null;
 }
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
