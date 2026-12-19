@@ -6,11 +6,12 @@
 //
 // upper: capitals only (a material).  only: the characters it takes.
 // plain: no capital by itself at the beginning of a word (what is searched for).
+// pad: a number is typed: the ten digits, large.  back(): when it is left without Done.
 // hints: words to take with one tap.  done(value): what is done with it.
 import { ui, set, acts, esc, btn, back } from '../ui.js';
 
 const LAYERS = { abc: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], num: ['1234567890', '-+_/.,#&()', "'!?:%@="] };
-export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain } });
+export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain, ...(o.pad ? { layer: 'num', only: /\d/, shift: false } : {}) } });
 
 const put = (c) => {
   const k = ui.keys; if (!k) return;
@@ -26,11 +27,16 @@ acts.keyshift = () => ui.keys && set({ keys: { ...ui.keys, shift: !ui.keys.shift
 acts.keylayer = () => ui.keys && set({ keys: { ...ui.keys, layer: ui.keys.layer === 'abc' ? 'num' : 'abc' } });
 acts.keyhint = (i) => { const k = ui.keys; if (!k) return; set({ keys: null }); k.done(k.hints[+i]); };
 acts.keydone = () => { const k = ui.keys; if (!k) return; set({ keys: null }); k.done(k.value.trim()); };
-acts.keyback = () => set({ keys: null });
+acts.keyback = () => { const k = ui.keys; set({ keys: null }); k?.back?.(); };
 
 export function typing() {
   const k = ui.keys, rows = LAYERS[k.layer], up = k.upper || k.shift, abc = k.layer === 'abc';
   const key = (c) => `<button class="key" data-act="key" data-arg="${esc(c)}">${esc(abc && up ? c.toUpperCase() : c)}</button>`;
+  if (k.pad) {
+    return `<header>${back('keyback')}<h1>${esc(k.title)}</h1><span class="sub">${esc(k.note || '')}</span></header>
+   <div class="typed" aria-live="polite"><b>${esc(k.value)}<i class="caret"></i>${esc(k.unit || '')}</b><span>${esc(k.says?.(k.value) || '')}</span></div>
+   <div class="keys pad">${['123', '456', '789'].map((r) => `<div>${[...r].map(key).join('')}</div>`).join('')}<div><button class="key" data-act="keydel" aria-label="Delete the last digit">Delete</button>${key('0')}${btn('Done', 'keydone', { cls: 'primary' })}</div></div>`;
+  }
   return `<header>${back('keyback')}<h1>${esc(k.title)}</h1><span class="sub">${esc(k.note || '')}</span></header>
    <div class="typed" aria-live="polite"><b>${esc(k.value)}<i class="caret"></i></b><span>${k.value.length} of ${k.max}</span></div>
    <div class="hints">${k.hints.slice(0, 18).map((h, i) => `<button class="chip" data-act="keyhint" data-arg="${i}">${esc(h)}</button>`).join('')}</div>

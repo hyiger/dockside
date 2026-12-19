@@ -965,6 +965,44 @@ await test('76: only files of a material or a number of tools, files that are no
   const ms = await p.js(`(async()=>{const t=performance.now();for(let i=0;i<5;i++){dockside.set({});await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)))}return (performance.now()-t)/5})()`);
   if (ms > 150) throw new Error(`the list of 310 takes ${Math.round(ms)} ms to draw again`); const busy = await p.busy(2); if (busy > .25) throw new Error(`the list of 310 keeps the processor at ${busy.toFixed(2)}`);
 });
+// --- 77: a temperature to the degree -----------------------------------------------
+await test('77: a temperature is typed to the degree, within what the printer allows, and still held to heat', 'speed=4', async (p) => {
+  const type = (v) => `Type the temperature, now set to ${v ? v + ' degrees' : 'off'}`;
+  await p.see('Ready'); await p.js(`dockside.acts.heat('nozzle')`); await p.see('Heat to'); eq(await p.js('dockside.s.limits'), { nozzle: 290, bed: 120 }, 'the limits of the printer'); await p.look('heat-sheet');
+  await p.tap(type(0)); await p.see('heat to'); await p.see('Up to 290°'); for (const c of '217') await p.tap(c); await p.look('heat-pad'); await p.tap('Done');
+  await p.see('Heat to 217°'); await p.look('heat-217'); eq(await p.js('[dockside.ui.sheet.value,sim.o.extruder.target]'), [217, 0], 'chosen, not heated yet');
+  await p.tap('1 degree more'); await p.tap('1 degree more'); await p.tap('1 degree less'); eq(await p.js('dockside.ui.sheet.value'), 218, 'by one');
+  // too much is cut to the most, and said; leaving the keys leaves the number
+  await p.tap(type(218)); for (let i = 0; i < 3; i++) await p.tap('Delete'); for (const c of '999') await p.tap(c); await p.see('290° is the most'); await p.tap('Done'); await p.see('290° is the most this heater may get'); eq(await p.js('dockside.ui.sheet.value'), 290, 'the most');
+  await p.tap(type(290)); await p.tap('Delete'); await p.tap('Back'); eq(await p.js('[dockside.ui.sheet.value,!!dockside.ui.keys]'), [290, false], 'left as it was');
+  // a keyboard that is there: digits, no letters, Enter and Escape
+  await p.tap(type(290)); for (let i = 0; i < 3; i++) await p.key('Backspace'); for (const c of '215') await p.key(c); await p.key('x'); await p.key('Enter'); eq(await p.js('dockside.ui.sheet.value'), 215, 'typed on a keyboard');
+  await p.tap(type(215)); await p.key('7'); await p.key('Escape'); eq(await p.js('[dockside.ui.sheet?.value,!!dockside.ui.keys]'), [215, false], 'Escape leaves it');
+  // a short touch does not heat; held, it does, to the degree
+  await p.tap('1 degree more'); await p.tap('1 degree more'); await p.brush('Heat to 217°'); await sleep(300); eq(await p.js('sim.o.extruder.target'), 0, 'not by a touch'); await p.tap('Heat to 217°'); await sleep(600); eq(await p.js('sim.o.extruder.target'), 217, 'held: 217');
+  // the bed has a limit of its own; a printer that says none is told so
+  await p.js(`dockside.acts.heat('bed')`); await p.tap(type(0)); await p.see('Up to 120°'); for (const c of '150') await p.tap(c); await p.tap('Done'); eq(await p.js('dockside.ui.sheet.value'), 120, 'the most of the bed'); await p.tap(type(120)); for (let i = 0; i < 3; i++) await p.tap('Delete'); for (const c of '63') await p.tap(c); await p.tap('Done'); await p.tap('Heat to 63°'); await sleep(600); eq(await p.js('sim.o.heater_bed.target'), 63, 'the bed at 63');
+  await p.js(`dockside.s.limits={nozzle:null,bed:null};dockside.acts.heat('nozzle')`); await p.tap(/./.test('') ? '' : await p.js(`document.querySelector('[data-act=hkeys]').getAttribute('aria-label')`)); await p.see('as far as this screen knows');
+});
+// --- 78: the camera of the printer -------------------------------------------------
+await test('78: a camera is offered when the printer has one, fetched only while it is looked at, and says when it does not answer', 'speed=4&scene=print', async (p) => {
+  const img = () => p.js(`document.querySelector('img[data-cam]')?.getAttribute('src')||''`), asked = () => p.js(`performance.getEntriesByType('resource').filter((e)=>e.name.includes('sim/camera.svg')||e.name.includes('sim/none.svg')).length`);
+  await p.see('Printing'); eq([(await p.text()).includes('Camera'), await asked()], [false, 0], 'no camera, nothing offered and nothing fetched');
+  await p.js('sim.scenarios.camera()'); await p.see('Camera'); await p.look('cam-print'); eq(await asked(), 0, 'not before somebody looks');
+  // a picture every two seconds, with how the print stands and the way to pause; STOP stays
+  await p.tap('Camera'); await p.see('A picture every 2 s', 8000); const a = await img(); if (!/sim\/camera\.svg\?dockside=\d+$/.test(a)) throw new Error('not the picture of the camera: ' + a); await p.look('cam-view');
+  eq(await p.js(`[!!document.querySelector('.zoomer'),!!document.querySelector('.stop:not([disabled])'),/[0-9]+%/.test(document.querySelector('.obar').innerText)]`), [false, true, true], 'no picture of the model in its place; STOP and the progress are there');
+  await sleep(2600); const b = await img(); if (a === b) throw new Error('the picture is not fetched anew');
+  // the moving picture only when it is asked for
+  await p.tap('Moving picture'); await p.see('Moving picture'); eq(/dockside=/.test(await img()), false, 'the stream itself'); await p.tap('Single pictures'); await p.see('A picture every 2 s', 8000);
+  await p.tap('Pause'); await p.see('paused', 20000); eq(await p.js('sim.o.print_stats.state'), 'paused', 'paused from here');
+  // left: no picture element, and nothing is fetched any more
+  await p.tap('Back'); await p.see('Paused'); eq(await img(), '', 'gone with the page'); await sleep(2500); const n = await asked(); await sleep(4500); eq(await asked(), n, 'nothing fetched while nobody looks');
+  // a camera that does not answer says so, and is not replaced by another picture
+  await p.js(`sim.cams[0].snapshot_url='sim/none.svg';sim.notify('notify_webcams_changed',{})`); await sleep(400); await p.tap('Camera'); await p.see('The camera does not answer', 10000); await p.see('No picture'); await p.look('cam-none'); eq(await p.js(`!!document.querySelector('.zoomer')`), false, 'no other picture instead');
+  // taken away while it is looked at: the picture of the file again, and no way to a camera
+  await p.js('sim.scenarios.camera()'); await p.gone('The camera does not answer'); eq([await p.js(`!!document.querySelector('.zoomer')`), (await p.text()).includes('Camera')], [true, false], 'back at the picture of the file');
+});
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes
 const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };

@@ -2,6 +2,7 @@
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
+import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { startFlow, wasIn, nameSpool } from './flow.js';
 import { binFill } from './care.js';
@@ -52,7 +53,7 @@ const SHEETS = {
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
-    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div>${slider('heat', 'Heat to', value, { max: bed ? 120 : 290, unit: '°', zero: 'Off' })}`,
+    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="1 degree less" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Type the temperature, now set to ${value ? value + ' degrees' : 'off'}">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Type it</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="1 degree more" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}`,
       btn('Back', 'sheet') + btn(value ? `Heat to ${value}°` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, sub: value ? 'Hold' : '' }));
   },
   // Both heaters for a material.  "on" is the tool, -1 for the bed alone.
@@ -132,6 +133,19 @@ acts.yes = () => { const o = ui.sheet; if (changed(o) || working(o)) return set(
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } });
+// The most that the heater may get, as the printer is configured.  If it did
+// not say: what these heaters take on a Core One.
+const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?.nozzle ?? 290);
+// One degree more or less, and a number that is typed: the bar goes in steps of 5
+acts.hstep = (d) => { const o = ui.sheet; if (o?.k === 'heat') set({ sheet: { ...o, value: Math.min(most(o.what), Math.max(0, o.value + +d)) } }); };
+acts.hkeys = () => {
+  const o = ui.sheet; if (o?.k !== 'heat') return;
+  const bed = o.what === 'bed', max = most(o.what), now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, known = (bed ? s.limits?.bed : s.limits?.nozzle) != null;
+  set({ sheet: null });   // (the keys take the page: the sheet comes back with what was typed, or as it was)
+  openKeys({ title: `${bed ? 'Bed' : `Nozzle T${o.tool}`}: heat to`, value: o.value || '', pad: true, max: 3, unit: '°', note: `Now ${deg(now)}. Up to ${max}°${known ? '' : ', as far as this screen knows'}. 0 is off`,
+    says: (v) => (+v > max ? `${max}° is the most` : ''), back: () => set({ sheet: o }),
+    done: (v) => { const n = Math.round(+v) || 0; if (n > max) toast(`${max}° is the most this heater may get`); set({ sheet: { ...o, value: Math.min(max, Math.max(0, n)) } }); } });
+};
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
 acts.hgo = () => { const o = ui.sheet; if (moved(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
