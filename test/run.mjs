@@ -1013,7 +1013,9 @@ await test('78: a camera is offered when the printer has one, fetched only while
   await p.js(`sim.cams[0].rotation=90;sim.notify('notify_webcams_changed',{})`); await sleep(2600); eq(await inside(), [true, true, true, true, true], 'turned, and all of it in the page, as high as the page'); await p.look('cam-turned');
   await p.js(`sim.cams[0].rotation=0;sim.notify('notify_webcams_changed',{})`); await sleep(600); eq((await inside()).slice(0, 4), [true, true, true, true], 'and not turned');
 });
-await test('78: a camera that is slow is waited for, and not asked again before it has answered', 'speed=4&scene=print', async (p) => {
+// (not on a page that came over https, as the public one: a browser does not fetch a picture over
+// plain http from there, and the slow camera of this test is a server of this computer)
+if (!/^https:/.test(process.env.DOCKSIDE || '')) await test('78: a camera that is slow is waited for, and not asked again before it has answered', 'speed=4&scene=print', async (p) => {
   // (a camera that takes three and a half seconds for a picture: more than the two between pictures)
   const { createServer } = await import('node:http'), { readFileSync } = await import('node:fs'), svg = readFileSync(new URL('../app/sim/camera.svg', import.meta.url));
   let asked = 0, open = 0, most = 0; const slow = createServer((q, r) => { asked++; most = Math.max(most, ++open); const t = setTimeout(() => { open--; r.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); r.end(svg); }, 3500); r.on('close', () => { if (!r.writableEnded) { clearTimeout(t); open--; } }); });
