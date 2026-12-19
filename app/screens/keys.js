@@ -20,11 +20,11 @@ const put = (c) => {
 };
 acts.key = (c) => put(c);
 acts.keyspace = () => put(' ');
-acts.keydel = () => { const k = ui.keys, value = k.value.slice(0, -1); set({ keys: { ...k, value, shift: !value || value.endsWith(' ') } }); };
-acts.keyshift = () => set({ keys: { ...ui.keys, shift: !ui.keys.shift } });
-acts.keylayer = () => set({ keys: { ...ui.keys, layer: ui.keys.layer === 'abc' ? 'num' : 'abc' } });
-acts.keyhint = (i) => { const k = ui.keys; set({ keys: null }); k.done(k.hints[+i]); };
-acts.keydone = () => { const k = ui.keys; set({ keys: null }); k.done(k.value.trim()); };
+acts.keydel = () => { const k = ui.keys; if (!k) return; const value = k.value.slice(0, -1); set({ keys: { ...k, value, shift: !value || value.endsWith(' ') } }); };
+acts.keyshift = () => ui.keys && set({ keys: { ...ui.keys, shift: !ui.keys.shift } });
+acts.keylayer = () => ui.keys && set({ keys: { ...ui.keys, layer: ui.keys.layer === 'abc' ? 'num' : 'abc' } });
+acts.keyhint = (i) => { const k = ui.keys; if (!k) return; set({ keys: null }); k.done(k.hints[+i]); };
+acts.keydone = () => { const k = ui.keys; if (!k) return; set({ keys: null }); k.done(k.value.trim()); };
 acts.keyback = () => set({ keys: null });
 
 export function typing() {

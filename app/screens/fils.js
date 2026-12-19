@@ -35,7 +35,7 @@ const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendo
 
 acts.fils = () => set({ fils: { type: null }, sheet: null });
 acts.filsback = () => set({ fils: null });
-acts.filstype = (t) => set({ fils: { ...ui.fils, type: t || null } });
+acts.filstype = (t) => ui.fils && set({ fils: { ...ui.fils, type: t || null } });
 acts.filshide = () => { const hide = !s.own.hide; saveOwn((o) => ({ ...o, hide })); };   // (what it is to be, said once: the change is made twice)
 export function filaments() {
   if (ui.fil) return editor();
@@ -55,12 +55,13 @@ acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
 acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, type: x.type, name: x.name, vendor: x.vendor, color: x.color } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null });
-const field = (o) => set({ fil: { ...ui.fil, ...o } });
-acts.filtype = () => openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
-acts.filname = () => openKeys({ title: 'Name of the colour', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
-acts.filvendor = () => openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
-acts.filcolor = () => set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
+const field = (o) => ui.fil && set({ fil: { ...ui.fil, ...o } });
+acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
+acts.filname = () => ui.fil && openKeys({ title: 'Name of the colour', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
+acts.filvendor = () => ui.fil && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
+acts.filcolor = () => ui.fil && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
 acts.filsave = () => {
+  if (!ui.fil) return;   // (a second tap, when it is kept already)
   const { then, copy, ...x } = ui.fil; if (!x.name || !x.type) return set({});
   const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
   saveOwn((o) => ({ ...o, list: o.list.some((y) => y.id === one.id) ? o.list.map((y) => (y.id === one.id ? one : y)) : [one, ...o.list] }));
@@ -68,7 +69,7 @@ acts.filsave = () => {
   s.spools.forEach((sp, n) => { if (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color)) setSpool(n, { ...sp, name: one.name, vendor: one.vendor, color: one.color }); });
   set({ fil: null, hue: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
 };
-acts.fildel = () => set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil.id; saveOwn((o) => ({ ...o, list: o.list.filter((y) => y.id !== id) })); set({ fil: null }); toast('Deleted'); } } });
+acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil.id; saveOwn((o) => ({ ...o, list: o.list.filter((y) => y.id !== id) })); set({ fil: null }); toast('Deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();
@@ -84,14 +85,14 @@ function editor() {
 
 // --- its colour -----------------------------------------------------------
 const now = () => { const u = ui.hue, sl = ui.slide; return sl && ['hue', 'sat', 'lum'].includes(sl.name) ? hex({ h: sl.name === 'hue' ? sl.v : u.h, s: sl.name === 'sat' ? sl.v : u.s, l: sl.name === 'lum' ? sl.v : u.l }) : u.color; };
-const tone = (o) => { const u = { ...ui.hue, ...o }; set({ hue: { ...u, color: hex(u) } }); };
+const tone = (o) => { if (!ui.hue) return; const u = { ...ui.hue, ...o }; set({ hue: { ...u, color: hex(u) } }); };
 acts['slide-hue'] = (v) => tone({ h: +v });
 acts['slide-sat'] = (v) => tone({ s: +v });
 acts['slide-lum'] = (v) => tone({ l: +v });
-acts.swatch = (c) => set({ hue: { color: c, ...hsl(c) } });
-acts.huecode = () => openKeys({ title: 'Colour code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Six characters, 0 to 9 and A to F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('A colour code has six characters')) });
+acts.swatch = (c) => ui.hue && set({ hue: { color: c, ...hsl(c) } });
+acts.huecode = () => ui.hue && openKeys({ title: 'Colour code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Six characters, 0 to 9 and A to F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('A colour code has six characters')) });
 acts.hueback = () => set({ hue: null });
-acts.huedone = () => { const c = ui.hue.color; set({ hue: null, fil: { ...ui.fil, color: c } }); };
+acts.huedone = () => { if (!ui.hue || !ui.fil) return; const c = ui.hue.color; set({ hue: null, fil: { ...ui.fil, color: c } }); };
 function colour() {
   const u = ui.hue, c = now();
   return `<header>${back('hueback')}<h1>Colour</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Take it', 'huedone', { cls: 'slim primary' })}</div></header>
