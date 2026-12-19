@@ -887,6 +887,13 @@ await test('74: the docks of the setup are answered to the printer, and it goes 
   await p.tap('Skip'); await p.see('The printer is calibrated'); await p.tap('Close'); await p.see('Ready'); await p.find('Print a file'); eq(await guide(p), ['none', 'none'], 'done');
   await p.tap('Care'); await p.tap('Calibration'); await p.see('Guided setup'); await p.find('Set up again'); await p.look('setup-care-done');
 });
+await test('74: the steps after a restart find the printer not homed, and still run to the end', 'speed=10', async (p) => {
+  // (every step that measured something is saved with a restart of Klipper: the next one begins with nothing homed)
+  await p.see('Ready'); await p.js(`sim.script('CALIBRATE_PRINTER STEP=bin')`); await p.see('6 of 9: Waste bin'); await p.tap('Start'); await p.see('is starting', 90000); await p.see('7 of 9: Bed heater', 30000);
+  await p.tap('Start'); await p.see('is starting', 60000); await p.see('8 of 9: Nozzle offsets', 30000); eq(await p.js('sim.o.toolhead.homed_axes'), '', 'not homed after the restart');
+  await p.tap('Nozzles are clean'); await p.see('is starting', 240000); await p.see('9 of 9: Vibrations', 30000); if ((await p.text()).includes('That did not work')) throw new Error('the offsets failed');
+  await p.tap('Start'); await p.see('is starting', 240000); await p.see('The printer is calibrated', 30000); await p.tap('Close'); await p.see('Ready'); eq(await p.js(`[sim.o['gcode_macro CALIBRATE_PRINTER'].step,sim.vars.calibrate_next,dockside.s.errors.length]`), ['none', 'none', 0], 'done, and nothing went wrong');
+});
 await test('74: a question that is not on this screen, a self-test that fails, and a printer without any of it', 'speed=8', async (p) => {
   await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.see('Guided setup');
   // a step asks, and this screen has lost the question: it can be brought up, and no step of Care crosses it

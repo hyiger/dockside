@@ -290,6 +290,9 @@ Object.assign(SimPrinter.prototype, {
     await this.calStep('docks', async () => { this.keep('calibrate_screws', 0); await this.G28({ X: '', Y: '' }); });
     await this._CAL_NEXT();
   },
+  // A tool in the head, and all three axes homed with it (_CAL_TOOL of the port): what was measured
+  // before is saved with a restart of Klipper, and after that nothing is homed
+  async calTool() { await this.G28({ X: '', Y: '' }); await this.pick(this.first(), true); await this.G28({ Z: '' }); },
   // 3 every tool fetched and put back once
   first() { return Math.max(0, this.o.indx_toolchanger.docks.findIndex(Boolean)); },
   async _CAL_TOOLS_FIRST() {
@@ -301,14 +304,14 @@ Object.assign(SimPrinter.prototype, {
     await this._CAL_NEXT();
   },
   // 4 to 9
-  async _CAL_HEIGHT_RUN() { await this.calStep('height', async () => { await this.G28({ X: '', Y: '' }); await this.pick(this.first(), true); await this.G28({ Z: '' }); }); await this._CAL_NEXT(); },
+  async _CAL_HEIGHT_RUN() { await this.calStep('height', () => this.calTool()); await this._CAL_NEXT(); },
   async _CAL_SENSORS_RUN(a) { await this.calStep('sensors', () => this.INDX_FILAMENT_SENSOR_CALIBRATE({ FILAMENT: a.FILAMENT || '0' })); await this._CAL_NEXT(); },
-  async _CAL_BIN_RUN() { await this.calStep('bin', () => this.INDX_CLEANER_CALIBRATE({})); await this._CAL_NEXT(); },
+  async _CAL_BIN_RUN() { await this.calStep('bin', async () => { await this.calTool(); await this.INDX_CLEANER_CALIBRATE({}); }); await this._CAL_NEXT(); },
   async _CAL_BED_RUN() {
     const bed = this.o.heater_bed, to = G(this).bed_temp;
     await this.calStep('bed', async () => { bed.target = to; try { await this.wait(8); } finally { bed.target = 0; } this.respond(say(`PID parameters: pid_Kp=58.437 pid_Ki=2.347 pid_Kd=363.769${'\nThe SAVE_CONFIG command will update the printer config file with these parameters and restart the printer.'}`)); this.pend('heater_bed', 'pid_kp', 58.437); });
     await this._CAL_NEXT();
   },
-  async _CAL_OFFSETS_RUN(a) { await this.calStep('offsets', () => this.INDX_TOOL_OFFSET_CALIBRATE({ CLEAN: a.CLEAN || '0' })); await this._CAL_NEXT(); },
-  async _CAL_SHAPER_RUN() { await this.calStep('shaper', () => this.SHAPER_CALIBRATE({})); await this._CAL_NEXT(); },
+  async _CAL_OFFSETS_RUN(a) { await this.calStep('offsets', async () => { await this.calTool(); await this.INDX_TOOL_OFFSET_CALIBRATE({ CLEAN: a.CLEAN || '0' }); }); await this._CAL_NEXT(); },
+  async _CAL_SHAPER_RUN() { await this.calStep('shaper', async () => { await this.calTool(); await this.SHAPER_CALIBRATE({}); }); await this._CAL_NEXT(); },
 });
