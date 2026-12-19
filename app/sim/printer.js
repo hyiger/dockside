@@ -479,7 +479,16 @@ export class SimPrinter {
   }
 
   // What the buttons below the screen do
+  // The slicer sends a file again: the same name, another file
+  resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.notify('notify_filelist_changed', { action: 'create_file' }); }
+  // A library that has grown: n more files, some in folders, each with what one of the first ten has
+  library(n = 300) {
+    const names = ['bracket', 'hook', 'clip', 'gear', 'knob', 'case', 'lid', 'spacer', 'mount', 'stand'], dirs = ['', '', 'brackets/', 'fixtures/2026/', 'calibration/', 'toys/'], base = FILES.slice(0, 10);
+    for (let i = 0; i < n; i++) { const b = base[i % base.length]; FILES.push({ ...b, path: `${dirs[i % dirs.length]}${names[i % names.length]}_${String(i).padStart(3, '0')}_v${1 + i % 4}.gcode`, modified: b.modified - 2e6 - 1000 * i }); }
+    this.notify('notify_filelist_changed', { action: 'create_file' });
+  }
   scenarios = {
+    library: () => this.library(),
     print: () => { if (!this.printing) this.begin(FILES.find((f) => f.path === 'cable_clip_4x.gcode'), .42); },
     skip: () => { if (this.job) this.job.at += this.job.f.meta.estimated_time * .25; },
     lost: () => { const tc = this.o.indx_toolchanger, t = tc.tool; if (t < 0) return; tc.stats.lost_nozzles++; this.hold(-1); this.o.extruder.target = 0; this.respond(`!! The INDX head lost its nozzle (tool ${t})`); tc.notice = `The head lost the nozzle of T${t}`; if (this.printing) this.script('PAUSE').catch(() => {}); },

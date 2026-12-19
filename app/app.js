@@ -4,7 +4,7 @@ import { s, connect, onChange, estop, lookOnly, live } from './store.js';
 import { ui, set, acts, icon, printing, esc, fault, toast } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files, watchMap } from './screens/files.js';
+import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
@@ -35,7 +35,7 @@ function view() {
   const dead = fatal();
   if (!dead) followDock();
   if (ui.sleep) return asleep();
-  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; }
+  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; }
   sample();
   if (printing()) ui.selecting = false;
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !known(s.prompt), locked = dead || inFlow || plain || calRuns;
@@ -44,6 +44,9 @@ function view() {
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
   const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : ''), '');
   const look = lookOnly();
+  // (a filament that was put right from the page of a file: when its steps are over, or were not
+  // begun, that page is here again with what was chosen on it)
+  if (ui.back && !ui.picker && !ui.flow && !dead) backToFile();
   if (calRuns) ui.view = 'care';
   // (a calibration that runs, also one that another screen began, has the page: the editor and its
   // keyboard wait behind it with what was typed, and come back when it is over)
@@ -56,7 +59,7 @@ function view() {
 
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); settle(); focusDialog(was); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); settle(); listAgain(); focusDialog(was); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.

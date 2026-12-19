@@ -917,6 +917,54 @@ await test('74: a question that is not on this screen, a self-test that fails, a
   // a printer whose firmware has none of it: the nine steps, and nothing is promised
   await p.js(`sim.noSetup=true;sim.vars={};sim.restart()`); await p.see('is starting'); await p.see('On a new printer, go from 1 to 9', 20000); eq([(await p.text()).includes('Self-test'), await p.js(`document.querySelectorAll('.cal:not([disabled])').length`)], [false, 9], 'only the nine steps'); await p.tap('Home'); await p.see('Ready');
 });
+// --- 73: a tool that does not fit is put right from the page of the file ------------
+const rowBad = (p) => p.js(`[...document.querySelectorAll('.mrow')].filter((b)=>b.querySelector('em.w svg')).map((b)=>+b.dataset.arg)`);
+await test('73: a wrong filament is changed from the file, and the file is here again with what was chosen', 'speed=6', async (p) => {
+  await p.tap('Files'); await p.tap('cable_clip_petg'); await p.see('1 of 2 tools do not match'); eq(await rowBad(p), [0], 'tool 0 of the file');
+  // something is chosen for the other tool first: that has to be there afterwards
+  await p.js('dockside.acts.maptool(1)'); await p.see('Tool 1 of the file'); await p.tap('2 PLA'); await p.tap('Done'); eq(await p.js('dockside.ui.map.to[1]'), 2, 'a choice');
+  await p.js('dockside.acts.maptool(0)'); await p.see('T0 has PLA'); await p.look('fix-sheet'); await p.tap('Change'); await p.see('What goes into tool 0?'); eq(await p.js('[dockside.ui.picker.type,dockside.ui.view]'), ['PETG', 'home'], 'the material of the file is the one offered');
+  // left again without doing it: back at the file
+  await p.tap('Back'); await p.see('1 of 2 tools do not match'); eq(await p.js('[dockside.ui.view,dockside.ui.file,dockside.ui.map.to[1],dockside.ui.back]'), ['files', 'cable_clip_petg.gcode', 2, null], 'back, with the choice');
+  // and done: its steps, and the file again
+  await p.js('dockside.acts.maptool(0)'); await p.tap('Change'); const spool = await p.js(`document.querySelector('.spools .sp:not(.add) strong, .spools .sp:not(.add) span')?.innerText.trim()`); await p.js(`document.querySelector('.spools .sp:not(.add)').click()`).catch(() => {}); if (!await p.js('!!dockside.ui.picker.to')) await p.tap(spool);
+  await p.tap('Change tool 0'); eq(/Start print|Print anyway|Start later/.test(await p.text()), false, 'no start while it runs'); await p.see('Pull the old filament out of tool 0', 30000); await p.tap('Continue'); await p.see('Filament seen at the inlet', 30000); await p.tap('Continue'); await p.see('Did filament come out', 30000); await p.tap('Yes'); await p.see('Tool 0 is loaded', 30000); await p.tap('Done');
+  await p.see('cable_clip_petg'); await p.see(/Ready to print|Filament matches|too little/); eq([await p.js('[dockside.ui.view,dockside.ui.file,dockside.ui.map.to[1]]'), await rowBad(p), await p.js('sim.o.filaments.loaded[0]')], [['files', 'cable_clip_petg.gcode', 2], [], 'PETG'], 'the same file, the choice, and nothing that does not fit'); await p.look('fix-done');
+});
+await test('73: an empty tool is loaded from the file, and a file that was sent again is looked at anew', 'speed=6', async (p) => {
+  await p.tap('Files'); await p.tap('cable_clip_petg'); await p.see('do not match'); await p.js('dockside.acts.maptool(0)'); await p.tap('6 Empty'); await p.see('T6 is empty'); await p.look('fix-empty'); eq(await p.js('dockside.ui.map.to[0]'), 6, 'the empty tool is taken');
+  await p.tap('Load PETG'); await p.see('What goes into tool 6?'); eq(await p.js('dockside.ui.picker.type'), 'PETG', 'PETG'); await p.js(`document.querySelector('.spools .sp:not(.add)').click()`).catch(() => {}); if (!await p.js('!!dockside.ui.picker.to')) await p.tap(await p.js(`document.querySelector('.spools .sp:not(.add)').innerText.trim().split('\\n')[0]`));
+  await p.tap('Load tool 6'); await p.see('Filament seen', 30000);
+  // meanwhile the slicer sends the file again: what was chosen was for the other one
+  await p.js(`sim.resend('cable_clip_petg.gcode')`); await p.tap('Continue'); await p.see('Did filament', 30000); await p.tap('Yes'); await p.see('Tool 6 is loaded', 30000); await p.tap('Done');
+  await p.see('The file was replaced in the meantime'); await p.see('cable_clip_petg'); eq(await p.js('[dockside.ui.view,dockside.ui.map]'), ['files', null], 'as sliced again'); await p.see('1 of 2 tools do not match');
+});
+// --- 76: one file among many ---------------------------------------------------------
+const typed = async (p, text) => { for (const c of text) { if (c === ' ') await p.tap('Space'); else if (/[a-z]/.test(c)) await p.tap(c); else { await p.tap('123'); await p.tap(c); await p.tap('abc'); } } };
+await test('76: a file is found by a part of its name among 310, and the list is where it was after a look at it', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.see('10 on the printer'); await p.js('sim.library(300)'); await p.see('310 on the printer', 20000);
+  await p.tap('Search by name'); await p.see('Search the files'); await p.look('find-keys'); await typed(p, 'hook v2'); eq(await p.js('dockside.ui.keys.value'), 'hook v2', 'no capitals by themselves'); await p.tap('Done');
+  await p.see('15 of 310'); await p.see('“hook v2”'); await p.look('find-found'); eq(await p.js(`[...document.querySelectorAll('.files .f strong')].every((x)=>/hook_\\d+_v2/.test(x.innerText.replace(/\\s/g,'')))`), true, 'only those');
+  // down the list, into a file, and back: the same place, the same search
+  await p.js(`document.querySelector('.files.scroll').scrollTop=420`); await sleep(200); const name = await p.js(`[...document.querySelectorAll('.files .f')].find((b)=>b.getBoundingClientRect().top>120).dataset.arg`); await p.js(`dockside.acts.file(${JSON.stringify(name)})`); await p.see('Hold to start'); await p.tap('Back'); await p.see('15 of 310');
+  eq(await p.js(`[document.querySelector('.files.scroll').scrollTop,dockside.ui.find]`), [420, 'hook v2'], 'where it was');
+  // a folder counts as well, and capitals do not
+  await p.tap('Search by name'); for (let i = 0; i < 7; i++) await p.tap('Delete'); await typed(p, 'fixtures gear'); await p.tap('Done'); await p.see(/\d+ of 310/); eq(await p.js(`[...document.querySelectorAll('.files .f')].every((b)=>b.dataset.arg.startsWith('fixtures/2026/gear_'))&&document.querySelectorAll('.files .f').length>0`), true, 'by folder and name');
+  // nothing found says so, and has a way back to all
+  await p.tap('Search by name'); await typed(p, ' zzz'); await p.tap('Done'); await p.see('0 of 310'); await p.see('No file has'); await p.look('find-none'); await p.tap('Show all files'); await p.see('310 on the printer'); eq(await p.js('dockside.ui.find'), '', 'all again');
+});
+await test('76: only files of a material or a number of tools, files that are not read yet, and 310 of them without a wait', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.js('sim.library(300)'); await p.see('310 on the printer', 20000); await p.js(`(async()=>{while(dockside.s.files.some((f)=>!f.meta&&!f.failed))await new Promise((r)=>setTimeout(r,200))})()`);
+  await p.tap('Only files of a material or a number of tools'); await p.see('Only files that'); await p.look('find-filter'); await p.tap('TPU'); await p.tap('Done'); await p.see(/TPU/); const n = await p.js(`dockside.s.files.filter((f)=>f.meta.uses.some((u)=>u.type==='TPU')).length`);
+  await p.see(`${n} of 310`); eq(await p.js(`document.querySelectorAll('.files .f').length`), n, 'as many as have it');
+  await p.tap('Only files of a material or a number of tools'); await p.tap('One tool'); await p.tap('Done'); await p.see('one tool'); eq(await p.js(`[...document.querySelectorAll('.files .f')].length===dockside.s.files.filter((f)=>f.meta.uses.length===1&&f.meta.uses[0].type==='TPU').length`), true, 'both at once');
+  // what the printer has not told of is not left out, and not taken for a match
+  await p.js(`(()=>{for(const f of dockside.s.files.slice(0,4)){f.meta=null;f.failed=true}dockside.set({})})()`); await p.see('4 not read yet'); eq(await p.js(`[...document.querySelectorAll('.files .f')].filter((b)=>b.innerText.includes('Not read yet')).length`), 4, 'four that say so'); await p.look('find-unread');
+  await p.tap('Back'); await p.see('310 on the printer');
+  // the whole list is drawn, and drawn again, in a time that nobody notices; nothing works while nothing happens
+  const ms = await p.js(`(async()=>{const t=performance.now();for(let i=0;i<5;i++){dockside.set({});await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)))}return (performance.now()-t)/5})()`);
+  if (ms > 150) throw new Error(`the list of 310 takes ${Math.round(ms)} ms to draw again`); const busy = await p.busy(2); if (busy > .25) throw new Error(`the list of 310 keeps the processor at ${busy.toFixed(2)}`);
+});
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes
 const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };
