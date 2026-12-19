@@ -3,7 +3,7 @@
 import { s, gcode, rpc } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, printing, fault } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, printing, fault, radio, radios } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -24,7 +24,7 @@ acts.restart = () => rpc('printer.firmware_restart');
 // takes the focus of the keyboard.  (Not aria-modal: STOP is outside of it.)
 export const ask = (key, title, body, foot, { cls = '', esc: away = '' } = {}) => `<div class="veil"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(key)}" data-esc="${away}"><h2 tabindex="-1">${title}</h2><div class="body">${body}</div><div class="acts">${foot}</div></section></div>`;
 const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span>${look()}`;
-const docks = () => `<div class="docks n${tools().length}">${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
+const docks = () => `<div class="docks n${tools().length}" ${radios('The dock the tool is in')}>${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" ${radio(ui.guess === t.n)} data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
 // A print that waits without a tool in the head: which one goes on
 const pickBtn = () => btn(ui.guess == null ? 'Pick it up' : `Pick up T${ui.guess}`, 'repick', { arg: ui.guess ?? '', cls: 'primary', hold: true, off: ui.guess == null || s.running > 0, sub: 'Hold' });
 export const pickSheet = (box) => box('Which tool goes on?', `<p>There is no tool in the head. Take the one that printed when the print stopped. It has to be in its dock.</p>${docks()}`, btn('Back', 'sheet') + pickBtn(), 'wide');

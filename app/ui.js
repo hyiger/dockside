@@ -40,10 +40,21 @@ const P = {
 };
 export const icon = (k, n = 32) => `<svg class="ico" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${P[k]}</svg>`;
 
+// What a screen reader is told of a choice.  The style class says it to the
+// eye only.
+//   radio:   one of a set of which one holds, in a box with radios(its name)
+//   tabIs:   a page of this page, in a box with tablist(its name)
+//   pressed: one of several that can be chosen together
+export const radio = (on) => `role="radio" aria-checked="${!!on}"`;
+export const radios = (label) => `role="radiogroup" aria-label="${esc(label)}"`;
+export const tabIs = (on) => `role="tab" aria-selected="${!!on}"`;
+export const tablist = (label) => `role="tablist" aria-label="${esc(label)}"`;
+export const pressed = (on) => `aria-pressed="${!!on}"`;
+
 // A button.  hold: it has to be pressed for half a second - everything
 // that starts to move, heat or print by itself.
-export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '' } = {}) =>
-  `<button class="btn ${cls} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${hold ? 'data-hold="1"' : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on } = {}) =>
+  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
@@ -123,7 +134,7 @@ export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; 
 // A long press on a card starts a selection, and sweeping on over others
 // takes them in
 export function toolCard(t, act, { on = false } = {}) {
-  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
+  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" ${act === 'sel' ? pressed(on) : ''} data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
     <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : esc(t.nozzle)}</span></div></button>`;
 }
 // A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>'].

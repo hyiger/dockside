@@ -8,7 +8,7 @@ async function test(name, query, fn) {
   catch (e) { bad++; console.log('FAILED', name, '\n', e.message); if (++unopened > 2) { console.log('\nThe page does not come. Does the server run (node serve.mjs)?'); process.exit(1); } return; }
   p.look = async (shot) => { await p.shot(shot); const a = await p.audit(); if (a.length) audits[shot] = a; };
   try { await fn(p); if (p.problems.length) throw new Error(p.problems.join('\n')); console.log('ok    ', name); }
-  catch (e) { bad++; console.log('FAILED', name, '\n', e.message); await p.shot('failed-' + name.replace(/\W+/g, '-')); }
+  catch (e) { bad++; console.log('FAILED', name, '\n', e.message); await p.shot('failed-' + name.replace(/\W+/g, '-')).catch(() => {}); }
   await p.close();
 }
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
@@ -851,6 +851,32 @@ await test('58: a pressure advance of 0 is a result', 'speed=8', async (p) => {
   await onlyPa(p, [0]); await p.see('1 tool measured', 30000); await p.see('0.0000'); eq([await p.js('dockside.ui.cal.results'), /Not read|did not say/.test(await p.text())], [{ 0: 0 }, false], 'zero'); await p.look('cal-pa-zero'); await p.tap('Done'); await p.see('1 tool measured'); await p.tap('9 Pressure advance'); await p.tap('0 PLA'); await p.see('0.0000'); await p.tap('Back');
   await onlyPa(p, [0, 1, 2, 3]); await p.see('2 tools measured', 60000); await p.see('T3 gave no result'); await p.see('did not say what came out for T2'); eq(await p.js('dockside.ui.cal.results'), { 0: 0, 1: .031, 2: 'unread', 3: 'failed' }, 'all four'); await p.look('cal-pa-four'); await p.tap('Done'); await p.see('2 tools measured');
   await says(1, null); await says(0, null); await sleep(400); await p.see('Not measured');
+});
+// --- 72: what a screen reader is told -------------------------------------------
+// Asked of the tree that the browser gives a screen reader, not of the style classes
+const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };
+const state = async (p, role, names, what = 'checked') => { const all = await p.ax(); return names.map((name) => all.find((x) => x.role === role && x.name === name)?.[what]); };
+await test('72: a screen reader is told which choice holds, also when the printer changes it', 'speed=4', async (p) => {
+  await p.tap('Settings'); await p.see('Brightness'); await heard(p, 'radiogroup', 'In a print'); await heard(p, 'radiogroup', 'Clock'); await heard(p, 'radiogroup', 'Dark after, minutes');
+  eq(await state(p, 'radio', ['Progress', 'Dark', 'Stays on', '14:30', '2:30 PM']), ['true', 'false', 'false', 'true', 'false'], 'as it starts');
+  await p.tap('Stays on'); await p.tap('2:30 PM'); eq(await state(p, 'radio', ['Progress', 'Dark', 'Stays on', '14:30', '2:30 PM']), ['false', 'false', 'true', 'false', 'true'], 'after two taps');
+  const sw = 'Offer to load filament that is pushed in'; eq((await heard(p, 'switch', sw)).checked, 'true', 'the switch');
+  await p.tap('Offer to load'); await sleep(500); eq((await heard(p, 'switch', sw)).checked, 'false', 'switched off');
+  await p.js(`sim.AUTOLOAD({ENABLE:'1'})`); await sleep(800); eq((await heard(p, 'switch', sw)).checked, 'true', 'switched on from somewhere else');
+  eq(await p.js(`[...document.querySelectorAll('nav [aria-current]')].map((b)=>b.getAttribute('aria-current')+' '+b.innerText.trim())`), ['page Settings'], 'the page at the left');
+  await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
+});
+await test('72: tabs, tools chosen together, and the choices of a page', 'speed=4&tools=8', async (p) => {
+  const cards = async () => (await p.ax()).filter((x) => x.role === 'button' && x.pressed !== undefined && x.name !== 'Chamber light').map((x) => x.pressed).sort().join(' ');
+  await p.see('Galaxy Black'); eq(await cards(), '', 'a card opens its tool: nothing to choose yet');
+  const lamp = (await heard(p, 'button', 'Chamber light')).pressed; await p.tap('Chamber light'); await sleep(600); eq([lamp, (await heard(p, 'button', 'Chamber light')).pressed].sort(), ['false', 'true'], 'the light, before and after a tap');
+  await p.press('4 PETG'); await sleep(300); eq(await cards(), 'false false false false false false false true', 'one of eight chosen');
+  eq((await heard(p, 'button', /^4\s*PETG/)).pressed, 'true', 'and it is tool 4');
+  await p.tap('Files'); await p.see('Newest'); await heard(p, 'tablist', 'Files'); eq(await state(p, 'tab', ['Newest', 'A to Z', 'History'], 'selected'), ['true', 'false', 'false'], 'the list as it starts');
+  await p.tap('A to Z'); eq(await state(p, 'tab', ['Newest', 'A to Z', 'History'], 'selected'), ['false', 'true', 'false'], 'by name');
+  await p.tap('Control'); await heard(p, 'tablist', 'Control'); await heard(p, 'radiogroup', 'Step, mm'); const was = await state(p, 'radio', ['1', '10', '50']); eq(was.filter((x) => x === 'true').length, 1, 'one step holds: ' + was);
+  await p.tap('50'); eq(await state(p, 'radio', ['1', '10', '50']), ['false', 'false', 'true'], 'the step of 50');
+  await p.tap('Care'); await heard(p, 'tablist', 'Care'); eq(await state(p, 'tab', ['Upkeep', 'Calibration'], 'selected'), ['true', 'false'], 'care');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

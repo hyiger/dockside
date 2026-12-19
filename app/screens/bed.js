@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, quote } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed } from '../ui.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
 
@@ -38,7 +38,7 @@ export function viewer() {
   const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, live = printing() && s.p.print_stats.filename === v.file, objs = live ? ex.objects || [] : [];
   const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objs.length - (ex.excluded_objects?.length || 0);
   const tab = live ? v.tab : 'pic';
-  return `<header>${back('unview')}<h1>${fname(v.file)}</h1><div class="r">${live ? ['pic', 'bed'].map((x) => `<button class="chip ${tab === x ? 'on' : ''}" data-act="vtab" data-arg="${x}">${x === 'pic' ? 'Picture' : 'Bed'}</button>`).join('') : ''}<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Smaller">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Larger">+</button></div></header>
+  return `<header>${back('unview')}<h1>${fname(v.file)}</h1><div class="r">${live ? ['pic', 'bed'].map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${x === 'pic' ? 'Picture' : 'Bed'}</button>`).join('') : ''}<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Smaller">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Larger">+</button></div></header>
    <div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>
    ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'is skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep it', 'object')}${btn('Skip this object', 'skip', { arg: o.name, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'The last one: cancel the print' : 'Hold. The rest goes on.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap an object to skip it if it came loose' : objs.length ? 'One object on the bed' : 'This file does not say what lies on the bed'}</span>`}</div>` : ''}`;
 }

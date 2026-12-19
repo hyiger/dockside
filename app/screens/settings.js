@@ -1,20 +1,20 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
 import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, timeLeft, leftText, fname, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
 
-const seg = (act, now, list) => `<div class="seg">${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
+const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Cable' : 'Wi-Fi', a.address]));
 
 export function settings() {
   const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = printing();
   return head('Settings', '', btn('Screen dark now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
     ${slider('bright', 'Brightness', p.bright, { min: 10, step: 10 })}
-    <div class="srow"><span>Dark after, min</span>${seg('psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
-    <div class="srow"><span>In a print</span>${seg('pprint', p.print, [['show', 'Progress'], ['dark', 'Dark'], ['on', 'Stays on']])}</div>
-    <div class="srow"><span>Clock</span>${seg('ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
+    <div class="srow"><span>Dark after, min</span>${seg('Dark after, minutes', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
+    <div class="srow"><span>In a print</span>${seg('In a print', 'pprint', p.print, [['show', 'Progress'], ['dark', 'Dark'], ['on', 'Stays on']])}</div>
+    <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
     <p>Counted from the last touch. A tap wakes the screen, and so does every question and every fault.</p></div>
-   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" ${auto === undefined ? 'disabled' : ''}><span>Offer to load filament that is pushed in</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
+   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load filament that is pushed in</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
      <button class="trow" data-act="fils"><span>Filaments</span><b>${s.own.list.length ? `${s.own.list.length} of your own` : 'Add your own'}</b>${icon('right', 30)}</button>
      <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `${s.log.length} messages` : ''}</b>${icon('right', 30)}</button></div>
     <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No address</p>'}<p class="dimt">Mainsail on your computer: http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>

@@ -2,10 +2,10 @@
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
-const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
+const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" ${pressed(lit())} aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
 // Also a tool in its dock can have a temperature waiting for it
 const hot = () => s.p.extruder?.target > 0 || s.p.heater_bed?.target > 0 || !!s.p.indx_toolchanger?.targets?.some((t) => t > 0);
 acts.cooldown = () => gcode('TURN_OFF_HEATERS');

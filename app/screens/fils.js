@@ -4,7 +4,7 @@
 // can come from Filament DB.
 import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
-import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast } from '../ui.js';
+import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openKeys } from './keys.js';
 
 // --- colours ------------------------------------------------------------
@@ -42,7 +42,7 @@ export function filaments() {
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
   const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
   return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Your own could not be read yet' : `${s.own.list.length} of your own`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
-   <div class="types ${types.length > 9 ? 'many scroll' : ''}"><button class="chip ${type ? '' : 'on'}" data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+   <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
 }
 
@@ -97,6 +97,6 @@ function colour() {
   const u = ui.hue, c = now();
   return `<header>${back('hueback')}<h1>Colour</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Take it', 'huedone', { cls: 'slim primary' })}</div></header>
    <div class="hue"><div class="left"><div class="big" style="background:${c};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Type its code', 'huecode')}</div>
-    <div class="right"><div class="swatches">${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" data-act="swatch" data-arg="${x}" aria-label="Colour ${x}" style="background:${x}"></button>`).join('')}</div>
+    <div class="right"><div class="swatches" ${radios('Colour')}>${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" ${radio(x === u.color)} data-act="swatch" data-arg="${x}" aria-label="Colour ${x}" style="background:${x}"></button>`).join('')}</div>
      ${slider('hue', 'Hue', u.h, { max: 355, step: 5, unit: '°' })}${slider('sat', 'Strength', u.s, { step: 5 })}${slider('lum', 'Light', u.l, { step: 5 })}</div></div>`;
 }

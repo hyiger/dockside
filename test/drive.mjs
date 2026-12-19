@@ -36,10 +36,11 @@ async function start(own, close, query, base, ms) {
   let id = 0; const wait = new Map(), problems = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.id) { wait.get(m.id)(m); wait.delete(m.id); }
+    if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); }
     else if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   };
-  const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  // (a browser that answers no more must not hold a run for hours: it did, on 2026-12-18)
+  const send = (method, params = {}) => new Promise((r, no) => { const n = ++id; wait.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); setTimeout(() => { if (wait.delete(n)) no(new Error(`The browser did not answer ${method} in 2 minutes`)); }, 120000).unref(); });
   await send('Runtime.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -50,6 +51,8 @@ async function start(own, close, query, base, ms) {
     async busy(sec) { await send('Performance.enable'); const at = async () => (await send('Performance.getMetrics')).result.metrics.find((m) => m.name === 'TaskDuration').value; const a = await at(); await sleep(sec * 1000); return (await at() - a) / sec; },
     reload: () => send('Page.reload'),   // as the button of the browser does
     text: () => js(`document.getElementById('screen').innerText`),
+    // what the browser gives a screen reader: every part with its role, its name and its state
+    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
     // until the screen says it
     async see(words, ms = 15000) {
       const end = Date.now() + ms;

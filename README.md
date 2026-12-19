@@ -108,6 +108,10 @@ Placeholder:
   when the print has paused and the head has stood still for a second.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+- **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
+  a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
+  switch in Settings is a switch, and tools taken together are pressed buttons. The tests ask the
+  browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
 - **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,
