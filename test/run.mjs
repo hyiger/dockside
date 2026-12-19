@@ -572,6 +572,18 @@ await test('editor: from the list to load from, with a keyboard, and a colour by
   // kept: it is the one that goes in, under its own material
   await p.tap('Add'); await p.see('Load tool 6'); await p.see('You push in the ASA-GF'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq(await ran(p, '/LOAD_FILAMENT/'), ['LOAD_FILAMENT TOOL=6 FILAMENT=ASA-GF'], 'sent'); eq(await p.js('[Object.values(sim.db.filaments)[0].type,Object.values(sim.db.filaments)[0].name,Object.values(sim.db.filaments)[0].color]'), ['ASA-GF', 'Sky blu', '#12ab34'], 'kept');
 });
+await test('editor: a keyboard that is there still presses STOP, and waits behind a question of the printer', 'speed=6', async (p) => {
+  const val = () => p.js('dockside.ui.keys?.value');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await p.key('a'); await p.key('b'); eq(await val(), 'ab', 'typed');
+  // the focus on STOP: Enter and the space bar are for STOP, not for the line
+  await p.focus('.stop'); await p.key('Enter'); await p.see('Tap STOP again'); eq([await val(), await p.js('!!dockside.ui.keys')], ['ab', true], 'Enter went to STOP'); await sleep(4300); await p.gone('Tap STOP again');
+  await p.focus('.stop'); await p.key(' '); await p.see('Tap STOP again'); eq(await val(), 'ab', 'the space bar too'); await sleep(4300);
+  await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); eq(await p.js('dockside.ui.keys'), null, 'a page at the left');
+  // a question of the printer lies over the line: the keys are for the question
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await p.key('x'); await p.js(`sim.prompt('A question',['Of the printer'],['Fine|_AUTOLOAD_DISMISS|primary'])`); await p.see('Of the printer'); await sleep(600);
+  await p.key('y'); await p.key('Backspace'); eq(await val(), 'x', 'nothing is typed behind it'); await p.key('Enter'); await sleep(300); eq([await val(), await p.js('!!dockside.ui.keys')], ['x', true], 'and Enter does not take the line');
+  await p.tap('Fine'); await p.gone('Of the printer'); await p.key('y'); await p.see('xy'); await p.key('Enter'); await p.see('New filament'); eq(await p.js('dockside.ui.fil.name'), 'xy', 'afterwards it goes on');
+});
 await test('editor: the examples, a copy of one, and putting them away', 'speed=6', async (p) => {
   await p.tap('Settings'); await p.tap('Filaments'); await p.see('examples'); await p.tap('PETG'); await p.tap('Ocean Blue'); await p.see('A copy of your own'); await p.tap('Name'); await p.tap('Delete'); await p.tap('Done'); await p.tap('Add'); await p.see('1 of your own'); await p.tap('All'); await p.see('Yours');
   eq(await p.js('[Object.values(sim.db.filaments)[0].name,Object.values(sim.db.filaments)[0].type,"left" in Object.values(sim.db.filaments)[0]]'), ['Ocean Blu', 'PETG', false], 'a copy, without what was made up');

@@ -39,9 +39,17 @@ export function typing() {
 }
 
 // A keyboard that is there.  Before everything else, so that Enter and the
-// space bar do not press the button that has the focus
+// space bar do not press the key of this page that has the focus.  Only
+// while this page is the one on the screen and nothing lies over it (a
+// question of the printer, a fault, the steps of a filament change): then
+// the keys are for that.  And never Enter or the space bar on a button
+// outside of it: STOP and the pages at the left are pressed with them.
 addEventListener('keydown', (e) => {
   if (!ui.keys || e.ctrlKey || e.metaKey || e.altKey) return;
+  const page = document.querySelector('main.v-keys');
+  if (!page || page.hasAttribute('inert')) return;
+  const outside = e.target instanceof Element && e.target !== document.body && !page.contains(e.target);
+  if (outside && (e.key === 'Enter' || e.key === ' ')) return;
   const act = e.key === 'Enter' ? 'keydone' : e.key === 'Escape' ? 'keyback' : e.key === 'Backspace' ? 'keydel' : e.key.length === 1 ? 'key' : null;
   if (!act) return;
   e.preventDefault(); e.stopPropagation();
