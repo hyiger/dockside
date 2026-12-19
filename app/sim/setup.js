@@ -92,9 +92,10 @@ Object.assign(SimPrinter.prototype, {
       t >= 0 ? `The nozzle of tool ${t} can be tested too. It will briefly reach 280 C, and filament in it will ooze out.` : 'There is no tool in the head, so the nozzle test is skipped. To test a nozzle, pick up a tool first.'],
     t >= 0 ? ['Bed and nozzle|_ST_HEAT_RUN NOZZLE=1|secondary'] : [], ['Bed only|_ST_HEAT_RUN NOZZLE=0|primary', 'Back|_ST_RESULT|secondary']);
   },
-  async _ST_HEAT_RUN() {
+  async _ST_HEAT_RUN(a = {}) {
+    const nozzle = a.NOZZLE === '1' && this.o.indx_toolchanger.tool >= 0;   // (as the port: only with a tool in the head)
     this._ST_FREE(); this.end(); this.msg('Heater test');
-    try { await this.INDX_HEATER_SELFTEST(); } finally { this.msg(); }
+    try { await this.INDX_HEATER_SELFTEST({ BED: '1', NOZZLE: nozzle ? '1' : '0' }); } finally { this.msg(); }
     const ht = this.o.indx_heater_selftest, words = { passed: 'good', failed: 'FAILED', skipped: 'NOT TESTED', untested: 'not tested' }, bad = ht.bed === 'failed' || ht.nozzle === 'failed', open = ht.bed === 'skipped' || ht.nozzle === 'skipped';
     this.ask(`Heaters: ${bad ? 'FAILED' : open ? 'NOT TESTED' : 'no problems found'}`, [`Bed: ${words[ht.bed]}. ${ht.bed_message}`, `Nozzle: ${words[ht.nozzle]}. ${ht.nozzle_message}`, ...(bad ? ['Do not print with a heater that failed. The console shows the same lines.'] : open ? ['A heater that could not be tested has not been confirmed as working. Fix what its line says, and test it again before the first print.'] : [])], [], ['Back|_ST_RESULT|primary', 'Close|_ST_CLOSE|secondary']);
   },

@@ -195,7 +195,10 @@ export function promptLine(text) {
   else if (what === 'button_group_end') group = null;
   else if (what === 'button') (group || (building.groups.push([]), building.groups.at(-1))).push(button(arg));
   else if (what === 'footer_button') building.footer.push(button(arg));
-  else if (what === 'show') { s.prompt = { ...building, at: Date.now() }; s.errors = []; }
+  // (what the printer refused just before it asks is the reason for the question: "That did not
+  // work. The console shows what went wrong".  This screen has no console beside the question,
+  // so the question takes the reason with it)
+  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), ...(why ? { why } : {}) }; s.errors = []; }
   return true;
 }
 
