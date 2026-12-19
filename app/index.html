@@ -18,36 +18,37 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=778e785a7e" onerror="again()">
+<link rel="stylesheet" href="style.css?v=81b486966d" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=778e785a7e",
-  "./gestures.js": "./gestures.js?v=778e785a7e",
-  "./library.js": "./library.js?v=778e785a7e",
-  "./morph.js": "./morph.js?v=778e785a7e",
-  "./screens/bed.js": "./screens/bed.js?v=778e785a7e",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=778e785a7e",
-  "./screens/care.js": "./screens/care.js?v=778e785a7e",
-  "./screens/charts.js": "./screens/charts.js?v=778e785a7e",
-  "./screens/control.js": "./screens/control.js?v=778e785a7e",
-  "./screens/filament.js": "./screens/filament.js?v=778e785a7e",
-  "./screens/files.js": "./screens/files.js?v=778e785a7e",
-  "./screens/fils.js": "./screens/fils.js?v=778e785a7e",
-  "./screens/flow.js": "./screens/flow.js?v=778e785a7e",
-  "./screens/home.js": "./screens/home.js?v=778e785a7e",
-  "./screens/keys.js": "./screens/keys.js?v=778e785a7e",
-  "./screens/plate.js": "./screens/plate.js?v=778e785a7e",
-  "./screens/problem.js": "./screens/problem.js?v=778e785a7e",
-  "./screens/readings.js": "./screens/readings.js?v=778e785a7e",
-  "./screens/settings.js": "./screens/settings.js?v=778e785a7e",
-  "./screens/setup.js": "./screens/setup.js?v=778e785a7e",
-  "./screens/sheets.js": "./screens/sheets.js?v=778e785a7e",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=778e785a7e",
-  "./sim/data.js": "./sim/data.js?v=778e785a7e",
-  "./sim/printer.js": "./sim/printer.js?v=778e785a7e",
-  "./sim/setup.js": "./sim/setup.js?v=778e785a7e",
-  "./store.js": "./store.js?v=778e785a7e",
-  "./ui.js": "./ui.js?v=778e785a7e"
+  "./api/moonraker.js": "./api/moonraker.js?v=81b486966d",
+  "./gestures.js": "./gestures.js?v=81b486966d",
+  "./library.js": "./library.js?v=81b486966d",
+  "./morph.js": "./morph.js?v=81b486966d",
+  "./screens/bed.js": "./screens/bed.js?v=81b486966d",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=81b486966d",
+  "./screens/cam.js": "./screens/cam.js?v=81b486966d",
+  "./screens/care.js": "./screens/care.js?v=81b486966d",
+  "./screens/charts.js": "./screens/charts.js?v=81b486966d",
+  "./screens/control.js": "./screens/control.js?v=81b486966d",
+  "./screens/filament.js": "./screens/filament.js?v=81b486966d",
+  "./screens/files.js": "./screens/files.js?v=81b486966d",
+  "./screens/fils.js": "./screens/fils.js?v=81b486966d",
+  "./screens/flow.js": "./screens/flow.js?v=81b486966d",
+  "./screens/home.js": "./screens/home.js?v=81b486966d",
+  "./screens/keys.js": "./screens/keys.js?v=81b486966d",
+  "./screens/plate.js": "./screens/plate.js?v=81b486966d",
+  "./screens/problem.js": "./screens/problem.js?v=81b486966d",
+  "./screens/readings.js": "./screens/readings.js?v=81b486966d",
+  "./screens/settings.js": "./screens/settings.js?v=81b486966d",
+  "./screens/setup.js": "./screens/setup.js?v=81b486966d",
+  "./screens/sheets.js": "./screens/sheets.js?v=81b486966d",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=81b486966d",
+  "./sim/data.js": "./sim/data.js?v=81b486966d",
+  "./sim/printer.js": "./sim/printer.js?v=81b486966d",
+  "./sim/setup.js": "./sim/setup.js?v=81b486966d",
+  "./store.js": "./store.js?v=81b486966d",
+  "./ui.js": "./ui.js?v=81b486966d"
  }
 }</script>
 </head>
@@ -93,6 +94,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=778e785a7e" onerror="again()"></script>
+<script type="module" src="app.js?v=81b486966d" onerror="again()"></script>
 </body>
 </html>

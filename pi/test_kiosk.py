@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import sys
 import tempfile
 import unittest
@@ -115,14 +116,20 @@ class ServerTest(Case):
         self.write('lights/panel/max_brightness', '31')
         self.write('lights/panel/brightness', '31')
         self.addCleanup(setattr, kiosk, 'PORT', kiosk.PORT)
-        kiosk.PORT = 8139
+        # (a port that is free now: a fixed one is taken as soon as another copy of this
+        # folder serves its page there, as happened on 2026-12-19)
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            self.port = s.getsockname()[1]
+        kiosk.PORT = self.port
         server = kiosk.serve(kiosk.Light(os.path.join(self.dir, 'lights')),
                              os.path.join(self.dir, 'root'))
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-    def ask(self, method, path, body=None, host='127.0.0.1:8139'):
-        c = http.client.HTTPConnection('127.0.0.1', 8139, timeout=5)
+    def ask(self, method, path, body=None, host=None):
+        host = host or '127.0.0.1:%d' % self.port
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
         self.addCleanup(c.close)
         c.request(method, path, body, {'Host': host})
         r = c.getresponse()
