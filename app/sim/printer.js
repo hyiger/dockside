@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, HISTORY, TEMPS } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES } from './data.js';
 
 // What a module of Klipper says, and what a macro says with RESPOND (the
 // printer has no [respond] default_type of its own)
@@ -180,9 +180,17 @@ export class SimPrinter {
   }
   end() { this.respond(say('action:prompt_end')); }
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
-  fil(t) { const x = this.o.filaments.loaded[t]; return this.profiles[x] || TEMPS[x] || TEMPS.PLA; }
+  // [nozzle, bed] of a material, as [filaments] finds them: its own section,
+  // else the material it is another name for, or the longest one it begins with
+  temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
+  fil(t) { return this.temps(this.o.filaments.loaded[t]) || TEMPS.PLA; }
+  LIST_FILAMENTS() {
+    const f = this.o.filaments, names = [...new Set([...Object.keys(TEMPS), ...Object.keys(this.profiles)])].sort();
+    this.respond(['Loaded:', ...f.loaded.map((x, i) => `  tool ${i}: ${x}${i === f.active_tool ? '   <- active' : ''}`), 'Known materials:',
+      ...names.map((n) => { const [noz, bed] = this.temps(n); return `  ${n.padEnd(6)} nozzle ${String(noz).padStart(3)}  bed ${String(bed).padStart(3)}  probe ${noz >= 255 ? 170 : 150}${this.profiles[n] ? '  (custom)' : ''}`; })].map((l) => say(l.trim())).join('\n'));
+  }
   // What [filaments] says of the tool in the head
-  profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.profiles[x] || TEMPS[x]; f.name = x ?? '---'; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
+  profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.temps(x); f.name = x ?? '---'; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
   refusePrint(name) { if (this.printing) throw new Error(`${name}: not while a print is running or paused`); }
 
   async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.o.extruder.temperature >= t - 1.5); }
@@ -252,7 +260,8 @@ export class SimPrinter {
   async SET_LED(a) { this.o[`led ${a.LED}`].color_data = [[0, 0, 0, +a.WHITE]]; }
   async SET_PIN(a) { this.o[`output_pin ${a.PIN}`].value = +a.VALUE; }
   async M220(a) { this.o.gcode_move.speed_factor = +a.S / 100; } async M221(a) { this.o.gcode_move.extrude_factor = +a.S / 100; }
-  async SET_NOZZLE(a) { const i = +a.TOOL; this.o.indx_nozzles.nozzles[i] = { diameter: +a.DIAMETER, high_flow: a.HIGH_FLOW === '1', hardened: a.HARDENED === '1' }; this.cal.stale[i] = true; this.saved.stale[i] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; }
+  // (what is not named stays, as with the printer)
+  async SET_NOZZLE(a) { const i = +a.TOOL; const old = this.o.indx_nozzles.nozzles[i]; this.o.indx_nozzles.nozzles[i] = { diameter: a.DIAMETER === undefined ? old.diameter : +a.DIAMETER, high_flow: a.HIGH_FLOW === undefined ? old.high_flow : a.HIGH_FLOW === '1', hardened: a.HARDENED === undefined ? old.hardened : a.HARDENED === '1' }; this.cal.stale[i] = true; this.saved.stale[i] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; }
   async INDX_SET_TOOL(a) { this.o.indx_toolchanger.state = 'ready'; this.hold(+a.TOOL); this.o.indx_toolchanger.notice = null; }
   async INDX_PARK_NOZZLE(a) { this.o.indx_toolchanger.busy = true; await this.wait(2.5); Object.assign(this.o.indx_toolchanger, { busy: false, state: 'ready', notice: null }); this.hold(-1); this.respond(say(`The nozzle is in dock ${a.DOCK}: it is tool ${a.DOCK}`)); }
   // FOR_PROBING heats, and leaves the nozzle warm.  A sequence alone does
@@ -309,7 +318,7 @@ export class SimPrinter {
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], ['Continue|_LOAD_FILAMENT_RUN|primary', 'Abort|_LOAD_FILAMENT_ABORT|error']);
     this.hand(t, true);
   }
-  nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }
+  nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === undefined ? this.o.indx_nozzles.nozzles[+a.TOOL].hardened : a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }
   async _LOAD_FILAMENT_RUN() {
     const lf = this.o['gcode_macro LOAD_FILAMENT'];
     if (!lf.waiting) throw new Error('No load is waiting for its filament: start with LOAD_FILAMENT');

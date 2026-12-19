@@ -20,6 +20,8 @@ export const s = {
   have: null,           // the names of all objects of this printer
   shaper: null,         // [input_shaper] of the configuration
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
+  profiles: null,       // { list: { NAME: { nozzle, bed, custom } } }: the printer's temperatures for its materials
+  profilesNote: '',     // 'reading', or why they could not be read
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
@@ -66,7 +68,7 @@ let conn = 0;   // which connection this is
 let turn = 0;   // an answer to an earlier try does not count any more
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false;
+  s.synced = false; s.profiles = null; s.profilesNote = '';   // (its configuration can be another one now)
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -319,6 +321,30 @@ function tidy(meta) {
   let used = meta.referenced_tools?.length ? meta.referenced_tools : weights.map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0);
   if (!used.length) used = [0];
   return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] })) };
+}
+
+// The temperatures of every material as the printer has them: its own ones,
+// and what its configuration changes or adds.  The status has them for the
+// tool in the head only; LIST_FILAMENTS says all of them on the console
+// ("PETG   nozzle 230  bed  85  probe 150  (custom)").  Nothing else is
+// taken for them: what the printer did not say is not known here.
+let listed = 0;
+lineListeners.push((text) => {
+  if (!/^Known materials:/m.test(text)) return;
+  const list = {};
+  for (const l of text.split('\n')) { const m = /^(\S+)\s+nozzle\s+(\d+)\s+bed\s+(\d+)/.exec(l.trim()); if (m) list[m[1]] = { nozzle: +m[2], bed: +m[3], custom: /\(custom\)/.test(l) }; }
+  if (Object.keys(list).length) { s.profiles = { list }; listed++; changed('profiles'); }
+});
+export async function readProfiles() {
+  if (s.profilesNote === 'reading') return;
+  s.profilesNote = 'reading'; changed('profiles');
+  const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'this printer has no list of its materials (LIST_FILAMENTS)' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
+  if (t !== turn) return;
+  for (const end = Date.now() + 1500; no === null && listed === before && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  if (t !== turn) return;
+  s.profilesNote = no !== null ? (no === LOOK_ONLY ? 'this screen only looks, and can not ask for them' : no) : listed === before ? 'the printer did not list its materials' : '';
+  if (s.profilesNote) s.profiles = null;
+  changed('profiles');
 }
 
 // Colour and vendor per tool: the printer has no place for them yet, so

@@ -20,7 +20,7 @@ await test('filament change', 'speed=2', async (p) => {
   await p.tap('4 PETG'); await p.look('tool-sheet'); await p.tap('Change'); await p.see('What goes into tool 4?');
   await p.tap('PLA'); await p.look('filament-spools'); await p.tap('Teal'); await p.see('Hold to start'); await p.tap('0.6 HF'); await p.look('filament-review');
   await p.brush('Change tool 4'); await sleep(300); eq(await p.js('sim.o.extruder.target'), 0, 'a short touch must not start');
-  await p.tap('Change tool 4'); await p.see(/heating to 240/); await p.look('change-1-unload');
+  await p.tap('Change tool 4'); await p.see(/heating to 230/); await p.look('change-1-unload');
   await p.see('Pull the old filament out of tool 4'); await p.look('change-2-pull'); await p.tap('Continue');
   await p.see('Push the filament into the tool'); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.look('change-3-refused');
   await p.see('Filament seen at the inlet'); await p.look('change-3-push'); await p.tap('Continue'); await p.see(/heating to 215/); await p.look('change-4-feed');
@@ -56,11 +56,11 @@ await test('unload and purge', 'speed=4', async (p) => {
   await p.press('0 PLA'); await p.tap('5 TPU'); await p.tap('Unload'); await p.tap('Unload 2 tools'); await p.see('Unload tool 0'); await p.see('Unload tool 5'); await p.see('Tools 0, 5 are unloaded'); await p.tap('Done');
 });
 await test('tool sheet: pick up, nozzle, drag down', 'speed=4', async (p) => {
-  await p.tap('2 PLA'); await p.tap('Nozzle 0.4'); await p.look('nozzle'); await p.tap('0.6 HF'); await p.see('Not measured'); await p.fingers([p.line([700, 200], [705, 480])]); await p.gone('In its dock');
+  await p.tap('2 PLA'); await p.tap('Nozzle 0.4'); await p.look('nozzle'); await p.tap('0.6 HF'); await p.tap('Set 0.6 HF'); await p.see('Not measured'); await p.fingers([p.line([700, 200], [705, 480])]); await p.gone('In its dock');
   await p.tap('2 PLA'); await p.tap('Pick up'); await p.see('T2 in the head'); await p.tap('2 In head'); await p.tap('Put away'); await p.see('No tool in the head');
 });
 await test('temperatures, nozzle and bed each on its own', 'speed=4', async (p) => {
-  await p.tap('Bed'); await p.look('heat-bed'); await p.tap('PETG'); await p.slide('heat', -0.125); await p.see('Heat to 70°'); await p.tap('Heat to 70°'); await p.see('to 70°'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'bed alone');
+  await p.tap('Bed'); await p.ready('PETG'); await p.look('heat-bed'); await p.tap('PETG'); await p.slide('heat', -0.125); await p.see('Heat to 70°'); await p.tap('Heat to 70°'); await p.see('to 70°'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'bed alone');
   await p.tap('Nozzle T3'); await p.look('heat-nozzle'); await p.tap('PLA'); await p.tap('Heat to 215°'); await p.see('to 215°'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [215, 70], 'nozzle alone');
   await p.tap('Nozzle T3'); await p.tap('Off'); await p.tap('Turn off'); await p.gone('to 215'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'nozzle off');
 });
@@ -287,11 +287,11 @@ const without = async (p, { objects = [], commands = [], calls = [] }) => {
   await p.see('is starting'); await p.see('Ready', 20000); await sleep(300);
 };
 await test('preheat: bed alone, bed and a nozzle, cool down', 'speed=4', async (p) => {
-  await ear(p); await dead(p, 'Cool down'); await p.tap('Preheat'); await p.look('preheat'); await p.tap('Bed only'); await p.tap('ASA'); await p.see('stays as it is'); await p.look('preheat-bed');
-  await p.brush('Heat the bed'); await sleep(300); eq(await ran(p, '/M140/'), [], 'a short touch'); await p.tap('Heat the bed'); await p.see('to 105°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [105, 0, 3], 'bed alone');
-  await p.tap('Preheat'); await p.tap('T5 TPU'); await p.see('T5 is picked up first'); await p.tap('PC'); await p.see('T5 has TPU in it, not PC'); await p.look('preheat-other'); await p.tap('TPU'); await p.tap('Heat bed and T5'); await p.see('Nozzle T5'); await p.see('to 230°');
-  eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [50, 230, 5], 'bed and T5');
-  await p.js('sim.o.indx_toolchanger.targets[1]=200'); await p.tap('Cool down'); await p.gone('to 230°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,...new Set(sim.o.indx_toolchanger.targets)]'), [0, 0, 0], 'all off'); await dead(p, 'Cool down');
+  await ear(p); await dead(p, 'Cool down'); await p.tap('Preheat'); await p.ready('Heat bed and T3'); await p.look('preheat'); await p.tap('Bed only'); await p.tap('ASA'); await p.see('stays as it is'); await p.look('preheat-bed');
+  await p.brush('Heat the bed'); await sleep(300); eq(await ran(p, '/M140/'), [], 'a short touch'); await p.tap('Heat the bed'); await p.see('to 100°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [100, 0, 3], 'bed alone');
+  await p.tap('Preheat'); await p.tap('T5 TPU'); await p.see('T5 is picked up first'); await p.tap('PC'); await p.see('T5 has TPU in it, not PC'); await p.look('preheat-other'); await p.tap('TPU'); await p.see(`TPU: the printer's FLEX`); await p.tap('Heat bed and T5'); await p.see('Nozzle T5'); await p.see('to 240°');
+  eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,sim.o.indx_toolchanger.tool]'), [50, 240, 5], 'bed and T5');
+  await p.js('sim.o.indx_toolchanger.targets[1]=200'); await p.tap('Cool down'); await p.gone('to 240°'); eq(await p.js('[sim.o.heater_bed.target,sim.o.extruder.target,...new Set(sim.o.indx_toolchanger.targets)]'), [0, 0, 0], 'all off'); await dead(p, 'Cool down');
   // a tool that can not be picked: nothing heats.  And not in a print
   await p.js(`sim.SCREEN_PICK=async()=>{throw new Error('It can not be picked')}`); await p.tap('Preheat'); await p.tap('T0'); await p.tap('Heat bed and T0'); await p.see('can not be picked'); eq(await p.js('sim.o.heater_bed.target'), 0, 'the bed'); await p.tap('OK');
   await p.tap('Preheat'); await p.sim('print'); await p.see('Printing'); await sleep(400); await dead(p, 'Heat bed'); await p.js(`dockside.acts.sheet('')`); await sleep(200); eq(/Preheat|Cool down/.test(await p.text()), false, 'in a print');
@@ -333,7 +333,7 @@ await test('readings: from a fault and back', 'speed=3&scene=print', async (p) =
 });
 await test('feed by hand: cold, hot, another tool', 'speed=4', async (p) => {
   await ear(p); await p.tap('1 PLA'); await p.see('Only in the head'); await dead(p, 'Feed by hand'); await p.tap('Close'); await p.tap('3 In head'); await p.look('tool-feed'); await p.tap('Feed by hand'); await p.see('Too cold'); await dead(p, 'Extrude'); await dead(p, 'Retract'); await p.look('feed-cold');
-  await p.tap('Heat to 240°'); await p.see('It comes out where the head is now'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm pushed out so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm pushed out so far'); await p.look('feed-hot'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
+  await p.tap('Heat to 230°'); await p.see('It comes out where the head is now'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm pushed out so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm pushed out so far'); await p.look('feed-hot'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
   // the printer has the last word on what is too cold
   await p.js(`sim.SCREEN_FEED=async()=>{throw new Error('Extrude below minimum temp')}`); await p.tap('Extrude'); await p.see('Extrude below minimum temp'); await p.tap('OK'); await p.see('8 mm pushed out');
   // hot enough for Klipper, not for this filament
@@ -486,6 +486,51 @@ await test('70: a summary is good only when every reading says so', 'speed=4', a
   eq([await fan('true'), await fan('undefined'), await fan('false')], ['Good', 'No reading', 'Stuck'], 'the fan');
   await told(p, `delete s.p.indx_head.latched_faults;s.p.indx_toolchanger.stats={}`); eq(await p.js(`[...document.querySelectorAll('.dlg .facts dd')].map(d=>d.innerText).filter(t=>t==='None'||t==='0')`), [], 'nothing that was not said'); await p.look('changer-unknown');
 });
+// --- 67: the materials are those that the printer reports ---------------------
+await test('67: every material of the printer can be loaded', 'speed=6', async (p) => {
+  const chips = () => p.js(`[...document.querySelectorAll('.types .chip')].map(b=>b.innerText)`);
+  await ear(p); await p.tap('6 Empty'); await p.tap('Load'); eq(await chips(), ['PLA', 'PETG', 'ASA', 'ABS', 'TPU', 'PC', 'PA', 'HIPS', 'PP', 'PVB'], 'all of them, the usual ones first, one button for a material with several names'); await p.look('materials');
+  await p.tap('HIPS'); await p.tap('Any HIPS'); await p.see('You push in the HIPS'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq(await ran(p, '/LOAD_FILAMENT/'), ['LOAD_FILAMENT TOOL=6 FILAMENT=HIPS'], 'under its name');
+});
+await test('67: a printer with its own materials, and without PLA', 'speed=6', async (p) => {
+  const chips = () => p.js(`[...document.querySelectorAll('.types .chip')].map(b=>[b.innerText,b.classList.contains('on')])`);
+  await ear(p); await told(p, `s.p.filaments={...s.p.filaments,available:['FLEX','PETG','PETG-CF']}`); await p.tap('6 Empty'); await p.tap('Load'); eq(await chips(), [['PETG', true], ['FLEX', false], ['PETG-CF', false]], 'what there is, and one of them chosen');
+  // its name for TPU is FLEX: the spools of TPU are those, and FLEX is what the printer is told
+  await p.tap('FLEX'); await p.see('Any FLEX'); const tpu = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='TPU').name})()`); await p.tap(tpu); await p.tap('Load tool 6'); await p.see('Push the filament'); eq(await ran(p, '/LOAD_FILAMENT/'), ['LOAD_FILAMENT TOOL=6 FILAMENT=FLEX'], 'the name that the printer said');
+});
+await test('67: many materials', 'speed=6', async (p) => {
+  await told(p, `s.p.filaments={...s.p.filaments,available:[...s.p.filaments.available,'PETG-CF','PLA-CF','PA-CF','PA11','PCTG','PEKK','PPS','ASA-GF']}`); await p.tap('6 Empty'); await p.tap('Load'); await p.see('PEKK'); await p.look('materials-many');
+  await p.tap('PEKK'); await p.tap('Any PEKK'); await p.see('You push in the PEKK'); await p.tap('Back'); await p.tap('Back'); await p.tap('Preheat'); await p.see('PEKK'); await p.look('preheat-many');
+});
+// --- 68: preheat with the temperatures that the printer has -------------------
+await test('68: preheat takes the printer\'s temperatures', 'speed=6', async (p) => {
+  const goal = () => p.js(`[...document.querySelectorAll('.goal b')].map(b=>b.innerText)`), head = () => p.js(`document.querySelector('.dlg h2 em')?.innerText||''`), heat = () => p.js('[sim.o.heater_bed.target,sim.o.extruder.target]');
+  await ear(p); await p.tap('Preheat'); await p.ready('Heat bed and T3'); eq([await goal(), await head()], [['85°', '230°'], 'PETG, as the printer has it'], 'its own PETG');
+  // changed in the configuration of the printer
+  await p.tap('Back'); await p.js(`sim.profiles.PETG=[260,90]`); await p.tap('Preheat'); await p.see('260°'); eq([await goal(), await head()], [['90°', '260°'], 'PETG, as the printer has it, set in its configuration'], 'a changed one'); await p.look('preheat-own');
+  await p.tap('Heat bed and T3'); await p.see('to 260°'); eq(await heat(), [90, 260], 'heated to them'); await p.tap('Cool down'); await p.gone('to 260°');
+  // a material of its own, and one that takes the temperatures of another
+  await p.js(`sim.profiles['PETG-CF']=[265,95];sim.o.filaments.loaded[4]='PETG-CF';sim.o.filaments.loaded[0]='PLA-CF'`); await sleep(400); await p.tap('Preheat'); await p.tap('T4 PETG-CF'); await p.see('265°'); eq([await goal(), await head()], [['95°', '265°'], 'PETG-CF, as the printer has it, set in its configuration'], 'its own material');
+  await p.tap('T0 PLA-CF'); await p.see('215°'); eq([await goal(), await head()], [['60°', '215°'], `PLA-CF: the printer's PLA`], 'from the one it begins with');
+  // a tool in its dock is picked up first, and gets its own
+  await p.tap('T4 PETG-CF'); await p.see('T4 is picked up first'); await p.js('ran.length=0'); await p.tap('Heat bed and T4'); await p.see('Nozzle T4'); eq(await ran(p, '/SCREEN_PICK|M140|SET_INDX_TOOL_TEMPERATURE/'), ['SCREEN_PICK TOOL=4', 'M140 S95', 'SET_INDX_TOOL_TEMPERATURE TOOL=4 TARGET=265'], 'sent'); await p.tap('Cool down');
+  // one that the printer has no temperatures for: nothing is taken in their place
+  await p.js(`sim.o.filaments.loaded[1]='XYZ'`); await sleep(400); await p.tap('Preheat'); await p.tap('T1 XYZ'); await p.see('The printer has no temperatures for XYZ'); await dead(p, 'Heat bed'); await p.look('preheat-none'); await p.tap('Bed by hand'); await p.see('Heat to'); await p.tap('Back');
+  // and when the printer does not say them
+  await p.js(`(()=>{const c=sim.call.bind(sim);window.nolist=true;sim.call=(m,q)=>q?.script==='LIST_FILAMENTS'&&window.nolist?Promise.reject(new Error('Timeout')):c(m,q)})()`); await p.tap('Preheat'); await p.see('could not be read: Timeout'); await dead(p, 'Heat bed'); await p.look('preheat-unread'); await p.js(`window.nolist=false`); await p.tap('Ask again'); await p.ready('Heat bed and T4'); eq((await goal()).length, 2, 'read again');
+});
+// --- 79: a hardened nozzle -----------------------------------------------------
+await test('79: whether a nozzle is hardened is shown, and can be said', 'speed=6', async (p) => {
+  const noz = (n) => p.js(`(()=>{const z=sim.o.indx_nozzles.nozzles[${n}];return [z.diameter,z.high_flow,z.hardened,sim.o.indx_nozzles.stale_offsets[${n}]]})()`);
+  await ear(p); await p.tap('2 PLA'); await p.see('0.4 mm HF'); await p.tap('Nozzle 0.4'); await p.see('It has 0.4 mm HF, not hardened'); await dead(p, 'Nothing changed'); await p.tap('Hardened'); await p.look('nozzle-hardened'); await p.tap('Set 0.4 HF, hardened');
+  await p.see('0.4 mm HF, hardened'); eq([await ran(p, '/SET_NOZZLE/'), await noz(2)], [['SET_NOZZLE TOOL=2 HARDENED=1'], [.4, true, true, true]], 'only what was changed is told, and the rest stays');
+  // another size: it stays hardened, in the printer and in the simulated one
+  await p.js('ran.length=0'); await p.tap('Nozzle 0.4'); await p.see('It has 0.4 mm HF, hardened'); await p.tap('0.8'); await p.tap('Set 0.8, hardened'); await p.see('0.8 mm, hardened'); eq([await ran(p, '/SET_NOZZLE/'), await noz(2)], [['SET_NOZZLE TOOL=2 DIAMETER=0.8 HIGH_FLOW=0'], [.8, false, true, true]], 'the size alone');
+  // and back to brass, with another size at once
+  await p.js('ran.length=0'); await p.tap('Nozzle 0.8'); await p.tap('Not hardened'); await p.tap('0.4 HF'); await p.tap('Set 0.4 HF'); await p.see('0.4 mm HF'); await p.gone(', hardened'); eq([await ran(p, '/SET_NOZZLE/'), await noz(2)], [['SET_NOZZLE TOOL=2 DIAMETER=0.4 HIGH_FLOW=1 HARDENED=0'], [.4, true, false, true]], 'all of it at once');
+  // a load that names another nozzle says nothing of that: it stays as it was
+  await p.js(`sim.o.indx_nozzles.nozzles[6].hardened=true`); await p.tap('Close'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Any PLA'); await p.tap('0.6 HF'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq((await noz(6)).slice(0, 3), [.6, true, true], 'after a load');
+});
 await test('69: the spool after a filament change in a print', 'speed=4', async (p) => {
   const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), was = await spool(), type = await p.js(`sim.o.filaments.loaded[${n}]`);
@@ -566,9 +611,9 @@ await test('36: a backup that does not fit any more', 'speed=4', async (p) => {
 });
 await test('37: the nozzle of a tool while a print begins', 'speed=4', async (p) => {
   const is = () => p.js('[sim.o.indx_nozzles.nozzles[0].diameter,sim.o.indx_nozzles.stale_offsets[0]]'); await spy(p);
-  await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.see('Nozzle of tool 0'); await p.sim('print'); await p.see('A print has started'); await p.js(`dockside.acts.nzset('0,0.6,1')`); await sleep(300); eq(await is(), [.4, false], 'the nozzle'); await p.tap('Close'); await cancel(p); await p.tap('Close'); await p.see('Ready');
-  await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.js(`sim.publish=()=>{};sim.scenarios.print()`); await p.tap('0.6 HF'); await p.see('A print has started'); eq([await is(), await calls(p, '/SET_NOZZLE/')], [[.4, false], []], 'before the screen knows'); await p.js(`delete sim.publish`); await p.tap('Close');
-  await cancel(p); await p.tap('Close'); await p.see('Ready'); await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.js(`fail.push(['objects.query','Timeout'])`); await p.tap('0.6 HF'); await p.see('The nozzle was not changed'); await p.tap('OK'); await p.js('fail.length=0'); await p.tap('0.6 HF'); await p.see('Not measured'); eq(await is(), [.6, true], 'changed');
+  await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.see('Nozzle of tool 0'); await p.sim('print'); await p.see('A print has started'); await p.js(`dockside.acts.nzpick('0.6,1');dockside.acts.nzset()`); await sleep(300); eq(await is(), [.4, false], 'the nozzle'); await p.tap('Close'); await cancel(p); await p.tap('Close'); await p.see('Ready');
+  await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.js(`sim.publish=()=>{};sim.scenarios.print()`); await p.tap('0.6 HF'); await p.tap('Set 0.6 HF'); await p.see('A print has started'); eq([await is(), await calls(p, '/SET_NOZZLE/')], [[.4, false], []], 'before the screen knows'); await p.js(`delete sim.publish`); await p.tap('Close');
+  await cancel(p); await p.tap('Close'); await p.see('Ready'); await p.tap('0 PLA'); await p.tap('Nozzle 0.4'); await p.js(`fail.push(['objects.query','Timeout'])`); await p.tap('0.6 HF'); await p.tap('Set 0.6 HF'); await p.see('The nozzle was not changed'); await p.tap('OK'); await p.js('fail.length=0'); await p.tap('Set 0.6 HF'); await p.see('Not measured'); eq(await is(), [.6, true], 'changed');
 });
 const bedLevel = async (p) => { await cal(p, '7 Bed level'); }, heat = (p) => p.js('[sim.o.extruder.target,sim.o.heater_bed.target,Math.max(...sim.o.indx_toolchanger.targets)]');
 await test('38: no heat stays on after a bed level that failed', 'speed=8', async (p) => {
@@ -581,8 +626,8 @@ await test('38: no heat stays on after a bed level that failed', 'speed=8', asyn
   await p.js(`sim.script('CANCEL_PRINT');sim.restart()`); await p.see('is starting'); await p.see('Pressure advance', 20000); await p.js(`sim.BED_MESH_CALIBRATE=async()=>{sim.shutdown('Lost communication');throw new Error('Probe failed')};calls.length=0`); await bedLevel(p); await p.tap('Start'); await p.see('Lost communication', 40000); await sleep(400); eq(await calls(p, '/^M1[04]|TEMPERATURE/'), [], 'after a stop');
 });
 await test('39: cleaning the nozzle heats first, and leaves the bin', 'speed=4', async (p) => {
-  await ear(p); await p.js(`(()=>{window.hot=[];const b=sim.bin.bind(sim);sim.bin=(x)=>{hot.push(sim.o.extruder.temperature>238);b(x)}})()`);
-  await p.tap('Care'); await p.tap('Clean the nozzle'); await p.see('T3 heats over the waste bin'); await p.look('clean'); await p.brush('Clean'); await sleep(300); eq(await ran(p, '/./'), [], 'a short touch'); await p.tap('Clean Hold'); await p.see('heating to 240°'); await p.see('Purged', 30000); await p.look('clean-done');
+  await ear(p); await p.js(`(()=>{window.hot=[];const b=sim.bin.bind(sim);sim.bin=(x)=>{hot.push(sim.o.extruder.temperature>228);b(x)}})()`);
+  await p.tap('Care'); await p.tap('Clean the nozzle'); await p.see('T3 heats over the waste bin'); await p.look('clean'); await p.brush('Clean'); await sleep(300); eq(await ran(p, '/./'), [], 'a short touch'); await p.tap('Clean Hold'); await p.see('heating to 230°'); await p.see('Purged', 30000); await p.look('clean-done');
   eq([await ran(p, '/./'), await p.js('hot'), await heat(p), await p.js('sim.o.indx_toolchanger.tool')], [['PURGE_FILAMENT TOOL=3'], [true], [0, 0, 0], -1], 'sent, hot, off and in its dock'); await p.tap('Done');
   await p.tap('Care'); await p.tap('Clean the nozzle'); await p.see('no tool in the head'); await dead(p, 'Clean Hold'); await p.tap('Back'); await p.js('sim.hold(6)'); await p.tap('Clean the nozzle'); await p.see('T6 has no filament'); await dead(p, 'Clean Hold'); await p.look('clean-empty'); await p.tap('Back');
   // it fails with the nozzle hot
@@ -601,7 +646,7 @@ await test('41: results of pressure advance that come late', 'speed=8', async (p
   await p.js(`(()=>{const pub=sim.publish.bind(sim);sim.publish=()=>{const o=sim.o.indx_pressure_advance;if(window.hush)return;pub()};const c=sim.INDX_PA_CALIBRATE.bind(sim);sim.INDX_PA_CALIBRATE=async(a)=>{window.temp=a.TEMP;window.hush=true;setTimeout(()=>{window.hush=false},1200);await c(a)};})()`);
   await only(0); await p.see('1 tool measured', 30000); const v = await p.js('sim.o.indx_pressure_advance.results[0].toFixed(4)'); eq([await p.js('typeof dockside.ui.cal.results[0]'), (await p.text()).includes(v), (await p.text()).includes('no result')], ['number', true, false], 'measured'); await p.tap('Done');
   // one that fails after it went well before: not the old value
-  await p.js(`sim.o.indx_pressure_advance.results[5]=.033`); await sleep(400); await only(5); await p.see('T5 gave no result', 30000); await p.see('0 tools measured'); eq([(await p.text()).includes('0.0330'), await p.js('window.temp')], [false, '230'], 'the old value, and the heat'); await p.look('cal-pa-again'); await p.tap('Done');
+  await p.js(`sim.o.indx_pressure_advance.results[5]=.033`); await sleep(400); await only(5); await p.see('T5 gave no result', 30000); await p.see('0 tools measured'); eq([(await p.text()).includes('0.0330'), await p.js('window.temp')], [false, '240'], 'the old value, and the heat'); await p.look('cal-pa-again'); await p.tap('Done');
   await spy(p); await p.js(`(()=>{const c=sim.INDX_PA_CALIBRATE;sim.INDX_PA_CALIBRATE=async(a)=>{await c(a);fail.push(['objects.query','Timeout'])}})();sim.profiles['PETG-CF']=[260,90];sim.o.filaments.loaded[4]='PETG-CF'`); await sleep(400); await only(4); await p.see('did not say what came out for T4', 30000); await p.see('Not read'); eq(await p.js('window.temp'), '260', 'the heat of its own profile');
 });
 await test('42: what macros say begins with echo:', 'speed=6', async (p) => {
@@ -706,7 +751,7 @@ await test('57: no guess at the heat of a filament', 'speed=8', async (p) => {
   await p.js(`sim.o.filaments.loaded[1]='PEI-1010';sim.o.filaments.loaded[2]='WOOD'`); await sleep(400); await onlyPa(p, [1, 2]); await p.see('How hot for T1?', 30000); await p.see('no temperatures for PEI-1010'); await dead(p, 'Choose a temperature'); await p.look('cal-pa-heat'); await p.js('dockside.acts.calheat()'); await sleep(200); eq(await heated(), [], 'nothing chosen');
   await p.tap('275°'); await p.look('cal-pa-heat-on'); await p.brush('Heat to 275°'); await sleep(300); eq(await heated(), [], 'a short touch'); await p.tap('Heat to 275°'); await p.see('How hot for T2?', 30000); await p.tap('Skip T2'); await p.see('1 tool measured', 30000); await p.see('Skipped'); await p.look('cal-pa-skipped'); eq(await heated(), ['INDX_PA_CALIBRATE TEMP=275 FEEDRATE=5'], 'as chosen'); await p.tap('Done');
   // another filament was set while it was asked: that one counts
-  await p.js('ran.length=0'); await onlyPa(p, 1); await p.see('How hot for T1?', 30000); await p.js(`sim.o.filaments.loaded[1]='PETG'`); await p.tap('290°'); await p.tap('Heat to 290°'); await p.see('1 tool measured', 30000); eq(await heated(), ['INDX_PA_CALIBRATE TEMP=240 FEEDRATE=5'], 'its own');
+  await p.js('ran.length=0'); await onlyPa(p, 1); await p.see('How hot for T1?', 30000); await p.js(`sim.o.filaments.loaded[1]='PETG'`); await p.tap('290°'); await p.tap('Heat to 290°'); await p.see('1 tool measured', 30000); eq(await heated(), ['INDX_PA_CALIBRATE TEMP=230 FEEDRATE=5'], 'its own');
 });
 await test('58: a pressure advance of 0 is a result', 'speed=8', async (p) => {
   const says = (n, v, why = null) => p.js(`(()=>{const o=sim.o.indx_pressure_advance;o.results=o.results.map((x,i)=>i===${n}?${JSON.stringify(v)}:x);o.failures=o.failures.map((x,i)=>i===${n}?${JSON.stringify(why)}:x)})()`);

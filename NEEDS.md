@@ -124,8 +124,20 @@ somebody at the printer.
 ## For preheat, history, readings, feeding, the plate and the stock
 
 Nothing new is needed for **preheat and cool down** (`M140`, `SET_INDX_TOOL_TEMPERATURE`,
-`SCREEN_PICK`, `TURN_OFF_HEATERS`), for **past prints** (Moonraker's `[history]`, which the printer
+`SCREEN_PICK`, `TURN_OFF_HEATERS`, and `LIST_FILAMENTS` for the temperatures, see below), for **past prints** (Moonraker's `[history]`, which the printer
 has) and for **the readings**, except the door.
+
+**The temperatures of the materials** are the printer's. Its status has them for the tool in the head
+only (`filaments.nozzle`, `.bed`), so for preheat the screen sends `LIST_FILAMENTS` when a heat sheet is
+opened and reads the lines "PETG   nozzle 230  bed  85  probe 150  (custom)" from the console. That is
+a text made for people: if its wording changes, preheat says that the temperatures could not be read,
+and heats nothing. *Better from the printer:* all of them in the status, for example
+`filaments.materials = {"PETG": {"nozzle": 230, "bed": 85, "custom": false}}`, with the other names
+of a material (`TPU` for `FLEX`), which the screen has to know by itself now. Not tried on the printer.
+
+**A hardened nozzle** is told with `SET_NOZZLE TOOL=<n> HARDENED=<0|1>`, which is there
+(`indx_nozzles.nozzles[n].hardened`). The screen names only what was changed; the printer keeps the
+rest, and takes the offsets as not measured, as for any other nozzle. Not tried on the printer.
 
 25. **Feeding by hand: `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** *Installed, to be tried.* Pushes (or
    pulls, below 0) at most 10 mm. Refused for a tool that is not in the head, and below the nozzle

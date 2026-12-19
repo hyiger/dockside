@@ -1,5 +1,5 @@
 // Home: the printer when it does not print, and the print when it does
-import { s, gcode, rpc, fileUrl, lookOnly } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover } from '../ui.js';
@@ -83,4 +83,4 @@ acts.closejob = () => gcode('SDCARD_RESET_FILE');
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.heat = (what) => set({ sheet: { k: 'heat', what, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } });
+acts.heat = (what) => { set({ sheet: { k: 'heat', what, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } }); readProfiles(); };

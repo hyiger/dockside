@@ -144,7 +144,13 @@ Placeholder:
   and nothing starts by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
   Mainsail is not held back.
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
-  its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off.
+  its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off. The
+  temperatures are the printer's own for that material, with what its configuration changes, and the
+  sheet says which entry they are from. If the printer does not say them, nothing is taken in their place.
+- **Materials** are those that the printer reports, the usual ones first; a material that it knows under
+  several names (TPU, its FLEX) has one button. Every one can be loaded without a spool from the list.
+- **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
+  are shown in the sheet of the tool and set there at once.
 - **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with
   how they ended. A tap opens the file with all its checks, a file that was deleted stays readable.
 - **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the

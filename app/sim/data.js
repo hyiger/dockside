@@ -54,4 +54,7 @@ export const HISTORY = [
   job('000029', 'spool_holder_v2.gcode', 'completed', 180000, 9240, 1, false), job('000028', 'fan_duct_asa_tpu.gcode', 'error', 270000, 5230, .38), job('000027', 'benchy4_224.gcode', 'klippy_shutdown', 420000, 2110, .2), job('000026', 'checker8_clean.gcode', 'completed', 700000, 1790, 1),
 ];
 // The temperatures of [filaments] (nozzle, bed)
-export const TEMPS = { PLA: [215, 60], PETG: [240, 85], TPU: [230, 50], FLEX: [240, 50], ASA: [260, 105], ABS: [255, 100], PC: [275, 110], PA: [285, 90], NYLON: [285, 90], PP: [240, 100], PVB: [215, 75], HIPS: [220, 100], TPE: [240, 50], POLYCARBONATE: [275, 110] };
+// [nozzle, bed] of the printer's own materials, as klippy/extras/filaments.py
+// has them, and the other names it takes for one of them
+export const TEMPS = { PLA: [215, 60], PETG: [230, 85], ASA: [260, 100], PC: [275, 100], PVB: [215, 75], ABS: [255, 100], HIPS: [220, 100], PP: [240, 100], FLEX: [240, 50], PA: [285, 100] };
+export const ALIASES = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
