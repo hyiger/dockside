@@ -52,6 +52,12 @@ an SD card image of the port. That copy may act on the printer; `/dockside/look`
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
 
+The tests start the Chrome that is installed, without a window. While they run, the icon of Chrome
+in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's
+[Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) (`chrome-mac-arm64.zip`)
+into `.browser/` of this folder: the tests take that one when it is there. `CHROME=/path/to/a/browser`
+names any other.
+
 After a change to the app: `node stamp.mjs`. The web server of the public page lets a browser keep
 files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.
 The tests fail if it was forgotten.

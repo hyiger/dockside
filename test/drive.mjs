@@ -1,13 +1,18 @@
 // Presses the screen in a headless Chrome, as a finger does.
 //   node --experimental-websocket test/run.mjs
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// The browser of the tests: the one that CHROME names; else a Chrome for Testing in .browser/ of
+// this folder, if somebody has put one there; else the Chrome that is installed.  A browser of their
+// own leaves the Chrome alone that somebody works with: while a test runs with that one, its icon
+// in the Dock brings up the copy without a window.
+const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
+const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each test has a browser and a profile of its own.  Both go with it, also
