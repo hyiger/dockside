@@ -2,7 +2,7 @@
 // for the list to choose from when one is loaded.  They are kept at the
 // printer (store: s.own), so every screen of it has the same.  Later they
 // can come from Filament DB.
-import { s, keepOwn, dropOwn, hideExamples, readOwn, setSpool, readProfiles, lookOnly } from '../store.js';
+import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast } from '../ui.js';
 import { openKeys } from './keys.js';
@@ -66,7 +66,7 @@ acts.filsave = () => {
   const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
   keepOwn(one);
   // (a tool that has this one shows what it is now; its material is the printer's)
-  s.spools.forEach((sp, n) => { if (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color)) setSpool(n, { ...sp, name: one.name, vendor: one.vendor, color: one.color }); });
+  renameSpools(one);
   set({ fil: null, hue: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
 };
 acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Deleted'); } } });

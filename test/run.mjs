@@ -602,6 +602,14 @@ await test('69: the spool after a filament change in a print', 'speed=4', async 
   // nobody says anything: it is not known any more
   await change(); await on(); eq(await spool(), null, 'not said'); await p.js(`dockside.acts.tool(${n})`).catch(() => {}); await p.see('No colour set');
 });
+await test('editor: a change to your filament leaves a tool alone that has another spool by now', 'speed=6', async (p) => {
+  const J = JSON.stringify, A = { type: 'PLA', name: 'First', vendor: 'Example', color: '#112233', id: 'aa1' }, B = { type: 'PLA', name: 'Second', vendor: 'Example', color: '#445566' };
+  await p.see('Galaxy Black'); await p.js(`sim.db.filaments={aa1:{type:'PLA',name:'First',vendor:'Example',color:'#112233',at:1}};for(const n of [2,3]){sim.db.spools[n]=${J(A)};dockside.s.spools[n]=${J(A)}}`);
+  // another screen puts another spool into tool 2, and this screen has not read it
+  await p.js(`sim.db.spools[2]=${J(B)}`);
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours First'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' again'); await p.tap('Done'); await p.tap('Save'); await p.see('First Again'); await sleep(700);
+  eq(await p.js('[sim.db.spools[2].name,sim.db.spools[3].name,dockside.s.spools[2].name,dockside.s.spools[3].name,sim.db.spools[2].id||null]'), ['Second', 'First Again', 'Second', 'First Again', null], 'tool 2 keeps the other spool, tool 3 has the new name');
+});
 await test('editor: in a filament change of a print, what another screen added, and your own stays your own', 'speed=4', async (p) => {
   const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), mat = await p.js(`sim.o.filaments.loaded[${n}]`);

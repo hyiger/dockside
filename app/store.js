@@ -379,6 +379,21 @@ export function setSpool(tool, spool, still) {
     if (unkept.get(tool) === spool) unkept.delete(tool);
   }));
 }
+// One of your own filaments was changed: the tools that have it show what it
+// is now.  Which tools those are is asked of the database at that moment and
+// not of what this screen read last: another screen can have put another
+// spool into one of them since.  A list that can not be read is left alone.
+export function renameSpools(one) {
+  if (lookOnly()) return Promise.resolve();
+  const t = turn;
+  return (spoolLine = spoolLine.then(async () => {
+    const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
+    let any = false;
+    const now = r.value.map((sp) => (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color) ? (any = true, { ...sp, name: one.name, vendor: one.vendor, color: one.color }) : sp));
+    const list = spoolList(now); s.spools = list; changed('spools');
+    if (any) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+  }));
+}
 // What another screen has said in the meantime.  An answer that did not come
 // changes nothing here.
 export async function readSpools() {
