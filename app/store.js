@@ -411,25 +411,30 @@ const notKept = (e) => addError(`Your filaments could not be kept at the printer
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
 // page says so, and it is read again.
+// An answer that was asked for before something was changed here is older
+// than what the screen shows: it is not taken, and asked for again.  That
+// answer has the change, because the printer takes one thing after the other.
+let ownEdits = 0;
 export async function readOwn() {
-  const t = turn, [list, hide] = await Promise.all([stored('filaments'), stored('examples_hidden')]);
+  const t = turn, was = ownEdits, [list, hide] = await Promise.all([stored('filaments'), stored('examples_hidden')]);
   if (t !== turn) return;
+  if (was !== ownEdits) return readOwn();
   s.own = { list: list.read ? ownOf(list.value) : s.own.list, hide: hide.read ? !!hide.value : s.own.hide, unread: !list.read };
   changed('own');
   if (!list.read) setTimeout(() => t === turn && s.own.unread && readOwn(), 3000);
 }
 export function keepOwn(one) {
-  const x = { ...one, at: one.at || Date.now() }, { id, ...value } = x;
+  const x = { ...one, at: one.at || Date.now() }, { id, ...value } = x; ownEdits++;
   s.own = { ...s.own, list: [x, ...s.own.list.filter((y) => y.id !== id)].sort((p, q) => (q.at || 0) - (p.at || 0)) }; changed('own');
   return lookOnly() ? Promise.resolve() : api.call('server.database.post_item', { namespace: 'dockside', key: `filaments.${id}`, value }).catch(notKept);
 }
 export function dropOwn(id) {
-  s.own = { ...s.own, list: s.own.list.filter((y) => y.id !== id) }; changed('own');
+  ownEdits++; s.own = { ...s.own, list: s.own.list.filter((y) => y.id !== id) }; changed('own');
   // (one that is gone already, deleted at another screen, is what was wanted)
   return lookOnly() ? Promise.resolve() : api.call('server.database.delete_item', { namespace: 'dockside', key: `filaments.${id}` }).catch((e) => { if (e.code !== 404 && !/not found/.test(e.message)) notKept(e); });
 }
 export function hideExamples(hide) {
-  s.own = { ...s.own, hide }; changed('own');
+  ownEdits++; s.own = { ...s.own, hide }; changed('own');
   return lookOnly() ? Promise.resolve() : api.call('server.database.post_item', { namespace: 'dockside', key: 'examples_hidden', value: hide }).catch(notKept);
 }
 // What this screen keeps in Moonraker's database.  A key that is not there

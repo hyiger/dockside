@@ -602,6 +602,20 @@ await test('69: the spool after a filament change in a print', 'speed=4', async 
   // nobody says anything: it is not known any more
   await change(); await on(); eq(await spool(), null, 'not said'); await p.js(`dockside.acts.tool(${n})`).catch(() => {}); await p.see('No colour set');
 });
+await test('editor: a calibration that another screen begins has the page, and the typed word waits', 'speed=5', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await type(p, 'Moss'); await p.see('Name of the colour');
+  await p.js(`sim.script('INDX_DOCK_CALIBRATE DOCK=5')`); await p.see('Push the head into dock 5'); await p.find('It is in, measure'); eq(await p.js(`!!document.querySelector('main.v-keys')`), false, 'no keyboard over it');
+  await p.key('x'); eq(await p.js('dockside.ui.keys.value'), 'Moss', 'a key that is pressed now is not typed');
+  await p.js(`sim.script('INDX_DOCK_ABORT')`); await p.see('Name of the colour', 20000); eq(await p.js('dockside.ui.keys.value'), 'Moss', 'the word is still there'); await p.tap('Done'); await p.see('Moss');
+});
+await test('editor: an answer of the printer that is older than a change here does not undo it', 'speed=6', async (p) => {
+  const own = () => p.js('dockside.s.own.list.map((x)=>x.name)');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('0 of your own');
+  // the list is asked for, and its answer waits; meanwhile one is added here
+  await p.js(`(()=>{const c=sim.call.bind(sim);window.held=[];sim.call=(m,q)=>{if(m!=='server.database.get_item'||q.key!=='filaments'||window.let)return c(m,q);let a;try{a=Promise.resolve(c(m,q))}catch(e){a=Promise.reject(e)}a.catch(()=>{});return new Promise((r)=>window.held.push(()=>r(a)))}})()`);   // (answered as it is now, and told later)
+  await p.js(`dockside.acts.fils()`); await sleep(200); await p.tap('Add one'); await p.tap('Name'); await type(p, 'Moss'); await p.tap('Done'); await p.tap('Add'); await p.see('1 of your own'); eq(await own(), ['Moss'], 'added');
+  eq(await p.js('held.length>0'), true, 'an answer still waits'); await p.js(`(()=>{window.let=1;for(const f of held)f()})()`); await sleep(800); eq([await own(), await p.js('Object.keys(sim.db.filaments).length')], [['Moss'], 1], 'still there after the old answer');
+});
 await test('editor: a change to your filament leaves a tool alone that has another spool by now', 'speed=6', async (p) => {
   const J = JSON.stringify, A = { type: 'PLA', name: 'First', vendor: 'Example', color: '#112233', id: 'aa1' }, B = { type: 'PLA', name: 'Second', vendor: 'Example', color: '#445566' };
   await p.see('Galaxy Black'); await p.js(`sim.db.filaments={aa1:{type:'PLA',name:'First',vendor:'Example',color:'#112233',at:1}};for(const n of [2,3]){sim.db.spools[n]=${J(A)};dockside.s.spools[n]=${J(A)}}`);
