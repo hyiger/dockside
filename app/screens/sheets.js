@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, jobNow, addError, can, spoken, readProfiles, VERSION } from '../store.js';
+import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast } from '../ui.js';
 import { openPicker } from './filament.js';
 import { choices, choice } from './fils.js';
@@ -136,11 +136,14 @@ acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } 
 acts.hgo = () => { const o = ui.sheet; if (moved(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
 acts['slide-speed'] = (v) => gcode(`M220 S${v}`);
 acts['slide-flow'] = (v) => gcode(`M221 S${v}`);
+// (asked in a change, where no other page can be gone to: read what another screen has added since)
+acts.spoolask = () => { set({ sheet: { k: 'spoolin' }, guess: null }); readOwn(); };
 acts.spoolin = (a) => {
   const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
-  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
+  // (one of your own filaments stays that one, so that a change to it reaches this tool too)
+  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
   nameSpool(f.tool, f.to);
   set({ sheet: null });
 };

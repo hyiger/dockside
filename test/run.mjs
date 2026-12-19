@@ -602,6 +602,17 @@ await test('69: the spool after a filament change in a print', 'speed=4', async 
   // nobody says anything: it is not known any more
   await change(); await on(); eq(await spool(), null, 'not said'); await p.js(`dockside.acts.tool(${n})`).catch(() => {}); await p.see('No colour set');
 });
+await test('editor: in a filament change of a print, what another screen added, and your own stays your own', 'speed=4', async (p) => {
+  const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), mat = await p.js(`sim.o.filaments.loaded[${n}]`);
+  // another screen adds one of this material, after this one has read the list
+  await change(); eq(await p.js('dockside.s.own.list.length'), 0, 'none yet'); await p.js(`sim.db.filaments={zz1:{type:${JSON.stringify(mat)},name:'Late Lilac',vendor:'Example',color:'#b090d0',at:1}}`);
+  await p.tap('Which spool goes in?'); await p.see('Late Lilac'); await p.tap('Late Lilac'); await p.see('Going in:'); await on(); eq([(await spool()).name, (await spool()).id], ['Late Lilac', 'zz1'], 'the one of the other screen');
+  // the same kind again: it is still that filament of your own, and a change to it reaches the tool
+  await change(); await p.tap('Which spool goes in?'); await p.tap('Same kind, new spool'); await p.see('Going in:'); await on(); eq([(await spool()).name, (await spool()).id, 'left' in await spool()], ['Late Lilac', 'zz1', false], 'the same kind keeps who it is');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Late Lilac'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' mist'); await p.tap('Done'); await p.tap('Save'); await p.see('Late Lilac Mist'); await sleep(600);
+  eq((await spool()).name, 'Late Lilac Mist', 'the tool has the new name');
+});
 // --- 64: a printer that notes the mapping with a delayed print -------------
 await test('64: a delayed print keeps the tools that were looked at', 'speed=6', async (p) => {
   await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length])(sim.o.indx_tool_mapping)'), kept = () => p.js('sim.kept&&[sim.kept.enabled,sim.kept.gcode_to_tool[0],sim.kept.joins.length]');

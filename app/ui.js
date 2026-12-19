@@ -105,7 +105,7 @@ export function tool(n) {
   const empty = !type || type === '---';
   return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '', left: empty ? null : spool?.left ?? null,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
-    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null };
+    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null };   // (sid: which of your own filaments the spool is, if one)
 }
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
