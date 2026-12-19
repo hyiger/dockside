@@ -165,6 +165,48 @@ await test('69: a screen that only looks writes nothing, and reads what the othe
     if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
 });
+// --- your own filaments, at a real Moonraker -----------------------------------
+const add = async (p, name, color) => { await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.see('New filament'); await p.js(`Object.assign(dockside.ui.fil,{name:${JSON.stringify(name)},vendor:'Own',color:${JSON.stringify(color)}});dockside.set({})`); await p.tap('Add'); await p.see(name); await sleep(400); };
+await test('editor: kept at the printer, and a screen that only looks reads it', '', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    await add(q, 'Slate', '#445566'); eq(Object.values(s.sim.db.filaments || {}).map((x) => [x.type, x.name, x.vendor, x.color, 'left' in x]), [['PLA', 'Slate', 'Own', '#445566', false]], 'kept at the printer');
+    // the other screen has it when it is loaded anew.  It can look at it, and not change it
+    await p.reload(); await p.see('Look only'); await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Slate'); await p.see('Your filament'); await p.see('This screen only looks');
+    eq(await p.js(`['filsave','fildel'].map(a=>document.querySelector('[data-act="'+a+'"]').dataset.look)`), ['1', '1'], 'marked'); await p.tap('Save'); await p.see(LOOKS); await sleep(300); eq(Object.values(s.sim.db.filaments || {}).map((x) => x.name), ['Slate'], 'as it was');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
+await test('editor: two screens add one each, and both are kept', 'control=1', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    await add(p, 'First', '#112233'); await add(q, 'Second', '#332211'); eq(Object.values(s.sim.db.filaments || {}).map((x) => x.name).sort(), ['First', 'Second'], 'both'); eq(await q.js('dockside.s.own.list.map(x=>x.name).sort()'), ['First', 'Second'], 'and the second screen has the first one now');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
+// (what Codex found: both at the same moment, and a list that can not be read)
+const ready = async (p, name, color) => { await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.see('New filament'); await p.js(`Object.assign(dockside.ui.fil,{name:${JSON.stringify(name)},vendor:'Own',color:${JSON.stringify(color)}});dockside.set({})`); await p.find('Add'); };
+await test('editor: two screens save at the same moment, and both are kept', 'control=1', async (p, { s }) => {
+  const q = await open(`printer=localhost:${PORT}&control=1`);
+  try {
+    // every answer of the database is held back a little: each screen has sent its own before it hears of the other
+    const call = s.sim.call.bind(s.sim), posts = []; s.sim.call = async (m, a) => { if (/server\.database\.(post|delete)_item/.test(m)) posts.push([m, a.key]); if (/server\.database/.test(m)) await sleep(150); return call(m, a); };
+    await ready(p, 'Left', '#101010'); await ready(q, 'Right', '#202020'); await Promise.all([p.tap('Add'), q.tap('Add')]); await sleep(1200);
+    eq(Object.values(s.sim.db.filaments).map((x) => x.name).sort(), ['Left', 'Right'], 'both'); eq(posts.map(([m, k]) => [m.split('.').pop(), /^filaments\.[a-z0-9]+$/.test(k)]), [['post_item', true], ['post_item', true]], 'each wrote its own entry, and nothing else');
+    // one changes its own while the other deletes its own
+    await p.tap('Filaments').catch(() => {}); await p.tap('Yours Left'); await p.js(`dockside.ui.fil.name='Left 2';dockside.set({})`); await q.tap('Yours Right'); await q.tap('Delete'); await q.see('Delete Right?'); await Promise.all([p.tap('Save'), q.tap('Delete')]); await sleep(1200);
+    eq(Object.values(s.sim.db.filaments).map((x) => x.name), ['Left 2'], 'the change stays, the other one is gone');
+    if (q.problems.length) throw new Error(q.problems.join());
+  } finally { await q.close(); }
+});
+await test('editor: a list that can not be read is not written over', 'control=1', async (p, { s }) => {
+  // the printer has two.  This screen could not read them: it says so, shows none of them as gone, and adds its own next to them
+  await p.see('Ready'); await p.tap('Settings'); await p.tap('Filaments'); await p.see('could not be read yet'); await p.look?.('fils-unread');
+  await p.tap('Add one'); await p.js(`Object.assign(dockside.ui.fil,{name:'Third',color:'#303030'});dockside.set({})`); await p.tap('Add'); await sleep(500);
+  eq(Object.values(s.sim.db.filaments).map((x) => x.name).sort(), ['One', 'Third', 'Two'], 'nothing was lost');
+  // ... and reads them as soon as the printer answers
+  db.own = false; await p.see('3 of your own', 8000); await p.see('One'); await p.see('Two');
+}, { before: (sim) => { sim.db.filaments = { a1: { type: 'PLA', name: 'One', vendor: '', color: '#111111', at: 1 }, b2: { type: 'PETG', name: 'Two', vendor: '', color: '#222222', at: 2 } }; db.own = true; const call = sim.call.bind(sim); sim.call = async (m, a) => { if (m === 'server.database.get_item' && a?.key === 'filaments' && db.own) throw new Error('Timeout waiting for the database'); return call(m, a); }; } });
 await test('42: over the websocket, a load that another client ends', 'control=1', async (p, { s }) => {
   s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); await p.see('Filament seen'); s.sim.script('_LOAD_FILAMENT_RUN'); await p.see('Did filament'); s.sim.script('_LOAD_FILAMENT_DONE'); await p.see('Ready'); s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); s.sim.script('_LOAD_FILAMENT_ABORT'); await p.see('Ready');
 });

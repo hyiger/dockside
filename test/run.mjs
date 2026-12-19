@@ -534,6 +534,62 @@ await test('79: whether a nozzle is hardened is shown, and can be said', 'speed=
   // a load that names another nozzle says nothing of that: it stays as it was
   await p.js(`sim.o.indx_nozzles.nozzles[6].hardened=true`); await p.tap('Close'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Any PLA'); await p.tap('0.6 HF'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq((await noz(6)).slice(0, 3), [.6, true, true], 'after a load');
 });
+await test('69: the spool that was named, when the last line of the change comes late', 'speed=4', async (p) => {
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), type = await p.js(`sim.o.filaments.loaded[${n}]`), was = await p.js(`sim.db.spools[${n}].name`);
+  const other = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was)}).name})()`);
+  // the status says that the change is over, the page of its steps is put away, and only then the line comes
+  await p.js(`(()=>{const r=sim.respond.bind(sim);sim.respond=(t)=>{if(/Filament change of tool/.test(t))setTimeout(()=>r(t),1200);else r(t)}})();sim.script('M600').catch(()=>{})`);
+  await p.see('55 mm back'); await p.tap('Which spool goes in?'); await p.tap(other); await p.see('Going in:'); await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(500);
+  eq(await p.js('dockside.ui.flow'), null, 'the page is put away before the line'); await sleep(1500); eq(await p.js(`sim.db.spools[${n}]?.name`), other, 'the spool that was named');
+});
+// --- your own filaments: a list, an edit screen, a keyboard, colours --------------
+const type = async (p, text) => { for (const c of text) { if (c === ' ') await p.tap('Space'); else { const lower = c.toLowerCase(), want = c !== lower, is = await p.js(`!!dockside.ui.keys.shift`); if (/[a-z]/i.test(c) && want && !is) await p.tap('Shift'); if (!/[a-z]/i.test(c) && await p.js(`dockside.ui.keys.layer`) === 'abc') await p.tap('123'); if (/[a-z]/i.test(c) && await p.js(`dockside.ui.keys.layer`) === 'num') await p.tap('abc'); const b = await p.js(`(()=>{const b=[...document.querySelectorAll('.key[data-act="key"]')].find(b=>b.dataset.arg===${JSON.stringify(lower)}),r=b.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`); await p.touch(b.x, b.y); } } };
+await test('editor: a filament of your own, typed on the screen', 'speed=6', async (p) => {
+  const own = () => p.js('Object.entries(sim.db.filaments||{}).map(([id,x])=>({...x,id}))');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('0 of your own'); await p.look('fils-list'); await p.tap('Add one'); await p.see('New filament'); await dead(p, 'Add'); await p.look('fils-new');
+  await p.tap('Name'); await p.see('Name of the colour'); await p.look('keys-empty'); await type(p, 'Moss green 2'); await p.see('Moss Green 2'); await p.look('keys-typed'); await p.tap('Delete'); await p.tap('Delete'); await p.tap('Done'); await p.see('Moss Green');
+  await p.tap('Vendor'); await p.see('Prusament'); await p.tap('Polymaker'); await p.see('PLA, Polymaker');
+  await p.tap('Material'); await p.see('One of the printer'); await p.look('keys-material'); await p.tap('PETG'); await p.see('The printer heats PETG to 230°, the bed to 85°');
+  await p.tap('Colour'); await p.see('Take it'); await p.look('colour'); await p.js(`dockside.acts.swatch('#1f6b3a')`); await p.slide('lum', .1); await p.look('colour-set'); const c = await p.js('dockside.ui.hue.color'); await p.tap('Take it'); await p.see(c.toUpperCase()); await p.look('fils-filled');
+  await p.tap('Add'); await p.see('1 of your own'); await p.see('Moss Green'); await sleep(300); const [x] = await own(); eq([x.type, x.name, x.vendor, x.color, !!x.id, (await own()).length, await p.js('"id" in Object.values(sim.db.filaments)[0]')], ['PETG', 'Moss Green', 'Polymaker', c, true, 1, false], 'kept at the printer, as an entry of its own'); await p.look('fils-one');
+  // it can be loaded, and the tool has it
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('PETG'); await p.see('Yours'); await p.look('picker-own'); await p.tap('Yours Moss Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done'); await sleep(300);
+  eq(await p.js('[sim.db.spools[6].name,sim.db.spools[6].color,sim.db.spools[6].id===Object.keys(sim.db.filaments)[0]]'), ['Moss Green', c, true], 'in the tool');
+  // changed: the tool shows it; deleted: the tool keeps its colour
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours Moss Green'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' dark'); await p.tap('Done'); await p.tap('Save'); await p.see('Moss Green Dark'); await sleep(300); eq(await p.js('[Object.values(sim.db.filaments)[0].name,sim.db.spools[6].name,Object.keys(sim.db.filaments||{}).length]'), ['Moss Green Dark', 'Moss Green Dark', 1], 'changed, in the tool too');
+  await p.tap('Yours Moss Green Dark'); await p.tap('Delete'); await p.see('Delete Moss Green Dark?'); await p.tap('Delete'); await p.see('0 of your own'); await sleep(300); eq(await p.js('[Object.keys(sim.db.filaments||{}).length,sim.db.spools[6].name]'), [0, 'Moss Green Dark'], 'deleted');
+});
+await test('editor: from the list to load from, with a keyboard, and a colour by its code', 'speed=6', async (p) => {
+  const keys = async (text) => { for (const c of text) await p.key(c); };
+  await ear(p); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('ASA'); await p.tap('Add your own'); await p.see('New filament'); await p.see('The printer heats ASA to 260°');
+  // a keyboard that is there types into the same line; Enter takes it, Escape leaves it as it was
+  await p.tap('Name'); await keys('Sky'); await p.key(' '); await keys('blue'); await p.see('Sky blue'); await p.key('Backspace', { repeat: 0 }); await p.key('Enter'); await p.see('New filament'); await p.see('Sky blu');
+  await p.tap('Name'); await keys('xx'); await p.key('Escape'); await p.see('New filament'); eq(await p.js('dockside.ui.fil.name'), 'Sky blu', 'left as it was');
+  // a material of one's own: capitals, and only what the printer takes in a name
+  await p.tap('Material'); await p.js(`dockside.ui.keys.value=''`); await keys('asa-gf!'); await p.see('ASA-GF'); eq(await p.js('dockside.ui.keys.value'), 'ASA-GF', 'no other characters'); await p.key('Enter'); await p.see(`The printer heats ASA-GF to 260°, the bed to 100°: as its ASA`); await p.see(`not on the printer's own list`);
+  // the colour by its code
+  await p.tap('Colour'); await p.tap('Type its code'); await p.see('Colour code'); await p.js(`dockside.ui.keys.value=''`); await keys('12ab'); await p.key('Enter'); await p.see('six characters'); await p.tap('Type its code'); await p.js(`dockside.ui.keys.value=''`); await keys('12ab34zz'); eq(await p.js('dockside.ui.keys.value'), '12AB34', 'six of them, of a code'); await p.key('Enter'); await p.see('#12AB34'); await p.tap('Take it'); await p.see('#12AB34');
+  // kept: it is the one that goes in, under its own material
+  await p.tap('Add'); await p.see('Load tool 6'); await p.see('You push in the ASA-GF'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq(await ran(p, '/LOAD_FILAMENT/'), ['LOAD_FILAMENT TOOL=6 FILAMENT=ASA-GF'], 'sent'); eq(await p.js('[Object.values(sim.db.filaments)[0].type,Object.values(sim.db.filaments)[0].name,Object.values(sim.db.filaments)[0].color]'), ['ASA-GF', 'Sky blu', '#12ab34'], 'kept');
+});
+await test('editor: a keyboard that is there still presses STOP, and waits behind a question of the printer', 'speed=6', async (p) => {
+  const val = () => p.js('dockside.ui.keys?.value');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await p.key('a'); await p.key('b'); eq(await val(), 'ab', 'typed');
+  // the focus on STOP: Enter and the space bar are for STOP, not for the line
+  await p.focus('.stop'); await p.key('Enter'); await p.see('Tap STOP again'); eq([await val(), await p.js('!!dockside.ui.keys')], ['ab', true], 'Enter went to STOP'); await sleep(4300); await p.gone('Tap STOP again');
+  await p.focus('.stop'); await p.key(' '); await p.see('Tap STOP again'); eq(await val(), 'ab', 'the space bar too'); await sleep(4300);
+  await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); eq(await p.js('dockside.ui.keys'), null, 'a page at the left');
+  // a question of the printer lies over the line: the keys are for the question
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await p.key('x'); await p.js(`sim.prompt('A question',['Of the printer'],['Fine|_AUTOLOAD_DISMISS|primary'])`); await p.see('Of the printer'); await sleep(600);
+  await p.key('y'); await p.key('Backspace'); eq(await val(), 'x', 'nothing is typed behind it'); await p.key('Enter'); await sleep(300); eq([await val(), await p.js('!!dockside.ui.keys')], ['x', true], 'and Enter does not take the line');
+  await p.tap('Fine'); await p.gone('Of the printer'); await p.key('y'); await p.see('xy'); await p.key('Enter'); await p.see('New filament'); eq(await p.js('dockside.ui.fil.name'), 'xy', 'afterwards it goes on');
+});
+await test('editor: the examples, a copy of one, and putting them away', 'speed=6', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('examples'); await p.tap('PETG'); await p.tap('Ocean Blue'); await p.see('A copy of your own'); await p.tap('Name'); await p.tap('Delete'); await p.tap('Done'); await p.tap('Add'); await p.see('1 of your own'); await p.tap('All'); await p.see('Yours');
+  eq(await p.js('[Object.values(sim.db.filaments)[0].name,Object.values(sim.db.filaments)[0].type,"left" in Object.values(sim.db.filaments)[0]]'), ['Ocean Blu', 'PETG', false], 'a copy, without what was made up');
+  await p.tap('Hide examples'); await p.see('Show examples'); await p.gone('Galaxy Black'); await sleep(300); eq(await p.js('sim.db.examples_hidden'), true, 'kept'); await p.look('fils-own-only');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('PETG'); await p.see('Ocean Blu'); eq(await p.js(`[...document.querySelectorAll('.spools .sp strong')].map(x=>x.innerText)`), ['Ocean Blu', 'Any PETG', 'Add your own'], 'in the list to load from too');
+});
 await test('69: the spool after a filament change in a print', 'speed=4', async (p) => {
   const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), was = await spool(), type = await p.js(`sim.o.filaments.loaded[${n}]`);
@@ -545,6 +601,39 @@ await test('69: the spool after a filament change in a print', 'speed=4', async 
   await change(); await p.tap('Which spool goes in?'); await p.tap('Same kind, new spool'); await p.see('Going in:'); await on(); eq([(await spool()).name, 'left' in await spool()], [other, false], 'the same kind');
   // nobody says anything: it is not known any more
   await change(); await on(); eq(await spool(), null, 'not said'); await p.js(`dockside.acts.tool(${n})`).catch(() => {}); await p.see('No colour set');
+});
+await test('editor: a calibration that another screen begins has the page, and the typed word waits', 'speed=5', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await type(p, 'Moss'); await p.see('Name of the colour');
+  await p.js(`sim.script('INDX_DOCK_CALIBRATE DOCK=5')`); await p.see('Push the head into dock 5'); await p.find('It is in, measure'); eq(await p.js(`!!document.querySelector('main.v-keys')`), false, 'no keyboard over it');
+  await p.key('x'); eq(await p.js('dockside.ui.keys.value'), 'Moss', 'a key that is pressed now is not typed');
+  await p.js(`sim.script('INDX_DOCK_ABORT')`); await p.see('Name of the colour', 20000); eq(await p.js('dockside.ui.keys.value'), 'Moss', 'the word is still there'); await p.tap('Done'); await p.see('Moss');
+});
+await test('editor: an answer of the printer that is older than a change here does not undo it', 'speed=6', async (p) => {
+  const own = () => p.js('dockside.s.own.list.map((x)=>x.name)');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('0 of your own');
+  // the list is asked for, and its answer waits; meanwhile one is added here
+  await p.js(`(()=>{const c=sim.call.bind(sim);window.held=[];sim.call=(m,q)=>{if(m!=='server.database.get_item'||q.key!=='filaments'||window.let)return c(m,q);let a;try{a=Promise.resolve(c(m,q))}catch(e){a=Promise.reject(e)}a.catch(()=>{});return new Promise((r)=>window.held.push(()=>r(a)))}})()`);   // (answered as it is now, and told later)
+  await p.js(`dockside.acts.fils()`); await sleep(200); await p.tap('Add one'); await p.tap('Name'); await type(p, 'Moss'); await p.tap('Done'); await p.tap('Add'); await p.see('1 of your own'); eq(await own(), ['Moss'], 'added');
+  eq(await p.js('held.length>0'), true, 'an answer still waits'); await p.js(`(()=>{window.let=1;for(const f of held)f()})()`); await sleep(800); eq([await own(), await p.js('Object.keys(sim.db.filaments).length')], [['Moss'], 1], 'still there after the old answer');
+});
+await test('editor: a change to your filament leaves a tool alone that has another spool by now', 'speed=6', async (p) => {
+  const J = JSON.stringify, A = { type: 'PLA', name: 'First', vendor: 'Example', color: '#112233', id: 'aa1' }, B = { type: 'PLA', name: 'Second', vendor: 'Example', color: '#445566' };
+  await p.see('Galaxy Black'); await p.js(`sim.db.filaments={aa1:{type:'PLA',name:'First',vendor:'Example',color:'#112233',at:1}};for(const n of [2,3]){sim.db.spools[n]=${J(A)};dockside.s.spools[n]=${J(A)}}`);
+  // another screen puts another spool into tool 2, and this screen has not read it
+  await p.js(`sim.db.spools[2]=${J(B)}`);
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours First'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' again'); await p.tap('Done'); await p.tap('Save'); await p.see('First Again'); await sleep(700);
+  eq(await p.js('[sim.db.spools[2].name,sim.db.spools[3].name,dockside.s.spools[2].name,dockside.s.spools[3].name,sim.db.spools[2].id||null]'), ['Second', 'First Again', 'Second', 'First Again', null], 'tool 2 keeps the other spool, tool 3 has the new name');
+});
+await test('editor: in a filament change of a print, what another screen added, and your own stays your own', 'speed=4', async (p) => {
+  const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), mat = await p.js(`sim.o.filaments.loaded[${n}]`);
+  // another screen adds one of this material, after this one has read the list
+  await change(); eq(await p.js('dockside.s.own.list.length'), 0, 'none yet'); await p.js(`sim.db.filaments={zz1:{type:${JSON.stringify(mat)},name:'Late Lilac',vendor:'Example',color:'#b090d0',at:1}}`);
+  await p.tap('Which spool goes in?'); await p.see('Late Lilac'); await p.tap('Late Lilac'); await p.see('Going in:'); await on(); eq([(await spool()).name, (await spool()).id], ['Late Lilac', 'zz1'], 'the one of the other screen');
+  // the same kind again: it is still that filament of your own, and a change to it reaches the tool
+  await change(); await p.tap('Which spool goes in?'); await p.tap('Same kind, new spool'); await p.see('Going in:'); await on(); eq([(await spool()).name, (await spool()).id, 'left' in await spool()], ['Late Lilac', 'zz1', false], 'the same kind keeps who it is');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Late Lilac'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' mist'); await p.tap('Done'); await p.tap('Save'); await p.see('Late Lilac Mist'); await sleep(600);
+  eq((await spool()).name, 'Late Lilac Mist', 'the tool has the new name');
 });
 // --- 64: a printer that notes the mapping with a delayed print -------------
 await test('64: a delayed print keeps the tools that were looked at', 'speed=6', async (p) => {

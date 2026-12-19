@@ -204,3 +204,20 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .spoolin{display:flex;align-items:center;gap:16px;min-height:76px;padding:0 20px;border-radius:14px;background:var(--card);font-size:24px;font-weight:600;text-align:left;align-self:flex-start}.spoolin i,.spin i{width:36px;height:36px;border-radius:50%;flex:none}.spoolin i.none,.spin i.none{border:3px dashed var(--dim)}.spoolin b{font-weight:700}
 .spin{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.spin button{min-height:76px;border-radius:14px;background:var(--bg);display:flex;align-items:center;gap:14px;padding:6px 16px;font-size:23px;font-weight:600;text-align:left}.spin button.on{outline:3px solid var(--acc)}.spin button:active{background:var(--up)}.spin small{display:block;font-weight:500;color:var(--dim);font-size:21px}
 .heats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.heats .chip{padding:0}
+/* Typing on the screen: one line, and the keys */
+.typed{flex:none;display:flex;align-items:center;justify-content:space-between;gap:20px;background:var(--card);border-radius:var(--r);min-height:92px;padding:0 26px}
+.typed b{font-size:40px;font-weight:600;white-space:pre;overflow:hidden;display:flex;align-items:center;min-width:0}.typed span{color:var(--dim);font-size:22px;flex:none}
+.caret{display:inline-block;width:3px;height:46px;margin-left:4px;background:var(--acc);border-radius:2px;animation:caret 1.1s steps(1) infinite}@keyframes caret{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.caret{animation:none}}
+.hints{flex:none;display:flex;flex-wrap:wrap;gap:10px;min-height:64px;max-height:138px;overflow:hidden}.hints .chip{flex:none;padding:0 20px}
+.keys{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;min-height:0}.keys>div{display:flex;justify-content:center;gap:10px}
+.key{width:98px;height:80px;border-radius:14px;background:var(--up);font-size:32px;font-weight:600;display:grid;place-items:center;flex:none}
+.key.wide{width:152px;font-size:24px}.key.space{width:520px;font-size:24px;color:var(--dim)}.key.on{background:var(--acc);color:var(--acc-ink)}.keys .btn{flex:none;width:260px;min-height:80px}
+/* Your own filaments: the list, one of them, its colour */
+.sp i{position:relative}.sp i em{position:absolute;left:10px;top:10px;font-style:normal;font-size:20px;font-weight:600;background:#0d191ecc;color:var(--ink);border-radius:9px;padding:3px 10px}
+.sp.add i{display:grid;place-items:center;font-style:normal;font-size:84px;font-weight:300;color:var(--dim);background:var(--bg)}
+.spools .empty{grid-column:1/-1;color:var(--dim);padding:30px 6px}
+.filed{flex:1;display:grid;grid-template-columns:330px 1fr;gap:14px;min-height:0;align-items:start}.filed .sp.show{height:330px}.filed .card{display:grid;gap:10px}.filed .card p{margin:6px 4px 0;color:var(--dim)}.filed .card p.w{color:var(--hot)}
+.trow .cdot{width:44px;height:44px;border-radius:12px;border:1px solid #ffffff2a;flex:none}.dimt{color:var(--dim)}
+.hue{flex:1;display:grid;grid-template-columns:300px 1fr;gap:16px;min-height:0}.hue .left{display:flex;flex-direction:column;gap:14px}.hue .big{flex:1;border-radius:var(--r);display:grid;place-items:end center;padding-bottom:18px;font-size:30px;font-weight:600;border:1px solid #ffffff1f}.hue .left .btn{flex:none}
+.hue .right{display:flex;flex-direction:column;gap:12px;min-height:0}.swatches{display:grid;grid-template-columns:repeat(10,1fr);gap:10px;flex:none}.swatches button{height:68px;border-radius:12px;border:1px solid #ffffff24}.swatches button.on{outline:4px solid var(--ink);outline-offset:2px}

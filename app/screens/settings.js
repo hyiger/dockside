@@ -15,6 +15,7 @@ export function settings() {
     <div class="srow"><span>Clock</span>${seg('ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
     <p>Counted from the last touch. A tap wakes the screen, and so does every question and every fault.</p></div>
    <div class="col"><div class="card"><button class="trow tog" data-act="pauto" ${auto === undefined ? 'disabled' : ''}><span>Offer to load filament that is pushed in</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
+     <button class="trow" data-act="fils"><span>Filaments</span><b>${s.own.list.length ? `${s.own.list.length} of your own` : 'Add your own'}</b>${icon('right', 30)}</button>
      <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `${s.log.length} messages` : ''}</b>${icon('right', 30)}</button></div>
     <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No address</p>'}<p class="dimt">Mainsail on your computer: http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
     <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Switch off', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;

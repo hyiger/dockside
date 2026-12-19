@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly } from './store.js';
 
-export const ui = { view: 'home', sheet: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What
@@ -10,7 +10,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'This screen only looks. Nothing is sent to the printer.';
-const SENDS = new Set(['light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'cooldown', 'dockabort', 'pickup',
+const SENDS = new Set(['light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const looks = (el) => lookOnly() && !!(el.dataset.hold || SENDS.has(el.dataset.act) || SENDS.has(el.dataset.long) || (el.dataset.slide && SENDS.has(`slide-${el.dataset.slide}`)));
@@ -105,7 +105,7 @@ export function tool(n) {
   const empty = !type || type === '---';
   return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '', left: empty ? null : spool?.left ?? null,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
-    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null };
+    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null };   // (sid: which of your own filaments the spool is, if one)
 }
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;

@@ -1,7 +1,7 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
-import { s } from '../store.js';
-import { LIBRARY, fromList } from '../library.js';
+import { s, readOwn } from '../store.js';
+import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, materials, sameAs } from '../ui.js';
 import { startFlow } from './flow.js';
 
@@ -27,20 +27,25 @@ export function openPicker(kind, list) {
   const ts = list.map(tool).filter((t) => (kind === 'load' ? t.empty : !t.empty)).map((t) => t.n);
   if (!ts.length) return;
   const had = tool(ts[0]).type;
+  readOwn();   // (your own filaments, also what another screen has added since)
   set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: kind === 'change' && had ? had : materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
 }
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 
 function picker() {
-  const { kind, tools: ts, type } = ui.picker, types = materials([type]);   // (all that the printer reports, and what the tool has)
+  const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
   return `<header>${back('unpick')}<h1>What goes into ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?</h1></header>
    <div class="types ${types.length > 10 ? 'many scroll' : ''}">${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${LIBRARY.map((x, i) => [x, i]).filter(([x]) => sameAs(x.type, type)).map(([x, i]) => `<button class="sp" data-act="spool" data-arg="${i}" data-key="${i}"><i style="background:${x.color}"></i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}${s.simulated ? `, ${x.left} g` : ''}</span></button>`).join('')}
-   <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No colour</span></button></div>`;
+   <div class="spools scroll">${choices().filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.vendor)}${x.left != null ? `${x.vendor ? ', ' : ''}${x.left} g` : ''}</span></button>`).join('')}
+   <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No colour</span></button>
+   <button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add your own"><i aria-hidden="true">+</i><strong>Add your own</strong><span>Name and colour</span></button></div>`;
 }
 acts.unpick = () => set({ picker: null });
 acts.type = (t) => set({ picker: { ...ui.picker, type: t } });
-acts.spool = (i) => set({ picker: { ...ui.picker, to: { ...(fromList(LIBRARY[+i], !s.simulated) || { name: 'No colour set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type } } });   // (the material under the name that the printer said)
+const asSpool = (x) => { if (!x) return null; const { key, own, ...spool } = x; return spool; };
+acts.spool = (key) => set({ picker: { ...ui.picker, to: { ...(asSpool(choice(key)) || { name: 'No colour set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type } } });   // (the material under the name that the printer said)
+// A new one of your own, for this material: when it is kept, it is the one that goes in
+acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: { ...p, type: one.type, to: { ...one } } })); };
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null } });
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];
