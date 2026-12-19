@@ -24,6 +24,7 @@ export const s = {
   profilesNote: '',     // 'reading', or why they could not be read
   own: { list: [], hide: false, unread: false },   // your own filaments: [{ id, type, name, vendor, color, at }], whether the examples are put away, and whether the list could be read
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
+  fdb: null,            // Filament DB, through the printer's bridge to it: null not read yet, { none: true } this printer has none, else its status and "items" (see readFdb)
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
@@ -114,6 +115,7 @@ async function printerState(old) {
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
   await readOwn(); if (old()) return;
+  readFdb();   // (not waited for: the bridge is not what the page needs to start)
   await loadPrefs(); if (old()) return;
   await loadPlate(old); if (old()) return;
   changed('klippy');
@@ -137,6 +139,8 @@ function notify(method, params) {
     loadFiles();
   } else if (method === 'notify_history_changed') {
     loadHistory();
+  } else if (method === 'notify_agent_event') {
+    agentEvent(params[0]);
   }
 }
 
@@ -368,6 +372,7 @@ const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolcha
 export function setSpool(tool, spool, still) {
   unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
+  if (spool) toPrinter(tool, spool);
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'), go = t === turn && (!still || still());
@@ -381,6 +386,17 @@ export function setSpool(tool, spool, still) {
     await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
     if (unkept.get(tool) === spool) unkept.delete(tool);
   }));
+}
+// The printer itself keeps which filament a tool has (SET_FILAMENT_SPOOL of
+// [filaments]), for what else reads it: a slicer.  Only one that has the
+// command is told; what it refuses is noted and not shown, as the screen
+// keeps the spool all the same.
+function toPrinter(tool, spool) {
+  if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
+  const c = /^#?([0-9a-f]{6})$/i.exec(spool.color || '')?.[1], db = spool.db || {}, id = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
+  const script = `SET_FILAMENT_SPOOL TOOL=${tool}${spool.vendor ? ` VENDOR=${quote(spool.vendor)}` : ''}${spool.name ? ` NAME=${quote(spool.name)}` : ''}${c ? ` COLOR=${c}` : ''}`
+    + `${id(db.filament) ? ` FILAMENT_ID=${db.filament}` : ''}${id(db.spool) ? ` SPOOL_ID=${db.spool}` : ''}`;
+  refusal(script).then((no) => no && console.warn(`the printer did not take the spool of tool ${tool}:`, no));
 }
 // One of your own filaments was changed: the tools that have it show what it
 // is now.  Which tools those are is asked of the database at that moment and
@@ -403,6 +419,36 @@ export async function readSpools() {
   const t = turn, r = await stored('spools');
   if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
 }
+// Filament DB: the owner's filaments and spools, kept with its own app on a
+// computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,
+// a Moonraker agent) gives out what it read last: the filaments that have a
+// spool in use, each with its spools ({ id, label, weight_g, left_g,
+// location }), and its state ("enabled", "state": off, connecting,
+// answering or unreachable, "stale", "error", "connection", "installed").
+// This screen only reads it; nothing is added to it here.
+const FDB = 'filament_db';
+export async function readFdb(refresh = false) {
+  const t = turn, r = await soon(api.call('server.extensions.request', { agent: FDB, method: 'inventory', arguments: { refresh } }), refresh ? 60000 : 15000).then((v) => v, (e) => ({ failed: e.message }));
+  if (t !== turn) return;
+  // (no such agent: a printer without the bridge, or a Moonraker without agents)
+  if (r.failed) s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
+  else s.fdb = r;
+  changed('fdb');
+}
+// What the bridge tells: its state comes with it, the inventory is read
+function agentEvent(e) {
+  if (e?.agent !== FDB) return;
+  if (e.event === 'state' && e.data && s.fdb && !s.fdb.none) { s.fdb = { ...s.fdb, ...e.data, ...(e.data.enabled ? {} : { items: [] }) }; changed('fdb'); }
+  if (e.event !== 'state' || e.data?.enabled) readFdb();
+}
+// Its switch and its connection (screens/fdb.js): the answer, or null when
+// it was refused (and that is shown)
+export async function askFdb(method, args) {
+  const r = await rpc('server.extensions.request', { agent: FDB, method, arguments: args });
+  if (r && typeof r === 'object') { s.fdb = { ...s.fdb, ...r }; changed('fdb'); }
+  return r;
+}
+
 // Your own filaments, in the same place: each one is an entry of its own
 // ("filaments.<id>": Moonraker sets and deletes one field of a record in one
 // step), and whether the examples are put away is another.  So a screen

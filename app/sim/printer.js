@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY } from './data.js';
 
 // What a module of Klipper says, and what a macro says with RESPOND (the
 // printer has no [respond] default_type of its own)
@@ -32,8 +32,14 @@ class Stopped extends Error {}
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
-  constructor({ tools = 8, speed = 1, runout = 'join', keep = true } = {}) {
+  // fdb: the bridge to Filament DB, switched 'off' (with a connection kept)
+  // or 'on'; 'none': the printer has none.  slots=0: a printer from before
+  // [filaments] kept which filament each tool has (no SET_FILAMENT_SPOOL)
+  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true } = {}) {
     if (!keep) this.INDX_TOOL_MAPPING = null;
+    if (!slots) this.SET_FILAMENT_SPOOL = null;
+    this.hasSlots = slots;
+    this.fdb = fdb === 'none' ? null : { on: fdb === 'on', connection: true, items: structuredClone(INVENTORY), fetched_at: '2026-12-19T09:30:00+00:00' };
     this.runoutGcode = RUNOUT[runout];
     this.profiles = {};   // [filaments <NAME>] of the printer: { NAME: [nozzle, bed] }
     this.handlers = { open: [], close: [], notify: [] };
@@ -123,6 +129,8 @@ export class SimPrinter {
       case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k) && this[k]); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
       case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);
+      case 'server.extensions.list': return { agents: this.fdb ? [{ name: 'filament_db', version: '1', type: 'agent', url: '' }] : [] };
+      case 'server.extensions.request': return this.agent(p);
       case 'printer.print.start': return this.script(`SDCARD_PRINT_FILE FILENAME="${p.filename}"`);
       case 'printer.print.pause': return this.script('PAUSE');
       case 'printer.print.resume': return this.script('RESUME');
@@ -135,7 +143,7 @@ export class SimPrinter {
   off() { this.epoch++; setTimeout(() => { this.up = false; this.emit('close'); }, 100); }
   publish() {
     if (!this.up) return;
-    this.sensorStates();
+    this.sensorStates(); this.slots();
     const diff = {};
     for (const [k, v] of Object.entries(this.o)) for (const [f, x] of Object.entries(v)) {
       if (JSON.stringify(x) !== JSON.stringify(this.sent[k]?.[f])) ((diff[k] ||= {})[f] = structuredClone(x), (this.sent[k] ||= {})[f] = structuredClone(x));
@@ -143,6 +151,50 @@ export class SimPrinter {
     if (Object.keys(diff).length) this.notify('notify_status_update', diff, 0);
   }
   respond(text) { this.store.push({ message: text, type: 'response', time: Date.now() / 1000 }); this.publish(); this.notify('notify_gcode_response', text); }
+
+  // --- the bridge to Filament DB (coreone/host/filament_db_bridge.py) ------
+  fdbStatus() {
+    const f = this.fdb, on = f.on;
+    return { enabled: on, state: on ? 'answering' : 'off', error: null, stale: false, fetched_at: f.fetched_at, filaments: on ? f.items.length : 0,
+      spools: on ? f.items.reduce((n, x) => n + x.spools.length, 0) : 0, filaments_without_spools: 0, installed: true, connection: f.connection };
+  }
+  fdbTell() { this.notify('notify_agent_event', { agent: 'filament_db', event: 'state', data: this.fdbStatus() }); }
+  async agent({ agent, method, arguments: a = {} }) {
+    if (agent !== 'filament_db' || !this.fdb) throw Object.assign(new Error(`Agent ${agent} not connected`), { code: 400 });
+    const f = this.fdb, bad = (t) => { throw Object.assign(new Error(t), { code: 400 }); };
+    if (method === 'status' || method === 'refresh') return this.fdbStatus();
+    if (method === 'inventory') return { ...this.fdbStatus(), items: f.on ? f.items : [] };
+    if (method === 'switch') {
+      if (typeof a.on !== 'boolean') bad('switch takes {"on": true} or {"on": false}');
+      if (a.on && !f.connection) bad('there is no connection string yet');
+      f.on = a.on; this.fdbTell(); if (f.on) setTimeout(() => this.notify('notify_agent_event', { agent: 'filament_db', event: 'inventory', data: { filaments: f.items.length } }), 300);
+      return this.fdbStatus();
+    }
+    if (method === 'connect') {
+      if (typeof a.connection_string !== 'string' || !/^mongodb(\+srv)?:\/\/\S+$/.test(a.connection_string.trim())) bad('that is no connection string of MongoDB: it starts with mongodb+srv:// or mongodb:// and has no spaces');
+      f.connection = true; this.fdbTell(); return this.fdbStatus();
+    }
+    if (method === 'forget') { f.on = false; f.connection = false; this.fdbTell(); return this.fdbStatus(); }
+    throw Object.assign(new Error(`filament_db has no method ${method}`), { code: -32601 });
+  }
+  // [filaments]: which filament each tool has.  What sets a tool's material
+  // forgets it
+  slots() {
+    if (!this.hasSlots) return;
+    const f = this.o.filaments; f.slots ||= [];
+    f.loaded.forEach((m, i) => { if (f.slots[i]?.material !== m) f.slots[i] = { material: m, vendor: null, name: null, color: null, filament_id: null, spool_id: null }; });
+  }
+  SET_FILAMENT_SPOOL(a) {
+    const t = +a.TOOL, f = this.o.filaments; this.slots();
+    if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} out of range 0..${this.tools - 1}`);
+    const keys = { VENDOR: 'vendor', NAME: 'name', COLOR: 'color', FILAMENT_ID: 'filament_id', SPOOL_ID: 'spool_id' }, given = Object.keys(keys).filter((k) => a[k] !== undefined);
+    if (given.length && f.loaded[t] === '---') throw new Error(`Tool ${t}: no material is recorded -- SET_FILAMENT TYPE=<material> first`);
+    if (a.COLOR && !/^#?[0-9a-f]{6}$/i.test(a.COLOR)) throw new Error('COLOR: not a colour (rrggbb) or an id (letters, digits, - and _)');
+    const slot = { material: f.loaded[t], vendor: null, name: null, color: null, filament_id: null, spool_id: null };
+    for (const k of given) slot[keys[k]] = k === 'COLOR' ? '#' + a.COLOR.replace('#', '').toLowerCase() : a[k] || null;
+    f.slots[t] = slot;
+    this.respond(say(`Tool ${t}: ${f.loaded[t]}${slot.name || slot.vendor ? ` -- ${[slot.vendor, slot.name].filter(Boolean).join(' ')}` : ', no spool named'}`));
+  }
 
   // --- g-code ------------------------------------------------------------
   script(text) {

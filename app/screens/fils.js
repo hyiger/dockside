@@ -1,11 +1,12 @@
 // Your own filaments: material, name, vendor and colour, for the tools and
 // for the list to choose from when one is loaded.  They are kept at the
-// printer (store: s.own), so every screen of it has the same.  Later they
-// can come from Filament DB.
+// printer (store: s.own), so every screen of it has the same.  With Filament
+// DB on, the list is the spools of Filament DB instead (screens/fdb.js).
 import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openKeys } from './keys.js';
+import { fdbOn, fromDb, fdbPage, fdbState } from './fdb.js';
 
 // --- colours ------------------------------------------------------------
 const SWATCHES = ['#f1efe8', '#d9d9d6', '#b9bcc0', '#8d9399', '#4b5054', '#26282c', '#e3dccb', '#c8a165', '#7a4a2b', '#b0652b',
@@ -28,9 +29,10 @@ export const inkOn = (c) => (valid(c) && hsl(c).l > 58 ? '#10191c' : '#f3f7f8');
 // --- the list -------------------------------------------------------------
 // All that can be chosen: your own first, then the examples (unless they are
 // put away).  "key" is what a button carries: o<id> for your own
-export const choices = () => [...s.own.list.map((x) => ({ ...x, key: `o${x.id}`, own: true })), ...(s.own.hide ? [] : LIBRARY.map((x, i) => ({ ...fromList(x, !s.simulated), key: String(i) })))];
+// With Filament DB on: its spools, and nothing else
+export const choices = () => (fdbOn() ? fromDb() : [...s.own.list.map((x) => ({ ...x, key: `o${x.id}`, own: true })), ...(s.own.hide ? [] : LIBRARY.map((x, i) => ({ ...fromList(x, !s.simulated), key: String(i) })))]);
 export const choice = (key) => choices().find((x) => x.key === String(key)) || null;
-export const ownTypes = () => s.own.list.map((x) => x.type);
+export const ownTypes = () => (fdbOn() ? fromDb() : s.own.list).map((x) => x.type);
 const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendor).filter(Boolean))];
 
 acts.fils = () => { set({ fils: { type: null }, sheet: null }); readOwn(); };   // (what another screen has added since)
@@ -39,11 +41,24 @@ acts.filstype = (t) => ui.fils && set({ fils: { ...ui.fils, type: t || null } })
 acts.filshide = () => hideExamples(!s.own.hide);
 export function filaments() {
   if (ui.fil) return editor();
+  if (ui.fils?.db) return fdbPage();
+  if (fdbOn()) return dbList();
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
   const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
-  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Your own could not be read yet' : `${s.own.list.length} of your own`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Your own could not be read yet' : `${s.own.list.length} of your own`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${dbBtn()}${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
+}
+// The list of Filament DB: as it is there, changed there
+const dbBtn = () => (s.fdb && !s.fdb.none ? btn('Filament DB', 'fdbpage', { cls: 'slim' }) : '');
+acts.dbspool = () => toast('Spools are changed in Filament DB, on your computer');
+function dbList() {
+  const all = fromDb(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
+  const sub = (x) => [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).map(esc).join(', ');
+  const tile = (x) => `<button class="sp" data-act="dbspool" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name)}</strong><span>${sub(x)}</span></button>`;
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${esc(s.fdb.state === 'answering' ? `From Filament DB: ${all.length} spools` : fdbState())}</span><div class="r">${dbBtn()}</div></header>
+   <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">Filament DB has no spool in use.</p>'}</div>`;
 }
 
 // --- one filament ---------------------------------------------------------

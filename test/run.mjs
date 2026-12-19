@@ -162,6 +162,38 @@ await test('tools of a file: printer without the mapping', 'speed=4', async (p) 
   await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);return m==='printer.objects.list'?{objects:r.objects.filter(x=>x!=='indx_tool_mapping')}:r};window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.restart()})()`); await p.see('is starting'); await p.see('Ready', 20000);
   await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('can not swap tools'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); if ((await p.js('ran')).some((l) => /^M86/.test(l))) throw new Error('a mapping was sent');
 });
+// --- Filament DB: the spools of the owner's inventory, through the printer's bridge --
+await test('Filament DB: one of its spools goes into a tool, and the printer knows which', 'speed=4&fdb=on', async (p) => {
+  await p.tap('6 Empty'); await p.tap('Load'); await p.see('Prusament PLA Jungle Green'); await p.look('fdb-spools');
+  const tiles = await p.js(`[...document.querySelectorAll('.spools .sp')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`);
+  eq(tiles, ['Prusament PLA Galaxy Black Roll 1, 853 g', 'Prusament PLA Galaxy Black Roll 2, 1000 g', 'Prusament PLA Jungle Green 238 g', 'Any PLA No colour'], 'only its spools, nothing to add');
+  await p.tap('Prusament PLA Jungle Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400);
+  const kept = await p.js('sim.db.spools[6]'); eq([kept.name, kept.type, kept.left, kept.db], ['Prusament PLA Jungle Green', 'PLA', 238, { filament: 'fdb-pla-2', spool: 'sp-3' }], 'what the screen keeps');
+  eq(await p.js('sim.o.filaments.slots[6]'), { material: 'PLA', vendor: 'Prusament', name: 'Prusament PLA Jungle Green', color: '#2e7d4f', filament_id: 'fdb-pla-2', spool_id: 'sp-3' }, 'what the printer has');
+  await p.tap('Done'); await p.tap('6 PLA'); await p.see('238 g');
+});
+await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
+  await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
+  await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');
+  await p.tap('Filament DB'); await p.see('4 filaments with 5 spools in use'); await p.look('fdb-page');
+  // Off: the screen's own list again
+  await p.tap('Your spools from Filament DB'); await p.see('Off. Dockside offers its own list'); eq(await p.js('sim.fdb.on'), false, 'switched off');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Add your own'); await p.see('Teal'); await p.tap('Settings');
+  // A connection string: pasted, not shown, and what is none is refused
+  await p.tap('Filaments'); await p.tap('Filament DB'); await p.tap('Connection string'); await p.see('never shown again');
+  await p.js(`(()=>{const d=new DataTransfer();d.setData('text/plain','postgres://nothing');document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true}))})()`);
+  await p.tap('Done'); await p.see('no connection string of MongoDB'); await p.tap('OK');
+  await p.tap('Connection string');
+  await p.js(`(()=>{const d=new DataTransfer();d.setData('text/plain','mongodb+srv://someone:pa55word@cluster0.example.net/filament-db\\n');document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true}))})()`);
+  const typed = await p.js(`document.querySelector('.typed b').innerText`); if (/pa55word|mongodb/.test(typed) || !/^•{60,}/.test(typed)) throw new Error('the string is shown: ' + typed);
+  eq(await p.js('dockside.ui.keys.value'), 'mongodb+srv://someone:pa55word@cluster0.example.net/filament-db', 'what was pasted');
+  await p.tap('Done'); await p.see('Connection string kept');
+  if ((await p.text()).includes('pa55word')) throw new Error('the string is on the page');
+  await p.tap('Your spools from Filament DB'); await p.see('4 filaments with 5 spools in use'); eq(await p.js('sim.fdb.on'), true, 'on again');
+  // Forgotten: off, and the switch waits for a new one
+  await p.tap('Forget the connection string'); await p.tap('Forget it'); await p.see('Off. Dockside offers its own list');
+  eq(await p.js(`[sim.fdb.on, sim.fdb.connection, document.querySelector('[data-act="fdbswitch"]').disabled]`), [false, false, true], 'forgotten');
+});
 await test('settings', 'speed=4', async (p) => {
   await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
   await p.tap('Offer to load'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Load it as')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');

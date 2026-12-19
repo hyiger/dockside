@@ -43,6 +43,18 @@ await test('66: a real printer in a browser is fitted to the window', 'control=1
   await p.size(1920, 1080, false); await sleep(400); b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b], [1, 320, 180, 1600, 900], 'a large window: not larger than the display, in the middle');
 });
 await test('66: the kiosk keeps the size of its display', 'control=1', async (p) => { await p.size(1024, 600); await sleep(400); const b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.kiosk, b.live], [1, 0, 0, 1280, 720, true, false], 'as it is'); });
+// --- Filament DB through the printer's bridge ------------------------------
+await test('Filament DB: a screen that only looks reads it, and switches nothing', '', async (p, { s }) => { const sent = sendsOf(s);
+  await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.tap('Filament DB'); await p.see('4 filaments with 5 spools in use');
+  eq(await p.js(`[...document.querySelectorAll('[data-act="fdbswitch"],[data-act="fdbconn"]')].map(b=>b.disabled)`), [true, true], 'switch and connection, not for this screen');
+  await p.js('dockside.acts.fdbswitch()'); await p.see('This screen only looks'); eq([s.sim.fdb.on, sent.n], [true, 0], 'nothing switched, nothing sent');
+}, { fdb: 'on' });
+await test('Filament DB: a printer without the bridge, and one without the spool of a tool', 'control=1', async (p, { s }) => {
+  await p.tap('Settings'); await p.see('Add your own'); await p.tap('Filaments'); await p.see('of your own'); eq(await p.js(`!!document.querySelector('[data-act="fdbpage"]')`), false, 'no way to Filament DB');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400);
+  eq([s.sim.db.spools[6].name, s.sim.o.filaments.slots], ['Teal', undefined], 'kept by the screen; the printer has no place for it, and was not asked');
+  eq(await p.js('dockside.s.errors.length'), 0, 'no error');
+}, { fdb: 'none', slots: false });
 await test('a load and a refusal, allowed to act', 'control=1', async (p) => { await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); });
 // --- 65: the grams of the example list are not the stock of a real printer --
 await test('65: a spool from the list has no made-up weight on a real printer', 'control=1', async (p, { s }) => {

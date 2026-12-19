@@ -134,7 +134,7 @@ if (q.get('printer')) {
   const { SimPrinter } = await part(import('./sim/printer.js'));
   await part(import('./sim/calibrations.js'));
   await part(import('./sim/setup.js'));
-  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0' });
+  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0' });
   s.simulated = true;
   connect(sim);
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);

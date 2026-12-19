@@ -77,6 +77,8 @@ Placeholder:
 - The printer (`app/sim/`). Times and temperatures are shortened. A "hand" pulls filament out and
   pushes it in some seconds after it is asked to.
 - Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
+  With `?fdb=on` the simulated printer has Filament DB switched on, with spools that are made up
+  (`app/sim/data.js`); `?fdb=none` a printer without the bridge to it.
 - The files and their pictures.
 - The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
   `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16. Home, moves and tool changes have run

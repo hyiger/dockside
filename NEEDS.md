@@ -57,12 +57,22 @@ somebody at the printer.
 
 ## To make it complete
 
-9. **Colour, name and vendor per tool.** Kept for now in Moonraker's database (`dockside`,
-   `spools`), so that no macro has to change. Later from Filament DB: which spool is in which tool,
-   and the list of spools to choose from. Until then the list is one's own, made on the screen and
-   kept in the same database: each one as a field of its own, `filaments.<id>` =
+9. **Colour, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
+   `spools`), so that no macro has to change. The list to choose from is one's own, made on the
+   screen and kept in the same database: each one as a field of its own, `filaments.<id>` =
    `{ type, name, vendor, color, at }`, so that two screens never write over each other, and
    `examples_hidden`.
+   **From Filament DB**, when the printer has the bridge to it (`coreone/host/filament_db_bridge.py`
+   of the Klipper port, a Moonraker agent; `filament-db.sh` installs it): with it switched on, the
+   list is the spools of Filament DB (`server.extensions.request`, agent `filament_db`: `inventory`,
+   and the events `state` and `inventory`), and the screen switches it and takes the connection
+   string of its database (`switch`, `connect`, `forget`). A screen that only looks reads it and
+   switches nothing. The screen adds nothing to Filament DB.
+   **The printer keeps it too**, where it has `SET_FILAMENT_SPOOL` (`[filaments]` of the Klipper port,
+   `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
+   into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
+   (a slicer). Later the screen can read it from there instead of its own key. Not tried on the
+   printer.
 10. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
    them. A list (`FILAMENTS=PLA,PETG,...`) would let the screen choose for each tool.
 11. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and

@@ -48,7 +48,7 @@ export class Moonraker {
   // No timeout: a printer.gcode.script ends when the g-code has, and a
   // filament change takes minutes.
   call(method, params = {}) {
-    if (!this.control && !READ_ONLY.has(method))
+    if (!this.control && !READ_ONLY.has(method) && !readsAgent(method, params))
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
     const id = ++this.id;
@@ -63,6 +63,11 @@ export class Moonraker {
 const READ_ONLY = new Set(['server.connection.identify', 'server.info', 'printer.info', 'printer.objects.list',
   'printer.objects.query', 'printer.objects.subscribe', 'server.gcode_store', 'server.files.list',
   'server.files.metadata', 'server.database.get_item', 'server.history.list', 'printer.gcode.help', 'machine.system_info']);
+
+// What an agent of the printer is only asked: the inventory of the bridge to
+// Filament DB (coreone/host/filament_db_bridge.py), not its switch
+const AGENT_READS = { filament_db: new Set(['status', 'inventory', 'refresh']) };
+const readsAgent = (method, p) => (method === 'server.extensions.list') || (method === 'server.extensions.request' && !!AGENT_READS[p?.agent]?.has(p?.method));
 
 // Moonraker passes on Klipper's error as a printed dictionary
 export function cleanError(text) {
