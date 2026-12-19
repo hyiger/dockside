@@ -5,22 +5,23 @@
 //   openKeys({ title, value, max, upper, only, hints, note, done })
 //
 // upper: capitals only (a material).  only: the characters it takes.
+// plain: no capital by itself at the beginning of a word (what is searched for).
 // hints: words to take with one tap.  done(value): what is done with it.
 import { ui, set, acts, esc, btn, back } from '../ui.js';
 
 const LAYERS = { abc: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], num: ['1234567890', '-+_/.,#&()', "'!?:%@="] };
-export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value } });
+export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain } });
 
 const put = (c) => {
   const k = ui.keys; if (!k) return;
   const ch = k.upper || k.shift ? c.toUpperCase() : c;
   if (k.value.length >= k.max || (k.only && !k.only.test(ch)) || (ch === ' ' && (!k.value || k.value.endsWith(' ')))) return set({});
   // (a name begins each word with a capital, as most names of colours do)
-  set({ keys: { ...k, value: k.value + ch, shift: ch === ' ' } });
+  set({ keys: { ...k, value: k.value + ch, shift: ch === ' ' && !k.plain } });
 };
 acts.key = (c) => put(c);
 acts.keyspace = () => put(' ');
-acts.keydel = () => { const k = ui.keys; if (!k) return; const value = k.value.slice(0, -1); set({ keys: { ...k, value, shift: !value || value.endsWith(' ') } }); };
+acts.keydel = () => { const k = ui.keys; if (!k) return; const value = k.value.slice(0, -1); set({ keys: { ...k, value, shift: !k.plain && (!value || value.endsWith(' ')) } }); };
 acts.keyshift = () => ui.keys && set({ keys: { ...ui.keys, shift: !ui.keys.shift } });
 acts.keylayer = () => ui.keys && set({ keys: { ...ui.keys, layer: ui.keys.layer === 'abc' ? 'num' : 'abc' } });
 acts.keyhint = (i) => { const k = ui.keys; if (!k) return; set({ keys: null }); k.done(k.hints[+i]); };

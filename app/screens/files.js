@@ -1,6 +1,8 @@
 // Files: pictures, then one file with what it needs and a start
 import { s, rpc, gcode, readFile, loadFiles, fileNow, renew, live, addError, loadHistory } from '../store.js';
-import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock, radio, radios, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock, radio, radios, tabIs, tablist, sameAs } from '../ui.js';
+import { openKeys } from './keys.js';
+import { openPicker } from './filament.js';
 import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED } from './plate.js';
 import { thumb } from './home.js';
 
@@ -10,14 +12,51 @@ const ROOM = { 2: 70, 3: 46, 4: 34, 5: 26, 6: 21 };
 const short = (p) => { const n = p.split('/').pop().replace(/\.gcode$/i, ''), max = ROOM[ui.cols]; return esc(n.length > max ? `${n.slice(0, max - 10)}…${n.slice(-9)}` : n).replace(/[_.-]/g, '$&<wbr>'); };
 // The whole name, for who hears the list instead of seeing it
 const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
+const tile = (f, note = '') => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}${note ? ', ' + note : ''}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${note ? `<span class="w">${note}</span>` : f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`;
+// What finds a file among many, at the right of the headline
+const seek = () => `<button class="chip sq" data-act="find" aria-label="Search by name">${icon('search', 30)}</button><button class="chip sq ${ui.only?.type || ui.only?.tools ? 'on' : ''}" data-act="sheet" data-arg="lfilter" aria-label="Only files of a material or a number of tools">${icon('filter', 30)}</button>`;
 export function files() {
   if (ui.file) return one(s.files?.find((f) => f.path === ui.file));
+  if (sought() && ui.lib !== 'done') return search();
   const tabs = `<div class="tabs lib" ${tablist('Files')}>${[['new', 'Newest'], ['name', 'A to Z'], ['done', 'History']].map(([k, l]) => `<button class="${ui.lib === k ? 'on' : ''}" ${tabIs(ui.lib === k)} data-act="lib" data-arg="${k}">${l}</button>`).join('')}</div>`, size = `<button class="chip" data-act="cols">${icon('grid', 30)}Size</button>`;
   if (ui.lib === 'done') return head('Files', '', tabs) + printed();
   const { dirs, list } = shelf(), dir = ui.lib === 'name' && ui.dir, n = list?.length;
-  return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', list ? `${s.files.length} on the printer` : 'Reading', tabs + size)) +
-    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong><div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>The printer does not say which files it has.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${dir ? 'Nothing in this folder.' : 'No files yet. Send one from the slicer, or drop it into Mainsail.'}</p>`)}</div>`;
+  return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', list ? `${s.files.length} on the printer` : 'Reading', tabs + seek() + size)) +
+    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => tile(f)).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>The printer does not say which files it has.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${dir ? 'Nothing in this folder.' : 'No files yet. Send one from the slicer, or drop it into Mainsail.'}</p>`)}</div>`;
 }
+// --- one file among many ---------------------------------------------------------
+// ui.find: the words that its name or folder has to have, all of them, in any
+// order and in small or capital letters.  ui.only: a material that it prints
+// with, or how many tools it needs.  That is in what the printer says of a
+// file: one that it has not told of yet is neither left out nor taken for a
+// match.  It comes after the others, and says that it was not read.
+const sought = () => !!(ui.find || ui.only?.type || ui.only?.tools);
+const fits = (f) => { const o = ui.only || {}; if (!o.type && !o.tools) return true; const u = f.meta?.uses; if (!u) return null; return (!o.type || u.some((x) => sameAs(x.type, o.type) || x.type === o.type)) && (!o.tools || (o.tools === 1 ? u.length === 1 : u.length > 1)); };
+function found() {
+  const words = ui.find.toLowerCase().split(/\s+/).filter(Boolean), yes = [], open = [];
+  for (const f of s.files || []) { const p = f.path.toLowerCase(); if (!words.every((w) => p.includes(w))) continue; const k = fits(f); if (k) yes.push(f); else if (k === null) open.push(f); }
+  return { yes, open };
+}
+const sayOnly = () => { const o = ui.only || {}; return [o.type, o.tools === 1 ? 'one tool' : o.tools ? 'several tools' : ''].filter(Boolean); };
+function search() {
+  const { yes, open } = found(), what = [ui.find && `\u201c${ui.find}\u201d`, ...sayOnly()].filter(Boolean).join(', '), all = s.files?.length ?? 0;
+  const size = `<button class="chip" data-act="cols">${icon('grid', 30)}Size</button>`;
+  return `<header>${back('unfind')}<h1>${esc(what)}</h1><span class="sub">${s.files ? `${yes.length} of ${all}${open.length ? `, ${open.length} not read yet` : ''}` : 'Reading'}</span><div class="r">${seek()}${size}</div></header>
+    <div class="files scroll n${ui.cols}" data-grid="1" data-key="find ${esc(what)}">${yes.map((f) => tile(f)).join('')}${open.map((f) => tile(f, 'Not read yet')).join('') || (yes.length ? '' : `<div class="empty"><p>${ui.find ? `No file has ${esc(what)}.` : `No file with ${esc(what)}.`}</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>`)}</div>`;
+}
+acts.find = () => openKeys({ title: 'Search the files', value: ui.find, max: 40, plain: true, note: 'Part of a name or of a folder. Several words: all of them', done: (v) => set({ find: v, libAt: null }) });
+acts.unfind = () => set({ find: '', only: null, libAt: null });
+// The materials that the files are known to print with, the most used first
+const kinds = () => { const n = new Map(); for (const f of s.files || []) for (const x of new Set((f.meta?.uses || []).map((u) => u.type).filter(Boolean))) n.set(x, (n.get(x) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 10); };
+export function filterSheet(box) {
+  const o = ui.only || {}, unread = (s.files || []).filter((f) => !f.meta).length, ks = kinds();
+  return box('Only files that', `<div class="srow"><span>print with</span><div class="group tight" ${radios('Material')}>${btn('Any', 'only', { arg: 'type,', on: !o.type })}${ks.map((k) => btn(k, 'only', { arg: `type,${k}`, on: o.type === k })).join('')}</div></div>
+    <div class="srow"><span>need</span><div class="group tight" ${radios('Number of tools')}>${btn('Any', 'only', { arg: 'tools,0', on: !o.tools })}${btn('One tool', 'only', { arg: 'tools,1', on: o.tools === 1 })}${btn('Several tools', 'only', { arg: 'tools,2', on: o.tools === 2 })}</div></div>
+    ${unread ? `<p class="dimt">${unread} file${unread === 1 ? ' has' : 's have'} not been read yet. ${unread === 1 ? 'It stays' : 'They stay'} in the list until the printer has said what ${unread === 1 ? 'it needs' : 'they need'}.</p>` : ''}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+}
+acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
+// Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
+export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { el.scrollTop = ui.libAt; ui.libAt = null; } }
 // "Newest" shows all files, wherever they are.  "A to Z" goes by folder.
 function shelf() {
   if (!s.files || ui.lib !== 'name') return { dirs: [], list: s.files };
@@ -155,7 +194,28 @@ export function mapSheet(box, o) {
   if (!f) { o.gone = true; return box('This file has changed', '<p>The printer has another version of it now, or it is gone. What was chosen here does not count any more.</p>', btn('Close', 'sheet', { cls: 'primary' })); }
   const m = mapOf(f), uses = check(f, m), u = uses.find((x) => x.tool === g), by = new Map(uses.filter((x) => x.t).map((x) => [x.t.n, x.tool])), now = u.t, sp = spare(f, m, now.n);
   return box(`Tool ${g} of the file<em>${esc(u.type)}${u.weight ? `, ${u.weight.toFixed(1)} g` : ''}</em>`, `<div class="mapg" ${radios(`Tool of the printer for tool ${g} of the file`)}>${tools().map((t) => { const why = misfit(f, u, t), o = by.get(t.n); return `<button class="${t.n === now.n ? 'on' : ''} ${why ? 'no' : ''}" ${radio(t.n === now.n)} data-act="mapto" data-arg="${g},${t.n}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><small class="${/nozzle/.test(why) ? 'w' : ''}">${/nozzle/.test(why) ? esc(why) : o != null && t.n !== now.n ? `Swaps with ${o}` : esc(t.name)}</small>${t.empty ? '' : `<small class="${u.weight && t.left != null && t.left < u.weight ? 'w' : ''}">${grams(t)}</small>`}</span></button>`; }).join('')}</div>
-   ${!joinsItself() ? `<p class="dimt">When T${now.n} is empty the print stops and asks you for new filament. This printer does not go on with another tool by itself.</p>` : `<div class="srow"><span>When T${now.n} is empty</span><div class="group" ${radios(`When T${now.n} is empty`)}>${btn('Ask me', 'mapjoin', { arg: `${now.n},-1`, on: m.join[now.n] == null })}${sp.map((t) => btn(`T${t.n} goes on`, 'mapjoin', { arg: `${now.n},${t.n}`, sub: grams(t), on: m.join[now.n] === t.n })).join('')}</div></div>${m.lost[now.n] ? `<p class="w">${esc(m.lost[now.n])}. Choose again.</p>` : ''}${sp.length ? '' : `<p class="dimt">No other tool has ${esc(now.type || 'this filament')} to spare.</p>`}`}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+   ${misfit(f, u, now) ? remedy(f, u, now) : ''}${!joinsItself() ? `<p class="dimt">When T${now.n} is empty the print stops and asks you for new filament. This printer does not go on with another tool by itself.</p>` : `<div class="srow"><span>When T${now.n} is empty</span><div class="group" ${radios(`When T${now.n} is empty`)}>${btn('Ask me', 'mapjoin', { arg: `${now.n},-1`, on: m.join[now.n] == null })}${sp.map((t) => btn(`T${t.n} goes on`, 'mapjoin', { arg: `${now.n},${t.n}`, sub: grams(t), on: m.join[now.n] === t.n })).join('')}</div></div>${m.lost[now.n] ? `<p class="w">${esc(m.lost[now.n])}. Choose again.</p>` : ''}${sp.length ? '' : `<p class="dimt">No other tool has ${esc(now.type || 'this filament')} to spare.</p>`}`}${misfit(f, u, now) ? '' : remedy(f, u, now)}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+}
+// (in the sheet: before the tool that goes on when it is what the chosen tool lacks, after it otherwise)
+// What does not fit can be put right from here: the filament of the tool by
+// its steps, after which this file is here again with what was chosen for
+// it; the nozzle by saying which one is on.  Not while something runs.
+function remedy(f, u, now) {
+  const why = misfit(f, u, now), off = printing() || s.running > 0, noz = /nozzle/.test(why), want = nozzleOf(f, u.tool);
+  return `<div class="srow"><span>T${now.n} ${now.empty ? 'is empty' : `has ${esc(now.type)}`}</span><div class="group">${now.empty ? btn(`Load ${u.type || 'filament'}`, 'mapfil', { arg: `load,${now.n}`, off, cls: why ? 'primary' : '' }) : btn('Change', 'mapfil', { arg: `change,${now.n}`, off, cls: why && !noz ? 'primary' : '' }) + btn('Unload', 'mapfil', { arg: `unload,${now.n}`, off })}${noz ? btn('Another nozzle is on', 'mapnoz', { arg: now.n, off, sub: want ? `The file wants ${want} mm` : '' }) : ''}</div></div>
+   ${now.stale ? `<p class="dimt w">The offsets of T${now.n} are not measured: Care, Calibration, Tool offsets.</p>` : ''}`;
+}
+acts.mapfil = (a) => { const [kind, n] = a.split(','); if (!rowOf(ui.sheet) || printing()) return set({}); const f = rowOf(ui.sheet), want = check(f).find((u) => u.tool === ui.sheet.g)?.type; ui.back = { file: ui.file }; openPicker(kind, [+n], want); if (!ui.picker) ui.back = null; };
+acts.mapnoz = (n) => set({ sheet: { k: 'nzone', n: +n } });
+// Back at the file.  It is looked at as it is now: a file that was replaced
+// in the meantime is another one, and what was chosen for the old one is not
+// taken over to it.  (Tools that go on for one another are looked at by watchMap.)
+export function backToFile() {
+  const b = ui.back, f = fileOf(b.file); ui.back = null;
+  if (ui.file !== b.file) return;   // (somebody went elsewhere)
+  ui.view = 'files';
+  if (!f) setTimeout(() => toast('The file is gone'), 0);   // (after this drawing: it is called from within one)
+  else if (ui.map?.file === f.path && ui.map.rev !== f.modified) { ui.map = null; setTimeout(() => toast('The file was replaced in the meantime. Its tools are as sliced again'), 0); }
 }
 // Sent before every start: what the print before had set must not stay
 export const mapScript = (m) => [AS_SLICED, ...(changedMap(m) ? [...m.to.map((t, g) => `M863 M P${t} L${g}`), 'M863 E1'] : []), ...Object.entries(m.join).map(([a, b]) => `M864 J A${a} B${b}`)].join('\n');
@@ -163,7 +223,7 @@ acts.cols = () => set({ cols: { 4: 5, 5: 6, 6: 2, 2: 3, 3: 4 }[ui.cols] });
 acts.fmenu = (p) => set({ sheet: { k: 'fmenu', file: p } });
 acts.fopen = (p) => set({ sheet: null, file: p });
 acts.del = (p) => set({ sheet: { k: 'confirm', title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: 'It is gone from the printer for good.', yes: 'Delete', no: 'Keep it', run: async () => { if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('Deleted'); } } } });
-acts.file = (p) => set({ file: p || null, map: null });
+acts.file = (p) => set({ file: p || null, map: null, ...(p ? { libAt: document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) });
 // What its page says of it: the same file, tools and warnings?
 const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, f?.size, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
 acts.start = async (p) => {

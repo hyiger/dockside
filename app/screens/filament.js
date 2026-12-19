@@ -23,12 +23,13 @@ acts.sel = (n) => { ui.sel.has(+n) ? ui.sel.delete(+n) : ui.sel.add(+n); set({})
 acts.selfull = () => set({ sel: new Set(tools().filter((t) => !t.empty).map((t) => t.n)) });
 acts.selempty = () => set({ sel: new Set(tools().filter((t) => t.empty).map((t) => t.n)) });
 
-export function openPicker(kind, list) {
+// (want: the material that is asked for, where somebody came for one: a file that needs it)
+export function openPicker(kind, list, want) {
   const ts = list.map(tool).filter((t) => (kind === 'load' ? t.empty : !t.empty)).map((t) => t.n);
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: kind === 'change' && had ? had : materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
 }
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 

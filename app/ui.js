@@ -1,7 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly } from './store.js';
 
-export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What
@@ -36,7 +36,7 @@ const P = {
   warn: '<path d="M12 4 2.800 20h18.400zM12 10v4.500M12 17.200v.3"/>', back: '<path d="M15 5l-7 7 7 7"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
   adjust: '<path d="M5 8h9M18 8h1M5 16h1M10 16h9"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>',
-  bin: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2.500"/>', grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>', many: '<path d="M8 8h12v12H8zM4 16V4h12"/><path d="M11 14l2.200 2.200 4-4.200"/>', trash: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', brush: '<path d="M5 4h14v7H5zM7 11v9M10.500 11v9M13.500 11v9M17 11v9"/>',
+  bin: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', search: '<circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/>', filter: '<path d="M4 6h16M7 12h10M10 18h4"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2.500"/>', grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>', many: '<path d="M8 8h12v12H8zM4 16V4h12"/><path d="M11 14l2.200 2.200 4-4.200"/>', trash: '<path d="M5 7h14M9 7V4.500h6V7M7 7l1 13h8l1-13"/>', brush: '<path d="M5 4h14v7H5zM7 11v9M10.500 11v9M13.500 11v9M17 11v9"/>',
 };
 export const icon = (k, n = 32) => `<svg class="ico" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${P[k]}</svg>`;
 

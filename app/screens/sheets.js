@@ -5,7 +5,7 @@ import { openPicker } from './filament.js';
 import { choices, choice } from './fils.js';
 import { startFlow, wasIn, nameSpool } from './flow.js';
 import { binFill } from './care.js';
-import { mapSheet, check, notLater, fileOf } from './files.js';
+import { mapSheet, filterSheet, check, notLater, fileOf } from './files.js';
 import { pickSheet } from './problem.js';
 import { joinsItself } from './plate.js';
 
@@ -28,6 +28,7 @@ const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy)
 const SHEETS = {
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
+  lfilter: () => filterSheet(box),
   // Everything about one tool
   tool: ({ tool: n }) => {
     const t = tool(n), off = printing() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });

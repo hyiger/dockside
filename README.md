@@ -154,7 +154,12 @@ Placeholder:
   on a row chooses one by hand. A tool prints one colour, so choosing one that is taken swaps the two.
   The same sheet says who goes on when a tool runs empty, if the printer can do that (`NEEDS.md`, 30).
   If somebody puts other filament or another nozzle into that tool, it does not count any more, and
-  the page says why. Sent before the start: `M863`, `M864`.
+  the page says why. What does not fit can be put right from that sheet: "Load", "Change" or
+  "Unload" lead through the steps for the tool with the file's material offered first, and "Another
+  nozzle is on" says which nozzle it has. After the steps, or if they are left again, the page of
+  the file is back with what was chosen on it. If the slicer sent the file again in the meantime,
+  that choice was for another file: it is dropped, and the screen says so. Sent before the start:
+  `M863`, `M864`.
   A file that names more tools than the printer has can not be started.
 - **Is there enough filament?** The same rows show the grams that the file needs and what is left on
   the spool. If that is too little the page says so, and the button is "Print anyway". A tool that
@@ -183,6 +188,12 @@ Placeholder:
   are shown in the sheet of the tool and set there at once.
 - **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with
   how they ended. A tap opens the file with all its checks, a file that was deleted stays readable.
+  The glass at the top right searches: part of a name or of a folder, several words in any order,
+  typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
+  that the printer has not told of yet is not left out by that and not taken for a match: it comes
+  last and says "Not read yet". The headline says how many of how many are shown, the arrow shows
+  all again, and after a look at a file the list is where it was. The simulated printer has "300
+  more files" under the screen to try it with. The past prints are not searched.
 - **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
   filament moves. What the printer has no command for is grey, with the reason.
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
