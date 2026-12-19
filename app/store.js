@@ -322,7 +322,7 @@ export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.hos
 export async function loadCams() {
   let list = [];
   try { list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => ({ name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream: camUrl(w.stream_url), flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 })); }
-  catch { /* a Moonraker without cameras, or one that does not answer: none */ }
+  catch { /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
   s.cams = list; changed('cams');
 }
 export async function loadHistory() {

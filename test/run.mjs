@@ -995,6 +995,10 @@ await test('78: a camera is offered when the printer has one, fetched only while
   await sleep(2600); const b = await img(); if (a === b) throw new Error('the picture is not fetched anew');
   // the moving picture only when it is asked for
   await p.tap('Moving picture'); await p.see('Moving picture'); eq(/dockside=/.test(await img()), false, 'the stream itself'); await p.tap('Single pictures'); await p.see('A picture every 2 s', 8000);
+  // the browser shows something else: no picture, also not the moving one; and it comes again when the page is seen
+  const seen = (how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'` + how + `',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`);
+  await p.tap('Moving picture'); await p.see('Moving picture'); await seen('hidden'); await sleep(300); eq(await img(), '', 'no stream while nobody sees it'); await sleep(2500); eq(await img(), '', 'and none comes by itself');
+  await seen('visible'); await sleep(300); eq((await img()).endsWith('sim/camera.svg'), true, 'the stream again'); await p.tap('Single pictures'); await p.see('A picture every 2 s', 8000);
   await p.tap('Pause'); await p.see('paused', 20000); eq(await p.js('sim.o.print_stats.state'), 'paused', 'paused from here');
   // left: no picture element, and nothing is fetched any more
   await p.tap('Back'); await p.see('Paused'); eq(await img(), '', 'gone with the page'); await sleep(2500); const n = await asked(); await sleep(4500); eq(await asked(), n, 'nothing fetched while nobody looks');

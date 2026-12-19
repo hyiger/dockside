@@ -3,8 +3,9 @@
 // Moonraker lists the cameras (server.webcams.list).  This page shows one of
 // them, and only while it is looked at: a picture that is fetched anew every
 // two seconds, which is little work for a Raspberry Pi, or the moving
-// picture when somebody asks for it.  When the page is left there is no
-// picture element any more, and with it no connection to the camera.
+// picture when somebody asks for it.  When the page is left, or the browser
+// shows something else, there is no picture element any more, and with it
+// no connection to the camera.
 //
 // A picture of the camera is never taken for the model's picture or the
 // other way round: the page says how old what it shows is, and says so when
@@ -34,7 +35,9 @@ function stop() { clearInterval(c.timer); c.timer = null; c.src = ''; c.live = f
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.err = ''; set({}); } }, true);
   document.addEventListener('error', (e) => { if (e.target?.dataset?.cam && shown()) { c.err = 'The camera does not answer'; set({}); } }, true);
-  document.addEventListener('visibilitychange', () => { if (shown() && document.visibilityState === 'visible') fetchNow(); });
+  // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
+  // It is asked for again when the page is seen)
+  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { c.src = ''; set({}); } });
 }
 
 // The picture, and under it what it is, how the print stands, and the way to pause
