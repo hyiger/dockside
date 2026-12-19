@@ -13,10 +13,10 @@
 import { s } from '../store.js';
 import { ui, set, acts, btn, esc, icon, printing, timeLeft, leftText } from '../ui.js';
 
-const EVERY = 2000, OLD = 8000;
+const EVERY = 2000, OLD = 8000, LATE = 10000;
 // One for the page: which camera, the address that is shown, when the last
 // picture came, what went wrong
-const c = { n: 0, src: '', at: 0, since: 0, err: '', live: false, timer: null };
+const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null };   // (asked: when the picture that is on its way was asked for)
 export const cams = () => s.cams || [];
 const now = () => cams()[Math.min(c.n, cams().length - 1)] || null;
 const shown = () => ui.viewer?.tab === 'cam' && !!now();
@@ -27,24 +27,28 @@ function fetchNow() {
   const w = now(); if (!w || !shown() || document.visibilityState !== 'visible') return;
   if (c.live && moving(w)) { if (c.src !== w.stream) { c.src = w.stream; set({}); } return; }
   if (!w.snap) { c.err = 'This camera has no address for single pictures'; return set({}); }
-  c.src = w.snap + (/^data:/.test(w.snap) ? '' : (w.snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
+  // (a picture that is still on its way is waited for: over a slow line every new question would
+  // throw the last one away, and none would ever come.  After ten seconds it is given up)
+  if (c.asked && Date.now() - c.asked < LATE) return;
+  if (c.asked) c.err = 'The camera does not answer';
+  c.asked = Date.now(); c.src = w.snap + (/^data:/.test(w.snap) ? '' : (w.snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
 }
-function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), err: '', src: '' }); c.timer = setInterval(() => (shown() ? fetchNow() : stop()), EVERY); fetchNow(); }
-function stop() { clearInterval(c.timer); c.timer = null; c.src = ''; c.live = false; }
+function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), asked: 0, err: '', src: '' }); c.timer = setInterval(() => (shown() ? fetchNow() : stop()), EVERY); fetchNow(); }
+function stop() { clearInterval(c.timer); c.timer = null; c.src = ''; c.asked = 0; c.live = false; }
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
-  document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.err = ''; set({}); } }, true);
-  document.addEventListener('error', (e) => { if (e.target?.dataset?.cam && shown()) { c.err = 'The camera does not answer'; set({}); } }, true);
+  document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
+  document.addEventListener('error', (e) => { if (e.target?.dataset?.cam && shown()) { c.asked = 0; c.err = 'The camera does not answer'; set({}); } }, true);
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
-  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { c.src = ''; set({}); } });
+  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { c.src = ''; c.asked = 0; set({}); } });
 }
 
 // The picture, and under it what it is, how the print stands, and the way to pause
 export function camStage() {
   const w = now(), turn = w ? `transform:rotate(${w.rot || 0}deg) scale(${w.flipH ? -1 : 1},${w.flipV ? -1 : 1})` : '';
   if (!w) return '<div class="stage cam"><p class="empty">This printer has no camera now.</p></div>';
-  return `<div class="stage cam">${c.src ? `<img data-cam="1" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Picture of the camera ${esc(w.name)}" draggable="false" style="${turn}">` : ''}${c.err || (!c.at && Date.now() - c.since > OLD) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'No picture has come yet')}</p>` : !c.at ? '<p class="camsay">Asking the camera</p>' : ''}</div>`;
+  return `<div class="stage cam">${c.src ? `<img data-cam="1" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Picture of the camera ${esc(w.name)}" draggable="false" style="${turn}">` : ''}${c.err || (!c.at && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'No picture has come yet')}</p>` : !c.at ? '<p class="camsay">Asking the camera</p>' : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
@@ -55,6 +59,6 @@ export function camBar() {
 }
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (Math.min(c.n, cams().length - 1) + 1) % cams().length; start(); };
-acts.camlive = () => { c.live = !c.live; c.at = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
+acts.camlive = () => { c.live = !c.live; c.at = 0; c.asked = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
 // (called when the page is on a camera, and when it is not any more)
 export const camShown = (on) => { if (on && !c.timer) start(); else if (!on && c.timer) stop(); };

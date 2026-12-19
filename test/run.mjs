@@ -1007,6 +1007,18 @@ await test('78: a camera is offered when the printer has one, fetched only while
   // taken away while it is looked at: the picture of the file again, and no way to a camera
   await p.js('sim.scenarios.camera()'); await p.gone('The camera does not answer'); eq([await p.js(`!!document.querySelector('.zoomer')`), (await p.text()).includes('Camera')], [true, false], 'back at the picture of the file');
 });
+await test('78: a camera that is slow is waited for, and not asked again before it has answered', 'speed=4&scene=print', async (p) => {
+  // (a camera that takes three and a half seconds for a picture: more than the two between pictures)
+  const { createServer } = await import('node:http'), { readFileSync } = await import('node:fs'), svg = readFileSync(new URL('../app/sim/camera.svg', import.meta.url));
+  let asked = 0, open = 0, most = 0; const slow = createServer((q, r) => { asked++; most = Math.max(most, ++open); const t = setTimeout(() => { open--; r.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); r.end(svg); }, 3500); r.on('close', () => { if (!r.writableEnded) { clearTimeout(t); open--; } }); });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${slow.address().port}/slow.svg`;
+    await p.see('Printing'); await p.js(`sim.scenarios.camera();sim.cams[0].snapshot_url=sim.cams[0].stream_url=${JSON.stringify(url)};sim.notify('notify_webcams_changed',{})`); await p.ready('Camera', 8000); await p.tap('Camera');
+    await p.see('Asking the camera'); await p.see('A picture every 2 s', 9000); eq([asked, most], [1, 1], 'one question, answered, before the next');
+    await sleep(8000); if (asked < 2 || most > 1) throw new Error(`asked ${asked} times, ${most} at once`); if ((await p.text()).includes('does not answer') || (await p.text()).includes('No picture')) throw new Error('a slow camera is taken for a dead one');
+  } finally { slow.close(); slow.closeAllConnections?.(); }
+});
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes
 const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };
