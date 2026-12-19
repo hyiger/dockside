@@ -22,6 +22,7 @@ export const s = {
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
   profiles: null,       // { list: { NAME: { nozzle, bed, custom } } }: the printer's temperatures for its materials
   profilesNote: '',     // 'reading', or why they could not be read
+  own: { list: [], hide: false },   // your own filaments: [{ id, type, name, vendor, color }], and whether the examples are put away
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
@@ -112,6 +113,7 @@ async function printerState(old) {
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
+  await loadOwn(); if (old()) return;
   await loadPrefs(); if (old()) return;
   await loadPlate(old); if (old()) return;
   changed('klippy');
@@ -382,6 +384,23 @@ export function setSpool(tool, spool, still) {
 export async function readSpools() {
   const t = turn, r = await stored('spools');
   if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
+}
+// Your own filaments, in the same place.  A change is made to the list as the
+// database has it now (another screen can have added one), and "change"
+// makes the new list from the one it is given: it is applied twice, here at
+// once and then to what was read.
+const ownOf = (v) => ({ list: Array.isArray(v?.list) ? v.list.filter((x) => x && x.id && x.name) : [], hide: !!v?.hide });
+async function loadOwn() { const r = await stored('filaments'); if (r.read) s.own = ownOf(r.value); }
+let ownLine = Promise.resolve();
+export function saveOwn(change) {
+  s.own = ownOf(change(s.own)); changed('own');
+  if (lookOnly()) return Promise.resolve();
+  const t = turn;
+  return (ownLine = ownLine.then(async () => {
+    const r = await stored('filaments'); if (t !== turn) return;
+    if (r.read) { s.own = ownOf(change(ownOf(r.value))); changed('own'); }
+    await api.call('server.database.post_item', { namespace: 'dockside', key: 'filaments', value: s.own }).catch((e) => addError(`Your filaments could not be kept at the printer: ${e.message}`, 'Not kept'));
+  }));
 }
 // What this screen keeps in Moonraker's database.  A key that is not there
 // (Moonraker says so with an error, 404) is not the same as an answer that

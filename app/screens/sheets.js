@@ -2,7 +2,7 @@
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast } from '../ui.js';
 import { openPicker } from './filament.js';
-import { LIBRARY, fromList } from '../library.js';
+import { choices, choice } from './fils.js';
 import { startFlow, wasIn } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, check, notLater, fileOf } from './files.js';
@@ -47,7 +47,7 @@ const SHEETS = {
     const one = (arg, color, name, sub, on) => `<button class="${on ? 'on' : ''}" data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${esc(sub)}</small></span></button>`;
     const is = (x) => !!f.to && f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color;
     return box(`Which spool goes into tool ${f.tool}?`, `<p>The tool keeps its material, ${esc(t.type || 'the same')}. If nobody says which spool it is, the screen does not know its colour afterwards, nor what is left on it.</p>
-      <div class="spin">${old.name && old.name !== 'No colour set' ? one('same', old.color, 'Same kind, new spool', old.name, f.to?.same) : ''}${LIBRARY.map((x, i) => [x, i]).filter(([x]) => sameAs(x.type, t.type) && !(old.name === x.name && old.vendor === x.vendor)).map(([x, i]) => one(i, x.color, x.name, x.vendor, is(x) && !f.to.same)).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+      <div class="spin">${old.name && old.name !== 'No colour set' ? one('same', old.color, 'Same kind, new spool', old.name, f.to?.same) : ''}${choices().filter((x) => sameAs(x.type, t.type) && !(old.name === x.name && old.vendor === x.vendor)).map((x) => one(x.key, x.color, x.name, x.vendor, is(x) && !f.to.same)).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
@@ -140,7 +140,7 @@ acts.spoolin = (a) => {
   const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
-  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, same: true } : a === 'none' ? { ...plain, plain: true } : fromList(LIBRARY[+a], !s.simulated) || plain;
+  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
   set({ sheet: null });
 };
 acts.m600go = (n) => { if (moved(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}`); };

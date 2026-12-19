@@ -65,7 +65,7 @@ function print() {
     : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
-acts.go = (v) => set({ view: v, sheet: null, file: null, picker: null, viewer: null, readings: null, dir: '', selecting: false, sel: new Set(), cal: null });
+acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', selecting: false, sel: new Set(), cal: null });
 // When a print is over the next one starts with its own tools.  (The end
 // of the print should do it too: this screen may be off then.)
 let before = '';

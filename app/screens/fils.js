@@ -1,0 +1,101 @@
+// Your own filaments: material, name, vendor and colour, for the tools and
+// for the list to choose from when one is loaded.  They are kept at the
+// printer (store: s.own), so every screen of it has the same.  Later they
+// can come from Filament DB.
+import { s, saveOwn, setSpool, readProfiles, lookOnly } from '../store.js';
+import { LIBRARY, fromList } from '../library.js';
+import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast } from '../ui.js';
+import { openKeys } from './keys.js';
+
+// --- colours ------------------------------------------------------------
+const SWATCHES = ['#f1efe8', '#d9d9d6', '#b9bcc0', '#8d9399', '#4b5054', '#26282c', '#e3dccb', '#c8a165', '#7a4a2b', '#b0652b',
+  '#c9252d', '#8e1b26', '#f26a2e', '#f4c71d', '#fff27a', '#c9a227', '#b7d433', '#4ea84a', '#1f6b3a', '#5d6b3a',
+  '#17857f', '#3fc1c9', '#7ec8e3', '#1c72c4', '#1f3a8a', '#6a3fb5', '#9c86c4', '#d63f97', '#eba9bd', '#cfd8d8'];
+const hex2 = (v) => Math.round(v).toString(16).padStart(2, '0');
+export function hsl(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo;
+  const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0, h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: Math.round(h * 60) % 360, s: Math.round(sat * 100), l: Math.round(l * 100) };
+}
+export function hex({ h, s: sat, l }) {
+  const a = sat / 100 * Math.min(l / 100, 1 - l / 100), f = (n) => { const k = (n + h / 30) % 12; return l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return `#${hex2(f(0) * 255)}${hex2(f(8) * 255)}${hex2(f(4) * 255)}`;
+}
+const valid = (c) => /^#[0-9a-f]{6}$/i.test(c);
+// dark writing on a light colour, light on a dark one
+export const inkOn = (c) => (valid(c) && hsl(c).l > 58 ? '#10191c' : '#f3f7f8');
+
+// --- the list -------------------------------------------------------------
+// All that can be chosen: your own first, then the examples (unless they are
+// put away).  "key" is what a button carries: o<id> for your own
+export const choices = () => [...s.own.list.map((x) => ({ ...x, key: `o${x.id}`, own: true })), ...(s.own.hide ? [] : LIBRARY.map((x, i) => ({ ...fromList(x, !s.simulated), key: String(i) })))];
+export const choice = (key) => choices().find((x) => x.key === String(key)) || null;
+export const ownTypes = () => s.own.list.map((x) => x.type);
+const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendor).filter(Boolean))];
+
+acts.fils = () => set({ fils: { type: null }, sheet: null });
+acts.filsback = () => set({ fils: null });
+acts.filstype = (t) => set({ fils: { ...ui.fils, type: t || null } });
+acts.filshide = () => saveOwn((o) => ({ ...o, hide: !s.own.hide }));
+export function filaments() {
+  if (ui.fil) return editor();
+  const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
+  const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.list.length} of your own${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show the examples' : 'Put the examples away', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
+   <div class="types ${types.length > 9 ? 'many scroll' : ''}"><button class="chip ${type ? '' : 'on'}" data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
+}
+
+// --- one filament ---------------------------------------------------------
+// ui.fil: { id, type, name, vendor, color, then }.  No id: a new one.
+// then(spool): where it goes when it is saved (the list to load from)
+const fresh = (type) => ({ id: null, type: type || materials()[0] || 'PLA', name: '', vendor: '', color: '#8d9399' });
+export const editFilament = (x, then = null) => { set({ fil: { ...fresh(x?.type), ...Object.fromEntries(Object.entries(x || {}).filter(([, v]) => v != null)), then } }); readProfiles(); };
+acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
+// (an example is not changed: it becomes one of your own)
+acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, type: x.type, name: x.name, vendor: x.vendor, color: x.color } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
+acts.filback = () => set({ fil: null, hue: null });
+const field = (o) => set({ fil: { ...ui.fil, ...o } });
+acts.filtype = () => openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
+acts.filname = () => openKeys({ title: 'Name of the colour', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
+acts.filvendor = () => openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
+acts.filcolor = () => set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
+acts.filsave = () => {
+  const { then, copy, ...x } = ui.fil; if (!x.name || !x.type) return set({});
+  const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
+  saveOwn((o) => ({ ...o, list: o.list.some((y) => y.id === one.id) ? o.list.map((y) => (y.id === one.id ? one : y)) : [one, ...o.list] }));
+  // (a tool that has this one shows what it is now; its material is the printer's)
+  s.spools.forEach((sp, n) => { if (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color)) setSpool(n, { ...sp, name: one.name, vendor: one.vendor, color: one.color }); });
+  set({ fil: null, hue: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
+};
+acts.fildel = () => set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil.id; saveOwn((o) => ({ ...o, list: o.list.filter((y) => y.id !== id) })); set({ fil: null }); toast('Deleted'); } } });
+
+function editor() {
+  if (ui.hue) return colour();
+  const x = ui.fil, p = profileOf(x.type), known = materials().some((m) => m === x.type), look = lookOnly();
+  const heat = p ? `The printer heats ${esc(x.type)} to ${p.nozzle}°, the bed to ${p.bed}°${p.from !== x.type ? `: as its ${esc(p.from)}` : ''}.` : s.profiles ? `The printer has no temperatures for ${esc(x.type)}. It can be loaded under that name, and is heated by hand.` : '';
+  const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
+  return `<header>${back('filback')}<h1>${x.id ? 'Your filament' : x.copy ? 'A copy of your own' : 'New filament'}</h1><span class="sub">${look ? 'This screen only looks' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
+   <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'No name yet')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
+    <div class="card">${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Type a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
+     <button class="trow" data-act="filcolor"><span>Colour</span><i class="dot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
+     <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} is not on the printer's own list of materials.</p>`}</div></div>`;
+}
+
+// --- its colour -----------------------------------------------------------
+const now = () => { const u = ui.hue, sl = ui.slide; return sl && ['hue', 'sat', 'lum'].includes(sl.name) ? hex({ h: sl.name === 'hue' ? sl.v : u.h, s: sl.name === 'sat' ? sl.v : u.s, l: sl.name === 'lum' ? sl.v : u.l }) : u.color; };
+const tone = (o) => { const u = { ...ui.hue, ...o }; set({ hue: { ...u, color: hex(u) } }); };
+acts['slide-hue'] = (v) => tone({ h: +v });
+acts['slide-sat'] = (v) => tone({ s: +v });
+acts['slide-lum'] = (v) => tone({ l: +v });
+acts.swatch = (c) => set({ hue: { color: c, ...hsl(c) } });
+acts.huecode = () => openKeys({ title: 'Colour code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Six characters, 0 to 9 and A to F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('A colour code has six characters')) });
+acts.hueback = () => set({ hue: null });
+acts.huedone = () => { const c = ui.hue.color; set({ hue: null, fil: { ...ui.fil, color: c } }); };
+function colour() {
+  const u = ui.hue, c = now();
+  return `<header>${back('hueback')}<h1>Colour</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Take it', 'huedone', { cls: 'slim primary' })}</div></header>
+   <div class="hue"><div class="left"><div class="big" style="background:${c};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Type its code', 'huecode')}</div>
+    <div class="right"><div class="swatches">${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" data-act="swatch" data-arg="${x}" aria-label="Colour ${x}" style="background:${x}"></button>`).join('')}</div>
+     ${slider('hue', 'Hue', u.h, { max: 355, step: 5, unit: '°' })}${slider('sat', 'Strength', u.s, { step: 5 })}${slider('lum', 'Light', u.l, { step: 5 })}</div></div>`;
+}

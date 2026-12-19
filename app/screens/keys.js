@@ -1,0 +1,49 @@
+// Words are typed on the screen itself: the display of the printer has no
+// keyboard.  One line at a time, with the keys below it; a keyboard that is
+// there (a browser) types into the same line.
+//
+//   openKeys({ title, value, max, upper, only, hints, note, done })
+//
+// upper: capitals only (a material).  only: the characters it takes.
+// hints: words to take with one tap.  done(value): what is done with it.
+import { ui, set, acts, esc, btn, back } from '../ui.js';
+
+const LAYERS = { abc: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], num: ['1234567890', '-+_/.,#&()', "'!?:%@="] };
+export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value } });
+
+const put = (c) => {
+  const k = ui.keys; if (!k) return;
+  const ch = k.upper || k.shift ? c.toUpperCase() : c;
+  if (k.value.length >= k.max || (k.only && !k.only.test(ch)) || (ch === ' ' && (!k.value || k.value.endsWith(' ')))) return set({});
+  // (a name begins each word with a capital, as most names of colours do)
+  set({ keys: { ...k, value: k.value + ch, shift: ch === ' ' } });
+};
+acts.key = (c) => put(c);
+acts.keyspace = () => put(' ');
+acts.keydel = () => { const k = ui.keys, value = k.value.slice(0, -1); set({ keys: { ...k, value, shift: !value || value.endsWith(' ') } }); };
+acts.keyshift = () => set({ keys: { ...ui.keys, shift: !ui.keys.shift } });
+acts.keylayer = () => set({ keys: { ...ui.keys, layer: ui.keys.layer === 'abc' ? 'num' : 'abc' } });
+acts.keyhint = (i) => { const k = ui.keys; set({ keys: null }); k.done(k.hints[+i]); };
+acts.keydone = () => { const k = ui.keys; set({ keys: null }); k.done(k.value.trim()); };
+acts.keyback = () => set({ keys: null });
+
+export function typing() {
+  const k = ui.keys, rows = LAYERS[k.layer], up = k.upper || k.shift, abc = k.layer === 'abc';
+  const key = (c) => `<button class="key" data-act="key" data-arg="${esc(c)}">${esc(abc && up ? c.toUpperCase() : c)}</button>`;
+  return `<header>${back('keyback')}<h1>${esc(k.title)}</h1><span class="sub">${esc(k.note || '')}</span></header>
+   <div class="typed" aria-live="polite"><b>${esc(k.value)}<i class="caret"></i></b><span>${k.value.length} of ${k.max}</span></div>
+   <div class="hints">${k.hints.slice(0, 8).map((h, i) => `<button class="chip" data-act="keyhint" data-arg="${i}">${esc(h)}</button>`).join('')}</div>
+   <div class="keys"><div>${[...rows[0]].map(key).join('')}</div><div>${[...rows[1]].map(key).join('')}</div>
+    <div>${abc && !k.upper ? `<button class="key wide ${k.shift ? 'on' : ''}" data-act="keyshift" aria-label="Capital letter" aria-pressed="${!!k.shift}">Shift</button>` : ''}${[...rows[2]].map(key).join('')}<button class="key wide" data-act="keydel" aria-label="Delete the last character">Delete</button></div>
+    <div><button class="key wide" data-act="keylayer">${abc ? '123' : 'abc'}</button><button class="key space" data-act="keyspace" aria-label="Space">Space</button>${btn('Done', 'keydone', { cls: 'primary' })}</div></div>`;
+}
+
+// A keyboard that is there.  Before everything else, so that Enter and the
+// space bar do not press the button that has the focus
+addEventListener('keydown', (e) => {
+  if (!ui.keys || e.ctrlKey || e.metaKey || e.altKey) return;
+  const act = e.key === 'Enter' ? 'keydone' : e.key === 'Escape' ? 'keyback' : e.key === 'Backspace' ? 'keydel' : e.key.length === 1 ? 'key' : null;
+  if (!act) return;
+  e.preventDefault(); e.stopPropagation();
+  if (act === 'key') { const k = ui.keys; if (!k.upper && e.key !== e.key.toLowerCase()) k.shift = true; else if (!k.upper && /[a-z]/.test(e.key)) k.shift = false; put(e.key.toLowerCase() === e.key.toUpperCase() ? e.key : e.key.toLowerCase()); } else acts[act]();
+}, true);
