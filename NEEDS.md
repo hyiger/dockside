@@ -159,6 +159,12 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
    grams without the spool, next to colour and name (item 9). In the prototype the numbers are made
    up; the real ones have to come from Filament DB, and go down with every print.
+32. **Where the setup stands.** The screen works it out from `gcode_macro CALIBRATE_PRINTER` (`step`,
+   `running`, `only`, `order`, `names`) and the saved variables `calibrate_next`, `calibrate_resume`,
+   `calibrate_aside` and `calibrate_screws`, and takes a printer without a single dock for a new one.
+   That follows the macros as they are written now. One status field of the port that says it (new,
+   asks, works, stopped before which step, done) would not break when a macro is reworded. The same
+   for the self-test: its last result is only in the question it shows.
 
 ## For the Pi, when the display is there
 

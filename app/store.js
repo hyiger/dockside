@@ -41,7 +41,7 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
-  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD'];
+  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'gcode_macro CALIBRATE_PRINTER'];
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -195,7 +195,10 @@ export function promptLine(text) {
   else if (what === 'button_group_end') group = null;
   else if (what === 'button') (group || (building.groups.push([]), building.groups.at(-1))).push(button(arg));
   else if (what === 'footer_button') building.footer.push(button(arg));
-  else if (what === 'show') { s.prompt = { ...building, at: Date.now() }; s.errors = []; }
+  // (what the printer refused just before it asks is the reason for the question: "That did not
+  // work. The console shows what went wrong".  This screen has no console beside the question,
+  // so the question takes the reason with it)
+  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), ...(why ? { why } : {}) }; s.errors = []; }
   return true;
 }
 

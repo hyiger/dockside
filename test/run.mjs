@@ -120,7 +120,7 @@ await test('calibration: a result that is not saved is lost', 'speed=8&tools=4',
   await p.tap('STOP'); await p.tap('AGAIN'); await p.tap('Restart the printer'); await p.see('Vibrations', 20000); await p.gone('Not saved yet');
 });
 await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=fresh', async (p) => {
-  await p.see('is starting'); await p.see('Ready', 20000); await sleep(300); await cal(p, '3 Docks'); await p.see('Not measured'); await p.look('cal-docks'); await p.see('Measure 8 docks'); await p.tap('Measure 8 docks'); await p.see('Push the head into dock 0', 20000); await p.js('sim.more.slip.call(sim)'); await p.tap('It is in'); await p.see('more than 1.0mm away', 20000); await p.look('cal-dock-refused');
+  await p.see('is starting'); await p.see('Not set up', 20000); await p.see('Setup starts with a self-test', 20000); await p.tap("Don't ask again"); await sleep(300); await cal(p, '3 Docks'); await p.see('Not measured'); await p.look('cal-docks'); await p.see('Measure 8 docks'); await p.tap('Measure 8 docks'); await p.see('Push the head into dock 0', 20000); await p.js('sim.more.slip.call(sim)'); await p.tap('It is in'); await p.see('more than 1.0mm away', 20000); await p.look('cal-dock-refused');
   await p.tap('Dock 0 again'); await p.see('Push the head into dock 0', 20000); await p.tap('It is in'); await p.see('Dock 0 is measured', 20000); await p.look('cal-dock-next'); await p.tap('Go on with dock 1'); await p.see('Push the head into dock 1', 20000); await p.tap('Give up'); await p.see('1 dock measured'); await p.look('cal-docks-done'); await p.tap('Done'); await p.see('7 of 8 not measured');
   await p.look('cal-new');
 });
@@ -851,6 +851,71 @@ await test('58: a pressure advance of 0 is a result', 'speed=8', async (p) => {
   await onlyPa(p, [0]); await p.see('1 tool measured', 30000); await p.see('0.0000'); eq([await p.js('dockside.ui.cal.results'), /Not read|did not say/.test(await p.text())], [{ 0: 0 }, false], 'zero'); await p.look('cal-pa-zero'); await p.tap('Done'); await p.see('1 tool measured'); await p.tap('9 Pressure advance'); await p.tap('0 PLA'); await p.see('0.0000'); await p.tap('Back');
   await onlyPa(p, [0, 1, 2, 3]); await p.see('2 tools measured', 60000); await p.see('T3 gave no result'); await p.see('did not say what came out for T2'); eq(await p.js('dockside.ui.cal.results'), { 0: 0, 1: .031, 2: 'unread', 3: 'failed' }, 'all four'); await p.look('cal-pa-four'); await p.tap('Done'); await p.see('2 tools measured');
   await says(1, null); await says(0, null); await sleep(400); await p.see('Not measured');
+});
+// --- 74: the first setup, which the printer leads itself ---------------------------
+const guide = (p) => p.js(`[sim.o['gcode_macro CALIBRATE_PRINTER'].step,sim.vars.calibrate_next??null]`);
+await test('74: a new printer says so, and its own setup leads from the self-test to the first steps', 'speed=8&scene=fresh', async (p) => {
+  // the printer offers it by itself; put away, Home still says what is the matter
+  await p.see('Setup starts with a self-test', 20000); await p.look('setup-offer'); await p.tap('Not now'); await p.see('Not set up'); await p.see('This printer has not been calibrated yet');
+  if (/\bReady\b/.test(await p.text())) throw new Error('a printer that is not set up is called ready'); await p.look('setup-home-new'); await p.find('Set up this printer'); eq(await p.js(`[...document.querySelectorAll('.home .btn')].some((b)=>b.innerText.includes('Print a file'))`), false, 'no print from Home yet');
+  await p.tap('Care'); await p.tap('Calibration'); await p.see('Self-test'); await p.look('setup-care-new'); eq(await p.js(`document.querySelectorAll('.cal:not([disabled])').length`), 9, 'the nine steps stay');
+  // the self-test, and on to the calibration
+  await p.tap('Set up this printer'); await p.see('Setup starts with a self-test'); await p.tap('Start'); await p.see('Self-test: no problems found', 30000); await p.see('All good: boards, temperatures, load cell, filament sensors, fans.'); await p.look('setup-selftest');
+  await p.tap('Continue'); await p.see('Calibrate the printer'); await p.tap('Start'); await p.see('1 of 9: Homing'); await p.look('setup-step-1'); eq(await guide(p), ['home', null], 'at the first step');
+  await p.tap('Start'); await p.see('Is the head at the back left?', 20000); await p.tap('Yes, measure');
+  // what was measured is saved, Klipper starts anew, and the next question comes by itself
+  await p.see('is starting', 30000); await p.see('2 of 9: Docks', 30000); eq(await p.js('sim.o.corexy_home_refine.calibrated&&!sim.o.configfile.save_config_pending'), true, 'homing is kept'); await p.look('setup-step-2');
+  // stopped: Home says where it stands, and goes on from there
+  await p.tap('Stop'); await p.see('The setup was stopped before Docks'); await p.look('setup-care-stopped'); await p.tap('Home'); await p.see('Setup stopped'); await p.see('Next: Docks'); await p.look('setup-home-stopped'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), false, 'steps that are left are no alarm'); eq(await guide(p), ['none', 'docks'], 'stopped at the docks');
+  await p.tap('Go on with setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Stop'); await p.see('Setup stopped');
+});
+await test('74: the docks of the setup are answered to the printer, and it goes to its end', 'speed=8&scene=fresh', async (p) => {
+  const sent = () => p.js('ran.filter((l)=>/DOCK|_CAL_/.test(l))');
+  await p.see('Setup starts with a self-test', 20000); await p.js(`window.ran=[];(()=>{const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l.trim());return r(l)}})()`);
+  await p.tap('Calibration only'); await p.see('Calibrate the printer'); await p.tap('One step'); await p.see('Which step?'); await p.look('setup-steps'); await p.tap('Close');
+  await p.js(`sim.script('CALIBRATE_PRINTER STEP=docks')`); await p.see('2 of 9: Docks'); await p.tap('Start'); await p.see('Push the head into dock 0', 30000); await p.look('setup-dock');
+  // (the page of this screen for a dock stays away: its buttons would measure behind the printer's back)
+  eq([await p.js('dockside.ui.cal'), await p.js(`!!document.querySelector('.dlg.plain')`), (await p.text()).includes('It is in, measure')], [null, true, false], 'the question of the printer, not the page of the screen');
+  // a dock that is refused: the printer asks what now, with what went wrong, and the same dock comes again
+  await p.js('sim.nudge=true'); await p.tap('Measure'); await p.see('That did not work', 30000); await p.see('more than 1.0mm away'); await p.look('setup-failed'); await p.tap('Try again'); await p.see('Push the head into dock 0', 30000);
+  await p.tap('Measure'); await p.see('Push the head into dock 1', 30000); eq((await sent()).filter((l) => /^INDX_DOCK_(ACCEPT|ABORT)/.test(l)), [], 'nothing past the printer\'s own macros');
+  // stopped with the head at a dock: Home warns before anything homes, and the setup asks for it first
+  await p.tap('Stop'); await p.see('Calibration stopped'); await p.see('Some measurements have not been saved yet'); await p.tap('Close'); await p.see('Setup stopped'); await p.see('Push the head to the middle by hand first'); await p.look('setup-home-aside'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), true, 'a head at a dock with the motors off is one');
+  await p.tap('Go on with setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('Push the head to the middle'); await p.tap('It is in the middle'); await p.see('2 of 9: Docks');
+  await p.tap('Missing only'); for (let d = 1; d < 8; d++) { await p.see(`Push the head into dock ${d}`, 30000); await p.tap('Measure'); }
+  await p.see('Loosen the dock screws', 30000); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await p.see('The dock screws are still tight'); await p.look('setup-home-screws'); await p.tap('Go on with setup'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Missing only'); await p.see('Loosen the dock screws'); await p.tap('All are loosened'); await p.see('is starting', 30000); await p.see('3 of 9: Tool change', 30000); eq(await p.js('sim.o.indx_toolchanger.docks.filter(Boolean).length'), 8, 'eight docks kept');
+  // the rest left out: it ends, and the printer is an ordinary one
+  for (const n of ['4 of 9: Bed height', '5 of 9: Filament sensors', '6 of 9: Waste bin', '7 of 9: Bed heater', '8 of 9: Nozzle offsets', '9 of 9: Vibrations']) { await p.tap('Skip'); await p.see(n); }
+  await p.tap('Skip'); await p.see('The printer is calibrated'); await p.tap('Close'); await p.see('Ready'); await p.find('Print a file'); eq(await guide(p), ['none', 'none'], 'done');
+  await p.tap('Care'); await p.tap('Calibration'); await p.see('Guided setup'); await p.find('Set up again'); await p.look('setup-care-done');
+});
+await test('74: the steps after a restart find the printer not homed, and still run to the end', 'speed=10', async (p) => {
+  // (every step that measured something is saved with a restart of Klipper: the next one begins with nothing homed)
+  await p.see('Ready'); await p.js(`sim.script('CALIBRATE_PRINTER STEP=bin')`); await p.see('6 of 9: Waste bin'); await p.tap('Start'); await p.see('is starting', 90000); await p.see('7 of 9: Bed heater', 30000);
+  await p.tap('Start'); await p.see('is starting', 60000); await p.see('8 of 9: Nozzle offsets', 30000); eq(await p.js('sim.o.toolhead.homed_axes'), '', 'not homed after the restart');
+  await p.tap('Nozzles are clean'); await p.see('is starting', 240000); await p.see('9 of 9: Vibrations', 30000); if ((await p.text()).includes('That did not work')) throw new Error('the offsets failed');
+  await p.tap('Start'); await p.see('is starting', 240000); await p.see('The printer is calibrated', 30000); await p.tap('Close'); await p.see('Ready'); eq(await p.js(`[sim.o['gcode_macro CALIBRATE_PRINTER'].step,sim.vars.calibrate_next,dockside.s.errors.length]`), ['none', 'none', 0], 'done, and nothing went wrong');
+});
+await test('74: the heaters of the self-test: the bed alone fetches no tool and heats no nozzle', 'speed=8', async (p) => {
+  await p.see('Ready'); await p.js('sim.pick(-1,true)'); eq(await p.js('sim.o.indx_toolchanger.tool'), -1, 'the head is empty'); await p.js(`window.hot=0;setInterval(()=>{hot=Math.max(hot,sim.o.extruder.target)},50)`);
+  await p.tap('Care'); await p.tap('Calibration'); await p.tap('Self-test'); await p.tap('Start'); await p.see('Self-test: no problems found', 30000); await p.tap('Test the heaters');
+  await p.see('There is no tool in the head, so the nozzle test is skipped'); eq((await p.text()).includes('Bed and nozzle'), false, 'no nozzle to choose'); await p.look('setup-heaters'); await p.tap('Bed only');
+  await p.see('Heaters: no problems found', 60000); await p.see('Nozzle: not tested.'); await p.see(/Bed: good\. \d+C after 60s/); eq(await p.js('[sim.o.indx_toolchanger.tool,hot,sim.o.indx_heater_selftest.nozzle,sim.o.indx_heater_selftest.bed]'), [-1, 0, 'untested', 'passed'], 'no tool, no heat at the nozzle, and nothing said of it');
+  // with a tool in the head both can be asked for
+  await p.tap('Close'); await p.js('sim.pick(2,true)'); await p.see('Guided setup'); await p.tap('Self-test'); await p.tap('Start'); await p.see('Self-test: no problems found', 30000); await p.tap('Test the heaters'); await p.see('The nozzle of tool 2 can be tested too'); await p.tap('Bed and nozzle');
+  await p.see('Heaters: no problems found', 90000); await p.see('Nozzle: good.'); eq(await p.js('[sim.o.indx_toolchanger.tool,hot,sim.o.indx_heater_selftest.nozzle]'), [2, 290, 'passed'], 'both');
+});
+await test('74: a question that is not on this screen, a self-test that fails, and a printer without any of it', 'speed=8', async (p) => {
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.see('Guided setup');
+  // a step asks, and this screen has lost the question: it can be brought up, and no step of Care crosses it
+  await p.js(`sim.script('CALIBRATE_PRINTER STEP=sensors')`); await p.see('5 of 9: Filament sensors'); await p.js(`dockside.s.prompt=null;dockside.set({})`); await p.see('The setup waits for an answer, 5 of 9: Filament sensors');
+  eq(await p.js(`document.querySelectorAll('.cal:not([disabled])').length`), 0, 'no step of Care meanwhile'); await p.look('setup-care-waits'); await p.tap('Show the question'); await p.see('either every tool must be empty'); await p.tap('Stop'); await p.see('The setup was stopped before Filament sensors');
+  await p.tap('Home'); await p.see('Setup stopped'); await p.find('Print a file'); await p.tap('Care');
+  // the self-test alone, with a fan that does not turn
+  await p.js(`sim.fails='fans'`); await p.tap('Self-test'); await p.see('Each fan will run at full speed'); await p.tap('Start'); await p.see('Self-test: 1 of 5 failed', 30000); await p.see('Fans: FAILED. The print fan does not turn'); await p.look('setup-selftest-failed');
+  eq(await p.js(`[...document.querySelectorAll('.dlg button')].some((b)=>b.innerText.trim()==='Continue')`), false, 'no way on past a failure'); await p.tap('Close');
+  // a printer whose firmware has none of it: the nine steps, and nothing is promised
+  await p.js(`sim.noSetup=true;sim.vars={};sim.restart()`); await p.see('is starting'); await p.see('On a new printer, go from 1 to 9', 20000); eq([(await p.text()).includes('Self-test'), await p.js(`document.querySelectorAll('.cal:not([disabled])').length`)], [false, 9], 'only the nine steps'); await p.tap('Home'); await p.see('Ready');
 });
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes

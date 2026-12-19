@@ -52,6 +52,12 @@ an SD card image of the port. That copy may act on the printer; `/dockside/look`
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`.
 
+The tests start the Chrome that is installed, without a window. While they run, the icon of Chrome
+in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's
+[Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) (`chrome-mac-arm64.zip`)
+into `.browser/` of this folder: the tests take that one when it is there. `CHROME=/path/to/a/browser`
+names any other.
+
 After a change to the app: `node stamp.mjs`. The web server of the public page lets a browser keep
 files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.
 The tests fail if it was forgotten.
@@ -114,6 +120,18 @@ Placeholder:
   browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
+- **Setting up a new printer** is led by the printer itself, where its firmware can (the port's
+  `SETUP_PRINTER`, `SELFTEST_PRINTER` and `CALIBRATE_PRINTER`): a self-test in which nothing moves,
+  then every calibration in the order of what needs what, each with a question before anything
+  moves, saved as it goes and picked up again after the restarts of Klipper. The screen shows those
+  questions as the printer words them. What it adds is the way in. A printer with no dock measured
+  is not called "Ready": Home says "Not set up" and has "Set up this printer" where "Print a file"
+  is otherwise. A setup that was stopped is named on Home with the step that is next and a button
+  to go on, and if the head was left at a dock with the motors off, Home says to push it to the
+  middle first. The same stands under the nine steps of Care, with the self-test by itself. While
+  the printer's setup asks or works, the nine steps of Care are greyed out and the screen's own
+  page for a dock stays away, so that nothing is measured behind the setup's back. A printer
+  whose firmware has none of this shows the nine steps only, and promises no self-test.
 - **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,
   each with what it is for, what has to be ready, the run, and a picture of the result. What is
   measured and not saved yet is named at the bottom. What a printer has no section for in its

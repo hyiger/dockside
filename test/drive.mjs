@@ -1,13 +1,18 @@
 // Presses the screen in a headless Chrome, as a finger does.
 //   node --experimental-websocket test/run.mjs
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// The browser of the tests: the one that CHROME names; else a Chrome for Testing in .browser/ of
+// this folder, if somebody has put one there; else the Chrome that is installed.  A browser of their
+// own leaves the Chrome alone that somebody works with: while a test runs with that one, its icon
+// in the Dock brings up the copy without a window.
+const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
+const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each test has a browser and a profile of its own.  Both go with it, also
@@ -99,6 +104,6 @@ async function start(own, close, query, base, ms) {
       for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());if(!own)continue;if(parseFloat(getComputedStyle(e).fontSize)<20)out.push('tiny text: '+e.innerText.slice(0,30));const r=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1&&!e.querySelector('.x')&&getComputedStyle(e).display!=='inline'&&e.clientWidth)out.push('cut: '+e.innerText.slice(0,40));if(!e.closest('.scroll,.dlg .body')&&r.width&&(r.right>1281||r.bottom>721))out.push('off screen: '+e.innerText.slice(0,40))}return [...new Set(out)]})()`),
     close,
   };
-  await p.see('STOP', ms); await p.see(/Ready|Printing/, ms); await sleep(150);
+  await p.see('STOP', ms); await p.see(/Ready|Printing|Not set up|Setup (waits|stopped)/, ms);   // (what Home is headed with when the printer is there) await sleep(150);
   return p;
 }
