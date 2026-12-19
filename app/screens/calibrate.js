@@ -7,6 +7,7 @@
 import { s, gcode, onLine, jobNow, statusNow, coolAfter, renew, addError } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast, radio, radios, pressed } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
+import { setup, setupBar } from './setup.js';
 
 const has = (o) => s.have?.has(o);
 const docks = () => s.p.indx_toolchanger?.docks || [];
@@ -64,16 +65,16 @@ const CAL = {
 const ORDER = Object.keys(CAL);
 
 // --- the list ----------------------------------------------------------
-const NAMES = [[/filament_sensors/, 'Filament sensors'], [/home_refine/, 'Homing'], [/dock\d/, 'Docks'], [/cleaner/, 'Bin position'], [/tool\d|indx_tool_offset|indx_nozzles/, 'Tool offsets'], [/bed_mesh/, 'Bed level'], [/input_shaper/, 'Vibrations']];
+const NAMES = [[/filament_sensors/, 'Filament sensors'], [/home_refine/, 'Homing'], [/dock\d/, 'Docks'], [/cleaner/, 'Bin position'], [/tool\d|indx_tool_offset|indx_nozzles/, 'Tool offsets'], [/bed_mesh/, 'Bed level'], [/input_shaper/, 'Vibrations'], [/heater_bed/, 'Bed heater']];
 export function unsaved() {
   const c = s.p.configfile; if (!c?.save_config_pending) return [];
   const keys = Object.entries(c.save_config_pending_items || {}).flatMap(([k, v]) => Object.keys(v || {}).map((o) => `${k} ${o}`));
   return [...new Set(keys.map((k) => NAMES.find(([r]) => r.test(k))?.[1] || k.split(' ')[0]))];
 }
 export function calibration() {
-  const left = unsaved();
-  return `<div class="cals">${ORDER.map((k, i) => { const c = CAL[k], ok = has(c.object), [t, cls] = ok ? c.state() : ['Not set up on this printer', '']; return `<button class="cal ${ok ? '' : 'off'}" data-act="cal" data-arg="${k}" ${ok ? '' : 'disabled'}><i>${i + 1}</i><div><strong>${c.title}</strong><span class="${cls}">${cls === 'good' ? icon('check', 24) : cls === 'w' ? icon('warn', 24) : ''}${esc(t)}</span></div></button>`; }).join('')}</div>
-   ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Not saved yet: ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: printing() || s.running > 0 })}</div>` : `<p class="tip">On a new printer, go from 1 to 9. Later only what has changed.</p>`}`;
+  const left = unsaved(), led = ['waits', 'runs'].includes(setup().k);   // (led: the printer's own setup has the word, one step here would cross it)
+  return `<div class="cals">${ORDER.map((k, i) => { const c = CAL[k], ok = has(c.object), [t, cls] = ok ? c.state() : ['Not set up on this printer', '']; return `<button class="cal ${ok ? '' : 'off'}" data-act="cal" data-arg="${k}" ${ok && !led ? '' : 'disabled'}><i>${i + 1}</i><div><strong>${c.title}</strong><span class="${cls}">${cls === 'good' ? icon('check', 24) : cls === 'w' ? icon('warn', 24) : ''}${esc(t)}</span></div></button>`; }).join('')}</div>
+   ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Not saved yet: ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: printing() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">On a new printer, go from 1 to 9. Later only what has changed.</p>`}`;
 }
 acts.calsave = () => set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${unsaved().join(', ')}. Klipper starts again for that, which takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: async () => { const { runs, why } = await jobNow(); if (runs === null) return addError(`It can not be said whether a print runs: ${why}. Try it again.`, 'Nothing was saved'); if (runs) return toast('A print is running. Save when it is done.'); set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } });
 
@@ -131,6 +132,9 @@ acts.calrun = async (a) => {
 let ended = null;   // { n, till }: answered here, and the printer has not said so yet
 export function followDock() {
   const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && busy();
+  // (a dock of the printer's own setup: its question is the one to answer, with what it does
+  // before and after.  This page's buttons would measure the dock behind its back)
+  if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
   if (n === null || (ended && Date.now() > ended.till)) ended = null;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {

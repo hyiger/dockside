@@ -130,6 +130,7 @@ if (q.get('printer')) {
   const part = (p) => p.catch((e) => { again(); throw e; });   // again, arrived: in index.html
   const { SimPrinter } = await part(import('./sim/printer.js'));
   await part(import('./sim/calibrations.js'));
+  await part(import('./sim/setup.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0' });
   s.simulated = true;
   connect(sim);

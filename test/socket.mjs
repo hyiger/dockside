@@ -210,4 +210,18 @@ await test('editor: a list that can not be read is not written over', 'control=1
 await test('42: over the websocket, a load that another client ends', 'control=1', async (p, { s }) => {
   s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); await p.see('Filament seen'); s.sim.script('_LOAD_FILAMENT_RUN'); await p.see('Did filament'); s.sim.script('_LOAD_FILAMENT_DONE'); await p.see('Ready'); s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('into tool 6'); s.sim.script('_LOAD_FILAMENT_ABORT'); await p.see('Ready');
 });
+// --- 74: the setup that the printer leads, over a real connection ------------------
+await test('74: a new printer over the websocket, its question after a restart, and a screen that only looks', 'control=1', async (p, { s }) => {
+  // (as the scenario "new printer": nothing is calibrated, and Klipper starts)
+  (s.sim.scenarios.fresh || s.sim.more.fresh).call(s.sim); await p.see('Setup starts with a self-test', 30000); await p.tap('Calibration only'); await p.see('Calibrate the printer'); await p.tap('Start'); await p.see('1 of 9: Homing');
+  // a second screen comes later: the question is in what the printer said, and it has it too
+  const q = await open(`printer=localhost:${PORT}`);
+  try {
+    await q.see('1 of 9: Homing'); await p.tap('Stop'); await q.gone('1 of 9: Homing'); await q.see('Not set up'); await q.see('Look only');
+    eq(await q.js(`(()=>{const b=[...document.querySelectorAll('.home .btn')].find((x)=>x.innerText.includes('Set up this printer'));return [!!b,b?.dataset.look,b?.getAttribute('aria-disabled')]})()`), [true, '1', 'true'], 'there to be seen, not to be pressed');
+    const sent = sendsOf(s); await q.tap('Set up this printer'); await sleep(500); eq(sent.n, 0, 'nothing was sent');
+  } finally { await q.close(); }
+  // the other one has control: it is asked again from Home
+  await p.see('Not set up'); await p.tap('Set up this printer'); await p.see('Setup starts with a self-test');
+}, { speed: 8 });
 process.exit(bad);

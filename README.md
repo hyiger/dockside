@@ -114,6 +114,18 @@ Placeholder:
   browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
+- **Setting up a new printer** is led by the printer itself, where its firmware can (the port's
+  `SETUP_PRINTER`, `SELFTEST_PRINTER` and `CALIBRATE_PRINTER`): a self-test in which nothing moves,
+  then every calibration in the order of what needs what, each with a question before anything
+  moves, saved as it goes and picked up again after the restarts of Klipper. The screen shows those
+  questions as the printer words them. What it adds is the way in. A printer with no dock measured
+  is not called "Ready": Home says "Not set up" and has "Set up this printer" where "Print a file"
+  is otherwise. A setup that was stopped is named on Home with the step that is next and a button
+  to go on, and if the head was left at a dock with the motors off, Home says to push it to the
+  middle first. The same stands under the nine steps of Care, with the self-test by itself. While
+  the printer's setup asks or works, the nine steps of Care are greyed out and the screen's own
+  page for a dock stays away, so that nothing is measured behind the setup's back. A printer
+  whose firmware has none of this shows the nine steps only, and promises no self-test.
 - **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,
   each with what it is for, what has to be ready, the run, and a picture of the result. What is
   measured and not saved yet is named at the bottom. What a printer has no section for in its

@@ -2,6 +2,7 @@
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
+import { setupSays } from './setup.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
@@ -21,7 +22,12 @@ function status() {
   const p = s.p, n = held(), late = macro('PRINT_AFTER').file;
   if (fault()) return `<span class="w">${esc(faultText())}</span>`;
   if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">The chamber is too hot</span>';
+  // (the setup of the printer: what it waits for or does comes before the word of the printer's
+  // own display, which is the name of the step only; that it is not done yet comes after it)
+  const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
+  if (says && ['waits', 'runs'].includes(up.k)) return says;
   if (p.display_status?.message) return esc(p.display_status.message);
+  if (says) return says;
   if (waiting()) return `<span class="w">${fname(waiting().file)} waits for the plate</span>`;
   if (late) return lateText();
   const bed = p.heater_bed;
@@ -32,9 +38,10 @@ function status() {
 export function home() {
   if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
   if (ui.picker) return filling();
-  const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy;
-  return head(busy ? 'Working' : 'Ready', status(), recover() + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel it</button>' : '') + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many || waiting() ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
-    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: s.running > 0 })}${btn('Cool down', 'cooldown', { off: s.running > 0 || !hot() })}</div>${btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
+  const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, up = setupSays(), fresh = up.k === 'new';
+  // (a printer that is not set up is not "Ready": the word is for one that can print)
+  return head(busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel it</button>' : '') + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
+    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: s.running > 0 })}${btn('Cool down', 'cooldown', { off: s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
 
