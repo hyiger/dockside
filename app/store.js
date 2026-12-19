@@ -22,7 +22,7 @@ export const s = {
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
   profiles: null,       // { list: { NAME: { nozzle, bed, custom } } }: the printer's temperatures for its materials
   profilesNote: '',     // 'reading', or why they could not be read
-  own: { list: [], hide: false },   // your own filaments: [{ id, type, name, vendor, color }], and whether the examples are put away
+  own: { list: [], hide: false, unread: false },   // your own filaments: [{ id, type, name, vendor, color, at }], whether the examples are put away, and whether the list could be read
   spools: [],           // by tool: { vendor, name, color } or null (placeholder data)
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
@@ -113,7 +113,7 @@ async function printerState(old) {
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
-  await loadOwn(); if (old()) return;
+  await readOwn(); if (old()) return;
   await loadPrefs(); if (old()) return;
   await loadPlate(old); if (old()) return;
   changed('klippy');
@@ -385,22 +385,37 @@ export async function readSpools() {
   const t = turn, r = await stored('spools');
   if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
 }
-// Your own filaments, in the same place.  A change is made to the list as the
-// database has it now (another screen can have added one), and "change"
-// makes the new list from the one it is given: it is applied twice, here at
-// once and then to what was read.
-const ownOf = (v) => ({ list: Array.isArray(v?.list) ? v.list.filter((x) => x && x.id && x.name) : [], hide: !!v?.hide });
-async function loadOwn() { const r = await stored('filaments'); if (r.read) s.own = ownOf(r.value); }
-let ownLine = Promise.resolve();
-export function saveOwn(change) {
-  s.own = ownOf(change(s.own)); changed('own');
-  if (lookOnly()) return Promise.resolve();
-  const t = turn;
-  return (ownLine = ownLine.then(async () => {
-    const r = await stored('filaments'); if (t !== turn) return;
-    if (r.read) { s.own = ownOf(change(ownOf(r.value))); changed('own'); }
-    await api.call('server.database.post_item', { namespace: 'dockside', key: 'filaments', value: s.own }).catch((e) => addError(`Your filaments could not be kept at the printer: ${e.message}`, 'Not kept'));
-  }));
+// Your own filaments, in the same place: each one is an entry of its own
+// ("filaments.<id>": Moonraker sets and deletes one field of a record in one
+// step), and whether the examples are put away is another.  So a screen
+// writes what it changed and nothing else: it can not write over what another
+// screen added at the same moment, and it needs no reading before, which
+// could fail.  "at" is when one was made: the newest is first.
+const ownOf = (v) => Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {}).filter(([, x]) => x && x.name).map(([id, x]) => ({ ...x, id })).sort((p, q) => (q.at || 0) - (p.at || 0));
+const notKept = (e) => addError(`Your filaments could not be kept at the printer: ${e.message}`, 'Not kept');
+// What the printer has, also what another screen has added since.  A list
+// that could not be read is not an empty one: it stays as it is here, the
+// page says so, and it is read again.
+export async function readOwn() {
+  const t = turn, [list, hide] = await Promise.all([stored('filaments'), stored('examples_hidden')]);
+  if (t !== turn) return;
+  s.own = { list: list.read ? ownOf(list.value) : s.own.list, hide: hide.read ? !!hide.value : s.own.hide, unread: !list.read };
+  changed('own');
+  if (!list.read) setTimeout(() => t === turn && s.own.unread && readOwn(), 3000);
+}
+export function keepOwn(one) {
+  const x = { ...one, at: one.at || Date.now() }, { id, ...value } = x;
+  s.own = { ...s.own, list: [x, ...s.own.list.filter((y) => y.id !== id)].sort((p, q) => (q.at || 0) - (p.at || 0)) }; changed('own');
+  return lookOnly() ? Promise.resolve() : api.call('server.database.post_item', { namespace: 'dockside', key: `filaments.${id}`, value }).catch(notKept);
+}
+export function dropOwn(id) {
+  s.own = { ...s.own, list: s.own.list.filter((y) => y.id !== id) }; changed('own');
+  // (one that is gone already, deleted at another screen, is what was wanted)
+  return lookOnly() ? Promise.resolve() : api.call('server.database.delete_item', { namespace: 'dockside', key: `filaments.${id}` }).catch((e) => { if (e.code !== 404 && !/not found/.test(e.message)) notKept(e); });
+}
+export function hideExamples(hide) {
+  s.own = { ...s.own, hide }; changed('own');
+  return lookOnly() ? Promise.resolve() : api.call('server.database.post_item', { namespace: 'dockside', key: 'examples_hidden', value: hide }).catch(notKept);
 }
 // What this screen keeps in Moonraker's database.  A key that is not there
 // (Moonraker says so with an error, 404) is not the same as an answer that

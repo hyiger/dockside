@@ -2,7 +2,7 @@
 // for the list to choose from when one is loaded.  They are kept at the
 // printer (store: s.own), so every screen of it has the same.  Later they
 // can come from Filament DB.
-import { s, saveOwn, setSpool, readProfiles, lookOnly } from '../store.js';
+import { s, keepOwn, dropOwn, hideExamples, readOwn, setSpool, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast } from '../ui.js';
 import { openKeys } from './keys.js';
@@ -33,15 +33,15 @@ export const choice = (key) => choices().find((x) => x.key === String(key)) || n
 export const ownTypes = () => s.own.list.map((x) => x.type);
 const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendor).filter(Boolean))];
 
-acts.fils = () => set({ fils: { type: null }, sheet: null });
+acts.fils = () => { set({ fils: { type: null }, sheet: null }); readOwn(); };   // (what another screen has added since)
 acts.filsback = () => set({ fils: null });
 acts.filstype = (t) => ui.fils && set({ fils: { ...ui.fils, type: t || null } });
-acts.filshide = () => { const hide = !s.own.hide; saveOwn((o) => ({ ...o, hide })); };   // (what it is to be, said once: the change is made twice)
+acts.filshide = () => hideExamples(!s.own.hide);
 export function filaments() {
   if (ui.fil) return editor();
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
   const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
-  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.list.length} of your own${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Your own could not be read yet' : `${s.own.list.length} of your own`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}"><button class="chip ${type ? '' : 'on'}" data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
 }
@@ -53,7 +53,7 @@ const fresh = (type) => ({ id: null, type: type || materials()[0] || 'PLA', name
 export const editFilament = (x, then = null) => { set({ fil: { ...fresh(x?.type), ...Object.fromEntries(Object.entries(x || {}).filter(([, v]) => v != null)), then } }); readProfiles(); };
 acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
-acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, type: x.type, name: x.name, vendor: x.vendor, color: x.color } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
+acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null });
 const field = (o) => ui.fil && set({ fil: { ...ui.fil, ...o } });
 acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
@@ -64,12 +64,12 @@ acts.filsave = () => {
   if (!ui.fil) return;   // (a second tap, when it is kept already)
   const { then, copy, ...x } = ui.fil; if (!x.name || !x.type) return set({});
   const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
-  saveOwn((o) => ({ ...o, list: o.list.some((y) => y.id === one.id) ? o.list.map((y) => (y.id === one.id ? one : y)) : [one, ...o.list] }));
+  keepOwn(one);
   // (a tool that has this one shows what it is now; its material is the printer's)
   s.spools.forEach((sp, n) => { if (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color)) setSpool(n, { ...sp, name: one.name, vendor: one.vendor, color: one.color }); });
   set({ fil: null, hue: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
 };
-acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil.id; saveOwn((o) => ({ ...o, list: o.list.filter((y) => y.id !== id) })); set({ fil: null }); toast('Deleted'); } } });
+acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();

@@ -3,7 +3,7 @@ import { s, gcode, jobNow, addError, can, spoken, readProfiles, VERSION } from '
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast } from '../ui.js';
 import { openPicker } from './filament.js';
 import { choices, choice } from './fils.js';
-import { startFlow, wasIn } from './flow.js';
+import { startFlow, wasIn, nameSpool } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, check, notLater, fileOf } from './files.js';
 import { pickSheet } from './problem.js';
@@ -141,6 +141,7 @@ acts.spoolin = (a) => {
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
+  nameSpool(f.tool, f.to);
   set({ sheet: null });
 };
 acts.m600go = (n) => { if (moved(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}`); };

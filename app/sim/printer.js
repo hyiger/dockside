@@ -116,8 +116,10 @@ export class SimPrinter {
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
       case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
       case 'server.files.delete_file': { const i = FILES.findIndex((x) => 'gcodes/' + x.path === p.path); if (i < 0) throw new Error('File not found'); FILES.splice(i, 1); this.notify('notify_filelist_changed', { action: 'delete_file' }); return {}; }
-      case 'server.database.get_item': if (this.db[p.key] == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); return { value: this.db[p.key] };
-      case 'server.database.post_item': this.db[p.key] = p.value; return { value: p.value };
+      // (a key with dots is a field of a record: "filaments.<id>".  Its parents are made, and a record that is empty is gone)
+      case 'server.database.get_item': { const v = String(p.key).split('.').reduce((o, k) => (o == null ? undefined : o[k]), this.db); if (v == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); return { value: v }; }
+      case 'server.database.post_item': { const ks = String(p.key).split('.'); let o = this.db; for (const k of ks.slice(0, -1)) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; } o[ks.at(-1)] = p.value; return { value: p.value }; }
+      case 'server.database.delete_item': { const ks = String(p.key).split('.'), o = ks.slice(0, -1).reduce((x, k) => (x == null ? undefined : x[k]), this.db); if (o == null || o[ks.at(-1)] == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); const value = o[ks.at(-1)]; delete o[ks.at(-1)]; if (ks.length > 1 && !Object.keys(this.db[ks[0]]).length) delete this.db[ks[0]]; return { value }; }
       case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k) && this[k]); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
       case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);

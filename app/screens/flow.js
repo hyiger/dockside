@@ -100,11 +100,16 @@ const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 
 // what is kept as it is.)
 let lastStep; const out = {};
 export const wasIn = (n) => out[n] || null;   // the spool that came out, for "the same kind"
+// The spool that was named for the change of a tool.  Kept here and not with
+// the steps on the page: the printer's status can say that the change is over
+// before its last line comes, and the page is put away with the status.
+let named = null;
+export const nameSpool = (tool, to) => { named = to ? { tool, to } : null; };
 export function watchSpool() {
   const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
   lastStep = now;
   if (was === undefined || was === now || m.step !== 'unloaded' || !(n >= 0)) return;
-  if (/^(unloading)?:/.test(was)) out[n] = null;   // a new change, not the load of this one again
+  if (/^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
   if (s.spools[n]) out[n] = tool(n);
   setSpool(n, null, () => { const x = macro('M600'); return !!x.step && x.tool === n; });
 }
@@ -118,7 +123,7 @@ onLine((text) => {
   // screen where nobody named one writes nothing, or it would take away
   // the answer given at another screen: it reads what is kept.  That the
   // old spool is gone was said when it came out, see watchSpool)
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; if (to.name) setSpool(+m[1], to); else setTimeout(readSpools, 1000); }
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) setSpool(+m[1], to); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
   if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });

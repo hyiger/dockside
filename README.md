@@ -155,7 +155,7 @@ Placeholder:
   code. The material is one of the printer's or a name of your own, and the screen says which
   temperatures the printer has for it. When a tool is loaded, your own come first, and "Add your own"
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
-  database, `dockside` / `filaments`), so every screen of it has the same; a screen that only looks can
+  database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
   read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.

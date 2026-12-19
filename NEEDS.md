@@ -60,7 +60,9 @@ somebody at the printer.
 9. **Colour, name and vendor per tool.** Kept for now in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. Later from Filament DB: which spool is in which tool,
    and the list of spools to choose from. Until then the list is one's own, made on the screen and
-   kept in the same database (`filaments`: `{ list: [{ id, type, name, vendor, color }], hide }`).
+   kept in the same database: each one as a field of its own, `filaments.<id>` =
+   `{ type, name, vendor, color, at }`, so that two screens never write over each other, and
+   `examples_hidden`.
 10. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
    them. A list (`FILAMENTS=PLA,PETG,...`) would let the screen choose for each tool.
 11. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and

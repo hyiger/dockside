@@ -1,6 +1,6 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
-import { s } from '../store.js';
+import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, materials, sameAs } from '../ui.js';
 import { startFlow } from './flow.js';
@@ -27,6 +27,7 @@ export function openPicker(kind, list) {
   const ts = list.map(tool).filter((t) => (kind === 'load' ? t.empty : !t.empty)).map((t) => t.n);
   if (!ts.length) return;
   const had = tool(ts[0]).type;
+  readOwn();   // (your own filaments, also what another screen has added since)
   set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: kind === 'change' && had ? had : materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
 }
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
