@@ -55,7 +55,33 @@ export const ink = (hex) => { const [r, g, b] = rgb(hex), dark = '#14181a', one 
 // number on it does not
 export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '#' + a.map((v, i) => Math.round(v * .34 + b[i] * .66).toString(16).padStart(2, '0')).join(''); };
 // What each material wants: nozzle and bed (the table of [filaments])
-export const MATERIAL = { PLA: [215, 60], PETG: [240, 85], TPU: [230, 50], ASA: [260, 105], ABS: [255, 100], PC: [275, 110], PA: [285, 90] };
+// The materials are the printer's: what it reports, the usual ones first.
+// It knows some under several names (TPU is its FLEX): there is one button
+// for those, with the usual name if the printer has it.  The name on the
+// button is one that the printer said, and that one goes into the commands.
+const COMMON = ['PLA', 'PETG', 'ASA', 'ABS', 'TPU', 'PC', 'PA'];
+const SAME = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
+export const sameAs = (a, b) => !!a && !!b && (SAME[a] || a) === (SAME[b] || b);
+export function materials(more = []) {
+  const groups = new Map();
+  for (const n of [...(s.p.filaments?.available || []), ...more]) if (n && n !== '---') { const k = SAME[n] || n; if (!groups.get(k)?.includes(n)) groups.set(k, [...(groups.get(k) || []), n]); }
+  const names = [...groups.values()].map((g) => COMMON.find((c) => g.includes(c)) || g.find((n) => !SAME[n]) || g[0]);
+  return [...COMMON.filter((c) => names.includes(c)), ...names.filter((n) => !COMMON.includes(n)).sort()];
+}
+// Nozzle and bed for a material, from what the printer listed (store:
+// readProfiles), found as the printer finds them: its own entry, else the
+// material it is another name for, else the longest of the printer's
+// built-in materials that it begins with (PETG-CF: PETG).  Only those: a
+// material that a configuration adds is not taken for names that begin with
+// it (PETG-CF2 is PETG, though there is a PETG-CF), and one that the
+// printer builds in later is not known here, so nothing is heated for it
+// by a guess.  "from" is the entry they come from.  null: not known.
+const BUILT_IN = ['PLA', 'PETG', 'ASA', 'PC', 'PVB', 'ABS', 'HIPS', 'PP', 'FLEX', 'PA'];
+export function profileOf(name) {
+  const l = s.profiles?.list; if (!l || !name) return null;
+  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : BUILT_IN.filter((k) => l[k] && name.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  return from ? { ...l[from], from } : null;
+}
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
 // How long the print still takes: { sec, about }, or null if nobody can say.
@@ -78,7 +104,7 @@ export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
   const empty = !type || type === '---';
   return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '', left: empty ? null : spool?.left ?? null,
-    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
+    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null };
 }
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
