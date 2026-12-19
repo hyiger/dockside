@@ -1006,6 +1006,12 @@ await test('78: a camera is offered when the printer has one, fetched only while
   await p.js(`sim.cams[0].snapshot_url='sim/none.svg';sim.notify('notify_webcams_changed',{})`); await sleep(400); await p.tap('Camera'); await p.see('The camera does not answer', 10000); await p.see('No picture'); await p.look('cam-none'); eq(await p.js(`!!document.querySelector('.zoomer')`), false, 'no other picture instead');
   // taken away while it is looked at: the picture of the file again, and no way to a camera
   await p.js('sim.scenarios.camera()'); await p.gone('The camera does not answer'); eq([await p.js(`!!document.querySelector('.zoomer')`), (await p.text()).includes('Camera')], [true, false], 'back at the picture of the file');
+  // and there again while the page is still open: its picture comes by itself
+  await p.js('sim.scenarios.camera()'); await p.see('A picture every 2 s', 10000); eq((await img()).includes('sim/camera.svg?dockside='), true, 'fetched again');
+  // a camera that is turned by a quarter: the whole picture is in the page, upright
+  const inside = () => p.js(`(()=>{const a=document.querySelector('img[data-cam]').getBoundingClientRect(),b=document.querySelector('.stage.cam').getBoundingClientRect();return [a.left>=b.left-1,a.right<=b.right+1,a.top>=b.top-1,a.bottom<=b.bottom+1,Math.round(a.height)>=Math.round(b.height)-2]})()`);
+  await p.js(`sim.cams[0].rotation=90;sim.notify('notify_webcams_changed',{})`); await sleep(2600); eq(await inside(), [true, true, true, true, true], 'turned, and all of it in the page, as high as the page'); await p.look('cam-turned');
+  await p.js(`sim.cams[0].rotation=0;sim.notify('notify_webcams_changed',{})`); await sleep(600); eq((await inside()).slice(0, 4), [true, true, true, true], 'and not turned');
 });
 await test('78: a camera that is slow is waited for, and not asked again before it has answered', 'speed=4&scene=print', async (p) => {
   // (a camera that takes three and a half seconds for a picture: more than the two between pictures)

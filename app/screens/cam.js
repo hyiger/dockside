@@ -16,7 +16,7 @@ import { ui, set, acts, btn, esc, icon, printing, timeLeft, leftText } from '../
 const EVERY = 2000, OLD = 8000, LATE = 10000;
 // One for the page: which camera, the address that is shown, when the last
 // picture came, what went wrong
-const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null };   // (asked: when the picture that is on its way was asked for)
+const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null, due: null };   // (asked: when the picture that is on its way was asked for)
 export const cams = () => s.cams || [];
 const now = () => cams()[Math.min(c.n, cams().length - 1)] || null;
 const shown = () => ui.viewer?.tab === 'cam' && !!now();
@@ -48,7 +48,12 @@ if (typeof document !== 'undefined') {
 export function camStage() {
   const w = now(), turn = w ? `transform:rotate(${w.rot || 0}deg) scale(${w.flipH ? -1 : 1},${w.flipV ? -1 : 1})` : '';
   if (!w) return '<div class="stage cam"><p class="empty">This printer has no camera now.</p></div>';
-  return `<div class="stage cam">${c.src ? `<img data-cam="1" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Picture of the camera ${esc(w.name)}" draggable="false" style="${turn}">` : ''}${c.err || (!c.at && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'No picture has come yet')}</p>` : !c.at ? '<p class="camsay">Asking the camera</p>' : ''}</div>`;
+  // (this page is drawn, and nothing fetches for it: the camera was taken away while it was looked
+  // at, and is there again.  Begun after this drawing, since beginning draws)
+  if (!c.timer && !c.due) c.due = setTimeout(() => { c.due = null; if (shown() && !c.timer) start(); }, 0);
+  // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
+  const quarter = Math.abs(w.rot || 0) % 180 === 90;
+  return `<div class="stage cam">${c.src ? `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Picture of the camera ${esc(w.name)}" draggable="false" style="${turn}">` : ''}${c.err || (!c.at && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'No picture has come yet')}</p>` : !c.at ? '<p class="camsay">Asking the camera</p>' : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
