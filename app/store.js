@@ -1,5 +1,7 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
+import { LOOK_ONLY } from './api/moonraker.js';
+
 export const VERSION = '0.2';
 export const s = {
   link: 'connecting',   // connecting | up | down
@@ -163,6 +165,8 @@ function line(text) {
 // Klipper says an error on the console and again as the answer to the
 // command: once is enough
 export function addError(text, title) {
+  // (that this screen only looks is its own word, not the printer's)
+  if (text === LOOK_ONLY) [text, title] = ['Nothing was sent to the printer.', 'This screen only looks'];
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
   s.errors.push({ text, title, at: Date.now() });
@@ -417,14 +421,19 @@ export function setPlate(o) {
 async function loadPrefs() {
   const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'prefs' }).catch(() => null);
   Object.assign(s.prefs, r?.value || {});
+  // (a screen that only looks can not keep them at the printer: its own
+  // ones, light and sleep and clock, are kept in this browser)
+  if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
   const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => api.call(m).catch(() => null)));
   s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
   // The printer forgets this one at every start
   const auto = s.p['gcode_macro AUTOLOAD'];
   if (!lookOnly() && auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
 }
+const ownPrefs = () => `dockside.prefs ${api.host}`;
 export function setPref(o) {
   Object.assign(s.prefs, o); changed('ui');
+  if (lookOnly()) { try { if (api.host) localStorage.setItem(ownPrefs(), JSON.stringify(s.prefs)); } catch { /* no place for it */ } return; }
   api.call('server.database.post_item', { namespace: 'dockside', key: 'prefs', value: s.prefs }).catch(() => {});
 }
 export { changed };

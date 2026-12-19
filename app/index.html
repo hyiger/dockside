@@ -18,37 +18,38 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=a924316135" onerror="again()">
+<link rel="stylesheet" href="style.css?v=93af81f8de" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=a924316135",
-  "./gestures.js": "./gestures.js?v=a924316135",
-  "./library.js": "./library.js?v=a924316135",
-  "./morph.js": "./morph.js?v=a924316135",
-  "./screens/bed.js": "./screens/bed.js?v=a924316135",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=a924316135",
-  "./screens/care.js": "./screens/care.js?v=a924316135",
-  "./screens/charts.js": "./screens/charts.js?v=a924316135",
-  "./screens/control.js": "./screens/control.js?v=a924316135",
-  "./screens/filament.js": "./screens/filament.js?v=a924316135",
-  "./screens/files.js": "./screens/files.js?v=a924316135",
-  "./screens/flow.js": "./screens/flow.js?v=a924316135",
-  "./screens/home.js": "./screens/home.js?v=a924316135",
-  "./screens/plate.js": "./screens/plate.js?v=a924316135",
-  "./screens/problem.js": "./screens/problem.js?v=a924316135",
-  "./screens/readings.js": "./screens/readings.js?v=a924316135",
-  "./screens/settings.js": "./screens/settings.js?v=a924316135",
-  "./screens/sheets.js": "./screens/sheets.js?v=a924316135",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=a924316135",
-  "./sim/data.js": "./sim/data.js?v=a924316135",
-  "./sim/printer.js": "./sim/printer.js?v=a924316135",
-  "./store.js": "./store.js?v=a924316135",
-  "./ui.js": "./ui.js?v=a924316135"
+  "./api/moonraker.js": "./api/moonraker.js?v=93af81f8de",
+  "./gestures.js": "./gestures.js?v=93af81f8de",
+  "./library.js": "./library.js?v=93af81f8de",
+  "./morph.js": "./morph.js?v=93af81f8de",
+  "./screens/bed.js": "./screens/bed.js?v=93af81f8de",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=93af81f8de",
+  "./screens/care.js": "./screens/care.js?v=93af81f8de",
+  "./screens/charts.js": "./screens/charts.js?v=93af81f8de",
+  "./screens/control.js": "./screens/control.js?v=93af81f8de",
+  "./screens/filament.js": "./screens/filament.js?v=93af81f8de",
+  "./screens/files.js": "./screens/files.js?v=93af81f8de",
+  "./screens/flow.js": "./screens/flow.js?v=93af81f8de",
+  "./screens/home.js": "./screens/home.js?v=93af81f8de",
+  "./screens/plate.js": "./screens/plate.js?v=93af81f8de",
+  "./screens/problem.js": "./screens/problem.js?v=93af81f8de",
+  "./screens/readings.js": "./screens/readings.js?v=93af81f8de",
+  "./screens/settings.js": "./screens/settings.js?v=93af81f8de",
+  "./screens/sheets.js": "./screens/sheets.js?v=93af81f8de",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=93af81f8de",
+  "./sim/data.js": "./sim/data.js?v=93af81f8de",
+  "./sim/printer.js": "./sim/printer.js?v=93af81f8de",
+  "./store.js": "./store.js?v=93af81f8de",
+  "./ui.js": "./ui.js?v=93af81f8de"
  }
 }</script>
 </head>
 <body>
 <div id="fit"><div id="screen"></div></div>
+<p id="turn">Turn the phone sideways: the screen is made for a wide display.</p>
 <button id="more">Things to try ▾</button>
 <div id="bench">
   <p class="turn">Turn your phone sideways to see the screen at a usable size.</p>
@@ -66,13 +67,20 @@ const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } 
 // window, with the button to the list below it.  On a phone that is held
 // sideways the button goes to the side, where there is room.
 const q = new URLSearchParams(location.search), box = document.getElementById('fit'), more = document.getElementById('more');
-if (q.has('kiosk') || q.get('printer')) document.body.classList.add('kiosk');
+// A real printer has no list below it.  Its screen is fitted to the window as
+// well, and is never larger than it is on the display; only ?kiosk is the
+// bare 1280 x 720, whatever the window.
+const live = !q.has('kiosk') && !!q.get('printer');
+if (q.has('kiosk')) document.body.classList.add('kiosk'); else if (live) document.body.classList.add('live');
 const room = (w, h) => { const a = Math.min(1, w / 1280, h / 720); return (w - 1280 * a) / 2 > 64 || h - 720 * a > 52 ? a : Math.min(a, Math.max((h - 52) / 720, (w - 132) / 1280)); };
 const fit = () => {
   const { clientWidth: w, clientHeight: h } = document.documentElement, full = document.fullscreenElement === box;
-  const k = document.body.classList.contains('kiosk') ? 1 : full ? Math.min(w / 1280, h / 720)
+  const k = document.body.classList.contains('kiosk') ? 1 : full ? Math.min(w / 1280, h / 720) : live ? Math.min(1, w / 1280, h / 720)
     : matchMedia('(pointer: coarse)').matches && w > h ? room(w, h) : Math.min(1, (w - 24) / 1280, Math.max(.6, (h - 62) / 720));
   document.documentElement.style.setProperty('--k', k.toFixed(4));
+  // (in the middle of a larger window; upright on a phone it is too small to
+  // use, and the page says how it gets larger)
+  if (live) { box.style.margin = `${Math.max(0, (h - 720 * k) / 2 - (h > w ? 40 : 0)).toFixed(0)}px auto 0`; document.body.classList.toggle('upright', h > w && k < .6); }
   more.classList.toggle('side', (w - 1280 * k) / 2 > 64);
 };
 fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
@@ -81,6 +89,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=a924316135" onerror="again()"></script>
+<script type="module" src="app.js?v=93af81f8de" onerror="again()"></script>
 </body>
 </html>
