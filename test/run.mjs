@@ -162,6 +162,86 @@ await test('tools of a file: printer without the mapping', 'speed=4', async (p) 
   await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);return m==='printer.objects.list'?{objects:r.objects.filter(x=>x!=='indx_tool_mapping')}:r};window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.restart()})()`); await p.see('is starting'); await p.see('Ready', 20000);
   await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('can not swap tools'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); if ((await p.js('ran')).some((l) => /^M86/.test(l))) throw new Error('a mapping was sent');
 });
+// --- Filament DB: the spools of the owner's inventory, through the printer's bridge --
+await test('Filament DB: one of its spools goes into a tool, and the printer knows which', 'speed=4&fdb=on', async (p) => {
+  await p.tap('6 Empty'); await p.tap('Load'); await p.see('Prusament PLA Jungle Green'); await p.look('fdb-spools');
+  const tiles = await p.js(`[...document.querySelectorAll('.spools .sp')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`);
+  eq(tiles, ['Prusament PLA Galaxy Black Roll 1, 853 g', 'Prusament PLA Galaxy Black Roll 2, 1000 g', 'Prusament PLA Jungle Green 238 g', 'Any PLA No colour'], 'only its spools, nothing to add');
+  await p.tap('Prusament PLA Jungle Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400);
+  const kept = await p.js('sim.db.spools[6]'); eq([kept.name, kept.type, kept.left, kept.db], ['Prusament PLA Jungle Green', 'PLA', 238, { filament: 'fdb-pla-2', spool: 'sp-3' }], 'what the screen keeps');
+  eq(await p.js('sim.o.filaments.slots[6]'), { material: 'PLA', vendor: 'Prusament', name: 'Prusament PLA Jungle Green', color: '#2e7d4f', filament_id: 'fdb-pla-2', spool_id: 'sp-3' }, 'what the printer has');
+  await p.tap('Done'); await p.tap('6 PLA'); await p.see('238 g');
+});
+await test('Filament DB: the printer takes a print off its spool', 'speed=4&fdb=on', async (p) => {
+  await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Prusament PLA Jungle Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400); await p.tap('Done');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.see('Take each print off its spools');
+  await p.tap('Take each print off its spools'); await p.see('Prints are taken off their spools'); await p.see('No print recorded yet'); eq(await p.js('sim.fdb.record'), true, 'switched on at the bridge'); await p.look('fdb-record');
+  // A print with tool 6 ends: the bridge records it, and the screen hears of it
+  await p.js(`(()=>{sim.job={used:[6]};sim.o.virtual_sdcard.progress=1;sim.fdbRecord({job_id:'00002A',filename:'gcodes/clip.gcode',metadata:{filament_weights:[12.5]}},'completed');sim.job=null})()`);
+  await p.see('clip, ', 4000); await p.see('12.5 g off T6 (Prusament PLA Jungle Green)');
+  await p.tap('Home'); await p.tap('6 PLA'); await p.see('226 g'); await p.tap('Close');
+  // Off: the grams are as weighed
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.tap('Take each print off its spools'); await p.see('Prints are not recorded'); eq(await p.js('sim.fdb.record'), false, 'off at the bridge');
+  // Moonraker writes every request into its log: no connection string from this screen
+  await p.js('sim.fdb.logs=true'); await p.tap('Read now'); await sleep(300); await p.tap('Connection string'); await p.see('Not from this screen'); await p.see('filament-db.sh connect');
+  eq(await p.js('!!dockside.ui.keys'), false, 'no keyboard for it'); await p.tap('OK');
+});
+await test('Filament DB: in a filament change of a print, another roll of the same filament is told apart', 'speed=4&fdb=on', async (p) => {
+  const change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(400); };
+  const tiles = () => p.js(`[...document.querySelectorAll('.spin button')].map((b)=>b.innerText.replace(/\\s+/g,' ').trim())`);
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), kept = () => p.js(`sim.db.spools[${n}]`), slot = () => p.js(`sim.o.filaments.slots[${n}]`);
+  // the tool prints from roll 1 of Galaxy Black, as Filament DB has it
+  const r1 = { type: 'PLA', name: 'Prusament PLA Galaxy Black', vendor: 'Prusament', color: '#2f3137', id: 'dsp-1', left: 853, label: 'Roll 1', where: 'Drybox A', db: { filament: 'fdb-pla-1', spool: 'sp-1' } };
+  await p.js(`(()=>{const r=${JSON.stringify(r1)};sim.db.spools[${n}]=r;dockside.s.spools[${n}]=r;dockside.set({})})()`);
+  // it runs out: roll 1 is not offered again, roll 2 of the same is, first, with its roll and what is on it
+  await change(); await p.tap('Which spool goes in?'); await p.see(`Which spool goes into tool ${n}?`); await sleep(300); await p.look('fdb-change');
+  eq(await tiles(), ['Another roll of the same Prusament PLA Galaxy Black, not one of these', 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'Prusament PLA Jungle Green 238 g, Drybox A', 'Other PLA No colour'], 'each roll by itself, the one that came out left out');
+  await p.tap('Prusament PLA Galaxy Black'); await p.see('Going in:'); await p.see('Roll 2'); await on();
+  eq([(await kept()).db, (await kept()).label, (await kept()).left, (await slot()).spool_id, (await slot()).filament_id], [{ filament: 'fdb-pla-1', spool: 'sp-2' }, 'Roll 2', 1000, 'sp-2', 'fdb-pla-1'], 'roll 2, at the screen and at the printer');
+  // nobody says which spool goes in: the printer forgets the roll that ran out, as the screen does
+  await change(); await on(); eq([await kept(), (({ material, ...x }) => [material, Object.values(x).every((v) => v == null)])(await slot())], [null, ['PLA', true]], 'no spool at the screen, and none at the printer, which keeps the material');
+  await p.js(`(()=>{const r=${JSON.stringify(r1)};sim.db.spools[${n}]=r;dockside.s.spools[${n}]=r;sim.o.filaments.slots[${n}]={material:'PLA',vendor:r.vendor,name:r.name,color:r.color,filament_id:'fdb-pla-1',spool_id:'sp-1'};dockside.set({})})()`);
+  // a roll that Filament DB does not have yet: the filament is known, the roll is not
+  await change(); await p.tap('Which spool goes in?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'roll 1 again, as it was put back for this test'); await p.tap('Another roll of the same'); await p.see('Going in:'); await on();
+  eq([(await kept()).name, (await kept()).db, 'id' in await kept(), 'left' in await kept(), (await slot()).filament_id, (await slot()).spool_id || ''], ['Prusament PLA Galaxy Black', { filament: 'fdb-pla-1' }, false, false, 'fdb-pla-1', ''], 'the filament, and no roll');
+});
+await test('Filament DB: an answer of the bridge that is older than its switch does not switch it on again', 'speed=4&fdb=on', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.see('4 filaments with 5 spools in use');
+  // the inventory is asked for, and its answer waits (as it was then: on, with its spools); meanwhile it is switched off
+  await p.js(`(()=>{const c=sim.call.bind(sim);window.held=[];sim.call=(m,q)=>{if(m!=='server.extensions.request'||q.method!=='inventory'||window.let)return c(m,q);let a;try{a=Promise.resolve(c(m,q))}catch(e){a=Promise.reject(e)}a.catch(()=>{});return new Promise((r)=>window.held.push(()=>r(a)))}})()`);
+  await p.tap('Read now'); await sleep(300); eq(await p.js('held.length'), 1, 'an answer waits'); await p.tap('Your spools from Filament DB'); await p.see('Off. Dockside offers its own list'); eq(await p.js('[sim.fdb.on,dockside.s.fdb.enabled]'), [false, false], 'off');
+  await p.js(`(()=>{window.let=1;for(const f of held)f()})()`); await sleep(900); eq(await p.js('[dockside.s.fdb.enabled,(dockside.s.fdb.items||[]).length]'), [false, 0], 'still off after the old answer, and none of its spools'); await p.see('Off. Dockside offers its own list');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Add your own');
+});
+await test('Filament DB: a bridge that comes after the screen, switched off, can be reached and switched on', 'speed=4&fdb=none', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('of your own'); eq([await p.js('dockside.s.fdb?.none'), (await p.text()).includes('Filament DB')], [true, false], 'no bridge, and nothing of it on the page');
+  // the bridge connects to Moonraker later, and says that it is there and off
+  await p.js(`(async()=>{const {INVENTORY}=await import('./sim/data.js');sim.fdb={on:false,connection:true,items:structuredClone(INVENTORY),fetched_at:'2026-12-19T09:30:00+00:00'};sim.fdbTell()})()`);
+  await p.ready('Filament DB', 8000); eq(await p.js('[!!dockside.s.fdb.none,dockside.s.fdb.enabled]'), [false, false], 'known now, and off');
+  await p.tap('Filament DB'); await p.see('Off. Dockside offers its own list'); await p.tap('Your spools from Filament DB'); await p.see('4 filaments with 5 spools in use', 8000);
+});
+await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
+  await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
+  await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');
+  await p.tap('Filament DB'); await p.see('4 filaments with 5 spools in use'); await p.look('fdb-page');
+  // Off: the screen's own list again
+  await p.tap('Your spools from Filament DB'); await p.see('Off. Dockside offers its own list'); eq(await p.js('sim.fdb.on'), false, 'switched off');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Add your own'); await p.see('Teal'); await p.tap('Settings');
+  // A connection string: pasted, not shown, and what is none is refused
+  await p.tap('Filaments'); await p.tap('Filament DB'); await p.tap('Connection string'); await p.see('never shown again');
+  await p.js(`(()=>{const d=new DataTransfer();d.setData('text/plain','postgres://nothing');document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true}))})()`);
+  await p.tap('Done'); await p.see('no connection string of MongoDB'); await p.tap('OK');
+  await p.tap('Connection string');
+  await p.js(`(()=>{const d=new DataTransfer();d.setData('text/plain','mongodb+srv://someone:pa55word@cluster0.example.net/filament-db\\n');document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true}))})()`);
+  const typed = await p.js(`document.querySelector('.typed b').innerText`); if (/pa55word|mongodb/.test(typed) || !/^•{60,}/.test(typed)) throw new Error('the string is shown: ' + typed);
+  eq(await p.js('dockside.ui.keys.value'), 'mongodb+srv://someone:pa55word@cluster0.example.net/filament-db', 'what was pasted');
+  await p.tap('Done'); await p.see('Connection string kept');
+  if ((await p.text()).includes('pa55word')) throw new Error('the string is on the page');
+  await p.tap('Your spools from Filament DB'); await p.see('4 filaments with 5 spools in use'); eq(await p.js('sim.fdb.on'), true, 'on again');
+  // Forgotten: off, and the switch waits for a new one
+  await p.tap('Forget the connection string'); await p.tap('Forget it'); await p.see('Off. Dockside offers its own list');
+  eq(await p.js(`[sim.fdb.on, sim.fdb.connection, document.querySelector('[data-act="fdbswitch"]').disabled]`), [false, false, true], 'forgotten');
+});
 await test('settings', 'speed=4', async (p) => {
   await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
   await p.tap('Offer to load'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Load it as')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
@@ -556,7 +636,7 @@ await test('editor: a filament of your own, typed on the screen', 'speed=6', asy
   await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('PETG'); await p.see('Yours'); await p.look('picker-own'); await p.tap('Yours Moss Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done'); await sleep(300);
   eq(await p.js('[sim.db.spools[6].name,sim.db.spools[6].color,sim.db.spools[6].id===Object.keys(sim.db.filaments)[0]]'), ['Moss Green', c, true], 'in the tool');
   // changed: the tool shows it; deleted: the tool keeps its colour
-  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours Moss Green'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' dark'); await p.tap('Done'); await p.tap('Save'); await p.see('Moss Green Dark'); await sleep(300); eq(await p.js('[Object.values(sim.db.filaments)[0].name,sim.db.spools[6].name,Object.keys(sim.db.filaments||{}).length]'), ['Moss Green Dark', 'Moss Green Dark', 1], 'changed, in the tool too');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours Moss Green'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' dark'); await p.tap('Done'); await p.tap('Save'); await p.see('Moss Green Dark'); await sleep(300); eq(await p.js('[Object.values(sim.db.filaments)[0].name,sim.db.spools[6].name,Object.keys(sim.db.filaments||{}).length]'), ['Moss Green Dark', 'Moss Green Dark', 1], 'changed, in the tool too'); eq(await p.js('[sim.o.filaments.slots[6].name,sim.o.filaments.slots[6].vendor,sim.o.filaments.slots[6].color]'), ['Moss Green Dark', 'Polymaker', c], 'and at the printer, for whatever else reads it');
   await p.tap('Yours Moss Green Dark'); await p.tap('Delete'); await p.see('Delete Moss Green Dark?'); await p.tap('Delete'); await p.see('0 of your own'); await sleep(300); eq(await p.js('[Object.keys(sim.db.filaments||{}).length,sim.db.spools[6].name]'), [0, 'Moss Green Dark'], 'deleted');
 });
 await test('editor: from the list to load from, with a keyboard, and a colour by its code', 'speed=6', async (p) => {
@@ -623,6 +703,7 @@ await test('editor: a change to your filament leaves a tool alone that has anoth
   await p.js(`sim.db.spools[2]=${J(B)}`);
   await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Yours First'); await p.see('Your filament'); await p.tap('Name'); await type(p, ' again'); await p.tap('Done'); await p.tap('Save'); await p.see('First Again'); await sleep(700);
   eq(await p.js('[sim.db.spools[2].name,sim.db.spools[3].name,dockside.s.spools[2].name,dockside.s.spools[3].name,sim.db.spools[2].id||null]'), ['Second', 'First Again', 'Second', 'First Again', null], 'tool 2 keeps the other spool, tool 3 has the new name');
+  eq(await p.js('[sim.o.filaments.slots[2].name,sim.o.filaments.slots[3].name]'), [null, 'First Again'], 'the printer is told of tool 3 only');
 });
 await test('editor: in a filament change of a print, what another screen added, and your own stays your own', 'speed=4', async (p) => {
   const spool = () => p.js('sim.db.spools[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };

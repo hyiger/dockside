@@ -2,6 +2,7 @@
 // levels below it.
 import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
+import { fdbOn, fromDb } from './fdb.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Cable' : 'Wi-Fi', a.address]));
@@ -15,7 +16,7 @@ export function settings() {
     <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
     <p>Counted from the last touch. A tap wakes the screen, and so does every question and every fault.</p></div>
    <div class="col"><div class="card"><button class="trow tog" data-act="pauto" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load filament that is pushed in</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
-     <button class="trow" data-act="fils"><span>Filaments</span><b>${s.own.list.length ? `${s.own.list.length} of your own` : 'Add your own'}</b>${icon('right', 30)}</button>
+     <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools in Filament DB` : s.own.list.length ? `${s.own.list.length} of your own` : 'Add your own'}</b>${icon('right', 30)}</button>
      <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `${s.log.length} messages` : ''}</b>${icon('right', 30)}</button></div>
     <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No address</p>'}<p class="dimt">Mainsail on your computer: http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
     <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Switch off', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;

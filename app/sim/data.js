@@ -58,3 +58,18 @@ export const HISTORY = [
 // has them, and the other names it takes for one of them
 export const TEMPS = { PLA: [215, 60], PETG: [230, 85], ASA: [260, 100], PC: [275, 100], PVB: [215, 75], ABS: [255, 100], HIPS: [220, 100], PP: [240, 100], FLEX: [240, 50], PA: [285, 100] };
 export const ALIASES = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
+
+// The inventory of Filament DB, as the printer's bridge to it gives it
+// (coreone/host/filament_db_bridge.py: the filaments that have a spool in
+// use, with those spools).  Made up, of the shape that it has.
+const roll = (id, label, weight, left, location = null) => ({ id, instance_id: null, label, weight_g: weight, left_g: left, location });
+export const INVENTORY = [
+  { id: 'fdb-pla-1', name: 'Prusament PLA Galaxy Black', vendor: 'Prusament', type: 'PLA', color: '#2f3137', parent_id: 'fdb-pla', spool_weight_g: 193, net_weight_g: 1000,
+    spools: [roll('sp-1', 'Roll 1', 1046, 853, 'Drybox A'), roll('sp-2', 'Roll 2', 1193, 1000, 'Shelf')] },
+  { id: 'fdb-pla-2', name: 'Prusament PLA Jungle Green', vendor: 'Prusament', type: 'PLA', color: '#2e7d4f', parent_id: 'fdb-pla', spool_weight_g: 193, net_weight_g: 1000,
+    spools: [roll('sp-3', '', 431, 238, 'Drybox A')] },
+  { id: 'fdb-petg-1', name: 'Examplevendor PETG Signal Orange', vendor: 'Examplevendor', type: 'PETG', color: '#f26a2e', parent_id: null, spool_weight_g: 210, net_weight_g: 1000,
+    spools: [roll('sp-4', 'Roll 1', 1102, 892, 'Drybox B')] },
+  { id: 'fdb-asa-1', name: 'Examplevendor ASA Off White', vendor: 'Examplevendor', type: 'ASA', color: '#e9e4d8', parent_id: null, spool_weight_g: null, net_weight_g: null,
+    spools: [roll('sp-5', '', 760, null)] },
+];

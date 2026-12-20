@@ -6,12 +6,13 @@
 //
 // upper: capitals only (a material).  only: the characters it takes.
 // plain: no capital by itself at the beginning of a word (what is searched for).
+// secret: what is typed is not shown (a connection string with its password).
 // pad: a number is typed: the ten digits, large.  back(): when it is left without Done.
 // hints: words to take with one tap.  done(value): what is done with it.
 import { ui, set, acts, esc, btn, back } from '../ui.js';
 
 const LAYERS = { abc: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], num: ['1234567890', '-+_/.,#&()', "'!?:%@="] };
-export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain, ...(o.pad ? { layer: 'num', only: /\d/, shift: false } : {}) } });
+export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain && !o.secret, ...(o.pad ? { layer: 'num', only: /\d/, shift: false } : {}) } });
 
 const put = (c) => {
   const k = ui.keys; if (!k) return;
@@ -19,6 +20,13 @@ const put = (c) => {
   if (k.value.length >= k.max || (k.only && !k.only.test(ch)) || (ch === ' ' && (!k.value || k.value.endsWith(' ')))) return set({});
   // (a name begins each word with a capital, as most names of colours do)
   set({ keys: { ...k, value: k.value + ch, shift: ch === ' ' && !k.plain } });
+};
+// Pasted, in a browser: as it is, up to what the line takes
+const paste = (text) => {
+  const k = ui.keys; if (!k) return;
+  let v = k.value;
+  for (const c of String(text).replace(/[\r\n\t]+/g, k.secret ? '' : ' ')) { const ch = k.upper ? c.toUpperCase() : c; if (v.length < k.max && (!k.only || k.only.test(ch))) v += ch; }
+  set({ keys: { ...k, value: v, shift: false } });
 };
 acts.key = (c) => put(c);
 acts.keyspace = () => put(' ');
@@ -38,7 +46,7 @@ export function typing() {
    <div class="keys pad">${['123', '456', '789'].map((r) => `<div>${[...r].map(key).join('')}</div>`).join('')}<div><button class="key" data-act="keydel" aria-label="Delete the last digit">Delete</button>${key('0')}${btn('Done', 'keydone', { cls: 'primary' })}</div></div>`;
   }
   return `<header>${back('keyback')}<h1>${esc(k.title)}</h1><span class="sub">${esc(k.note || '')}</span></header>
-   <div class="typed" aria-live="polite"><b>${esc(k.value)}<i class="caret"></i></b><span>${k.value.length} of ${k.max}</span></div>
+   <div class="typed" ${k.secret ? '' : 'aria-live="polite"'}><b>${esc(k.secret ? '•'.repeat(k.value.length) : k.value)}<i class="caret"></i></b><span>${k.value.length} of ${k.max}</span></div>
    <div class="hints">${k.hints.slice(0, 18).map((h, i) => `<button class="chip" data-act="keyhint" data-arg="${i}">${esc(h)}</button>`).join('')}</div>
    <div class="keys"><div>${[...rows[0]].map(key).join('')}</div><div>${[...rows[1]].map(key).join('')}</div>
     <div>${abc && !k.upper ? `<button class="key wide ${k.shift ? 'on' : ''}" data-act="keyshift" aria-label="Capital letter" aria-pressed="${!!k.shift}">Shift</button>` : ''}${[...rows[2]].map(key).join('')}<button class="key wide" data-act="keydel" aria-label="Delete the last character">Delete</button></div>
@@ -62,3 +70,8 @@ addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopPropagation();
   if (act === 'key') { const k = ui.keys; if (!k.upper && e.key !== e.key.toLowerCase()) k.shift = true; else if (!k.upper && /[a-z]/.test(e.key)) k.shift = false; put(e.key.toLowerCase() === e.key.toUpperCase() ? e.key : e.key.toLowerCase()); } else acts[act]();
 }, true);
+addEventListener('paste', (e) => {
+  const page = document.querySelector('main.v-keys');
+  if (!ui.keys || !page || page.hasAttribute('inert')) return;
+  e.preventDefault(); paste(e.clipboardData?.getData('text') || '');
+});

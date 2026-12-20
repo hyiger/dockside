@@ -4,6 +4,7 @@ import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
+import { fdbOn } from './fdb.js';
 import { startFlow, wasIn, nameSpool } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf } from './files.js';
@@ -47,9 +48,16 @@ const SHEETS = {
   spoolin: () => {
     const f = ui.flow, t = f && tool(f.tool), old = f?.from?.find((x) => x.n === f.tool) || (f && wasIn(f.tool)) || t; if (!f || f.kind !== 'm600') return '';
     const one = (arg, color, name, sub, on) => `<button class="${on ? 'on' : ''}" ${radio(on)} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${esc(sub)}</small></span></button>`;
-    const is = (x) => !!f.to && f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color;
+    // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
+    // only that one: the other rolls of the same filament are what most often goes in.  They come
+    // first, each with its roll and what is left on it.  "Another roll" is for one that the
+    // database does not have yet: the filament is known then, the roll is not.
+    const db = fdbOn(), roll = old.db?.spool || null, kind = old.db?.filament || null;
+    const sub = (x) => (x.db ? [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).join(', ') : x.vendor);
+    const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
+    const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
     return box(`Which spool goes into tool ${f.tool}?`, `<p>The tool keeps its material, ${esc(t.type || 'the same')}. If nobody says which spool it is, the screen does not know its colour afterwards, nor what is left on it.</p>
-      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No colour set' ? one('same', old.color, 'Same kind, new spool', old.name, f.to?.same) : ''}${choices().filter((x) => sameAs(x.type, t.type) && !(old.name === x.name && old.vendor === x.vendor)).map((x) => one(x.key, x.color, x.name, x.vendor, is(x) && !f.to.same)).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No colour set' && (!db || kind) ? one('same', old.color, db ? 'Another roll of the same' : 'Same kind, new spool', db ? `${old.name}, not one of these` : old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
@@ -158,7 +166,8 @@ acts.spoolin = (a) => {
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   // (one of your own filaments stays that one, so that a change to it reaches this tool too)
-  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
+  // (of Filament DB: the filament stays, the roll is not said, since it is not the one that came out)
+  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.db?.filament ? { db: { filament: old.db.filament } } : old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
   nameSpool(f.tool, f.to);
   set({ sheet: null });
 };

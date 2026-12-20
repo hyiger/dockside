@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY } from './data.js';
 
 // What a module of Klipper says, and what a macro says with RESPOND (the
 // printer has no [respond] default_type of its own)
@@ -32,8 +32,14 @@ class Stopped extends Error {}
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
-  constructor({ tools = 8, speed = 1, runout = 'join', keep = true } = {}) {
+  // fdb: the bridge to Filament DB, switched 'off' (with a connection kept)
+  // or 'on'; 'none': the printer has none.  slots=0: a printer from before
+  // [filaments] kept which filament each tool has (no SET_FILAMENT_SPOOL)
+  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true } = {}) {
     if (!keep) this.INDX_TOOL_MAPPING = null;
+    if (!slots) this.SET_FILAMENT_SPOOL = null;
+    this.hasSlots = slots;
+    this.fdb = fdb === 'none' ? null : { on: fdb === 'on', connection: true, items: structuredClone(INVENTORY), fetched_at: '2026-12-19T09:30:00+00:00', record: false, last: null };
     this.runoutGcode = RUNOUT[runout];
     this.profiles = {};   // [filaments <NAME>] of the printer: { NAME: [nozzle, bed] }
     this.handlers = { open: [], close: [], notify: [] };
@@ -124,6 +130,8 @@ export class SimPrinter {
       case 'server.webcams.list': return { webcams: this.cams || [] };
       case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);
+      case 'server.extensions.list': return { agents: this.fdb ? [{ name: 'filament_db', version: '1', type: 'agent', url: '' }] : [] };
+      case 'server.extensions.request': return this.agent(p);
       case 'printer.print.start': return this.script(`SDCARD_PRINT_FILE FILENAME="${p.filename}"`);
       case 'printer.print.pause': return this.script('PAUSE');
       case 'printer.print.resume': return this.script('RESUME');
@@ -136,7 +144,7 @@ export class SimPrinter {
   off() { this.epoch++; setTimeout(() => { this.up = false; this.emit('close'); }, 100); }
   publish() {
     if (!this.up) return;
-    this.sensorStates();
+    this.sensorStates(); this.slots();
     const diff = {};
     for (const [k, v] of Object.entries(this.o)) for (const [f, x] of Object.entries(v)) {
       if (JSON.stringify(x) !== JSON.stringify(this.sent[k]?.[f])) ((diff[k] ||= {})[f] = structuredClone(x), (this.sent[k] ||= {})[f] = structuredClone(x));
@@ -144,6 +152,73 @@ export class SimPrinter {
     if (Object.keys(diff).length) this.notify('notify_status_update', diff, 0);
   }
   respond(text) { this.store.push({ message: text, type: 'response', time: Date.now() / 1000 }); this.publish(); this.notify('notify_gcode_response', text); }
+
+  // --- the bridge to Filament DB (coreone/host/filament_db_bridge.py) ------
+  fdbStatus() {
+    const f = this.fdb, on = f.on;
+    return { enabled: on, state: on ? 'answering' : 'off', error: null, stale: false, fetched_at: f.fetched_at, filaments: on ? f.items.length : 0,
+      spools: on ? f.items.reduce((n, x) => n + x.spools.length, 0) : 0, filaments_without_spools: 0, installed: true, connection: f.connection,
+      record: { on: f.record, pending: 0, printing: f.record && this.printing, last: f.last }, moonraker_logs_requests: !!f.logs };
+  }
+  // What the bridge records at the end of a print: the grams of the file per tool, as far as
+  // it got, taken off the spool each tool has (the real one counts what each tool fed)
+  fdbRecord(j, status) {
+    const f = this.fdb; if (!f?.on || !f.record || !this.job) return;
+    const w = j.metadata.filament_weights || [], prog = status === 'completed' ? 1 : this.o.virtual_sdcard.progress;
+    const gtools = w.map((x, i) => (x > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools), tools = [], skipped = [];
+    this.job.used.forEach((t, k) => {
+      const g = Math.round(w[gtools[k]] * prog * 10) / 10, id = this.o.filaments.slots?.[t]?.spool_id;
+      if (!(g > 0) || t == null) return;
+      const item = f.items.find((x) => x.spools.some((sp) => sp.id === id)), sp = item?.spools.find((x) => x.id === id);
+      if (!sp) { skipped.push(`T${t}: no spool of Filament DB`); return; }
+      sp.weight_g = Math.round((sp.weight_g - g) * 10) / 10; if (sp.left_g != null) sp.left_g = Math.max(0, Math.round(sp.left_g - g));
+      tools.push({ tool: t, grams: g, label: [item.name, sp.label].filter(Boolean).join(' ') });
+    });
+    f.last = { job: j.job_id, file: j.filename.split('/').pop(), status, at: new Date().toISOString(), result: tools.length ? 'recorded' : 'nothing',
+      message: tools.length ? 'recorded in Filament DB' : skipped.join('; ') || 'no tool fed filament of a known spool', tools, skipped };
+    setTimeout(() => this.notify('notify_agent_event', { agent: 'filament_db', event: 'recorded', data: f.last }), 200);
+  }
+  fdbTell() { this.notify('notify_agent_event', { agent: 'filament_db', event: 'state', data: this.fdbStatus() }); }
+  async agent({ agent, method, arguments: a = {} }) {
+    if (agent !== 'filament_db' || !this.fdb) throw Object.assign(new Error(`Agent ${agent} not connected`), { code: 400 });
+    const f = this.fdb, bad = (t) => { throw Object.assign(new Error(t), { code: 400 }); };
+    if (method === 'status' || method === 'refresh') return this.fdbStatus();
+    if (method === 'inventory') return { ...this.fdbStatus(), items: f.on ? f.items : [] };
+    if (method === 'switch') {
+      if (typeof a.on !== 'boolean') bad('switch takes {"on": true} or {"on": false}');
+      if (a.on && !f.connection) bad('there is no connection string yet');
+      f.on = a.on; this.fdbTell(); if (f.on) setTimeout(() => this.notify('notify_agent_event', { agent: 'filament_db', event: 'inventory', data: { filaments: f.items.length } }), 300);
+      return this.fdbStatus();
+    }
+    if (method === 'connect') {
+      if (typeof a.connection_string !== 'string' || !/^mongodb(\+srv)?:\/\/\S+$/.test(a.connection_string.trim())) bad('that is no connection string of MongoDB: it starts with mongodb+srv:// or mongodb:// and has no spaces');
+      f.connection = true; this.fdbTell(); return this.fdbStatus();
+    }
+    if (method === 'forget') { f.on = false; f.connection = false; this.fdbTell(); return this.fdbStatus(); }
+    if (method === 'record') {
+      if (typeof a.on !== 'boolean') bad('record takes {"on": true} or {"on": false}');
+      f.record = a.on; this.fdbTell(); return this.fdbStatus();
+    }
+    throw Object.assign(new Error(`filament_db has no method ${method}`), { code: -32601 });
+  }
+  // [filaments]: which filament each tool has.  What sets a tool's material
+  // forgets it
+  slots() {
+    if (!this.hasSlots) return;
+    const f = this.o.filaments; f.slots ||= [];
+    f.loaded.forEach((m, i) => { if (f.slots[i]?.material !== m) f.slots[i] = { material: m, vendor: null, name: null, color: null, filament_id: null, spool_id: null }; });
+  }
+  SET_FILAMENT_SPOOL(a) {
+    const t = +a.TOOL, f = this.o.filaments; this.slots();
+    if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} out of range 0..${this.tools - 1}`);
+    const keys = { VENDOR: 'vendor', NAME: 'name', COLOR: 'color', FILAMENT_ID: 'filament_id', SPOOL_ID: 'spool_id' }, given = Object.keys(keys).filter((k) => a[k] !== undefined);
+    if (given.length && f.loaded[t] === '---') throw new Error(`Tool ${t}: no material is recorded -- SET_FILAMENT TYPE=<material> first`);
+    if (a.COLOR && !/^#?[0-9a-f]{6}$/i.test(a.COLOR)) throw new Error('COLOR: not a colour (rrggbb) or an id (letters, digits, - and _)');
+    const slot = { material: f.loaded[t], vendor: null, name: null, color: null, filament_id: null, spool_id: null };
+    for (const k of given) slot[keys[k]] = k === 'COLOR' ? '#' + a.COLOR.replace('#', '').toLowerCase() : a[k] || null;
+    f.slots[t] = slot;
+    this.respond(say(`Tool ${t}: ${f.loaded[t]}${slot.name || slot.vendor ? ` -- ${[slot.vendor, slot.name].filter(Boolean).join(' ')}` : ', no spool named'}`));
+  }
 
   // --- g-code ------------------------------------------------------------
   script(text) {
@@ -440,7 +515,7 @@ export class SimPrinter {
   // Moonraker writes down how a print ended
   ended(status) {
     const j = this.jobs[0], st = this.o.print_stats; if (j?.status !== 'in_progress') return;
-    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' });
+    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' }); this.fdbRecord(j, status);
   }
   finish(state) { this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; this.o['gcode_macro M600'].step = ''; this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
 
