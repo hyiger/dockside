@@ -1232,6 +1232,16 @@ await test('the live camera: from Home at any time, its moving picture, and noth
     await seen('hidden'); await sleep(500); eq([r.open(), (await clip(p))?.src || ''], [0, ''], 'nothing while nobody sees it'); await seen('visible'); await p.see('Live', 10000); eq(r.open(), 1, 'and again');
     // the relay goes away: said, and the picture comes back by itself
     r.cut(); await p.see('The camera does not answer', 5000); await p.look('livecam-gone'); await p.see('Live', 15000); eq(r.open(), 1, 'connected again by itself');
+    // the relay says it can not reach the camera and leaves the connection open: said, and tried again until it can
+    r.refuse = true; r.cut(); await p.see('The camera does not answer', 5000); await sleep(4000); if (r.asked.length < 4) throw new Error(`not asked again after an error: ${r.asked.length}`);
+    r.refuse = false; await p.see('Live', 15000);
+    // another camera in its place: the one that was played is ended, the other one is played and named
+    const r2 = relay(7314, { name: 'other' });
+    try {
+      await p.js(`sim.cams=[{name:'Chamber',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(r2.url)},snapshot_url:''}];sim.notify('notify_webcams_changed',{})`);
+      await p.see('Chamber', 5000); await sleep(600); eq([r.open(), r2.open()], [0, 1], 'the old connection ended at once, the new one made'); await p.see('Live', 15000); eq((await p.text()).includes('Buddy3D'), false, 'not the old one under its name');
+      await listCam(p, r.url); await p.see('Buddy3D', 5000); await p.see('Live', 15000);
+    } finally { r2.stop(); }
     // left: no connection
     await p.tap('Back'); await p.see('Ready'); await sleep(400); eq(r.open(), 0, 'gone with the page');
     // in a print the page of the print has it, beside the picture of the model

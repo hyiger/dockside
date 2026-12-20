@@ -30,13 +30,13 @@ const moving = (w) => /mjpe?g|ipstream/i.test(w?.service || '') && !!w?.stream;
 // --- the moving picture of go2rtc ----------------------------------------------
 // (the kinds that go2rtc is told this browser can play, as go2rtc's own page tells them)
 const CODECS = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
-const v = { ws: null, ms: null, sb: null, queue: [], moved: -1, again: null };
+const v = { ws: null, ms: null, sb: null, queue: [], moved: -1, again: null, url: '' };   // (url: the relay that is played)
 const video = () => document.querySelector('video[data-cam]');
 function play(w) {
   quit();
   const can = typeof MediaSource !== 'undefined' ? CODECS.filter((x) => MediaSource.isTypeSupported(`video/mp4; codecs="${x}"`)) : [];
   if (!can.some((x) => /^(avc1|hvc1)/.test(x))) { c.err = 'This browser can not play the camera'; return set({}); }
-  const ms = v.ms = new MediaSource(); c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = -1;
+  const ms = v.ms = new MediaSource(); v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = -1;
   ms.addEventListener('sourceopen', () => {
     if (v.ms !== ms) return;
     const ws = v.ws = new WebSocket(w.relay); ws.binaryType = 'arraybuffer';
@@ -46,10 +46,10 @@ function play(w) {
       if (typeof e.data !== 'string') { v.queue.push(e.data); return feed(); }
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { c.err = 'This browser can not play the camera'; quit(); set({}); } }
-      else if (m.type === 'error') { c.err = 'The camera does not answer'; set({}); }
+      else if (m.type === 'error') fail();   // (go2rtc says so and may leave the connection open)
     };
     // (the relay or the camera went away: said, and asked for again while the page is looked at)
-    ws.onclose = () => { if (v.ws !== ws) return; v.ws = null; quit(); if (!shown()) return; c.err = 'The camera does not answer'; set({}); v.again = setTimeout(() => shown() && !v.ws && document.visibilityState === 'visible' && play(now()), 3000); };
+    ws.onclose = () => { if (v.ws === ws) fail(); };
   }, { once: true });
   set({});
 }
@@ -68,24 +68,32 @@ function feed() {
   if (end - b.start(0) > 15) { try { sb.remove(b.start(0), end - 5); } catch { /* busy: next time */ } }
   if (el?.paused) el.play().catch(() => {});
 }
+// It does not answer: said, the connection ended, and asked for again in 3 s while the page is looked at
+function fail() {
+  quit(); if (!shown()) return;
+  c.err = 'The camera does not answer'; set({});
+  v.again = setTimeout(() => { const w = now(); if (shown() && !v.ms && w?.relay && document.visibilityState === 'visible') play(w); }, 3000);
+}
 function quit() {
-  const ws = v.ws; v.ws = null; clearTimeout(v.again);
+  const ws = v.ws; v.ws = null; clearTimeout(v.again); v.again = null;
   if (ws) { ws.onclose = null; ws.close(); }
   if (v.ms && c.src.startsWith('blob:')) URL.revokeObjectURL(c.src);
-  v.ms = null; v.sb = null; v.queue = []; if (c.src.startsWith('blob:')) c.src = '';
+  v.ms = null; v.sb = null; v.queue = []; v.url = ''; if (c.src.startsWith('blob:')) c.src = '';
 }
 // Whether it moves: once a second while it is looked at.  Still for ten seconds is not answering.
 function watch() {
   const el = video(); if (!el || !v.ms) return;
   if (el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); if (c.err === 'The camera does not answer') c.err = ''; if (was) set({}); return; }
-  if (Date.now() - (c.at || c.since) > LATE && !c.err) { c.err = 'The camera does not answer'; set({}); }
+  if (Date.now() - (c.at || c.since) > LATE && !c.err) fail();   // (still for ten seconds: begun anew)
   else if (c.at && Date.now() - c.at > 2500) set({});
 }
 
 // A new picture.  The address changes with the time, or the browser shows the one it has.
 function fetchNow() {
   const w = now(); if (!w || !shown() || document.visibilityState !== 'visible') return;
-  if (w.relay) { if (v.ms) watch(); else play(w); return; }
+  // (another camera in its place, when the list changed: the one that is played is ended)
+  if (w.relay) { if (v.ms && v.url === w.relay) watch(); else if (!v.again || v.url) play(w); return; }
+  if (v.ms) quit();
   if (c.live && moving(w)) { if (c.src !== w.stream) { c.src = w.stream; set({}); } return; }
   if (!w.snap) { c.err = moving(w) ? 'This camera has no address for single pictures' : `This screen can not show a camera of the kind ${w.service || 'that this one is'} yet`; return set({}); }
   // (a picture that is still on its way is waited for: over a slow line every new question would
@@ -112,6 +120,8 @@ export function camStage() {
   // (this page is drawn, and nothing fetches for it: the camera was taken away while it was looked
   // at, and is there again.  Begun after this drawing, since beginning draws)
   if (!c.timer && !c.due) c.due = setTimeout(() => { c.due = null; if (shown() && !c.timer) start(); }, 0);
+  // (the list of cameras changed while this page is shown: what is played is not this camera any more)
+  else if (c.timer && !c.due && v.ms && v.url !== w.relay) c.due = setTimeout(() => { c.due = null; fetchNow(); }, 0);
   // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
   const quarter = Math.abs(w.rot || 0) % 180 === 90;
   const pic = w.relay ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture aria-label="The camera ${esc(w.name)}, live" style="${turn}"></video>`
