@@ -7,7 +7,9 @@ import { cams } from './cam.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
-const topRight = () => `<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" ${pressed(lit())} aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
+// (the camera of the printer, when it has one, at any time: in a print the page of the print has it
+// beside the picture of the model)
+const topRight = () => `${cams().length && !printing() ? `<button class="lamp" data-act="viewcam" aria-label="Camera">${icon('cam', 36)}</button>` : ''}<button class="lamp ${lit() ? 'lit' : ''}" data-act="light" ${pressed(lit())} aria-label="Chamber light">${icon('light', 36)}</button><b>${clock()}</b>`;
 // Also a tool in its dock can have a temperature waiting for it
 const hot = () => s.p.extruder?.target > 0 || s.p.heater_bed?.target > 0 || !!s.p.indx_toolchanger?.targets?.some((t) => t > 0);
 acts.cooldown = () => gcode('TURN_OFF_HEATERS');

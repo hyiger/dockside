@@ -185,6 +185,11 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    in Mainsail or in `moonraker.conf`). The screen takes `snapshot_url` for a picture every two
    seconds and `stream_url` for the moving one, of the kinds that are a row of pictures (MJPEG). An
    address that begins with `/` is asked of the printer's web server on port 80, as Mainsail does.
+   A camera behind go2rtc (Mainsail's `webrtc-go2rtc`) is played over go2rtc's websocket
+   (`/api/ws?src=<name>`, MSE), which go2rtc must let through (`allow_paths` with `/api/ws`, as on
+   the printer now) and answer for this page's origin (`origin: "*"`, as now). The address that
+   Moonraker lists must be one that the browser of the screen can reach: `klipper.local` from the
+   Pi's own Chromium needs mDNS there.
    To be looked at on the Pi: what the moving picture costs beside the kiosk.
 
 ## For the Pi, when the display is there
