@@ -655,6 +655,49 @@ await test('editor: from the list to load from, with a keyboard, and a colour by
   // kept: it is the one that goes in, under its own material
   await p.tap('Add'); await p.see('Load tool 6'); await p.see('You push in the ASA-GF'); await p.tap('Load tool 6'); await p.see('Push the filament'); eq(await ran(p, '/LOAD_FILAMENT/'), ['LOAD_FILAMENT TOOL=6 FILAMENT=ASA-GF'], 'sent'); eq(await p.js('[Object.values(sim.db.filaments)[0].type,Object.values(sim.db.filaments)[0].name,Object.values(sim.db.filaments)[0].color]'), ['ASA-GF', 'Sky blu', '#12ab34'], 'kept');
 });
+// --- the OpenPrintTag catalogue: a filament of your own without typing it in (test/opt: invented files) --
+const catTiles = (p, sel) => p.js(`[...document.querySelectorAll('${sel}')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`);
+await test('catalogue: a filament of your own from OpenPrintTag', 'speed=6&catalogue=/test/opt', async (p) => {
+  const keys = async (text) => { for (const c of text) await p.key(c); };
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('From the catalogue'); await p.see('OpenPrintTag: 2 brands'); await p.look('cat-brands');
+  eq(await catTiles(p, '.brands .trow'), ['Example Works 4', 'Nordline 2'], 'brands with filaments, by name, none with a slug that is not one');
+  await p.tap('Search'); await keys('nord'); await p.key('Enter'); await p.see('“nord” ×'); eq(await catTiles(p, '.brands .trow'), ['Nordline 2'], 'searched'); await p.tap('“nord” ×'); await p.see('Example Works');
+  await p.tap('Example Works'); await p.see('3 filaments'); await p.look('cat-brand');
+  eq(await catTiles(p, '.spools .sp'), ['Night Blue PETG', 'Sunflower PLA', 'Mystery Grey Material not given'], 'its filaments only, without the material in front of the name');
+  await p.js(`dockside.acts.cattype('PLA')`); await p.gone('Night Blue'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'one material'); await p.js(`dockside.acts.cattype('')`);
+  // a material chosen, and a search that finds only another one: the materials are still there, and the one chosen can be put away
+  await p.js(`dockside.acts.cattype('PETG')`); await p.tap('Search'); await keys('sunflower'); await p.key('Enter'); await p.see('No PETG with “sunflower”.');
+  eq(await catTiles(p, '.types .chip'), ['All', 'PLA', 'PETG'], 'the materials of the brand'); await p.tap('All'); await p.see('Sunflower'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'found'); await p.tap('“sunflower” ×'); await p.see('Night Blue');
+  await p.tap('Night Blue'); await p.see('New filament'); await p.see('From the OpenPrintTag catalogue, which gives nozzle 230–250°, bed up to 90°.'); await p.see('The printer heats PETG to 230°'); await p.look('cat-filled');
+  eq(await p.js('[dockside.ui.fil.type,dockside.ui.fil.name,dockside.ui.fil.vendor,dockside.ui.fil.color]'), ['PETG', 'Night Blue', 'Example Works', '#1c2f6b'], 'filled in');
+  await p.tap('Add'); await p.see('1 of your own'); await sleep(300);
+  const opt = { uuid: '00000000-0000-5000-8000-0000000000a1', slug: 'example-works-petg-night-blue', brand: 'example-works', nozzle: [230, 250], bed: [null, 90] };
+  const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.color, x.opt], ['PETG', 'Night Blue', 'Example Works', '#1c2f6b', opt], 'kept, with where it is from');
+  eq(await p.js(`[sim.db.catalogue.brands.list.length,sim.db.catalogue.brand['example-works'].list.length,Date.now()-sim.db.catalogue.brand['example-works'].at<60000]`), [2, 3, true], 'the catalogue kept at the printer');
+  // changed: it is still from there, and the catalogue is for new ones only
+  await p.tap('Yours Night Blue'); await p.see('Your filament'); await p.see('From the OpenPrintTag catalogue'); await dead(p, 'From the catalogue'); await p.tap('Save'); await sleep(300);
+  eq(await p.js('Object.values(sim.db.filaments)[0].opt'), opt, 'after an edit');
+});
+await test('catalogue: from the load screen, the printer\'s copy without the net, a material not given', 'speed=6&catalogue=/test/opt', async (p) => {
+  const week = 8 * 864e5, cat = (b) => p.js(`(async()=>{const c=await import('./catalogue.js');c.forget();c.useSource(${JSON.stringify(b)})})()`);
+  // the printer has a copy from 8 days ago, and the catalogue can not be reached
+  await p.js(`sim.db.catalogue={brands:{at:Date.now()-${week},list:[{slug:'example-works',name:'Example Works',n:4}]},brand:{'example-works':{at:Date.now()-${week},list:[{type:'',name:'Mystery Grey',color:'#7d8288',uuid:'u-3',slug:'example-works-mystery-grey',nozzle:null,bed:null}]}}}`);
+  await cat('http://127.0.0.1:9');
+  await p.tap('6 Empty'); await p.tap('Load'); await p.tap('ASA'); await p.tap('Add your own'); await p.tap('From the catalogue'); await p.see('OpenPrintTag: 1 brand. Kept since'); await p.tap('Example Works'); await p.see('1 filament. Kept since');
+  await p.tap('Mystery Grey'); await p.see('Choose its material: the catalogue does not give one.'); await p.see('From the OpenPrintTag catalogue.'); await dead(p, 'Add');
+  await p.tap('Material'); await p.tap('PLA'); await p.see('The printer heats PLA'); await p.tap('Add'); await p.see('Load tool 6'); await sleep(300);
+  const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.opt.uuid], ['PLA', 'Mystery Grey', 'Example Works', 'u-3'], 'kept, from the printer\'s copy');
+  eq(await p.js(`sim.db.catalogue.brands.at<Date.now()-${week - 60000}`), true, 'the old copy stays, as nothing newer came');
+  await p.js('dockside.set({picker:null,sheet:null,flow:null})');
+  // no copy and no net: it says so, and a filament is typed in instead
+  await p.js('sim.db.catalogue=null'); await cat('http://127.0.0.1:9');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('From the catalogue'); await p.see('can not be reached: is the printer on the internet?'); await p.look('cat-offline'); await p.tap('Back'); await p.see('New filament');
+  // the net is back: fetched again, and kept
+  await cat('/test/opt'); await p.tap('From the catalogue'); await p.see('OpenPrintTag: 2 brands'); await sleep(300); eq(await p.js('sim.db.catalogue.brands.list.length'), 2, 'kept');
+});
+await test('catalogue: none while Filament DB is on', 'speed=4&fdb=on&catalogue=/test/opt', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('From Filament DB'); await p.js('dockside.acts.filnew()'); await p.see('New filament'); await dead(p, 'From the catalogue');
+});
 await test('editor: a keyboard that is there still presses STOP, and waits behind a question of the printer', 'speed=6', async (p) => {
   const val = () => p.js('dockside.ui.keys?.value');
   await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add one'); await p.tap('Name'); await p.key('a'); await p.key('b'); eq(await val(), 'ab', 'typed');

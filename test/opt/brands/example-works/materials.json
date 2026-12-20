@@ -1,0 +1,69 @@
+[
+ {
+  "name": "PETG Night Blue",
+  "slug": "example-works-petg-night-blue",
+  "brand": {
+   "slug": "example-works"
+  },
+  "class": "FFF",
+  "type": "PETG",
+  "abbreviation": "PETG",
+  "primary_color": {
+   "color_rgba": "#1c2f6bff"
+  },
+  "properties": {
+   "density": 1.27,
+   "min_print_temperature": 230,
+   "max_print_temperature": 250,
+   "max_bed_temperature": 90
+  },
+  "uuid": "00000000-0000-5000-8000-0000000000a1"
+ },
+ {
+  "name": "PLA Sunflower",
+  "slug": "example-works-pla-sunflower",
+  "brand": {
+   "slug": "example-works"
+  },
+  "class": "FFF",
+  "type": "PLA",
+  "abbreviation": "PLA",
+  "primary_color": {
+   "color_rgba": "#f4c21dff"
+  },
+  "properties": {
+   "min_print_temperature": 200,
+   "max_print_temperature": 220,
+   "min_bed_temperature": 55,
+   "max_bed_temperature": 65
+  },
+  "uuid": "00000000-0000-5000-8000-0000000000a2"
+ },
+ {
+  "name": "Mystery Grey",
+  "slug": "example-works-mystery-grey",
+  "brand": {
+   "slug": "example-works"
+  },
+  "class": "FFF",
+  "abbreviation": "",
+  "primary_color": {
+   "color_rgba": "#7d8288ff"
+  },
+  "properties": {},
+  "uuid": "00000000-0000-5000-8000-0000000000a3"
+ },
+ {
+  "name": "Resin Clear",
+  "slug": "example-works-resin-clear",
+  "brand": {
+   "slug": "example-works"
+  },
+  "class": "SLA",
+  "type": "RESIN",
+  "primary_color": {
+   "color_rgba": "#ffffff80"
+  },
+  "uuid": "00000000-0000-5000-8000-0000000000a4"
+ }
+]

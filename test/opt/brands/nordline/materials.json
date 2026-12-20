@@ -1,0 +1,32 @@
+[
+ {
+  "name": "ASA Storm Grey",
+  "slug": "nordline-asa-storm-grey",
+  "brand": {
+   "slug": "nordline"
+  },
+  "class": "FFF",
+  "type": "ASA",
+  "primary_color": {
+   "color_rgba": "#5a6066ff"
+  },
+  "properties": {
+   "min_print_temperature": 240,
+   "max_print_temperature": 260
+  },
+  "uuid": "00000000-0000-5000-8000-0000000000b1"
+ },
+ {
+  "name": "ASA",
+  "slug": "nordline-asa",
+  "brand": {
+   "slug": "nordline"
+  },
+  "class": "FFF",
+  "type": "ASA",
+  "primary_color": {
+   "color_rgba": "not a colour"
+  },
+  "uuid": "00000000-0000-5000-8000-0000000000b2"
+ }
+]

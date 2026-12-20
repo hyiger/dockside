@@ -7,6 +7,7 @@ import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openKeys } from './keys.js';
 import { fdbOn, fromDb, fdbPage, fdbState } from './fdb.js';
+import { catalogue } from './catalogue.js';
 
 // --- colours ------------------------------------------------------------
 const SWATCHES = ['#f1efe8', '#d9d9d6', '#b9bcc0', '#8d9399', '#4b5054', '#26282c', '#e3dccb', '#c8a165', '#7a4a2b', '#b0652b',
@@ -62,14 +63,15 @@ function dbList() {
 }
 
 // --- one filament ---------------------------------------------------------
-// ui.fil: { id, type, name, vendor, color, then }.  No id: a new one.
+// ui.fil: { id, type, name, vendor, color, opt, then }.  No id: a new one.
+// opt: where it is from in the OpenPrintTag catalogue, if it is (catalogue.js)
 // then(spool): where it goes when it is saved (the list to load from)
 const fresh = (type) => ({ id: null, type: type || materials()[0] || 'PLA', name: '', vendor: '', color: '#8d9399' });
 export const editFilament = (x, then = null) => { set({ fil: { ...fresh(x?.type), ...Object.fromEntries(Object.entries(x || {}).filter(([, v]) => v != null)), then } }); readProfiles(); };
 acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
-acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
-acts.filback = () => set({ fil: null, hue: null });
+acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color, opt: x.opt } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
+acts.filback = () => set({ fil: null, hue: null, cat: null });
 const field = (o) => ui.fil && set({ fil: { ...ui.fil, ...o } });
 acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
 acts.filname = () => ui.fil && openKeys({ title: 'Name of the colour', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
@@ -82,20 +84,25 @@ acts.filsave = () => {
   keepOwn(one);
   // (a tool that has this one shows what it is now; its material is the printer's)
   renameSpools(one);
-  set({ fil: null, hue: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
+  set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
 };
 acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();
+  if (ui.cat) return catalogue();
   const x = ui.fil, p = profileOf(x.type), known = materials().some((m) => m === x.type), look = lookOnly();
-  const heat = p ? `The printer heats ${esc(x.type)} to ${p.nozzle}°, the bed to ${p.bed}°${p.from !== x.type ? `: as its ${esc(p.from)}` : ''}.` : s.profiles ? `The printer has no temperatures for ${esc(x.type)}. It can be loaded under that name, and is heated by hand.` : '';
+  const heat = !x.type ? 'Choose its material: the catalogue does not give one.' : p ? `The printer heats ${esc(x.type)} to ${p.nozzle}°, the bed to ${p.bed}°${p.from !== x.type ? `: as its ${esc(p.from)}` : ''}.` : s.profiles ? `The printer has no temperatures for ${esc(x.type)}. It can be loaded under that name, and is heated by hand.` : '';
+  // what the catalogue gives as its temperatures: to know only, the printer heats as above
+  const r = (v, unit = '°') => (v[0] != null && v[1] != null ? `${v[0]}–${v[1]}${unit}` : v[1] != null ? `up to ${v[1]}${unit}` : `from ${v[0]}${unit}`);
+  const said = x.opt ? [x.opt.nozzle && `nozzle ${r(x.opt.nozzle)}`, x.opt.bed && `bed ${r(x.opt.bed)}`].filter(Boolean) : [];
+  const told = x.opt ? `From the OpenPrintTag catalogue${said.length ? `, which gives ${said.join(', ')}` : ''}.` : '';
   const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
   return `<header>${back('filback')}<h1>${x.id ? 'Your filament' : x.copy ? 'A copy of your own' : 'New filament'}</h1><span class="sub">${look ? 'This screen only looks' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
    <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'No name yet')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
-    <div class="card">${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Type a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
+    <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From the catalogue</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Type a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
      <button class="trow" data-act="filcolor"><span>Colour</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
-     <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} is not on the printer's own list of materials.</p>`}</div></div>`;
+     <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} is not on the printer's own list of materials.</p>`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
 }
 
 // --- its colour -----------------------------------------------------------

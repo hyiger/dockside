@@ -1,0 +1,26 @@
+[
+ {
+  "uuid": "00000000-0000-5000-8000-000000000001",
+  "slug": "nordline",
+  "name": "Nordline",
+  "material_count": 2
+ },
+ {
+  "uuid": "00000000-0000-5000-8000-000000000002",
+  "slug": "example-works",
+  "name": "Example Works",
+  "material_count": 4
+ },
+ {
+  "uuid": "00000000-0000-5000-8000-000000000003",
+  "slug": "empty-co",
+  "name": "Empty Co",
+  "material_count": 0
+ },
+ {
+  "uuid": "00000000-0000-5000-8000-000000000004",
+  "slug": "Bad/Slug",
+  "name": "Bad Slug",
+  "material_count": 3
+ }
+]
