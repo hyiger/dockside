@@ -213,7 +213,10 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .hints{flex:none;display:flex;flex-wrap:wrap;gap:10px;min-height:64px;max-height:138px;overflow:hidden}.hints .chip{flex:none;padding:0 20px}
 .keys{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;min-height:0}.keys>div{display:flex;justify-content:center;gap:10px}
 .key{width:98px;height:80px;border-radius:14px;background:var(--up);font-size:32px;font-weight:600;display:grid;place-items:center;flex:none}
-.key.wide{width:152px;font-size:24px}.key.space{width:520px;font-size:24px;color:var(--dim)}.key.on{background:var(--acc);color:var(--acc-ink)}.keys .btn{flex:none;width:260px;min-height:80px}
+.key.wide{width:152px;font-size:24px}
+.exact{display:flex;gap:12px;justify-content:center;flex:none}.exact .chip{background:var(--up)}.exact .chip:not(.sq){min-width:260px;font-size:30px}.exact .chip small{font-size:20px;font-weight:500;color:var(--dim);margin-left:6px}
+.objb.camb{left:auto;right:10px}.stage.cam{position:relative;display:grid;place-items:center;cursor:default;touch-action:auto}.stage.cam{container-type:size}.stage.cam img{width:100%;height:100%;object-fit:contain;min-height:0}.stage.cam img.quarter{position:absolute;left:50%;top:50%;width:100cqh;height:100cqw;margin:-50cqw 0 0 -50cqh;max-width:none;max-height:none}.camsay{position:absolute;left:0;right:0;bottom:22px;display:flex;gap:12px;justify-content:center;align-items:center;font-size:26px;color:var(--dim)}.camsay.w{color:var(--hot)}
+.keys.pad{justify-content:center}.keys.pad .key,.keys.pad .btn{width:190px;height:92px;flex:none;font-size:34px}.keys.pad .key[data-act=keydel],.keys.pad .btn{font-size:24px}.key.space{width:520px;font-size:24px;color:var(--dim)}.key.on{background:var(--acc);color:var(--acc-ink)}.keys .btn{flex:none;width:260px;min-height:80px}
 /* Your own filaments: the list, one of them, its colour */
 .sp i{position:relative}.sp i em{position:absolute;left:10px;top:10px;font-style:normal;font-size:20px;font-weight:600;background:#0d191ecc;color:var(--ink);border-radius:9px;padding:3px 10px}
 .sp.add i{display:grid;place-items:center;font-style:normal;font-size:84px;font-weight:300;color:var(--dim);background:var(--bg)}

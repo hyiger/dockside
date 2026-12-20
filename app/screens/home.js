@@ -3,6 +3,7 @@ import { s, gcode, rpc, fileUrl, lookOnly, readProfiles } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
+import { cams } from './cam.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
@@ -63,7 +64,7 @@ function print() {
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
   return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
-  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}</div>
+  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>

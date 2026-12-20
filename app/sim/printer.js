@@ -127,6 +127,7 @@ export class SimPrinter {
       case 'server.database.post_item': { const ks = String(p.key).split('.'); let o = this.db; for (const k of ks.slice(0, -1)) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; } o[ks.at(-1)] = p.value; return { value: p.value }; }
       case 'server.database.delete_item': { const ks = String(p.key).split('.'), o = ks.slice(0, -1).reduce((x, k) => (x == null ? undefined : x[k]), this.db); if (o == null || o[ks.at(-1)] == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); const value = o[ks.at(-1)]; delete o[ks.at(-1)]; if (ks.length > 1 && !Object.keys(this.db[ks[0]]).length) delete this.db[ks[0]]; return { value }; }
       case 'printer.gcode.help': { const names = [...Object.getOwnPropertyNames(SimPrinter.prototype), ...Object.keys(this)].filter((k) => /^[A-Z][A-Z0-9_]+$/.test(k) && this[k]); return Object.fromEntries(names.map((k) => [k, 'G-Code macro'])); }
+      case 'server.webcams.list': return { webcams: this.cams || [] };
       case 'server.history.list': return { count: this.jobs.length, jobs: this.jobs.slice(p.start || 0, (p.start || 0) + (p.limit || 50)).map((j) => ({ ...j, exists: FILES.some((f) => f.path === j.filename) })) };
       case 'printer.gcode.script': return this.script(p.script);
       case 'server.extensions.list': return { agents: this.fdb ? [{ name: 'filament_db', version: '1', type: 'agent', url: '' }] : [] };
@@ -541,6 +542,8 @@ export class SimPrinter {
   }
   scenarios = {
     library: () => this.library(),
+    // A camera, as Moonraker lists one: on, and off again
+    camera: () => { this.cams = this.cams?.length ? [] : [{ name: 'Chamber', enabled: true, service: 'mjpegstreamer', snapshot_url: 'sim/camera.svg', stream_url: 'sim/camera.svg', flip_horizontal: false, flip_vertical: false, rotation: 0 }]; this.notify('notify_webcams_changed', { webcams: this.cams }); },
     print: () => { if (!this.printing) this.begin(FILES.find((f) => f.path === 'cable_clip_4x.gcode'), .42); },
     skip: () => { if (this.job) this.job.at += this.job.f.meta.estimated_time * .25; },
     lost: () => { const tc = this.o.indx_toolchanger, t = tc.tool; if (t < 0) return; tc.stats.lost_nozzles++; this.hold(-1); this.o.extruder.target = 0; this.respond(`!! The INDX head lost its nozzle (tool ${t})`); tc.notice = `The head lost the nozzle of T${t}`; if (this.printing) this.script('PAUSE').catch(() => {}); },

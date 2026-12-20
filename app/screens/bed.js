@@ -3,6 +3,7 @@
 // bin at the right.
 import { s, gcode, quote } from '../store.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed } from '../ui.js';
+import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
 
@@ -37,16 +38,16 @@ export function placeOf(el, p) {
 export function viewer() {
   const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, live = printing() && s.p.print_stats.filename === v.file, objs = live ? ex.objects || [] : [];
   const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objs.length - (ex.excluded_objects?.length || 0);
-  const tab = live ? v.tab : 'pic';
-  return `<header>${back('unview')}<h1>${fname(v.file)}</h1><div class="r">${live ? ['pic', 'bed'].map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${x === 'pic' ? 'Picture' : 'Bed'}</button>`).join('') : ''}<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Smaller">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Larger">+</button></div></header>
-   <div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>
+  const cam = cams().length > 0, tab = v.tab === 'cam' ? (cam ? 'cam' : 'pic') : live ? v.tab : 'pic', tabs = [...(live ? ['pic', 'bed'] : cam ? ['pic'] : []), ...(cam ? ['cam'] : [])];
+  return `<header>${back('unview')}<h1>${fname(v.file)}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Picture', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Smaller">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Larger">+</button>'}</div></header>
+   ${tab === 'cam' ? camStage() + camBar() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
    ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'is skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep it', 'object')}${btn('Skip this object', 'skip', { arg: o.name, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'The last one: cancel the print' : 'Hold. The rest goes on.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap an object to skip it if it came loose' : objs.length ? 'One object on the bed' : 'This file does not say what lies on the bed'}</span>`}</div>` : ''}`;
 }
 const flat = () => ({ k: 1, x: 0, y: 0 });
 acts.view = (file) => set({ viewer: { file, tab: 'pic' }, zoom: flat(), object: null });
 acts.viewbed = (file) => set({ viewer: { file, tab: 'bed' }, zoom: flat(), object: null });
 acts.unview = () => set({ viewer: null, object: null });
-acts.vtab = (tab) => set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null });
+acts.vtab = (tab) => { set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null }); camShown(tab === 'cam'); };
 acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
 acts.object = (n) => set({ object: ui.object === n ? null : n || null });
 acts.skip = (n) => gcode(`EXCLUDE_OBJECT NAME=${quote(n)}`);

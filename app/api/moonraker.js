@@ -62,7 +62,7 @@ export class Moonraker {
 
 const READ_ONLY = new Set(['server.connection.identify', 'server.info', 'printer.info', 'printer.objects.list',
   'printer.objects.query', 'printer.objects.subscribe', 'server.gcode_store', 'server.files.list',
-  'server.files.metadata', 'server.database.get_item', 'server.history.list', 'printer.gcode.help', 'machine.system_info']);
+  'server.files.metadata', 'server.database.get_item', 'server.history.list', 'server.webcams.list', 'printer.gcode.help', 'machine.system_info']);
 
 // What an agent of the printer is only asked: the inventory of the bridge to
 // Filament DB (coreone/host/filament_db_bridge.py), not its switch

@@ -111,6 +111,8 @@ async function printerState(old) {
   for (const l of store.gcode_store) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t);
   const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({})); if (old()) return;
   s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
+  // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
+  const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) };
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
@@ -119,7 +121,7 @@ async function printerState(old) {
   await loadPrefs(); if (old()) return;
   await loadPlate(old); if (old()) return;
   changed('klippy');
-  loadFiles(); loadHistory();
+  loadFiles(); loadHistory(); loadCams();
 }
 
 function notify(method, params) {
@@ -137,6 +139,8 @@ function notify(method, params) {
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
     loadFiles();
+  } else if (method === 'notify_webcams_changed') {
+    loadCams();
   } else if (method === 'notify_history_changed') {
     loadHistory();
   } else if (method === 'notify_agent_event') {
@@ -315,6 +319,16 @@ export async function fileNow(path) {
   try { return await soon(read(), 25000); } catch { return null; } finally { s.running--; changed('run'); }
 }
 // The prints of before.  "none": this Moonraker keeps no list
+// The cameras that Moonraker knows, those that are switched on.  Their
+// addresses are whole, or begin at the web server of the printer
+// (/webcam/...), which is not Moonraker's own port.
+export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.host ? `http://${api.host.replace(/:\d+$/, '')}${u.startsWith('/') ? '' : '/'}${u}` : u);
+export async function loadCams() {
+  let list = [];
+  try { list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => ({ name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream: camUrl(w.stream_url), flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 })); }
+  catch { /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
+  s.cams = list; changed('cams');
+}
 export async function loadHistory() {
   try { s.history = { jobs: (await api.call('server.history.list', { limit: 50, start: 0, order: 'desc' })).jobs || [] }; }
   catch (e) { s.history = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
