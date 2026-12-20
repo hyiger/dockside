@@ -191,6 +191,14 @@ await test('Filament DB: in a filament change of a print, another roll of the sa
   await change(); await p.tap('Which spool goes in?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'roll 1 again, as it was put back for this test'); await p.tap('Another roll of the same'); await p.see('Going in:'); await on();
   eq([(await kept()).name, (await kept()).db, 'id' in await kept(), 'left' in await kept(), (await slot()).filament_id, (await slot()).spool_id || ''], ['Prusament PLA Galaxy Black', { filament: 'fdb-pla-1' }, false, false, 'fdb-pla-1', ''], 'the filament, and no roll');
 });
+await test('Filament DB: an answer of the bridge that is older than its switch does not switch it on again', 'speed=4&fdb=on', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.see('4 filaments with 5 spools in use');
+  // the inventory is asked for, and its answer waits (as it was then: on, with its spools); meanwhile it is switched off
+  await p.js(`(()=>{const c=sim.call.bind(sim);window.held=[];sim.call=(m,q)=>{if(m!=='server.extensions.request'||q.method!=='inventory'||window.let)return c(m,q);let a;try{a=Promise.resolve(c(m,q))}catch(e){a=Promise.reject(e)}a.catch(()=>{});return new Promise((r)=>window.held.push(()=>r(a)))}})()`);
+  await p.tap('Read now'); await sleep(300); eq(await p.js('held.length'), 1, 'an answer waits'); await p.tap('Your spools from Filament DB'); await p.see('Off. Dockside offers its own list'); eq(await p.js('[sim.fdb.on,dockside.s.fdb.enabled]'), [false, false], 'off');
+  await p.js(`(()=>{window.let=1;for(const f of held)f()})()`); await sleep(900); eq(await p.js('[dockside.s.fdb.enabled,(dockside.s.fdb.items||[]).length]'), [false, 0], 'still off after the old answer, and none of its spools'); await p.see('Off. Dockside offers its own list');
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Add your own');
+});
 await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
   await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
   await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');
