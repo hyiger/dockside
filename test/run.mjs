@@ -1,4 +1,5 @@
 import { open, sleep } from './drive.mjs';
+import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
 const audits = {};
@@ -1211,6 +1212,59 @@ await test('the page around it: more files and a camera can be asked for below t
   eq(await p.js(`['library','camera'].map((n)=>document.querySelector('#bench [data-sim="'+n+'"]')?.innerText.trim())`), ['300 more files', 'A camera, on and off'], 'both are there');
   await press('library'); await p.tap('Files'); await p.see('310 on the printer', 20000);
   await p.tap('Home'); await p.sim('print'); await p.see('Printing'); eq((await p.text()).includes('Camera'), false, 'no camera yet'); await press('camera'); await p.ready('Camera', 8000); await press('camera'); await sleep(600); eq((await p.text()).includes('Camera'), false, 'and off again');
+});
+// --- the live camera: go2rtc, as the printer of the user has it ----------------------
+// A relay of this computer stands for it (test/fake-go2rtc.mjs): Moonraker lists it as Mainsail does,
+// "webrtc-go2rtc" with .../stream.html?src=<name>, and its websocket gives a moving test picture
+const listCam = (p, url, more = '') => p.js(`sim.cams=[{name:'Buddy3D',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(url)},snapshot_url:''${more}}];sim.notify('notify_webcams_changed',{})`);
+const clip = (p) => p.js(`(()=>{const v=document.querySelector('video[data-cam]');return v?{t:v.currentTime,w:v.videoWidth,src:v.getAttribute('src')||''}:null})()`);
+await test('the live camera: from Home at any time, its moving picture, and nothing while nobody looks', 'speed=4', async (p) => {
+  const r = relay(7311);
+  try {
+    await p.see('Ready'); eq(await p.js(`!!document.querySelector('[data-act=viewcam]')`), false, 'no camera, no button');
+    await listCam(p, r.url); await p.ready('Camera', 8000); await p.look('livecam-home'); eq(r.open(), 0, 'nothing asked of the camera before somebody looks');
+    // opened: the moving picture by itself, Live once it moves, and no single pictures to choose
+    await p.tap('Camera'); await p.see('Connecting'); eq((await p.text()).includes('Live'), false, 'not Live before a picture'); await p.see('Live', 10000); await sleep(1200); const a = await clip(p);
+    if (!(a.w === 320 && a.t > .3 && a.src.startsWith('blob:'))) throw new Error('no moving picture: ' + JSON.stringify(a));
+    eq([r.asked.length, /avc1/.test(r.asked[0]), (await p.text()).includes('Moving picture'), (await p.text()).includes('Picture\n')], [1, true, false, false], 'one connection that says what it can play; nothing else to choose'); await p.look('livecam');
+    // the browser shows something else: the connection ends, and is made again when the page is seen
+    const seen = (how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'` + how + `',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`);
+    await seen('hidden'); await sleep(500); eq([r.open(), (await clip(p))?.src || ''], [0, ''], 'nothing while nobody sees it'); await seen('visible'); await p.see('Live', 10000); eq(r.open(), 1, 'and again');
+    // the screen goes dark on the camera's page: the connection ends, and is made again when it wakes
+    await p.js(`dockside.acts.dark()`); await sleep(1600); eq(r.open(), 0, 'nothing while the screen is dark'); await p.js(`dockside.acts.wake()`); await sleep(150); eq((await p.text()).includes('Live'), false, 'not Live from before the dark'); await p.see('Live', 15000); eq(r.open(), 1, 'and again when it wakes');
+    // the relay goes away: said, and the picture comes back by itself
+    r.cut(); await p.see('The camera does not answer', 5000); await p.look('livecam-gone'); await p.see('Live', 15000); eq(r.open(), 1, 'connected again by itself');
+    // a relay that answers and then gives nothing: not Live, and after ten seconds said so
+    r.mute = true; r.cut(); await p.see('The camera does not answer', 5000); await sleep(3600); eq(r.open(), 1, 'connected again');
+    for (let i = 0; i < 4; i++) { await sleep(1000); const s = await p.text(); if (s.includes('Live')) throw new Error('Live without a picture'); if (!s.includes('The camera does not answer')) throw new Error('the error went without a picture'); }
+    r.mute = false; r.cut(); await p.see('Live', 15000);
+    // the relay says it can not reach the camera and leaves the connection open: said, and tried again until it can
+    r.refuse = true; r.cut(); await p.see('The camera does not answer', 5000); await sleep(4000); if (r.asked.length < 4) throw new Error(`not asked again after an error: ${r.asked.length}`);
+    r.refuse = false; await p.see('Live', 15000);
+    // another camera in its place: the one that was played is ended, the other one is played and named
+    const r2 = relay(7314, { name: 'other' });
+    try {
+      await p.js(`sim.cams=[{name:'Chamber',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(r2.url)},snapshot_url:''}];sim.notify('notify_webcams_changed',{})`);
+      await p.see('Chamber', 5000); await sleep(600); eq([r.open(), r2.open()], [0, 1], 'the old connection ended at once, the new one made'); await p.see('Live', 15000); eq((await p.text()).includes('Buddy3D'), false, 'not the old one under its name');
+      await listCam(p, r.url); await p.see('Buddy3D', 5000); await p.see('Live', 15000);
+    } finally { r2.stop(); }
+    // the browser can not play what came, and the relay stays connected: begun anew all the same
+    const before = r.asked.length; await p.js(`document.querySelector('video[data-cam]').dispatchEvent(new Event('error'))`); await p.see('The camera does not answer', 3000);
+    await p.see('Live', 15000); eq([r.asked.length > before, r.open()], [true, 1], 'asked anew, on one connection');
+    // left: no connection
+    await p.tap('Back'); await p.see('Ready'); await sleep(400); eq(r.open(), 0, 'gone with the page');
+    // in a print the page of the print has it, beside the picture of the model
+    await p.sim('print'); await p.see('Printing'); eq(await p.js(`!!document.querySelector('header [data-act=viewcam]')`), false, 'not twice in a print'); await p.tap('Camera'); await p.see('Live', 10000); await p.find('Picture'); await p.find('Pause');
+  } finally { r.stop(); }
+});
+await test('the live camera: a relay that is not there, and a browser that can not play it', 'speed=4', async (p) => {
+  await listCam(p, 'http://127.0.0.1:7312/stream.html?src=buddy'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('The camera does not answer', 8000); eq(await clip(p), null, 'no picture');
+  await p.tap('Back'); await p.js(`window.couldPlay=MediaSource.isTypeSupported;MediaSource.isTypeSupported=()=>false`); await p.tap('Camera'); await p.see('This browser can not play the camera', 5000);
+  // a kind of camera that this screen does not know says so, and is not taken for one without pictures
+  await p.tap('Back'); await p.js(`sim.cams=[{name:'Other',enabled:true,service:'hlsstream',stream_url:'http://127.0.0.1:7313/stream.m3u8',snapshot_url:''}];sim.notify('notify_webcams_changed',{})`); await sleep(500); await p.tap('Camera'); await p.see('can not show a camera of the kind hlsstream yet', 5000);
+  // and when a camera that can be played takes its place, the page says Live, and nothing of the other one
+  const r = relay(7315);
+  try { await p.js(`MediaSource.isTypeSupported=window.couldPlay`); await listCam(p, r.url); await p.see('Live', 15000); const s = await p.text(); eq([s.includes('can not show'), s.includes('No picture')], [false, false], 'nothing said of the camera before'); } finally { r.stop(); }
 });
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes

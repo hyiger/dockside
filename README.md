@@ -229,7 +229,14 @@ Placeholder:
   moving picture is there when it is asked for. The page says how old the picture is and when the
   camera does not answer, and never shows the picture of the model in its place. A printer without
   a camera has no such button. The simulated printer has "A camera, on and off" under the screen.
-  Not tried with a real camera, and not measured on the Pi.
+  A camera behind go2rtc, as Mainsail sets it up (service `webrtc-go2rtc`, its address
+  `.../stream.html?src=<name>`), has no single pictures: its page shows the moving picture at once,
+  as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`, the only part of go2rtc it needs), and
+  says "Live" while it moves. Home has a camera button whenever the printer lists a camera, so it can
+  be looked at without a print. Tried once with the printer's own Buddy3D camera through its go2rtc
+  (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
+  picture. Not measured on the Pi: the Pi 5 has no hardware for H.264, so the moving picture is
+  decoded by its processor while the page is open.
 - **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
   filament moves. What the printer has no command for is grey, with the reason.
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A

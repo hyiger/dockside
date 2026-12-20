@@ -323,9 +323,18 @@ export async function fileNow(path) {
 // addresses are whole, or begin at the web server of the printer
 // (/webcam/...), which is not Moonraker's own port.
 export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.host ? `http://${api.host.replace(/:\d+$/, '')}${u.startsWith('/') ? '' : '/'}${u}` : u);
+// A camera behind go2rtc (Mainsail's service "webrtc-go2rtc", its address
+// .../stream.html?src=<name>): its moving picture comes over go2rtc's websocket,
+// /api/ws?src=<name>, which is all of go2rtc that this screen needs.
+export const relayOf = (u) => { const m = /^(https?):\/\/([^/?#]+)((?:\/[^?#]*?)?\/)(?:stream\.html|webrtc\.html|api\/ws|api\/stream\.mp4)\?(?:[^#]*&)?src=([^&#]+)/.exec(u || ''); return m ? `${m[1] === 'https' ? 'wss' : 'ws'}://${m[2]}${m[3]}api/ws?src=${m[4]}` : ''; };
 export async function loadCams() {
   let list = [];
-  try { list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => ({ name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream: camUrl(w.stream_url), flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 })); }
+  try {
+    list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => {
+      const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
+      return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
+    });
+  }
   catch { /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
   s.cams = list; changed('cams');
 }
