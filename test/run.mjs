@@ -199,6 +199,13 @@ await test('Filament DB: an answer of the bridge that is older than its switch d
   await p.js(`(()=>{window.let=1;for(const f of held)f()})()`); await sleep(900); eq(await p.js('[dockside.s.fdb.enabled,(dockside.s.fdb.items||[]).length]'), [false, 0], 'still off after the old answer, and none of its spools'); await p.see('Off. Dockside offers its own list');
   await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Add your own');
 });
+await test('Filament DB: a bridge that comes after the screen, switched off, can be reached and switched on', 'speed=4&fdb=none', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.see('of your own'); eq([await p.js('dockside.s.fdb?.none'), (await p.text()).includes('Filament DB')], [true, false], 'no bridge, and nothing of it on the page');
+  // the bridge connects to Moonraker later, and says that it is there and off
+  await p.js(`(async()=>{const {INVENTORY}=await import('./sim/data.js');sim.fdb={on:false,connection:true,items:structuredClone(INVENTORY),fetched_at:'2026-12-19T09:30:00+00:00'};sim.fdbTell()})()`);
+  await p.ready('Filament DB', 8000); eq(await p.js('[!!dockside.s.fdb.none,dockside.s.fdb.enabled]'), [false, false], 'known now, and off');
+  await p.tap('Filament DB'); await p.see('Off. Dockside offers its own list'); await p.tap('Your spools from Filament DB'); await p.see('4 filaments with 5 spools in use', 8000);
+});
 await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
   await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
   await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');

@@ -470,8 +470,11 @@ export async function readFdb(refresh = false) {
 function agentEvent(e) {
   if (e?.agent !== FDB) return;
   if (e.event === 'state') fdbAt++;
-  if (e.event === 'state' && e.data && s.fdb && !s.fdb.none) { s.fdb = { ...s.fdb, ...e.data, ...(e.data.enabled ? {} : { items: [] }) }; changed('fdb'); }
-  if (e.event !== 'state' || e.data?.enabled) readFdb();
+  const known = !!s.fdb && !s.fdb.none;
+  if (e.event === 'state' && e.data && known) { s.fdb = { ...s.fdb, ...e.data, ...(e.data.enabled ? {} : { items: [] }) }; changed('fdb'); }
+  // (a bridge that was not there when this screen asked, and says something now, is there: it is
+  // read, also when it is switched off, or its page could not be reached to switch it on)
+  if (e.event !== 'state' || e.data?.enabled || !known) readFdb();
 }
 // Its switch and its connection (screens/fdb.js): the answer, or null when
 // it was refused (and that is shown)
