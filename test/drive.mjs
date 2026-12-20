@@ -104,6 +104,7 @@ async function start(own, close, query, base, ms) {
       for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());if(!own)continue;if(parseFloat(getComputedStyle(e).fontSize)<20)out.push('tiny text: '+e.innerText.slice(0,30));const r=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1&&!e.querySelector('.x')&&getComputedStyle(e).display!=='inline'&&e.clientWidth)out.push('cut: '+e.innerText.slice(0,40));if(!e.closest('.scroll,.dlg .body')&&r.width&&(r.right>1281||r.bottom>721))out.push('off screen: '+e.innerText.slice(0,40))}return [...new Set(out)]})()`),
     close,
   };
-  await p.see('STOP', ms); await p.see(/Ready|Printing|Not set up|Setup (waits|stopped)/, ms);   // (what Home is headed with when the printer is there) await sleep(150);
+  // (STOP, and what Home is headed with when the printer is there)
+  await p.see('STOP', ms); await p.see(/Ready|Printing|Not set up|Setup (waits|stopped)/, ms); await sleep(150);
   return p;
 }

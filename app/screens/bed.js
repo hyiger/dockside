@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, quote } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed, scale } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
@@ -30,7 +30,7 @@ export function bedSvg({ objects = false, target = null, area = false } = {}) {
 }
 // A place on the screen as X and Y of the bed
 export function placeOf(el, p) {
-  const svg = el.querySelector('svg'), m = svg.getScreenCTM().inverse(), kk = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--k')) || 1;
+  const svg = el.querySelector('svg'), m = svg.getScreenCTM().inverse(), kk = scale();
   const q = new DOMPoint(p.x * kk, p.y * kk).matrixTransform(m); return { x: Math.round(q.x), y: Math.round(D - q.y) };
 }
 

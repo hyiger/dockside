@@ -56,7 +56,7 @@ export function filterSheet(box) {
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
 // Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
-export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { el.scrollTop = ui.libAt; ui.libAt = null; } }
+export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; } }
 // "Newest" shows all files, wherever they are.  "A to Z" goes by folder.
 function shelf() {
   if (!s.files || ui.lib !== 'name') return { dirs: [], list: s.files };
@@ -223,7 +223,9 @@ acts.cols = () => set({ cols: { 4: 5, 5: 6, 6: 2, 2: 3, 3: 4 }[ui.cols] });
 acts.fmenu = (p) => set({ sheet: { k: 'fmenu', file: p } });
 acts.fopen = (p) => set({ sheet: null, file: p });
 acts.del = (p) => set({ sheet: { k: 'confirm', title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: 'It is gone from the printer for good.', yes: 'Delete', no: 'Keep it', run: async () => { if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('Deleted'); } } } });
-acts.file = (p) => set({ file: p || null, map: null, ...(p ? { libAt: document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) });
+// (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)
+const narrow = () => document.documentElement.classList.contains('narrow');
+acts.file = (p) => set({ file: p || null, map: null, ...(p ? { libAt: narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) });
 // What its page says of it: the same file, tools and warnings?
 const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, f?.size, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
 acts.start = async (p) => {
