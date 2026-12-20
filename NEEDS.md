@@ -67,7 +67,9 @@ somebody at the printer.
    list is the spools of Filament DB (`server.extensions.request`, agent `filament_db`: `inventory`,
    and the events `state` and `inventory`), and the screen switches it and takes the connection
    string of its database (`switch`, `connect`, `forget`). A screen that only looks reads it and
-   switches nothing. The screen adds nothing to Filament DB.
+   switches nothing. The screen adds nothing to Filament DB. When the bridge's `status` says
+   `moonraker_logs_requests` (Moonraker runs with `-v` and writes every request into its log, before
+   the bridge sees it), the screen sends no connection string and says to give it over SSH.
    **The printer keeps it too**, where it has `SET_FILAMENT_SPOOL` (`[filaments]` of the Klipper port,
    `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
    into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
@@ -167,8 +169,12 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
-   grams without the spool, next to colour and name (item 9). In the prototype the numbers are made
-   up; the real ones have to come from Filament DB, and go down with every print.
+   grams without the spool, next to colour and name (item 9). For a spool of Filament DB it is what
+   the bridge's inventory has now (`left_g`), so it goes down with each print that the printer
+   records: the bridge's `record` (on, off), in `status` as `record` with the last print and what
+   became of it, and the event `recorded` (the Klipper port's `filament_db_bridge.py`, which counts
+   what each tool fed with `printer.indx_toolchanger.extruded`). With the record off the screen says
+   the grams are as weighed. Not tried on the printer.
 32. **Where the setup stands.** The screen works it out from `gcode_macro CALIBRATE_PRINTER` (`step`,
    `running`, `only`, `order`, `names`) and the saved variables `calibrate_next`, `calibrate_resume`,
    `calibrate_aside` and `calibrate_screws`, and takes a printer without a single dock for a new one.

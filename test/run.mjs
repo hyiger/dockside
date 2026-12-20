@@ -172,6 +172,20 @@ await test('Filament DB: one of its spools goes into a tool, and the printer kno
   eq(await p.js('sim.o.filaments.slots[6]'), { material: 'PLA', vendor: 'Prusament', name: 'Prusament PLA Jungle Green', color: '#2e7d4f', filament_id: 'fdb-pla-2', spool_id: 'sp-3' }, 'what the printer has');
   await p.tap('Done'); await p.tap('6 PLA'); await p.see('238 g');
 });
+await test('Filament DB: the printer takes a print off its spool', 'speed=4&fdb=on', async (p) => {
+  await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Prusament PLA Jungle Green'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament seen'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400); await p.tap('Done');
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.see('Take each print off its spools');
+  await p.tap('Take each print off its spools'); await p.see('Prints are taken off their spools'); await p.see('No print recorded yet'); eq(await p.js('sim.fdb.record'), true, 'switched on at the bridge'); await p.look('fdb-record');
+  // A print with tool 6 ends: the bridge records it, and the screen hears of it
+  await p.js(`(()=>{sim.job={used:[6]};sim.o.virtual_sdcard.progress=1;sim.fdbRecord({job_id:'00002A',filename:'gcodes/clip.gcode',metadata:{filament_weights:[12.5]}},'completed');sim.job=null})()`);
+  await p.see('clip, ', 4000); await p.see('12.5 g off T6 (Prusament PLA Jungle Green)');
+  await p.tap('Home'); await p.tap('6 PLA'); await p.see('226 g'); await p.tap('Close');
+  // Off: the grams are as weighed
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.tap('Take each print off its spools'); await p.see('Prints are not recorded'); eq(await p.js('sim.fdb.record'), false, 'off at the bridge');
+  // Moonraker writes every request into its log: no connection string from this screen
+  await p.js('sim.fdb.logs=true'); await p.tap('Read now'); await sleep(300); await p.tap('Connection string'); await p.see('Not from this screen'); await p.see('filament-db.sh connect');
+  eq(await p.js('!!dockside.ui.keys'), false, 'no keyboard for it'); await p.tap('OK');
+});
 await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
   await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
   await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');

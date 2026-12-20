@@ -113,10 +113,18 @@ export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, 
 // One tool, from the five objects that know something about it
 export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
-  const empty = !type || type === '---';
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '', left: empty ? null : spool?.left ?? null,
+  const empty = !type || type === '---', db = dbSpool(spool);
+  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '',
+    // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
+    left: empty ? null : db ? db.left_g ?? null : spool?.left ?? null, weighed: !!db && !s.fdb?.record?.on,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null };   // (sid: which of your own filaments the spool is, if one)
+}
+// A tool's spool as Filament DB has it now (undefined: it is none of its spools, or it is off)
+function dbSpool(spool) {
+  if (!spool?.db?.spool || !s.fdb?.enabled) return undefined;
+  for (const f of s.fdb.items || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
+  return undefined;
 }
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
