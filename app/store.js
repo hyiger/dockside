@@ -431,10 +431,12 @@ export function renameSpools(one) {
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
-    let any = false;
-    const now = r.value.map((sp) => (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color) ? (any = true, { ...sp, name: one.name, vendor: one.vendor, color: one.color }) : sp));
+    const hit = [];
+    const now = r.value.map((sp, n) => (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color) ? (hit.push(n), { ...sp, name: one.name, vendor: one.vendor, color: one.color }) : sp));
     const list = spoolList(now); s.spools = list; changed('spools');
-    if (any) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+    // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
+    for (const n of hit) toPrinter(n, now[n]);
+    if (hit.length) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
   }));
 }
 // What another screen has said in the meantime.  An answer that did not come
