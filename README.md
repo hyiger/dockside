@@ -78,7 +78,8 @@ Placeholder:
   pushes it in some seconds after it is asked to.
 - Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
   With `?fdb=on` the simulated printer has Filament DB switched on, with spools that are made up
-  (`app/sim/data.js`); `?fdb=none` a printer without the bridge to it.
+  (`app/sim/data.js`); `?fdb=none` a printer without the bridge to it. Switched on in its page, a
+  print the simulated printer ends is taken off the spools of its tools, as the file's grams say.
 - The files and their pictures.
 - The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
   `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16. Home, moves and tool changes have run

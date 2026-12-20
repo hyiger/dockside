@@ -39,7 +39,7 @@ export class SimPrinter {
     if (!keep) this.INDX_TOOL_MAPPING = null;
     if (!slots) this.SET_FILAMENT_SPOOL = null;
     this.hasSlots = slots;
-    this.fdb = fdb === 'none' ? null : { on: fdb === 'on', connection: true, items: structuredClone(INVENTORY), fetched_at: '2026-12-19T09:30:00+00:00' };
+    this.fdb = fdb === 'none' ? null : { on: fdb === 'on', connection: true, items: structuredClone(INVENTORY), fetched_at: '2026-12-19T09:30:00+00:00', record: false, last: null };
     this.runoutGcode = RUNOUT[runout];
     this.profiles = {};   // [filaments <NAME>] of the printer: { NAME: [nozzle, bed] }
     this.handlers = { open: [], close: [], notify: [] };
@@ -157,7 +157,26 @@ export class SimPrinter {
   fdbStatus() {
     const f = this.fdb, on = f.on;
     return { enabled: on, state: on ? 'answering' : 'off', error: null, stale: false, fetched_at: f.fetched_at, filaments: on ? f.items.length : 0,
-      spools: on ? f.items.reduce((n, x) => n + x.spools.length, 0) : 0, filaments_without_spools: 0, installed: true, connection: f.connection };
+      spools: on ? f.items.reduce((n, x) => n + x.spools.length, 0) : 0, filaments_without_spools: 0, installed: true, connection: f.connection,
+      record: { on: f.record, pending: 0, printing: f.record && this.printing, last: f.last }, moonraker_logs_requests: !!f.logs };
+  }
+  // What the bridge records at the end of a print: the grams of the file per tool, as far as
+  // it got, taken off the spool each tool has (the real one counts what each tool fed)
+  fdbRecord(j, status) {
+    const f = this.fdb; if (!f?.on || !f.record || !this.job) return;
+    const w = j.metadata.filament_weights || [], prog = status === 'completed' ? 1 : this.o.virtual_sdcard.progress;
+    const gtools = w.map((x, i) => (x > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools), tools = [], skipped = [];
+    this.job.used.forEach((t, k) => {
+      const g = Math.round(w[gtools[k]] * prog * 10) / 10, id = this.o.filaments.slots?.[t]?.spool_id;
+      if (!(g > 0) || t == null) return;
+      const item = f.items.find((x) => x.spools.some((sp) => sp.id === id)), sp = item?.spools.find((x) => x.id === id);
+      if (!sp) { skipped.push(`T${t}: no spool of Filament DB`); return; }
+      sp.weight_g = Math.round((sp.weight_g - g) * 10) / 10; if (sp.left_g != null) sp.left_g = Math.max(0, Math.round(sp.left_g - g));
+      tools.push({ tool: t, grams: g, label: [item.name, sp.label].filter(Boolean).join(' ') });
+    });
+    f.last = { job: j.job_id, file: j.filename.split('/').pop(), status, at: new Date().toISOString(), result: tools.length ? 'recorded' : 'nothing',
+      message: tools.length ? 'recorded in Filament DB' : skipped.join('; ') || 'no tool fed filament of a known spool', tools, skipped };
+    setTimeout(() => this.notify('notify_agent_event', { agent: 'filament_db', event: 'recorded', data: f.last }), 200);
   }
   fdbTell() { this.notify('notify_agent_event', { agent: 'filament_db', event: 'state', data: this.fdbStatus() }); }
   async agent({ agent, method, arguments: a = {} }) {
@@ -176,6 +195,10 @@ export class SimPrinter {
       f.connection = true; this.fdbTell(); return this.fdbStatus();
     }
     if (method === 'forget') { f.on = false; f.connection = false; this.fdbTell(); return this.fdbStatus(); }
+    if (method === 'record') {
+      if (typeof a.on !== 'boolean') bad('record takes {"on": true} or {"on": false}');
+      f.record = a.on; this.fdbTell(); return this.fdbStatus();
+    }
     throw Object.assign(new Error(`filament_db has no method ${method}`), { code: -32601 });
   }
   // [filaments]: which filament each tool has.  What sets a tool's material
@@ -492,7 +515,7 @@ export class SimPrinter {
   // Moonraker writes down how a print ended
   ended(status) {
     const j = this.jobs[0], st = this.o.print_stats; if (j?.status !== 'in_progress') return;
-    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' });
+    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' }); this.fdbRecord(j, status);
   }
   finish(state) { this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; this.o['gcode_macro M600'].step = ''; this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
 

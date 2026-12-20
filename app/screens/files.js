@@ -179,7 +179,7 @@ function one(f) {
    <p class="dimt">${unread ? (s.listed === false ? 'The printer does not say which files it has, so this one can not be started from here.' : failed ? 'The printer does not say which tools this file needs, so it can not be started from here.' : 'It can be started once the printer has said which tools it needs.') : none ? `This file is made for a printer with more tools than ${count()}. Slice it again.` : canMap() ? 'File at the left, printer at the right. Tap a row to take another tool.' : 'This printer can not swap tools: [indx_tool_mapping] is not in its configuration.'}</p></div></div>
    <div class="acts two">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0, sub: s.plate?.unread ? 'The printer did not say' : 'The last print is off' }) : btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(bad.length || few.length ? 'Print anyway' : 'Start print', 'start', { arg: f.path, cls: clear ? '' : bad.length || few.length ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0, sub: no || 'Hold to start' })}</div>`;
 }
-const grams = (t) => (t.left == null ? 'Stock unknown' : `${t.left} g left`);
+const grams = (t) => (t.left == null ? 'Stock unknown' : t.weighed ? `${t.left} g when weighed` : `${t.left} g left`);
 export const fileOf = (p) => s.files?.find((f) => f.path === p);
 acts.reread = (p) => { if (s.listed === false) return void loadFiles(); const f = fileOf(p); if (f) readFile(f); };
 acts.mapauto = (p) => { const f = fileOf(p); if (f?.meta) set({ map: matched(f) }); };
