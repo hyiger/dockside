@@ -84,7 +84,7 @@ function quit() {
 function watch() {
   const el = video(); if (!el || !v.ms) return;
   if (el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); if (c.err === 'The camera does not answer') c.err = ''; if (was) set({}); return; }
-  if (Date.now() - (c.at || c.since) > LATE && !c.err) fail();   // (still for ten seconds: begun anew)
+  if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
   else if (c.at && Date.now() - c.at > 2500) set({});
 }
 
@@ -107,7 +107,8 @@ function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
-  document.addEventListener('error', (e) => { if (e.target?.dataset?.cam && shown()) { c.asked = 0; c.err = 'The camera does not answer'; set({}); } }, true);
+  // (the moving picture that can not be played any more is begun anew, as a relay that goes away)
+  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown()) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = 'The camera does not answer'; set({}); }, true);
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
   document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); c.src = ''; c.asked = 0; set({}); } });

@@ -1242,6 +1242,9 @@ await test('the live camera: from Home at any time, its moving picture, and noth
       await p.see('Chamber', 5000); await sleep(600); eq([r.open(), r2.open()], [0, 1], 'the old connection ended at once, the new one made'); await p.see('Live', 15000); eq((await p.text()).includes('Buddy3D'), false, 'not the old one under its name');
       await listCam(p, r.url); await p.see('Buddy3D', 5000); await p.see('Live', 15000);
     } finally { r2.stop(); }
+    // the browser can not play what came, and the relay stays connected: begun anew all the same
+    const before = r.asked.length; await p.js(`document.querySelector('video[data-cam]').dispatchEvent(new Event('error'))`); await p.see('The camera does not answer', 3000);
+    await p.see('Live', 15000); eq([r.asked.length > before, r.open()], [true, 1], 'asked anew, on one connection');
     // left: no connection
     await p.tap('Back'); await p.see('Ready'); await sleep(400); eq(r.open(), 0, 'gone with the page');
     // in a print the page of the print has it, beside the picture of the model
