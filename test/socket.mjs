@@ -38,8 +38,10 @@ await test('66: a real printer in a browser is fitted to the window', 'control=1
   await p.size(1024, 600); await sleep(400); b = await box66(p); eq([b.k, b.l >= 0, b.t >= 0, b.r <= 1024, b.b <= 600], [.8, true, true, true, true], '1024 x 600: all of it is in the window');
   // a press lands on what is shown, in every corner: the pages at the left, STOP, the last tool
   await p.tap('Files'); await p.see('cable_clip'); await p.tap('Home'); await p.find('Chamber light'); const stop = await p.find('STOP'); eq([stop.x < 1024, stop.y < 600], [true, true], 'STOP is in the window'); await p.tap('STOP'); await p.see('Tap STOP again'); await p.shot('fit-1024'); await sleep(3500);
-  await p.size(844, 390); await sleep(400); b = await box66(p); eq([b.r <= 844, b.b <= 390, b.turn], [true, true, 'none'], 'a phone held sideways');
-  await p.size(390, 844); await sleep(400); b = await box66(p); eq([b.r <= 390, b.b <= 844, b.turn], [true, true, 'block'], 'a phone held upright: all of it, and how it gets larger'); await p.shot('fit-upright');
+  // (on a phone the pages that have a narrow layout are that; the others are the whole screen in the window)
+  await p.js(`dockside.acts.go('control')`); await sleep(300);
+  await p.size(844, 390); await sleep(400); b = await box66(p); eq([b.r <= 844, b.b <= 390, b.turn], [true, true, 'none'], 'a phone held sideways, a wide page');
+  await p.size(390, 844); await sleep(400); b = await box66(p); eq([b.r <= 390, b.b <= 844, b.turn], [true, true, 'block'], 'a phone held upright, a wide page: all of it, and how it gets larger'); await p.shot('fit-upright'); await p.js(`dockside.acts.go('home')`); await sleep(300);
   await p.size(1920, 1080, false); await sleep(400); b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b], [1, 320, 180, 1600, 900], 'a large window: not larger than the display, in the middle');
 });
 await test('66: the kiosk keeps the size of its display', 'control=1', async (p) => { await p.size(1024, 600); await sleep(400); const b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.kiosk, b.live], [1, 0, 0, 1280, 720, true, false], 'as it is'); });
@@ -184,7 +186,8 @@ await test('editor: kept at the printer, and a screen that only looks reads it',
   try {
     await add(q, 'Slate', '#445566'); eq(Object.values(s.sim.db.filaments || {}).map((x) => [x.type, x.name, x.vendor, x.color, 'left' in x]), [['PLA', 'Slate', 'Own', '#445566', false]], 'kept at the printer');
     // the other screen has it when it is loaded anew.  It can look at it, and not change it
-    await p.reload(); await p.see('Look only'); await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Slate'); await p.see('Your filament'); await p.see('This screen only looks');
+    await p.reload(); await p.see('Look only'); await p.see('Ready');   // (the pages can be gone to once the printer has answered: until then the page says that it is starting)
+    await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 of your own'); await p.tap('Yours Slate'); await p.see('Your filament'); await p.see('This screen only looks');
     eq(await p.js(`['filsave','fildel'].map(a=>document.querySelector('[data-act="'+a+'"]').dataset.look)`), ['1', '1'], 'marked'); await p.tap('Save'); await p.see(LOOKS); await sleep(300); eq(Object.values(s.sim.db.filaments || {}).map((x) => x.name), ['Slate'], 'as it was');
     if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
@@ -244,4 +247,14 @@ await test('78: a camera over the websocket, for a screen that only looks too', 
   // (an address that is whole is asked as it is; one that begins at the printer would go to its web server on port 80)
   eq(await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('?')[0]`), PICTURE, 'the address as Moonraker gave it');
 }, { before: (sim) => { sim.scenarios.camera(); sim.cams[0].snapshot_url = sim.cams[0].stream_url = PICTURE; sim.scenarios.print(); } });
+// --- 66: a real printer in the browser of a phone ----------------------------------
+// ("page": an ordinary window of a browser, not the display's own, which the driver asks for otherwise)
+await test('66: a real printer on a phone: one column, STOP in the window, and the wide pages say to turn it', 'page&control=1', async (p) => {
+  const is = () => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1&&r.width>=44&&r.height>=44})(),getComputedStyle(document.getElementById('turn')).display,document.documentElement.scrollWidth<=innerWidth+1]`);
+  await p.see('Ready'); await p.size(390, 844, true); await sleep(700); eq(await is(), ['narrow', true, 'none', true], 'Home is narrow, STOP can be reached, nothing says to turn the phone');
+  // a page that has no narrow layout yet: the wide screen, made small, and the hint to turn the phone
+  await p.js(`dockside.acts.go('control')`); await sleep(500); eq((await is()).filter((x, i) => i !== 1), ['', 'block', true], 'Control is the wide screen, with the hint');
+  await p.js(`dockside.acts.go('home')`); await sleep(500); eq((await is())[0], 'narrow', 'and Home is narrow again');
+  await p.size(844, 390, true); await sleep(700); eq((await is()).slice(0, 2), ['narrow low', true], 'held sideways');
+});
 process.exit(bad);

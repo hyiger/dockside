@@ -51,15 +51,30 @@ function view() {
   // (a calibration that runs, also one that another screen began, has the page: the editor and its
   // keyboard wait behind it with what was typed, and come back when it is over)
   const edits = calRuns ? '' : ui.keys ? 'keys' : ui.fil || ui.fils ? 'fils' : '';
+  // The pages that have a layout for a narrow window (a phone): Home with the print, the files, and
+  // the large picture with the camera.  The others are the wide screen made small, as before.
+  const narrow = !dead && !inFlow && !edits && !ui.readings && !calRuns && (!!ui.viewer || (ui.view === 'home' && !ui.picker) || ui.view === 'files');
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    ${look ? `<button class="stop none" disabled aria-label="This screen only looks. STOP does not work here">${icon('eye', 36)}<b>Look only</b><span>no STOP</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
-   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${narrow ? 'data-narrow="1"' : ''} ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP was sent. Waiting for the printer to say so.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
+// Narrow, when the window is small and the page that is drawn has a layout for it (index.html says
+// how large the window is, and tells when that changes)
+let page = '';
+const shape = () => {
+  const was = document.documentElement.classList.contains('narrow'), on = document.documentElement.classList.toggle('narrow', document.documentElement.dataset.small === '1' && !!root.querySelector('main[data-narrow]'));
+  if (was !== on) scrollTo(0, 0);   // (from the one kind of page to the other)
+  document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
+  // (a narrow page is scrolled as a whole: another page begins at its top)
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing()].join('|');
+  if (now !== page) { page = now; if (on) scrollTo(0, 0); }
+};
+addEventListener('dockside-fit', shape);
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); settle(); listAgain(); focusDialog(was); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.

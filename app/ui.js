@@ -143,5 +143,8 @@ export function slider(name, label, value, { min = 0, max = 100, step = 5, unit 
   const v = ui.slide?.name === name ? ui.slide.v : value, c = Math.min(max, Math.max(min, v)), says = v === 0 && zero ? zero : v + unit;
   return `<div class="slider ${off ? 'off' : ''}" role="slider" tabindex="${off ? -1 : 0}" aria-disabled="${!!off}" aria-label="${esc(label)}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${c}" aria-valuetext="${says}" data-slide="${name}" data-value="${value}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit}" data-zero="${zero}" ${off ? 'data-off="1"' : ''} style="--v: ${(c - min) / (max - min)};"><span>${esc(label)}</span><output>${says}</output></div>`;
 }
+// By how much the screen is drawn smaller than its own pixels: the wide screen by --k, a narrow
+// page by --kn (index.html sets both).  What a finger does is counted in the screen's own pixels.
+export const scale = () => { const d = document.documentElement; return parseFloat(getComputedStyle(d).getPropertyValue(d.classList.contains('narrow') ? '--kn' : '--k')) || 1; };
 export const head = (title, sub = '', right = '') => `<header><h1>${title}</h1><span class="sub">${sub}</span><div class="r">${right}</div></header>`;
 export const back = (act = 'sheet', arg = '') => `<button class="back" data-act="${act}" data-arg="${esc(arg)}" aria-label="Back">${icon('back', 40)}</button>`;

@@ -11,12 +11,12 @@
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
-import { ui, set, acts, toast, looks, LOOK } from './ui.js';
+import { ui, set, acts, toast, looks, LOOK, scale } from './ui.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
 let spent = false;             // the lift that follows is no tap
-const k = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--k')) || 1;
+const k = scale;
 const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const usable = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
