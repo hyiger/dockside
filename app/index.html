@@ -18,37 +18,37 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=0153145cec" onerror="again()">
+<link rel="stylesheet" href="style.css?v=0be5f64ed2" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=0153145cec",
-  "./gestures.js": "./gestures.js?v=0153145cec",
-  "./library.js": "./library.js?v=0153145cec",
-  "./morph.js": "./morph.js?v=0153145cec",
-  "./screens/bed.js": "./screens/bed.js?v=0153145cec",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=0153145cec",
-  "./screens/cam.js": "./screens/cam.js?v=0153145cec",
-  "./screens/care.js": "./screens/care.js?v=0153145cec",
-  "./screens/charts.js": "./screens/charts.js?v=0153145cec",
-  "./screens/control.js": "./screens/control.js?v=0153145cec",
-  "./screens/filament.js": "./screens/filament.js?v=0153145cec",
-  "./screens/files.js": "./screens/files.js?v=0153145cec",
-  "./screens/fils.js": "./screens/fils.js?v=0153145cec",
-  "./screens/flow.js": "./screens/flow.js?v=0153145cec",
-  "./screens/home.js": "./screens/home.js?v=0153145cec",
-  "./screens/keys.js": "./screens/keys.js?v=0153145cec",
-  "./screens/plate.js": "./screens/plate.js?v=0153145cec",
-  "./screens/problem.js": "./screens/problem.js?v=0153145cec",
-  "./screens/readings.js": "./screens/readings.js?v=0153145cec",
-  "./screens/settings.js": "./screens/settings.js?v=0153145cec",
-  "./screens/setup.js": "./screens/setup.js?v=0153145cec",
-  "./screens/sheets.js": "./screens/sheets.js?v=0153145cec",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=0153145cec",
-  "./sim/data.js": "./sim/data.js?v=0153145cec",
-  "./sim/printer.js": "./sim/printer.js?v=0153145cec",
-  "./sim/setup.js": "./sim/setup.js?v=0153145cec",
-  "./store.js": "./store.js?v=0153145cec",
-  "./ui.js": "./ui.js?v=0153145cec"
+  "./api/moonraker.js": "./api/moonraker.js?v=0be5f64ed2",
+  "./gestures.js": "./gestures.js?v=0be5f64ed2",
+  "./library.js": "./library.js?v=0be5f64ed2",
+  "./morph.js": "./morph.js?v=0be5f64ed2",
+  "./screens/bed.js": "./screens/bed.js?v=0be5f64ed2",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=0be5f64ed2",
+  "./screens/cam.js": "./screens/cam.js?v=0be5f64ed2",
+  "./screens/care.js": "./screens/care.js?v=0be5f64ed2",
+  "./screens/charts.js": "./screens/charts.js?v=0be5f64ed2",
+  "./screens/control.js": "./screens/control.js?v=0be5f64ed2",
+  "./screens/filament.js": "./screens/filament.js?v=0be5f64ed2",
+  "./screens/files.js": "./screens/files.js?v=0be5f64ed2",
+  "./screens/fils.js": "./screens/fils.js?v=0be5f64ed2",
+  "./screens/flow.js": "./screens/flow.js?v=0be5f64ed2",
+  "./screens/home.js": "./screens/home.js?v=0be5f64ed2",
+  "./screens/keys.js": "./screens/keys.js?v=0be5f64ed2",
+  "./screens/plate.js": "./screens/plate.js?v=0be5f64ed2",
+  "./screens/problem.js": "./screens/problem.js?v=0be5f64ed2",
+  "./screens/readings.js": "./screens/readings.js?v=0be5f64ed2",
+  "./screens/settings.js": "./screens/settings.js?v=0be5f64ed2",
+  "./screens/setup.js": "./screens/setup.js?v=0be5f64ed2",
+  "./screens/sheets.js": "./screens/sheets.js?v=0be5f64ed2",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=0be5f64ed2",
+  "./sim/data.js": "./sim/data.js?v=0be5f64ed2",
+  "./sim/printer.js": "./sim/printer.js?v=0be5f64ed2",
+  "./sim/setup.js": "./sim/setup.js?v=0be5f64ed2",
+  "./store.js": "./store.js?v=0be5f64ed2",
+  "./ui.js": "./ui.js?v=0be5f64ed2"
  }
 }</script>
 </head>
@@ -106,6 +106,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=0153145cec" onerror="again()"></script>
+<script type="module" src="app.js?v=0be5f64ed2" onerror="again()"></script>
 </body>
 </html>

@@ -1049,6 +1049,20 @@ await test('66: on a phone, Home, a print, the files and what opens over them ar
   await p.tap('Camera'); await p.see('A picture every 2 s', 10000); await fine(p, 'camera'); await p.tap('Bed'); await p.see('Tap an object'); await fine(p, 'bed'); await p.tap('Back');
   await p.sim('lost'); await p.see('fell off the head', 20000); await fine(p, 'fault'); eq((await shape(p))[1], true, 'STOP beside the fault');
 });
+await test('66: on a phone a finger scrolls the page, and a bar follows the finger', 'page&narrow&speed=4', async (p) => {
+  await p.size(390, 844, true); await sleep(600); eq((await shape(p))[0], 'narrow', 'narrow');
+  // (a finger, not a script: up over the tools, and the page goes with it)
+  const far = () => p.js('Math.round(document.documentElement.scrollHeight-innerHeight)'), most = await far(); if (most < 60) throw new Error('Home is not longer than the window: nothing to scroll');
+  await p.fingers([p.line([195, 640], [195, 260])], 400); await sleep(500); const y = await p.js('Math.round(scrollY)'); if (y < Math.min(150, most - 3)) throw new Error(`a finger moved the page by ${y} px of ${most}`);
+  await p.fingers([p.line([195, 260], [195, 700])], 400); await sleep(500); eq(await p.js('Math.round(scrollY)'), 0, 'and back to the top');
+  // a tap after it still presses what is under the finger
+  await p.js('scrollTo(0,0)'); await p.tap('Files'); await p.see('on the printer'); await p.fingers([p.line([195, 640], [195, 300])], 400); await sleep(500); if (await p.js('scrollY') < Math.min(150, await far() - 3)) throw new Error('the files are not scrolled by a finger'); await p.tap('Home'); await p.see('Ready');
+  // the bar of a heater: half of its width is half of what it goes to, not more
+  await p.js(`dockside.acts.heat('bed')`); await p.see('Heat to'); await p.slide('heat', .5); await sleep(300); eq(await p.js('dockside.ui.sheet.value'), 60, 'half of 120 for half of the bar'); await p.slide('heat', -.25); await sleep(300); eq(await p.js('dockside.ui.sheet.value'), 30, 'and a quarter back');
+  // the large picture is not the page: two fingers make it larger, and the page stays where it is
+  await p.tap('Back'); await p.tap('Files'); await p.js(`dockside.acts.file('cable_clip_4x.gcode')`); await p.see('Hold to start'); await p.tap('Larger picture'); await sleep(400); const s0 = await p.js('scrollY');
+  const st = await p.js(`(()=>{const r=document.querySelector('.stage').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`); await p.pinch(st.x, st.y, 60, 220); await sleep(400); if (!(await p.js('dockside.ui.zoom.k') > 1.5)) throw new Error('two fingers do not make the picture larger'); eq(await p.js('scrollY'), s0, 'the page stayed');
+});
 await test('66: held sideways the pages are at the left, and a window of the display is not narrow', 'page&narrow&speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.size(844, 390, true); await sleep(600); eq(await shape(p), ['narrow low', true, 0], 'low, STOP in the window'); await fine(p, 'low-print');
   eq(await p.js(`(()=>{const n=document.querySelector('nav').getBoundingClientRect();return [n.left<1,n.height>=innerHeight-1,n.width<innerWidth/4]})()`), [true, true, true], 'the pages down the left side');

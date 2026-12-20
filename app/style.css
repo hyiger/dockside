@@ -246,6 +246,9 @@ html.narrow .over{position:fixed;inset:0 0 calc(96px + env(safe-area-inset-botto
 html.narrow .dlg,html.narrow .dlg.wide{width:100%;padding:22px 20px 22px;border-radius:22px}
 html.narrow .arm,html.narrow .toast{position:fixed;left:12px;right:12px;bottom:calc(108px + env(safe-area-inset-bottom));top:auto;transform:none;text-align:center}
 html.narrow main .scroll{overflow:visible}
+/* (the page itself is what a finger scrolls: up and down is the browser's, as in a list of the wide
+   screen.  A bar, the large picture and a sheet that is dragged keep the finger to themselves) */
+html.narrow #screen{touch-action:pan-y}
 /* Home */
 html.narrow .home{display:flex;flex-direction:column;gap:14px;flex:none}
 html.narrow .temps{flex-direction:row;gap:10px;flex:none}html.narrow .temps .temp{padding:10px 14px;min-height:112px;min-width:0}html.narrow .temps .temp b{font-size:42px}html.narrow .temps .temp span{font-size:20px;gap:6px;white-space:nowrap;overflow:hidden}html.narrow .temps .temp i{font-size:20px;padding-bottom:2px}
