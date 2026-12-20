@@ -1230,6 +1230,8 @@ await test('the live camera: from Home at any time, its moving picture, and noth
     // the browser shows something else: the connection ends, and is made again when the page is seen
     const seen = (how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'` + how + `',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`);
     await seen('hidden'); await sleep(500); eq([r.open(), (await clip(p))?.src || ''], [0, ''], 'nothing while nobody sees it'); await seen('visible'); await p.see('Live', 10000); eq(r.open(), 1, 'and again');
+    // the screen goes dark on the camera's page: the connection ends, and is made again when it wakes
+    await p.js(`dockside.acts.dark()`); await sleep(1600); eq(r.open(), 0, 'nothing while the screen is dark'); await p.js(`dockside.acts.wake()`); await p.see('Live', 15000); eq(r.open(), 1, 'and again when it wakes');
     // the relay goes away: said, and the picture comes back by itself
     r.cut(); await p.see('The camera does not answer', 5000); await p.look('livecam-gone'); await p.see('Live', 15000); eq(r.open(), 1, 'connected again by itself');
     // the relay says it can not reach the camera and leaves the connection open: said, and tried again until it can

@@ -24,7 +24,8 @@ const EVERY = 2000, OLD = 8000, LATE = 10000;
 const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null, due: null };   // (asked: when the picture that is on its way was asked for)
 export const cams = () => s.cams || [];
 const now = () => cams()[Math.min(c.n, cams().length - 1)] || null;
-const shown = () => ui.viewer?.tab === 'cam' && !!now();
+// (not while the screen is dark: its page is not drawn then.  When it wakes the page is drawn and begins anew)
+const shown = () => ui.viewer?.tab === 'cam' && !!now() && !ui.sleep;
 const moving = (w) => /mjpe?g|ipstream/i.test(w?.service || '') && !!w?.stream;
 
 // --- the moving picture of go2rtc ----------------------------------------------
@@ -102,7 +103,10 @@ function fetchNow() {
   if (c.asked) c.err = 'The camera does not answer';
   c.asked = Date.now(); c.src = w.snap + (/^data:/.test(w.snap) ? '' : (w.snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
 }
-function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), asked: 0, err: '', src: '' }); c.timer = setInterval(() => (shown() ? fetchNow() : stop()), now()?.relay ? 1000 : EVERY); fetchNow(); }
+// (each tick: the page is still the camera's and is on the screen, or what fetches for it ends.  Something that
+// lies over the page, as the steps of a filament change, takes its place on the screen and ends it too)
+const drawn = () => !!document.querySelector('main .stage.cam');
+function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), asked: 0, err: '', src: '' }); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), now()?.relay ? 1000 : EVERY); fetchNow(); }
 function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.asked = 0; c.live = false; }
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
