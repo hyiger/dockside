@@ -665,6 +665,9 @@ await test('catalogue: a filament of your own from OpenPrintTag', 'speed=6&catal
   await p.tap('Example Works'); await p.see('3 filaments'); await p.look('cat-brand');
   eq(await catTiles(p, '.spools .sp'), ['Night Blue PETG', 'Sunflower PLA', 'Mystery Grey Material not given'], 'its filaments only, without the material in front of the name');
   await p.js(`dockside.acts.cattype('PLA')`); await p.gone('Night Blue'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'one material'); await p.js(`dockside.acts.cattype('')`);
+  // a material chosen, and a search that finds only another one: the materials are still there, and the one chosen can be put away
+  await p.js(`dockside.acts.cattype('PETG')`); await p.tap('Search'); await keys('sunflower'); await p.key('Enter'); await p.see('No PETG with “sunflower”.');
+  eq(await catTiles(p, '.types .chip'), ['All', 'PLA', 'PETG'], 'the materials of the brand'); await p.tap('All'); await p.see('Sunflower'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'found'); await p.tap('“sunflower” ×'); await p.see('Night Blue');
   await p.tap('Night Blue'); await p.see('New filament'); await p.see('From the OpenPrintTag catalogue, which gives nozzle 230–250°, bed up to 90°.'); await p.see('The printer heats PETG to 230°'); await p.look('cat-filled');
   eq(await p.js('[dockside.ui.fil.type,dockside.ui.fil.name,dockside.ui.fil.vendor,dockside.ui.fil.color]'), ['PETG', 'Night Blue', 'Example Works', '#1c2f6b'], 'filled in');
   await p.tap('Add'); await p.see('1 of your own'); await sleep(300);

@@ -42,10 +42,12 @@ export function catalogue() {
     return `${head('Catalogue', c.list ? `OpenPrintTag: ${many(c.list.length, 'brand')}${c.at ? `. ${asOf(c)}` : ''}` : 'OpenPrintTag')}
      <div class="brands scroll">${list.map((b) => `<button class="trow" data-act="catbrand" data-arg="${esc(b.slug)}"><span>${esc(b.name)}</span><b class="dimt">${b.n}</b></button>`).join('')}${why || (c.list && !list.length ? `<p class="empty">No brand has “${esc(q)}” in its name.</p>` : '')}</div>`;
   }
-  const all = (c.list || []).map((m, i) => ({ ...m, i })).filter((m) => has(q, m.name, m.type)), types = materials(all.map((m) => m.type).filter(Boolean)).filter((t) => all.some((m) => sameAs(m.type, t))), type = c.type;
-  const list = all.filter((m) => !type || sameAs(m.type, type));
+  // (the materials are those of the whole brand, not of what a search left:
+  // one that is chosen can always be seen, and put away)
+  const every = (c.list || []).map((m, i) => ({ ...m, i })), types = materials(every.map((m) => m.type).filter(Boolean)).filter((t) => every.some((m) => sameAs(m.type, t))), type = c.type;
+  const list = every.filter((m) => has(q, m.name, m.type) && (!type || sameAs(m.type, type)));
   const tile = (m) => `<button class="sp" data-act="catpick" data-arg="${m.i}"><i style="background:${esc(m.color)}"></i><strong>${esc(m.name)}</strong><span>${esc(m.type || 'Material not given')}</span></button>`;
   return `${head(c.brand.name, c.list ? `${many(c.list.length, 'filament')}${c.at ? `. ${asOf(c)}` : ''}` : 'OpenPrintTag')}
    ${types.length > 1 ? `<div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="cattype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="cattype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-   <div class="spools scroll">${list.map(tile).join('')}${why || (c.list && !list.length ? `<p class="empty">${q ? `None with “${esc(q)}”.` : 'This brand has no filament in the catalogue.'}</p>` : '')}</div>`;
+   <div class="spools scroll">${list.map(tile).join('')}${why || (c.list && !list.length ? `<p class="empty">${q && type ? `No ${esc(type)} with “${esc(q)}”.` : q ? `None with “${esc(q)}”.` : type ? `No ${esc(type)}.` : 'This brand has no filament in the catalogue.'}</p>` : '')}</div>`;
 }
