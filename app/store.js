@@ -529,6 +529,12 @@ async function stored(key) {
   catch (e) { return { read: e.code === 404 || /^(Key|Namespace) '.*not found/.test(e.message), value: null }; }
 }
 
+// What the OpenPrintTag catalogue keeps here (catalogue.js): read as above,
+// and kept when this screen may change something.  A copy that could not be
+// kept is fetched again next time: nothing is lost by it.
+export const readKept = (key) => (s.link === 'up' ? stored(key) : Promise.resolve({ read: false, value: null }));
+export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise.resolve() : api.call('server.database.post_item', { namespace: 'dockside', key, value }).catch(() => {}));
+
 // Whether the plate was said to be clear, and which print waits for that.
 // If the printer does not say what it has kept, nothing is known, and not
 // known is not clear ("unread"): somebody says so here, or the next try

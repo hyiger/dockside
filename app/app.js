@@ -35,7 +35,7 @@ function view() {
   const dead = fatal();
   if (!dead) followDock();
   if (ui.sleep) return asleep();
-  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; }
+  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
   if (printing()) ui.selecting = false;
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !known(s.prompt), locked = dead || inFlow || plain || calRuns;
@@ -151,6 +151,8 @@ if (q.get('printer')) {
   await part(import('./sim/setup.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0' });
   s.simulated = true;
+  // (?catalogue=<path>: the tests' own files of the OpenPrintTag catalogue)
+  if (q.get('catalogue')) (await import('./catalogue.js')).useSource(q.get('catalogue'));
   connect(sim);
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });

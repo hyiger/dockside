@@ -222,6 +222,7 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .sp.add i{display:grid;place-items:center;font-style:normal;font-size:84px;font-weight:300;color:var(--dim);background:var(--bg)}
 .spools .empty{grid-column:1/-1;color:var(--dim);padding:30px 6px}
 .filed{flex:1;display:grid;grid-template-columns:330px 1fr;gap:14px;min-height:0;align-items:start}.filed .sp.show{height:330px}.filed .card{display:grid;gap:10px}.filed .card p{margin:6px 4px 0;color:var(--dim)}.filed .card p.w{color:var(--hot)}
+.brands{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex:1;align-content:start;min-height:0}.brands .empty{grid-column:1/-1}.brands .trow{background:var(--card)}.brands .trow span{color:var(--ink);font-weight:600}.brands .trow b{font-size:21px;font-weight:500}
 .trow .cdot{width:44px;height:44px;border-radius:12px;border:1px solid #ffffff2a;flex:none}.dimt{color:var(--dim)}
 .hue{flex:1;display:grid;grid-template-columns:300px 1fr;gap:16px;min-height:0}.hue .left{display:flex;flex-direction:column;gap:14px}.hue .big{flex:1;border-radius:var(--r);display:grid;place-items:end center;padding-bottom:18px;font-size:30px;font-weight:600;border:1px solid #ffffff1f}.hue .left .btn{flex:none}
 .hue .right{display:flex;flex-direction:column;gap:12px;min-height:0}.swatches{display:grid;grid-template-columns:repeat(10,1fr);gap:10px;flex:none}.swatches button{height:68px;border-radius:12px;border:1px solid #ffffff24}.swatches button.on{outline:4px solid var(--ink);outline-offset:2px}

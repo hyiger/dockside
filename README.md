@@ -80,6 +80,7 @@ Placeholder:
   With `?fdb=on` the simulated printer has Filament DB switched on, with spools that are made up
   (`app/sim/data.js`); `?fdb=none` a printer without the bridge to it. Switched on in its page, a
   print the simulated printer ends is taken off the spools of its tools, as the file's grams say.
+  The catalogue is the real one; `?catalogue=/test/opt` gives it the invented files of the tests.
 - The files and their pictures.
 - The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
   `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16. Home, moves and tool changes have run
@@ -197,6 +198,17 @@ Placeholder:
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
   database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
   read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
+- **The OpenPrintTag catalogue.** A new filament of your own can come from the
+  [OpenPrintTag database](https://github.com/OpenPrintTag/openprinttag-database): "From the
+  catalogue", a brand, then one of its filaments, and the editor has its material, name, vendor and
+  colour, to change before it is added. It remembers where it is from, and the temperatures the
+  catalogue gives are shown as what it says; the printer heats with its own. The screen fetches the
+  files that database.openprinttag.org builds for its own pages (`app/catalogue.js`): the list of
+  brands, then a brand when it is opened. They are not offered as an API and may change, so only that
+  file knows what is in them. What was fetched is kept at the printer (`dockside`, `catalogue`), for
+  every screen and for a printer without the internet; a copy older than a week is fetched again when
+  the net answers, and "Fetch again" does it now. A screen that only looks can browse it. With
+  Filament DB on, there is no catalogue: Filament DB is then the only list.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.
 - **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with
@@ -275,6 +287,7 @@ service that starts again by itself, on two of the four cores and with a low pri
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)
+    app/catalogue.js    the OpenPrintTag catalogue: fetched, and kept at the printer
     app/gestures.js     long press, slide, pinch, flick
     app/style.css       all of the look; the colours are at the top
     pi/                 the display of the Raspberry Pi: service, light, installer
@@ -286,3 +299,6 @@ Dockside is free software under the [GNU General Public License, version 3](LICE
 
 The fonts have their own licences: Archivo, the typeface of the screen, is under the SIL Open Font
 License (`app/fonts/Archivo-OFL.txt`). Those of the first drafts are in `directions/fonts/`.
+
+The filaments of the catalogue are from the OpenPrintTag database, under the MIT licence; the screen
+fetches them, and none is in this repository.
