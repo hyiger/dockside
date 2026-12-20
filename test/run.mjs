@@ -1259,9 +1259,12 @@ await test('the live camera: from Home at any time, its moving picture, and noth
 });
 await test('the live camera: a relay that is not there, and a browser that can not play it', 'speed=4', async (p) => {
   await listCam(p, 'http://127.0.0.1:7312/stream.html?src=buddy'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('The camera does not answer', 8000); eq(await clip(p), null, 'no picture');
-  await p.tap('Back'); await p.js(`MediaSource.isTypeSupported=()=>false`); await p.tap('Camera'); await p.see('This browser can not play the camera', 5000);
+  await p.tap('Back'); await p.js(`window.couldPlay=MediaSource.isTypeSupported;MediaSource.isTypeSupported=()=>false`); await p.tap('Camera'); await p.see('This browser can not play the camera', 5000);
   // a kind of camera that this screen does not know says so, and is not taken for one without pictures
   await p.tap('Back'); await p.js(`sim.cams=[{name:'Other',enabled:true,service:'hlsstream',stream_url:'http://127.0.0.1:7313/stream.m3u8',snapshot_url:''}];sim.notify('notify_webcams_changed',{})`); await sleep(500); await p.tap('Camera'); await p.see('can not show a camera of the kind hlsstream yet', 5000);
+  // and when a camera that can be played takes its place, the page says Live, and nothing of the other one
+  const r = relay(7315);
+  try { await p.js(`MediaSource.isTypeSupported=window.couldPlay`); await listCam(p, r.url); await p.see('Live', 15000); const s = await p.text(); eq([s.includes('can not show'), s.includes('No picture')], [false, false], 'nothing said of the camera before'); } finally { r.stop(); }
 });
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes

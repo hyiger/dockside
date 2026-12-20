@@ -85,7 +85,7 @@ function quit() {
 function watch() {
   const el = video(); if (!el || !v.ms) return;
   // (moving is a picture that is there and whose time goes on: a connection that brings nothing is not Live)
-  if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); if (c.err === 'The camera does not answer') c.err = ''; if (was) set({}); return; }
+  if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); c.err = ''; if (was) set({}); return; }   // (a picture that moves says that all is well, whatever was said before, of this camera or another)
   if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
   else if (c.at && Date.now() - c.at > 2500) set({});
 }
