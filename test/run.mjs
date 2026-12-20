@@ -179,6 +179,9 @@ await test('Filament DB: the printer takes a print off its spool', 'speed=4&fdb=
   // A print with tool 6 ends: the bridge records it, and the screen hears of it
   await p.js(`(()=>{sim.job={used:[6]};sim.o.virtual_sdcard.progress=1;sim.fdbRecord({job_id:'00002A',filename:'gcodes/clip.gcode',metadata:{filament_weights:[12.5]}},'completed');sim.job=null})()`);
   await p.see('clip, ', 4000); await p.see('12.5 g off T6 (Prusament PLA Jungle Green)');
+  // One whose answer was lost, and that the print history does not tell of: maybe recorded, not "not recorded"
+  await p.js(`(()=>{const l=sim.fdb.last;sim.fdb.last={...l,job:'00002B',file:'hook.gcode',result:'unsure',message:'Filament DB may have it already, and its print history does not say: look at the weights of its spools',tools:[]};sim.notify('notify_agent_event',{agent:'filament_db',event:'recorded',data:sim.fdb.last});sim.fdb.last=l})()`);
+  await p.see('hook, ', 4000); await p.see('maybe recorded. Filament DB may have it already'); eq(await p.js("[...document.querySelectorAll('p')].filter((e) => e.innerText.includes('hook')).map((e) => e.innerText.includes('not recorded'))"), [false], 'not said to be not recorded');
   await p.tap('Home'); await p.tap('6 PLA'); await p.see('226 g'); await p.tap('Close');
   // Off: the grams are as weighed
   await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.tap('Take each print off its spools'); await p.see('Prints are not recorded'); eq(await p.js('sim.fdb.record'), false, 'off at the bridge');

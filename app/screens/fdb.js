@@ -57,6 +57,8 @@ export function lastRecord() {
   const file = l.file ? l.file.replace(/\.gcode$/i, '') : 'The last print', when2 = when(l.at);
   if (l.result === 'recorded') return `${file}${when2 ? `, ${when2}` : ''}: ${l.tools.map((t) => `${t.grams} g off T${t.tool} (${t.label})`).join(', ')}.${l.skipped?.length ? ` Not recorded: ${l.skipped.join(', ')}.` : ''}`;
   if (l.result === 'waiting') return `${file}: waits for Filament DB.`;
+  // (its answer was lost, and Filament DB's print history does not tell whether it took it)
+  if (l.result === 'unsure') return `${file}${when2 ? `, ${when2}` : ''}: maybe recorded. ${l.message || ''}`.trim();
   return `${file}${when2 ? `, ${when2}` : ''}: not recorded. ${l.message || ''}`.trim();
 }
 
