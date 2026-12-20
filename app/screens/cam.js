@@ -31,13 +31,13 @@ const moving = (w) => /mjpe?g|ipstream/i.test(w?.service || '') && !!w?.stream;
 // --- the moving picture of go2rtc ----------------------------------------------
 // (the kinds that go2rtc is told this browser can play, as go2rtc's own page tells them)
 const CODECS = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
-const v = { ws: null, ms: null, sb: null, queue: [], moved: -1, again: null, url: '' };   // (url: the relay that is played)
+const v = { ws: null, ms: null, sb: null, queue: [], moved: 0, again: null, url: '' };   // (url: the relay that is played)
 const video = () => document.querySelector('video[data-cam]');
 function play(w) {
   quit();
   const can = typeof MediaSource !== 'undefined' ? CODECS.filter((x) => MediaSource.isTypeSupported(`video/mp4; codecs="${x}"`)) : [];
   if (!can.some((x) => /^(avc1|hvc1)/.test(x))) { c.err = 'This browser can not play the camera'; return set({}); }
-  const ms = v.ms = new MediaSource(); v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = -1;
+  const ms = v.ms = new MediaSource(); v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = 0;
   ms.addEventListener('sourceopen', () => {
     if (v.ms !== ms) return;
     const ws = v.ws = new WebSocket(w.relay); ws.binaryType = 'arraybuffer';
@@ -84,7 +84,8 @@ function quit() {
 // Whether it moves: once a second while it is looked at.  Still for ten seconds is not answering.
 function watch() {
   const el = video(); if (!el || !v.ms) return;
-  if (el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); if (c.err === 'The camera does not answer') c.err = ''; if (was) set({}); return; }
+  // (moving is a picture that is there and whose time goes on: a connection that brings nothing is not Live)
+  if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); if (c.err === 'The camera does not answer') c.err = ''; if (was) set({}); return; }
   if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
   else if (c.at && Date.now() - c.at > 2500) set({});
 }
@@ -107,7 +108,8 @@ function fetchNow() {
 // lies over the page, as the steps of a filament change, takes its place on the screen and ends it too)
 const drawn = () => !!document.querySelector('main .stage.cam');
 function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), asked: 0, err: '', src: '' }); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), now()?.relay ? 1000 : EVERY); fetchNow(); }
-function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.asked = 0; c.live = false; }
+// (what was seen before is not seen now: a page that comes back says Live only for a new picture)
+function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.asked = 0; c.at = 0; c.live = false; }
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);

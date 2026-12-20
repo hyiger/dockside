@@ -1224,16 +1224,20 @@ await test('the live camera: from Home at any time, its moving picture, and noth
     await p.see('Ready'); eq(await p.js(`!!document.querySelector('[data-act=viewcam]')`), false, 'no camera, no button');
     await listCam(p, r.url); await p.ready('Camera', 8000); await p.look('livecam-home'); eq(r.open(), 0, 'nothing asked of the camera before somebody looks');
     // opened: the moving picture by itself, Live once it moves, and no single pictures to choose
-    await p.tap('Camera'); await p.see('Connecting'); await p.see('Live', 10000); await sleep(1200); const a = await clip(p);
+    await p.tap('Camera'); await p.see('Connecting'); eq((await p.text()).includes('Live'), false, 'not Live before a picture'); await p.see('Live', 10000); await sleep(1200); const a = await clip(p);
     if (!(a.w === 320 && a.t > .3 && a.src.startsWith('blob:'))) throw new Error('no moving picture: ' + JSON.stringify(a));
     eq([r.asked.length, /avc1/.test(r.asked[0]), (await p.text()).includes('Moving picture'), (await p.text()).includes('Picture\n')], [1, true, false, false], 'one connection that says what it can play; nothing else to choose'); await p.look('livecam');
     // the browser shows something else: the connection ends, and is made again when the page is seen
     const seen = (how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'` + how + `',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`);
     await seen('hidden'); await sleep(500); eq([r.open(), (await clip(p))?.src || ''], [0, ''], 'nothing while nobody sees it'); await seen('visible'); await p.see('Live', 10000); eq(r.open(), 1, 'and again');
     // the screen goes dark on the camera's page: the connection ends, and is made again when it wakes
-    await p.js(`dockside.acts.dark()`); await sleep(1600); eq(r.open(), 0, 'nothing while the screen is dark'); await p.js(`dockside.acts.wake()`); await p.see('Live', 15000); eq(r.open(), 1, 'and again when it wakes');
+    await p.js(`dockside.acts.dark()`); await sleep(1600); eq(r.open(), 0, 'nothing while the screen is dark'); await p.js(`dockside.acts.wake()`); await sleep(150); eq((await p.text()).includes('Live'), false, 'not Live from before the dark'); await p.see('Live', 15000); eq(r.open(), 1, 'and again when it wakes');
     // the relay goes away: said, and the picture comes back by itself
     r.cut(); await p.see('The camera does not answer', 5000); await p.look('livecam-gone'); await p.see('Live', 15000); eq(r.open(), 1, 'connected again by itself');
+    // a relay that answers and then gives nothing: not Live, and after ten seconds said so
+    r.mute = true; r.cut(); await p.see('The camera does not answer', 5000); await sleep(3600); eq(r.open(), 1, 'connected again');
+    for (let i = 0; i < 4; i++) { await sleep(1000); const s = await p.text(); if (s.includes('Live')) throw new Error('Live without a picture'); if (!s.includes('The camera does not answer')) throw new Error('the error went without a picture'); }
+    r.mute = false; r.cut(); await p.see('Live', 15000);
     // the relay says it can not reach the camera and leaves the connection open: said, and tried again until it can
     r.refuse = true; r.cut(); await p.see('The camera does not answer', 5000); await sleep(4000); if (r.asked.length < 4) throw new Error(`not asked again after an error: ${r.asked.length}`);
     r.refuse = false; await p.see('Live', 15000);

@@ -7,6 +7,7 @@
 //   cut(): every connection ends, as when the relay is restarted
 //   refuse: true, and a connection is told an error and left open, as go2rtc
 //   does when it can not reach the camera
+//   mute: true, and a connection is answered and then given nothing
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ const pieces = []; for (let i = 0; i < boxes.length; i++) if (boxes[i][0] === 'm
 
 const frame = (op, body) => { const n = body.length, h = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127]), Buffer.from([0, 0, 0, 0, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255])]); return Buffer.concat([h, body]); };
 export function relay(port, { name = 'testcam', codecs = MIME } = {}) {
-  const sockets = new Set(), asked = [], me = { refuse: false };
+  const sockets = new Set(), asked = [], me = { refuse: false, mute: false };
   const server = http.createServer((q, r) => { r.writeHead(404); r.end(); });
   server.on('upgrade', (req, k) => {
     const u = new URL(req.url, 'http://x');
@@ -41,6 +42,7 @@ export function relay(port, { name = 'testcam', codecs = MIME } = {}) {
         if (me.refuse) { k.write(frame(1, Buffer.from(JSON.stringify({ type: 'error', value: 'streams: dial tcp: i/o timeout' })))); continue; }
         // (as go2rtc: the kind of picture first, as text, then the start, then the pieces as they come)
         k.write(frame(1, Buffer.from(JSON.stringify({ type: 'mse', value: codecs }))));
+        if (me.mute) continue;
         k.write(frame(2, start));
         pieces.forEach((b, i) => timers.push(setTimeout(() => k.writable && k.write(frame(2, b)), 150 + i * 2200)));
       }
