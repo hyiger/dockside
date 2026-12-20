@@ -1158,6 +1158,14 @@ await test('66: the page of the prototype keeps the whole screen in the window',
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
 });
+// --- the things to try below the screen of the prototype ------------------------------
+// Each scenario that the README names has its button there, and the button does it
+await test('the page around it: more files and a camera can be asked for below the screen', 'page&speed=4', async (p) => {
+  const press = (name) => p.js(`document.querySelector('#bench [data-sim="${name}"]').click()`);
+  eq(await p.js(`['library','camera'].map((n)=>document.querySelector('#bench [data-sim="'+n+'"]')?.innerText.trim())`), ['300 more files', 'A camera, on and off'], 'both are there');
+  await press('library'); await p.tap('Files'); await p.see('310 on the printer', 20000);
+  await p.tap('Home'); await p.sim('print'); await p.see('Printing'); eq((await p.text()).includes('Camera'), false, 'no camera yet'); await press('camera'); await p.ready('Camera', 8000); await press('camera'); await sleep(600); eq((await p.text()).includes('Camera'), false, 'and off again');
+});
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes
 const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };
