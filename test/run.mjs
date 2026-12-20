@@ -1027,6 +1027,56 @@ if (!/^https:/.test(process.env.DOCKSIDE || '')) await test('78: a camera that i
     await sleep(8000); if (asked < 2 || most > 1) throw new Error(`asked ${asked} times, ${most} at once`); if ((await p.text()).includes('does not answer') || (await p.text()).includes('No picture')) throw new Error('a slow camera is taken for a dead one');
   } finally { slow.close(); slow.closeAllConnections?.(); }
 });
+// --- 66: a narrow window, as a phone's -----------------------------------------------
+// What is on the glass, in its real size: nothing to tap below 44 px, no text below 12.5,
+// nothing beside the window, and the page no wider than it
+const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText||b.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim().slice(0,30);if(document.documentElement.scrollWidth>W+1)out.push('the page is wider than the window');
+  for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if(r.width<43.5||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
+  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
+const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
+const fine = async (p, what) => { await sleep(350); await p.shot('narrow-' + what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+await test('66: on a phone, Home, a print, the files and what opens over them are one column, with STOP at hand', 'page&narrow&speed=4', async (p) => {
+  await p.size(390, 844, true); await sleep(600); eq(await shape(p), ['narrow', true, 0], 'narrow, STOP in the window'); await fine(p, 'home');
+  await p.js('scrollTo(0,400)'); await sleep(200); eq((await shape(p))[1], true, 'STOP stays where it is when the page is scrolled'); await p.js('scrollTo(0,0)');
+  await p.js('dockside.acts.tool(3)'); await p.see('Tool 3'); await fine(p, 'tool'); await p.tap('Close'); await p.js(`dockside.acts.heat('bed')`); await p.see('Heat to'); await fine(p, 'heat'); await p.tap('Back');
+  // the files: two beside each other, a file, its tools; back where the list was
+  await p.tap('Files'); await p.see('on the printer'); await fine(p, 'files'); eq(await p.js(`getComputedStyle(document.querySelector('.files')).gridTemplateColumns.split(' ').length`), 2, 'two files in a row');
+  await p.js('scrollTo(0,300)'); await sleep(200); await p.js(`dockside.acts.file('cable_clip_petg.gcode')`); await p.see('Hold to start'); eq((await shape(p))[2], 0, 'a file begins at its top'); await fine(p, 'file');
+  await p.js('dockside.acts.maptool(0)'); await p.see('Tool 0 of the file'); await fine(p, 'map'); await p.tap('Done'); await p.tap('Back'); await p.see('on the printer'); await sleep(300); eq((await shape(p))[2], 300, 'the list where it was');
+  await p.tap('Search by name'); await p.see('Search the files'); eq((await shape(p))[0], '', 'the keyboard is the wide screen still'); await p.tap('Back'); await sleep(300); eq((await shape(p))[0], 'narrow', 'and the files are narrow again');
+  // a print, its camera, a question of the printer, a fault
+  await p.tap('Home'); await p.sim('print'); await p.see('Printing'); await p.js('sim.scenarios.camera()'); await p.ready('Camera', 8000); await fine(p, 'print'); await p.find('Pause'); await p.find('Cancel print');
+  await p.tap('Camera'); await p.see('A picture every 2 s', 10000); await fine(p, 'camera'); await p.tap('Bed'); await p.see('Tap an object'); await fine(p, 'bed'); await p.tap('Back');
+  await p.sim('lost'); await p.see('fell off the head', 20000); await fine(p, 'fault'); eq((await shape(p))[1], true, 'STOP beside the fault');
+});
+await test('66: on a phone a finger scrolls the page, and a bar follows the finger', 'page&narrow&speed=4', async (p) => {
+  await p.size(390, 844, true); await sleep(600); eq((await shape(p))[0], 'narrow', 'narrow');
+  // (a finger, not a script: up over the tools, and the page goes with it)
+  const far = () => p.js('Math.round(document.documentElement.scrollHeight-innerHeight)'), most = await far(); if (most < 60) throw new Error('Home is not longer than the window: nothing to scroll');
+  await p.fingers([p.line([195, 640], [195, 260])], 400); await sleep(500); const y = await p.js('Math.round(scrollY)'); if (y < Math.min(150, most - 3)) throw new Error(`a finger moved the page by ${y} px of ${most}`);
+  await p.fingers([p.line([195, 260], [195, 700])], 400); await sleep(500); eq(await p.js('Math.round(scrollY)'), 0, 'and back to the top');
+  // a tap after it still presses what is under the finger
+  await p.js('scrollTo(0,0)'); await p.tap('Files'); await p.see('on the printer'); await p.fingers([p.line([195, 640], [195, 300])], 400); await sleep(500); if (await p.js('scrollY') < Math.min(150, await far() - 3)) throw new Error('the files are not scrolled by a finger'); await p.tap('Home'); await p.see('Ready');
+  // the bar of a heater: half of its width is half of what it goes to, not more
+  await p.js(`dockside.acts.heat('bed')`); await p.see('Heat to'); await p.slide('heat', .5); await sleep(300); eq(await p.js('dockside.ui.sheet.value'), 60, 'half of 120 for half of the bar'); await p.slide('heat', -.25); await sleep(300); eq(await p.js('dockside.ui.sheet.value'), 30, 'and a quarter back');
+  // the large picture is not the page: two fingers make it larger, and the page stays where it is
+  await p.tap('Back'); await p.tap('Files'); await p.js(`dockside.acts.file('cable_clip_4x.gcode')`); await p.see('Hold to start'); await p.tap('Larger picture'); await sleep(400); const s0 = await p.js('scrollY');
+  const st = await p.js(`(()=>{const r=document.querySelector('.stage').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`); await p.pinch(st.x, st.y, 60, 220); await sleep(400); if (!(await p.js('dockside.ui.zoom.k') > 1.5)) throw new Error('two fingers do not make the picture larger'); eq(await p.js('scrollY'), s0, 'the page stayed');
+});
+await test('66: held sideways the pages are at the left, and a window of the display is not narrow', 'page&narrow&speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.size(844, 390, true); await sleep(600); eq(await shape(p), ['narrow low', true, 0], 'low, STOP in the window'); await fine(p, 'low-print');
+  eq(await p.js(`(()=>{const n=document.querySelector('nav').getBoundingClientRect();return [n.left<1,n.height>=innerHeight-1,n.width<innerWidth/4]})()`), [true, true, true], 'the pages down the left side');
+  await p.tap('Files'); await p.see('on the printer'); await fine(p, 'low-files'); if (await p.js(`getComputedStyle(document.querySelector('.files')).gridTemplateColumns.split(' ').length`) < 3) throw new Error('room for more than two files in a row');
+  // a tablet, upright: narrow too, with more beside each other; a window as wide as the display: the wide screen
+  await p.size(768, 1024, true); await sleep(600); eq((await shape(p))[0], 'narrow', 'a small tablet upright'); await fine(p, 'tablet-files');
+  await p.size(1280, 720, false); await sleep(600); eq((await shape(p))[0], '', 'as wide as the display'); await p.size(1024, 600, true); await sleep(600); eq((await shape(p))[0], '', '1024 x 600 is the wide screen, made to fit');
+});
+await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
+  await p.size(390, 844, true); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
+});
+await test('66: the display itself is never narrow', 'speed=4', async (p) => {
+  await p.size(390, 844, true); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
+});
 // --- 72: what a screen reader is told -------------------------------------------
 // Asked of the tree that the browser gives a screen reader, not of the style classes
 const heard = async (p, role, name) => { const n = (await p.ax()).filter((x) => x.role === role && (name instanceof RegExp ? name.test(x.name) : x.name === name)); if (n.length !== 1) throw new Error(`${n.length} times ${role} "${name}" for a screen reader`); return n[0]; };

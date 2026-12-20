@@ -18,37 +18,37 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=81b486966d" onerror="again()">
+<link rel="stylesheet" href="style.css?v=0be5f64ed2" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=81b486966d",
-  "./gestures.js": "./gestures.js?v=81b486966d",
-  "./library.js": "./library.js?v=81b486966d",
-  "./morph.js": "./morph.js?v=81b486966d",
-  "./screens/bed.js": "./screens/bed.js?v=81b486966d",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=81b486966d",
-  "./screens/cam.js": "./screens/cam.js?v=81b486966d",
-  "./screens/care.js": "./screens/care.js?v=81b486966d",
-  "./screens/charts.js": "./screens/charts.js?v=81b486966d",
-  "./screens/control.js": "./screens/control.js?v=81b486966d",
-  "./screens/filament.js": "./screens/filament.js?v=81b486966d",
-  "./screens/files.js": "./screens/files.js?v=81b486966d",
-  "./screens/fils.js": "./screens/fils.js?v=81b486966d",
-  "./screens/flow.js": "./screens/flow.js?v=81b486966d",
-  "./screens/home.js": "./screens/home.js?v=81b486966d",
-  "./screens/keys.js": "./screens/keys.js?v=81b486966d",
-  "./screens/plate.js": "./screens/plate.js?v=81b486966d",
-  "./screens/problem.js": "./screens/problem.js?v=81b486966d",
-  "./screens/readings.js": "./screens/readings.js?v=81b486966d",
-  "./screens/settings.js": "./screens/settings.js?v=81b486966d",
-  "./screens/setup.js": "./screens/setup.js?v=81b486966d",
-  "./screens/sheets.js": "./screens/sheets.js?v=81b486966d",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=81b486966d",
-  "./sim/data.js": "./sim/data.js?v=81b486966d",
-  "./sim/printer.js": "./sim/printer.js?v=81b486966d",
-  "./sim/setup.js": "./sim/setup.js?v=81b486966d",
-  "./store.js": "./store.js?v=81b486966d",
-  "./ui.js": "./ui.js?v=81b486966d"
+  "./api/moonraker.js": "./api/moonraker.js?v=0be5f64ed2",
+  "./gestures.js": "./gestures.js?v=0be5f64ed2",
+  "./library.js": "./library.js?v=0be5f64ed2",
+  "./morph.js": "./morph.js?v=0be5f64ed2",
+  "./screens/bed.js": "./screens/bed.js?v=0be5f64ed2",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=0be5f64ed2",
+  "./screens/cam.js": "./screens/cam.js?v=0be5f64ed2",
+  "./screens/care.js": "./screens/care.js?v=0be5f64ed2",
+  "./screens/charts.js": "./screens/charts.js?v=0be5f64ed2",
+  "./screens/control.js": "./screens/control.js?v=0be5f64ed2",
+  "./screens/filament.js": "./screens/filament.js?v=0be5f64ed2",
+  "./screens/files.js": "./screens/files.js?v=0be5f64ed2",
+  "./screens/fils.js": "./screens/fils.js?v=0be5f64ed2",
+  "./screens/flow.js": "./screens/flow.js?v=0be5f64ed2",
+  "./screens/home.js": "./screens/home.js?v=0be5f64ed2",
+  "./screens/keys.js": "./screens/keys.js?v=0be5f64ed2",
+  "./screens/plate.js": "./screens/plate.js?v=0be5f64ed2",
+  "./screens/problem.js": "./screens/problem.js?v=0be5f64ed2",
+  "./screens/readings.js": "./screens/readings.js?v=0be5f64ed2",
+  "./screens/settings.js": "./screens/settings.js?v=0be5f64ed2",
+  "./screens/setup.js": "./screens/setup.js?v=0be5f64ed2",
+  "./screens/sheets.js": "./screens/sheets.js?v=0be5f64ed2",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=0be5f64ed2",
+  "./sim/data.js": "./sim/data.js?v=0be5f64ed2",
+  "./sim/printer.js": "./sim/printer.js?v=0be5f64ed2",
+  "./sim/setup.js": "./sim/setup.js?v=0be5f64ed2",
+  "./store.js": "./store.js?v=0be5f64ed2",
+  "./ui.js": "./ui.js?v=0be5f64ed2"
  }
 }</script>
 </head>
@@ -75,7 +75,8 @@ const q = new URLSearchParams(location.search), box = document.getElementById('f
 // A real printer has no list below it.  Its screen is fitted to the window as
 // well, and is never larger than it is on the display; only ?kiosk is the
 // bare 1280 x 720, whatever the window.
-const live = !q.has('kiosk') && !!q.get('printer');
+// (?narrow: the simulated printer shown as a real one's page is, to try that on a phone)
+const live = !q.has('kiosk') && (!!q.get('printer') || q.has('narrow'));
 if (q.has('kiosk')) document.body.classList.add('kiosk'); else if (live) document.body.classList.add('live');
 const room = (w, h) => { const a = Math.min(1, w / 1280, h / 720); return (w - 1280 * a) / 2 > 64 || h - 720 * a > 52 ? a : Math.min(a, Math.max((h - 52) / 720, (w - 132) / 1280)); };
 const fit = () => {
@@ -83,6 +84,17 @@ const fit = () => {
   const k = document.body.classList.contains('kiosk') ? 1 : full ? Math.min(w / 1280, h / 720) : live ? Math.min(1, w / 1280, h / 720)
     : matchMedia('(pointer: coarse)').matches && w > h ? room(w, h) : Math.min(1, (w - 24) / 1280, Math.max(.6, (h - 62) / 720));
   document.documentElement.style.setProperty('--k', k.toFixed(4));
+  // A window that is narrow or low, as a phone's: the pages that have a layout of their own for it
+  // (html.narrow in style.css; app.js says which page has one) are drawn in that, one column that
+  // is scrolled, so large that nothing to tap is below 44 px (64 px times --kn).
+  // (not the page of the prototype with its list of things to try below the screen: that one
+  // keeps the whole screen in the window, and the button to the list)
+  const small = live && !full && (w < 900 || h < 500);
+  document.documentElement.dataset.small = small ? '1' : '';
+  const low = small && h < 500 && w > h;   // (a phone held sideways: the pages stay at the left, and it is the height that is short)
+  document.documentElement.dataset.low = low ? '1' : '';
+  document.documentElement.style.setProperty('--kn', Math.min(1, Math.max(.6875, (low ? h : w) / 560)).toFixed(4));
+  window.dispatchEvent(new Event('dockside-fit'));
   // (in the middle of a larger window; upright on a phone it is too small to
   // use, and the page says how it gets larger)
   if (live) { box.style.margin = `${Math.max(0, (h - 720 * k) / 2 - (h > w ? 40 : 0)).toFixed(0)}px auto 0`; document.body.classList.toggle('upright', h > w && k < .6); }
@@ -94,6 +106,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=81b486966d" onerror="again()"></script>
+<script type="module" src="app.js?v=0be5f64ed2" onerror="again()"></script>
 </body>
 </html>
