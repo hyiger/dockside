@@ -386,7 +386,6 @@ const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolcha
 export function setSpool(tool, spool, still) {
   unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
-  if (spool) toPrinter(tool, spool);
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'), go = t === turn && (!still || still());
@@ -397,6 +396,9 @@ export function setSpool(tool, spool, still) {
     const list = spoolList(r.read && Array.isArray(r.value) ? r.value : s.spools);
     s.spools = list; changed('spools');
     if (!go) return;
+    // (the printer is told in the same turn and by the same rule: what does not hold any more is not
+    // said, and a spool that is forgotten late does not take away one that was named since)
+    toPrinter(tool, spool);
     await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
     if (unkept.get(tool) === spool) unkept.delete(tool);
   }));
@@ -405,8 +407,16 @@ export function setSpool(tool, spool, still) {
 // [filaments]), for what else reads it: a slicer.  Only one that has the
 // command is told; what it refuses is noted and not shown, as the screen
 // keeps the spool all the same.
+// A spool that nobody knows any more is forgotten there too (the command with
+// nothing but the tool), if the printer has one for a tool that has a material:
+// a material that changes forgets it by itself.
 function toPrinter(tool, spool) {
   if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
+  if (!spool) {
+    const slot = s.p.filaments?.slots?.[tool], has = s.p.filaments?.loaded?.[tool];
+    if (!slot || !has || has === '---' || !['vendor', 'name', 'color', 'filament_id', 'spool_id'].some((k) => slot[k])) return;
+    return void refusal(`SET_FILAMENT_SPOOL TOOL=${tool}`).then((no) => no && console.warn(`the printer did not forget the spool of tool ${tool}:`, no));
+  }
   const c = /^#?([0-9a-f]{6})$/i.exec(spool.color || '')?.[1], db = spool.db || {}, id = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
   const script = `SET_FILAMENT_SPOOL TOOL=${tool}${spool.vendor ? ` VENDOR=${quote(spool.vendor)}` : ''}${spool.name ? ` NAME=${quote(spool.name)}` : ''}${c ? ` COLOR=${c}` : ''}`
     + `${id(db.filament) ? ` FILAMENT_ID=${db.filament}` : ''}${id(db.spool) ? ` SPOOL_ID=${db.spool}` : ''}`;

@@ -184,8 +184,11 @@ await test('Filament DB: in a filament change of a print, another roll of the sa
   eq(await tiles(), ['Another roll of the same Prusament PLA Galaxy Black, not one of these', 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'Prusament PLA Jungle Green 238 g, Drybox A', 'Other PLA No colour'], 'each roll by itself, the one that came out left out');
   await p.tap('Prusament PLA Galaxy Black'); await p.see('Going in:'); await p.see('Roll 2'); await on();
   eq([(await kept()).db, (await kept()).label, (await kept()).left, (await slot()).spool_id, (await slot()).filament_id], [{ filament: 'fdb-pla-1', spool: 'sp-2' }, 'Roll 2', 1000, 'sp-2', 'fdb-pla-1'], 'roll 2, at the screen and at the printer');
+  // nobody says which spool goes in: the printer forgets the roll that ran out, as the screen does
+  await change(); await on(); eq([await kept(), (({ material, ...x }) => [material, Object.values(x).every((v) => v == null)])(await slot())], [null, ['PLA', true]], 'no spool at the screen, and none at the printer, which keeps the material');
+  await p.js(`(()=>{const r=${JSON.stringify(r1)};sim.db.spools[${n}]=r;dockside.s.spools[${n}]=r;sim.o.filaments.slots[${n}]={material:'PLA',vendor:r.vendor,name:r.name,color:r.color,filament_id:'fdb-pla-1',spool_id:'sp-1'};dockside.set({})})()`);
   // a roll that Filament DB does not have yet: the filament is known, the roll is not
-  await change(); await p.tap('Which spool goes in?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 1, 853 g, Drybox A', 'now roll 1 is the other one'); await p.tap('Another roll of the same'); await p.see('Going in:'); await on();
+  await change(); await p.tap('Which spool goes in?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'roll 1 again, as it was put back for this test'); await p.tap('Another roll of the same'); await p.see('Going in:'); await on();
   eq([(await kept()).name, (await kept()).db, 'id' in await kept(), 'left' in await kept(), (await slot()).filament_id, (await slot()).spool_id || ''], ['Prusament PLA Galaxy Black', { filament: 'fdb-pla-1' }, false, false, 'fdb-pla-1', ''], 'the filament, and no roll');
 });
 await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
