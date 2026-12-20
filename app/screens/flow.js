@@ -192,7 +192,7 @@ export function flow() {
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
   return `<h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
-    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>Going in: <b>${esc(f.to.name)}</b></span>` : `<i class="none"></i><span>Which spool goes in?</span>`}${icon('right', 26)}</button>` : ''}
+    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>Going in: <b>${esc(f.to.name)}${f.to.label ? `, ${esc(f.to.label)}` : ''}</b></span>` : `<i class="none"></i><span>Which spool goes in?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament seen at the inlet' : 'No filament at the inlet yet'}</p>` : '')}`;
 }
 function working() {

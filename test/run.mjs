@@ -172,6 +172,22 @@ await test('Filament DB: one of its spools goes into a tool, and the printer kno
   eq(await p.js('sim.o.filaments.slots[6]'), { material: 'PLA', vendor: 'Prusament', name: 'Prusament PLA Jungle Green', color: '#2e7d4f', filament_id: 'fdb-pla-2', spool_id: 'sp-3' }, 'what the printer has');
   await p.tap('Done'); await p.tap('6 PLA'); await p.see('238 g');
 });
+await test('Filament DB: in a filament change of a print, another roll of the same filament is told apart', 'speed=4&fdb=on', async (p) => {
+  const change = async () => { await p.tap('Change T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament seen'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(400); };
+  const tiles = () => p.js(`[...document.querySelectorAll('.spin button')].map((b)=>b.innerText.replace(/\\s+/g,' ').trim())`);
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), kept = () => p.js(`sim.db.spools[${n}]`), slot = () => p.js(`sim.o.filaments.slots[${n}]`);
+  // the tool prints from roll 1 of Galaxy Black, as Filament DB has it
+  const r1 = { type: 'PLA', name: 'Prusament PLA Galaxy Black', vendor: 'Prusament', color: '#2f3137', id: 'dsp-1', left: 853, label: 'Roll 1', where: 'Drybox A', db: { filament: 'fdb-pla-1', spool: 'sp-1' } };
+  await p.js(`(()=>{const r=${JSON.stringify(r1)};sim.db.spools[${n}]=r;dockside.s.spools[${n}]=r;dockside.set({})})()`);
+  // it runs out: roll 1 is not offered again, roll 2 of the same is, first, with its roll and what is on it
+  await change(); await p.tap('Which spool goes in?'); await p.see(`Which spool goes into tool ${n}?`); await sleep(300); await p.look('fdb-change');
+  eq(await tiles(), ['Another roll of the same Prusament PLA Galaxy Black, not one of these', 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'Prusament PLA Jungle Green 238 g, Drybox A', 'Other PLA No colour'], 'each roll by itself, the one that came out left out');
+  await p.tap('Prusament PLA Galaxy Black'); await p.see('Going in:'); await p.see('Roll 2'); await on();
+  eq([(await kept()).db, (await kept()).label, (await kept()).left, (await slot()).spool_id, (await slot()).filament_id], [{ filament: 'fdb-pla-1', spool: 'sp-2' }, 'Roll 2', 1000, 'sp-2', 'fdb-pla-1'], 'roll 2, at the screen and at the printer');
+  // a roll that Filament DB does not have yet: the filament is known, the roll is not
+  await change(); await p.tap('Which spool goes in?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 1, 853 g, Drybox A', 'now roll 1 is the other one'); await p.tap('Another roll of the same'); await p.see('Going in:'); await on();
+  eq([(await kept()).name, (await kept()).db, 'id' in await kept(), 'left' in await kept(), (await slot()).filament_id, (await slot()).spool_id || ''], ['Prusament PLA Galaxy Black', { filament: 'fdb-pla-1' }, false, false, 'fdb-pla-1', ''], 'the filament, and no roll');
+});
 await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&fdb=on', async (p) => {
   await p.tap('Settings'); await p.see('5 spools in Filament DB'); await p.tap('Filaments'); await p.see('From Filament DB: 5 spools'); await p.look('fdb-list');
   await p.tap('Prusament PLA Galaxy Black'); await p.see('changed in Filament DB');
