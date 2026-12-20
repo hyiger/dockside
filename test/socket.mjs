@@ -236,4 +236,12 @@ await test('74: a new printer over the websocket, its question after a restart, 
   // the other one has control: it is asked again from Home
   await p.see('Not set up'); await p.tap('Set up this printer'); await p.see('Setup starts with a self-test');
 }, { speed: 8 });
+// --- 78: a screen that only looks may see the camera ----------------------------
+const PICTURE = (process.env.DOCKSIDE || 'http://localhost:8127/app/') + 'sim/camera.svg';
+await test('78: a camera over the websocket, for a screen that only looks too', '', async (p, { s }) => { const sent = sendsOf(s);
+  await p.see('Look only'); await p.see('Printing'); await p.ready('Camera', 8000); eq(await p.js('dockside.s.cams.length'), 1, 'the camera is known without control'); await p.tap('Camera'); await p.see('A picture every 2 s', 10000);
+  eq(await p.js(`(()=>{const b=[...document.querySelectorAll('.obar .btn')].find((x)=>x.innerText.includes('Pause'));return [!!b,b?.dataset.look]})()`), [true, '1'], 'Pause is there to be seen, not to be pressed'); eq(sent.n, 0, 'nothing was sent');
+  // (an address that is whole is asked as it is; one that begins at the printer would go to its web server on port 80)
+  eq(await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('?')[0]`), PICTURE, 'the address as Moonraker gave it');
+}, { before: (sim) => { sim.scenarios.camera(); sim.cams[0].snapshot_url = sim.cams[0].stream_url = PICTURE; sim.scenarios.print(); } });
 process.exit(bad);

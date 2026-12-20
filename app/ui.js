@@ -118,7 +118,7 @@ export function tool(n) {
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     left: empty ? null : db ? db.left_g ?? null : spool?.left ?? null, weighed: !!db && !s.fdb?.record?.on,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
-    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null };   // (sid: which of your own filaments the spool is, if one)
+    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
 // A tool's spool as Filament DB has it now (undefined: it is none of its spools, or it is off)
 function dbSpool(spool) {

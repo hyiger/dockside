@@ -2,7 +2,9 @@
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
+import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
+import { fdbOn } from './fdb.js';
 import { startFlow, wasIn, nameSpool } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf } from './files.js';
@@ -46,13 +48,20 @@ const SHEETS = {
   spoolin: () => {
     const f = ui.flow, t = f && tool(f.tool), old = f?.from?.find((x) => x.n === f.tool) || (f && wasIn(f.tool)) || t; if (!f || f.kind !== 'm600') return '';
     const one = (arg, color, name, sub, on) => `<button class="${on ? 'on' : ''}" ${radio(on)} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${esc(sub)}</small></span></button>`;
-    const is = (x) => !!f.to && f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color;
+    // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
+    // only that one: the other rolls of the same filament are what most often goes in.  They come
+    // first, each with its roll and what is left on it.  "Another roll" is for one that the
+    // database does not have yet: the filament is known then, the roll is not.
+    const db = fdbOn(), roll = old.db?.spool || null, kind = old.db?.filament || null;
+    const sub = (x) => (x.db ? [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).join(', ') : x.vendor);
+    const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
+    const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
     return box(`Which spool goes into tool ${f.tool}?`, `<p>The tool keeps its material, ${esc(t.type || 'the same')}. If nobody says which spool it is, the screen does not know its colour afterwards, nor what is left on it.</p>
-      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No colour set' ? one('same', old.color, 'Same kind, new spool', old.name, f.to?.same) : ''}${choices().filter((x) => sameAs(x.type, t.type) && !(old.name === x.name && old.vendor === x.vendor)).map((x) => one(x.key, x.color, x.name, x.vendor, is(x) && !f.to.same)).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No colour set' && (!db || kind) ? one('same', old.color, db ? 'Another roll of the same' : 'Same kind, new spool', db ? `${old.name}, not one of these` : old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
-    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div>${slider('heat', 'Heat to', value, { max: bed ? 120 : 290, unit: '°', zero: 'Off' })}`,
+    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="1 degree less" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Type the temperature, now set to ${value ? value + ' degrees' : 'off'}">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Type it</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="1 degree more" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}`,
       btn('Back', 'sheet') + btn(value ? `Heat to ${value}°` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, sub: value ? 'Hold' : '' }));
   },
   // Both heaters for a material.  "on" is the tool, -1 for the bed alone.
@@ -132,6 +141,19 @@ acts.yes = () => { const o = ui.sheet; if (changed(o) || working(o)) return set(
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } });
+// The most that the heater may get, as the printer is configured.  If it did
+// not say: what these heaters take on a Core One.
+const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?.nozzle ?? 290);
+// One degree more or less, and a number that is typed: the bar goes in steps of 5
+acts.hstep = (d) => { const o = ui.sheet; if (o?.k === 'heat') set({ sheet: { ...o, value: Math.min(most(o.what), Math.max(0, o.value + +d)) } }); };
+acts.hkeys = () => {
+  const o = ui.sheet; if (o?.k !== 'heat') return;
+  const bed = o.what === 'bed', max = most(o.what), now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, known = (bed ? s.limits?.bed : s.limits?.nozzle) != null;
+  set({ sheet: null });   // (the keys take the page: the sheet comes back with what was typed, or as it was)
+  openKeys({ title: `${bed ? 'Bed' : `Nozzle T${o.tool}`}: heat to`, value: o.value || '', pad: true, max: 3, unit: '°', note: `Now ${deg(now)}. Up to ${max}°${known ? '' : ', as far as this screen knows'}. 0 is off`,
+    says: (v) => (+v > max ? `${max}° is the most` : ''), back: () => set({ sheet: o }),
+    done: (v) => { const n = Math.round(+v) || 0; if (n > max) toast(`${max}° is the most this heater may get`); set({ sheet: { ...o, value: Math.min(max, Math.max(0, n)) } }); } });
+};
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
 acts.hgo = () => { const o = ui.sheet; if (moved(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
@@ -144,7 +166,8 @@ acts.spoolin = (a) => {
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   // (one of your own filaments stays that one, so that a change to it reaches this tool too)
-  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
+  // (of Filament DB: the filament stays, the roll is not said, since it is not the one that came out)
+  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.db?.filament ? { db: { filament: old.db.filament } } : old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
   nameSpool(f.tool, f.to);
   set({ sheet: null });
 };

@@ -18,37 +18,38 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=2ee4f3bb55" onerror="again()">
+<link rel="stylesheet" href="style.css?v=1cf96a8aec" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=2ee4f3bb55",
-  "./gestures.js": "./gestures.js?v=2ee4f3bb55",
-  "./library.js": "./library.js?v=2ee4f3bb55",
-  "./morph.js": "./morph.js?v=2ee4f3bb55",
-  "./screens/bed.js": "./screens/bed.js?v=2ee4f3bb55",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=2ee4f3bb55",
-  "./screens/care.js": "./screens/care.js?v=2ee4f3bb55",
-  "./screens/charts.js": "./screens/charts.js?v=2ee4f3bb55",
-  "./screens/control.js": "./screens/control.js?v=2ee4f3bb55",
-  "./screens/fdb.js": "./screens/fdb.js?v=2ee4f3bb55",
-  "./screens/filament.js": "./screens/filament.js?v=2ee4f3bb55",
-  "./screens/files.js": "./screens/files.js?v=2ee4f3bb55",
-  "./screens/fils.js": "./screens/fils.js?v=2ee4f3bb55",
-  "./screens/flow.js": "./screens/flow.js?v=2ee4f3bb55",
-  "./screens/home.js": "./screens/home.js?v=2ee4f3bb55",
-  "./screens/keys.js": "./screens/keys.js?v=2ee4f3bb55",
-  "./screens/plate.js": "./screens/plate.js?v=2ee4f3bb55",
-  "./screens/problem.js": "./screens/problem.js?v=2ee4f3bb55",
-  "./screens/readings.js": "./screens/readings.js?v=2ee4f3bb55",
-  "./screens/settings.js": "./screens/settings.js?v=2ee4f3bb55",
-  "./screens/setup.js": "./screens/setup.js?v=2ee4f3bb55",
-  "./screens/sheets.js": "./screens/sheets.js?v=2ee4f3bb55",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=2ee4f3bb55",
-  "./sim/data.js": "./sim/data.js?v=2ee4f3bb55",
-  "./sim/printer.js": "./sim/printer.js?v=2ee4f3bb55",
-  "./sim/setup.js": "./sim/setup.js?v=2ee4f3bb55",
-  "./store.js": "./store.js?v=2ee4f3bb55",
-  "./ui.js": "./ui.js?v=2ee4f3bb55"
+  "./api/moonraker.js": "./api/moonraker.js?v=1cf96a8aec",
+  "./gestures.js": "./gestures.js?v=1cf96a8aec",
+  "./library.js": "./library.js?v=1cf96a8aec",
+  "./morph.js": "./morph.js?v=1cf96a8aec",
+  "./screens/bed.js": "./screens/bed.js?v=1cf96a8aec",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=1cf96a8aec",
+  "./screens/cam.js": "./screens/cam.js?v=1cf96a8aec",
+  "./screens/care.js": "./screens/care.js?v=1cf96a8aec",
+  "./screens/charts.js": "./screens/charts.js?v=1cf96a8aec",
+  "./screens/control.js": "./screens/control.js?v=1cf96a8aec",
+  "./screens/fdb.js": "./screens/fdb.js?v=1cf96a8aec",
+  "./screens/filament.js": "./screens/filament.js?v=1cf96a8aec",
+  "./screens/files.js": "./screens/files.js?v=1cf96a8aec",
+  "./screens/fils.js": "./screens/fils.js?v=1cf96a8aec",
+  "./screens/flow.js": "./screens/flow.js?v=1cf96a8aec",
+  "./screens/home.js": "./screens/home.js?v=1cf96a8aec",
+  "./screens/keys.js": "./screens/keys.js?v=1cf96a8aec",
+  "./screens/plate.js": "./screens/plate.js?v=1cf96a8aec",
+  "./screens/problem.js": "./screens/problem.js?v=1cf96a8aec",
+  "./screens/readings.js": "./screens/readings.js?v=1cf96a8aec",
+  "./screens/settings.js": "./screens/settings.js?v=1cf96a8aec",
+  "./screens/setup.js": "./screens/setup.js?v=1cf96a8aec",
+  "./screens/sheets.js": "./screens/sheets.js?v=1cf96a8aec",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=1cf96a8aec",
+  "./sim/data.js": "./sim/data.js?v=1cf96a8aec",
+  "./sim/printer.js": "./sim/printer.js?v=1cf96a8aec",
+  "./sim/setup.js": "./sim/setup.js?v=1cf96a8aec",
+  "./store.js": "./store.js?v=1cf96a8aec",
+  "./ui.js": "./ui.js?v=1cf96a8aec"
  }
 }</script>
 </head>
@@ -94,6 +95,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=2ee4f3bb55" onerror="again()"></script>
+<script type="module" src="app.js?v=1cf96a8aec" onerror="again()"></script>
 </body>
 </html>

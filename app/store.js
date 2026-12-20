@@ -111,6 +111,8 @@ async function printerState(old) {
   for (const l of store.gcode_store) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t);
   const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({})); if (old()) return;
   s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
+  // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
+  const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) };
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
   await loadSpools(); if (old()) return;
@@ -119,7 +121,7 @@ async function printerState(old) {
   await loadPrefs(); if (old()) return;
   await loadPlate(old); if (old()) return;
   changed('klippy');
-  loadFiles(); loadHistory();
+  loadFiles(); loadHistory(); loadCams();
 }
 
 function notify(method, params) {
@@ -137,6 +139,8 @@ function notify(method, params) {
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
     loadFiles();
+  } else if (method === 'notify_webcams_changed') {
+    loadCams();
   } else if (method === 'notify_history_changed') {
     loadHistory();
   } else if (method === 'notify_agent_event') {
@@ -315,6 +319,16 @@ export async function fileNow(path) {
   try { return await soon(read(), 25000); } catch { return null; } finally { s.running--; changed('run'); }
 }
 // The prints of before.  "none": this Moonraker keeps no list
+// The cameras that Moonraker knows, those that are switched on.  Their
+// addresses are whole, or begin at the web server of the printer
+// (/webcam/...), which is not Moonraker's own port.
+export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.host ? `http://${api.host.replace(/:\d+$/, '')}${u.startsWith('/') ? '' : '/'}${u}` : u);
+export async function loadCams() {
+  let list = [];
+  try { list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => ({ name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream: camUrl(w.stream_url), flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 })); }
+  catch { /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
+  s.cams = list; changed('cams');
+}
 export async function loadHistory() {
   try { s.history = { jobs: (await api.call('server.history.list', { limit: 50, start: 0, order: 'desc' })).jobs || [] }; }
   catch (e) { s.history = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
@@ -372,7 +386,6 @@ const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolcha
 export function setSpool(tool, spool, still) {
   unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
-  if (spool) toPrinter(tool, spool);
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'), go = t === turn && (!still || still());
@@ -383,6 +396,9 @@ export function setSpool(tool, spool, still) {
     const list = spoolList(r.read && Array.isArray(r.value) ? r.value : s.spools);
     s.spools = list; changed('spools');
     if (!go) return;
+    // (the printer is told in the same turn and by the same rule: what does not hold any more is not
+    // said, and a spool that is forgotten late does not take away one that was named since)
+    toPrinter(tool, spool);
     await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
     if (unkept.get(tool) === spool) unkept.delete(tool);
   }));
@@ -391,8 +407,16 @@ export function setSpool(tool, spool, still) {
 // [filaments]), for what else reads it: a slicer.  Only one that has the
 // command is told; what it refuses is noted and not shown, as the screen
 // keeps the spool all the same.
+// A spool that nobody knows any more is forgotten there too (the command with
+// nothing but the tool), if the printer has one for a tool that has a material:
+// a material that changes forgets it by itself.
 function toPrinter(tool, spool) {
   if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
+  if (!spool) {
+    const slot = s.p.filaments?.slots?.[tool], has = s.p.filaments?.loaded?.[tool];
+    if (!slot || !has || has === '---' || !['vendor', 'name', 'color', 'filament_id', 'spool_id'].some((k) => slot[k])) return;
+    return void refusal(`SET_FILAMENT_SPOOL TOOL=${tool}`).then((no) => no && console.warn(`the printer did not forget the spool of tool ${tool}:`, no));
+  }
   const c = /^#?([0-9a-f]{6})$/i.exec(spool.color || '')?.[1], db = spool.db || {}, id = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
   const script = `SET_FILAMENT_SPOOL TOOL=${tool}${spool.vendor ? ` VENDOR=${quote(spool.vendor)}` : ''}${spool.name ? ` NAME=${quote(spool.name)}` : ''}${c ? ` COLOR=${c}` : ''}`
     + `${id(db.filament) ? ` FILAMENT_ID=${db.filament}` : ''}${id(db.spool) ? ` SPOOL_ID=${db.spool}` : ''}`;

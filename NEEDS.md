@@ -181,6 +181,11 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    That follows the macros as they are written now. One status field of the port that says it (new,
    asks, works, stopped before which step, done) would not break when a macro is reworded. The same
    for the self-test: its last result is only in the question it shows.
+33. **A camera.** Nothing in the port: Moonraker lists cameras by itself (`server.webcams.list`, set up
+   in Mainsail or in `moonraker.conf`). The screen takes `snapshot_url` for a picture every two
+   seconds and `stream_url` for the moving one, of the kinds that are a row of pictures (MJPEG). An
+   address that begins with `/` is asked of the printer's web server on port 80, as Mainsail does.
+   To be looked at on the Pi: what the moving picture costs beside the kiosk.
 
 ## For the Pi, when the display is there
 

@@ -197,6 +197,17 @@ Placeholder:
   last and says "Not read yet". The headline says how many of how many are shown, the arrow shows
   all again, and after a look at a file the list is where it was. The simulated printer has "300
   more files" under the screen to try it with. The past prints are not searched.
+- **A temperature to the degree.** The sheet of a heater has the printer's own values for the
+  usual materials and a bar in steps of 5. Between them the number itself can be tapped to type it
+  on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
+  (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
+- **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
+  camera with how far the print is, "Pause" beside it and STOP where it always is. The picture is
+  fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
+  moving picture is there when it is asked for. The page says how old the picture is and when the
+  camera does not answer, and never shows the picture of the model in its place. A printer without
+  a camera has no such button. The simulated printer has "A camera, on and off" under the screen.
+  Not tried with a real camera, and not measured on the Pi.
 - **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
   filament moves. What the printer has no command for is grey, with the reason.
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
