@@ -117,15 +117,12 @@ Placeholder:
   stays on Home, Print and Control, and the next loss asks again. "Put it back by hand" is only said
   when the print has paused and the head has stood still for a second.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
-  than 500 px (`/app/?narrow` shows the simulated printer that way), the pages that
-  somebody away from the printer needs have a layout of their own: Home with the tools, a print
-  with its picture, bed and camera, the files with their search and one file with its tools, and
-  whatever opens over them (the sheet of a tool, a heater, a question of the printer, a fault).
-  They are one column that is scrolled as a page, the pages are at the bottom with STOP always in
-  the window, and nothing to tap is smaller than 44 px on the glass. Held sideways the pages stay
-  at the left and more stands side by side. The other pages (Control, Care with the calibrations,
-  Settings, the steps of a filament change, the keyboard) are still the wide screen made small,
-  with a word to turn the phone. The display itself (`?kiosk`) is never narrow.
+  than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
+  its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in
+  the window. Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
+  which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
+  to do now comes first. Held sideways the pages stay at the left and more stands side by side.
+  The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
