@@ -102,8 +102,8 @@ Placeholder:
   screen that only looks has no STOP, and shows that in its place.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
-  and the plain buttons such as the light, pause and cancel. A press says "This screen only looks", and
-  that is the screen's own word: "The printer said no" is kept for what the printer refuses. Its own
+  and the plain buttons such as the light, pause and cancel. A press says "View-only mode", and
+  that is the screen's own word: "Printer rejected the command" is kept for what the printer refuses. Its own
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
   shows the old readings as old, and sends nothing but STOP.
@@ -112,7 +112,7 @@ Placeholder:
   ends without doing anything if its button became another one, if a question covers it, or if the
   keyboard focus leaves it.
 - **A file can be started, now or later, only when the printer has said what is in it.** Until then
-  the page says "Reading the file"; without an answer, "This file can not be read" and "Try again".
+  the page says "Reading file…"; without an answer, "Couldn’t read this file" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
   stays on Home, Print and Control, and the next loss asks again. "Put it back by hand" is only said
   when the print has paused and the head has stood still for a second.
@@ -177,7 +177,7 @@ Placeholder:
   A file that names more tools than the printer has can not be started.
 - **Is there enough filament?** The same rows show the grams that the file needs and what is left on
   the spool. If that is too little the page says so, and the button is "Print anyway". A tool that
-  goes on when the first is empty is shown apart and counts. "Stock unknown" is no shortage.
+  goes on when the first is empty is shown apart and counts. "Amount unknown" is no shortage.
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later. If a
   delayed print is due after another one, the screen takes it back from the printer and sets it
@@ -194,7 +194,7 @@ Placeholder:
   add to, change and delete from. A word is typed on the screen (the display has no keyboard; one that
   is there works too), a colour is taken from a row of usual ones, set with three bars, or typed as its
   code. The material is one of the printer's or a name of your own, and the screen says which
-  temperatures the printer has for it. When a tool is loaded, your own come first, and "Add your own"
+  temperatures the printer has for it. When a tool is loaded, your own come first, and "Add filament"
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
   database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
   read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
@@ -207,7 +207,7 @@ Placeholder:
   brands, then a brand when it is opened. They are not offered as an API and may change, so only that
   file knows what is in them. What was fetched is kept at the printer (`dockside`, `catalogue`), for
   every screen and for a printer without the internet; a copy older than a week is fetched again when
-  the net answers, and "Fetch again" does it now. A screen that only looks can browse it. With
+  the net answers, and "Refresh" does it now. A screen that only looks can browse it. With
   Filament DB on, there is no catalogue: Filament DB is then the only list.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.
@@ -228,7 +228,7 @@ Placeholder:
   fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
   moving picture is there when it is asked for. The page says how old the picture is and when the
   camera does not answer, and never shows the picture of the model in its place. A printer without
-  a camera has no such button. The simulated printer has "A camera, on and off" under the screen.
+  a camera has no such button. The simulated printer has "Toggle camera" under the screen.
   A camera behind go2rtc, as Mainsail sets it up (service `webrtc-go2rtc`, its address
   `.../stream.html?src=<name>`), has no single pictures: its page shows the moving picture at once,
   as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`, the only part of go2rtc it needs), and
@@ -256,7 +256,7 @@ Placeholder:
   | Long press | the map in Control: the head goes there | the arrows |
   | Pinch, drag, double tap | the picture of a print, and its bed: zoom | − and + |
   | Tap an object | the bed of a print: skip it, the rest goes on | |
-  | Pinch | files: 2 to 6 in a row | "Size" |
+  | Pinch | files: 2 to 6 in a row | "Tile size" |
   | Slide | fans, light, temperatures, speed, flow | a tap is one step |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |

@@ -24,18 +24,18 @@ export function temps(cls = '') {
 function status() {
   const p = s.p, n = held(), late = macro('PRINT_AFTER').file;
   if (fault()) return `<span class="w">${esc(faultText())}</span>`;
-  if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">The chamber is too hot</span>';
+  if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">Chamber temperature alert</span>';
   // (the setup of the printer: what it waits for or does comes before the word of the printer's
   // own display, which is the name of the step only; that it is not done yet comes after it)
   const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
   if (says && ['waits', 'runs'].includes(up.k)) return says;
   if (p.display_status?.message) return esc(p.display_status.message);
   if (says) return says;
-  if (waiting()) return `<span class="w">${fname(waiting().file)} waits for the plate</span>`;
+  if (waiting()) return `<span class="w">${fname(waiting().file)} needs a clear plate</span>`;
   if (late) return lateText();
   const bed = p.heater_bed;
-  if (bed?.target > 0 && bed.temperature < bed.target - 2) return 'Bed heating';
-  return n >= 0 ? `T${n} in the head` : 'No tool in the head';
+  if (bed?.target > 0 && bed.temperature < bed.target - 2) return 'Heating bed';
+  return n >= 0 ? `T${n} in printhead` : 'No tool in printhead';
 }
 
 export function home() {
@@ -43,7 +43,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, up = setupSays(), fresh = up.k === 'new';
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel it</button>' : '') + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel it</button>'  : '') + (many || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select</button>`) + topRight()) +
+  return head(busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file ? '<button class="chip" data-act="unlater">Cancel</button>'  : '') + (many || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: s.running > 0 })}${btn('Cool down', 'cooldown', { off: s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -53,7 +53,7 @@ export const thumb = (f) => {
   const t = f?.meta?.thumbnails?.at(-1)?.relative_path;
   if (t) return `<img src="${esc(fileUrl(t.startsWith('data:') ? t : f.path.slice(0, f.path.lastIndexOf('/') + 1) + t))}" alt="" draggable="false">`;
   const u = f?.meta?.uses || [];
-  return `<div class="nothumb">${icon('files', 56)}<span>No picture</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
+  return `<div class="nothumb">${icon('files', 56)}<span>No preview</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
 
 function print() {
@@ -62,18 +62,18 @@ function print() {
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
   const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
-  const title = { printing: p.indx_toolchanger?.busy ? 'Changing tool' : st.print_duration > 0 ? 'Printing' : 'Getting ready', paused: 'Paused', complete: 'Finished', cancelled: 'Cancelled', error: 'Stopped by an error' }[st.state];
+  const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
   return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
-  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Larger picture">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
+  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
-     <dl>${over ? `<div><dt>Took</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Done at</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
+     <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>`}
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
     : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
-      + btn(cur && !cur.empty ? `Change T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
+      + btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
 acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', find: '', only: null, libAt: null, back: null, selecting: false, sel: new Set(), cal: null });
 // When a print is over the next one starts with its own tools.  (The end
@@ -87,7 +87,7 @@ export function afterPrint() {
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
 acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
-acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'It cannot be continued afterwards.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
+acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
 acts.again = (f) => set({ view: 'files', file: f });
 acts.closejob = () => gcode('SDCARD_RESET_FILE');
 acts.adjust = () => set({ sheet: { k: 'adjust' } });

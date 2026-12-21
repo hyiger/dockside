@@ -26,7 +26,7 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // A page with a mistake in it must not take the others with it, and STOP
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
-const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>This page can not be shown</h1><p>The printer goes on. Choose another page at the left.</p></div>`;
+const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page on the left.</p></div>`;
 
 function view() {
   if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
@@ -55,9 +55,9 @@ function view() {
   // the large picture with the camera.  The others are the wide screen made small, as before.
   const narrow = !dead && !inFlow && !edits && !ui.readings && !calRuns && (!!ui.viewer || (ui.view === 'home' && !ui.picker) || ui.view === 'files');
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
-   ${look ? `<button class="stop none" disabled aria-label="This screen only looks. STOP does not work here">${icon('eye', 36)}<b>Look only</b><span>no STOP</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
+   ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
    <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${narrow ? 'data-narrow="1"' : ''} ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? '<div class="arm">Tap STOP again. Heaters and motors go off at once, and a print is lost.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP was sent. Waiting for the printer to say so.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   ${ui.armed ? '<div class="arm">Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP sent. Waiting for the printer to confirm.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Narrow, when the window is small and the page that is drawn has a layout for it (index.html says
@@ -110,7 +110,7 @@ for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
 // stopped is what its status says, not that the command was sent.
 let armedAt = 0;
 acts.estop = () => {
-  if (lookOnly()) return toast('This screen only looks. It can not stop the printer');
+  if (lookOnly()) return toast('View-only mode. You can’t stop the printer from this screen.');
   const t = performance.now();
   if (ui.armed && t - armedAt > 120) return halt();
   armedAt = t; set({ armed: t });

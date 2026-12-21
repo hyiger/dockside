@@ -73,7 +73,7 @@ acts.plateok = async () => {
   if (why) return open({ k: 'notset', file: w.file, why });
   if (!due(w)) return open();
   setPlate({ wait: null });
-  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at)) toast(`Starts at ${clock(new Date(w.at))}`);
+  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at)) toast(`Scheduled for ${clock(new Date(w.at))}`);
 };
 acts.unwait = () => setPlate({ wait: null });
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000) {
@@ -86,11 +86,11 @@ export async function later(file, rev, minutes, at = Date.now() + minutes * 6000
   return ok;
 }
 // The delayed print that the printer has, and when, if this screen set it
-export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : macro('PRINT_AFTER').asking ? `${fname(f)} waits for the plate` : `${fname(f)} starts later${d?.file === f ? `, at ${clock(new Date(d.at))}` : ''}`; };
-export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} waits for the plate, to start at ${clock(new Date(w.at))}` : `${fname(w.file)} waits for the plate`; };
+export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : macro('PRINT_AFTER').asking ? `${fname(f)} needs a clear plate` : `${fname(f)} is scheduled${d?.file === f ? ` for ${clock(new Date(d.at))}` : ''}`; };
+export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${clock(new Date(w.at))} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
 
 // On the page of a print that is over
 export function plateRow() {
   const bed = s.p.heater_bed?.temperature, ok = plateClear();
-  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Take the print off the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed at ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints come off by themselves when it is cold.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0 })}</div>`;
+  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0 })}</div>`;
 }

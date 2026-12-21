@@ -36,7 +36,7 @@ const video = () => document.querySelector('video[data-cam]');
 function play(w) {
   quit();
   const can = typeof MediaSource !== 'undefined' ? CODECS.filter((x) => MediaSource.isTypeSupported(`video/mp4; codecs="${x}"`)) : [];
-  if (!can.some((x) => /^(avc1|hvc1)/.test(x))) { c.err = 'This browser can not play the camera'; return set({}); }
+  if (!can.some((x) => /^(avc1|hvc1)/.test(x))) { c.err = 'This browser can’t play the camera stream'; return set({}); }
   const ms = v.ms = new MediaSource(); v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = 0;
   ms.addEventListener('sourceopen', () => {
     if (v.ms !== ms) return;
@@ -46,7 +46,7 @@ function play(w) {
       if (v.ws !== ws) return;
       if (typeof e.data !== 'string') { v.queue.push(e.data); return feed(); }
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { c.err = 'This browser can not play the camera'; quit(); set({}); } }
+      if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { c.err = 'This browser can’t play the camera stream'; quit(); set({}); } }
       else if (m.type === 'error') fail();   // (go2rtc says so and may leave the connection open)
     };
     // (the relay or the camera went away: said, and asked for again while the page is looked at)
@@ -72,7 +72,7 @@ function feed() {
 // It does not answer: said, the connection ended, and asked for again in 3 s while the page is looked at
 function fail() {
   quit(); if (!shown()) return;
-  c.err = 'The camera does not answer'; set({});
+  c.err = 'The camera isn’t responding'; set({});
   v.again = setTimeout(() => { const w = now(); if (shown() && !v.ms && w?.relay && document.visibilityState === 'visible') play(w); }, 3000);
 }
 function quit() {
@@ -97,11 +97,11 @@ function fetchNow() {
   if (w.relay) { if (v.ms && v.url === w.relay) watch(); else if (!v.again || v.url) play(w); return; }
   if (v.ms) quit();
   if (c.live && moving(w)) { if (c.src !== w.stream) { c.src = w.stream; set({}); } return; }
-  if (!w.snap) { c.err = moving(w) ? 'This camera has no address for single pictures' : `This screen can not show a camera of the kind ${w.service || 'that this one is'} yet`; return set({}); }
+  if (!w.snap) { c.err = moving(w) ? 'No snapshot URL is configured for this camera' : `Dockside doesn’t support ${w.service || 'this camera type'} yet`; return set({}); }
   // (a picture that is still on its way is waited for: over a slow line every new question would
   // throw the last one away, and none would ever come.  After ten seconds it is given up)
   if (c.asked && Date.now() - c.asked < LATE) return;
-  if (c.asked) c.err = 'The camera does not answer';
+  if (c.asked) c.err = 'The camera isn’t responding';
   c.asked = Date.now(); c.src = w.snap + (/^data:/.test(w.snap) ? '' : (w.snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
 }
 // (each tick: the page is still the camera's and is on the screen, or what fetches for it ends.  Something that
@@ -114,7 +114,7 @@ function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
   // (the moving picture that can not be played any more is begun anew, as a relay that goes away)
-  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown()) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = 'The camera does not answer'; set({}); }, true);
+  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown()) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = 'The camera isn’t responding'; set({}); }, true);
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
   document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); c.src = ''; c.asked = 0; set({}); } });
@@ -123,7 +123,7 @@ if (typeof document !== 'undefined') {
 // The picture, and under it what it is, how the print stands, and the way to pause
 export function camStage() {
   const w = now(), turn = w ? `transform:rotate(${w.rot || 0}deg) scale(${w.flipH ? -1 : 1},${w.flipV ? -1 : 1})` : '';
-  if (!w) return '<div class="stage cam"><p class="empty">This printer has no camera now.</p></div>';
+  if (!w) return '<div class="stage cam"><p class="empty">No camera available.</p></div>';
   // (this page is drawn, and nothing fetches for it: the camera was taken away while it was looked
   // at, and is there again.  Begun after this drawing, since beginning draws)
   if (!c.timer && !c.due) c.due = setTimeout(() => { c.due = null; if (shown() && !c.timer) start(); }, 0);
@@ -131,16 +131,16 @@ export function camStage() {
   else if (c.timer && !c.due && v.ms && v.url !== w.relay) c.due = setTimeout(() => { c.due = null; fetchNow(); }, 0);
   // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
   const quarter = Math.abs(w.rot || 0) % 180 === 90;
-  const pic = w.relay ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture aria-label="The camera ${esc(w.name)}, live" style="${turn}"></video>`
-    : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Picture of the camera ${esc(w.name)}" draggable="false" style="${turn}">`;
-  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src ? pic : ''}${c.err || (!c.at && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'No picture has come yet')}</p>` : !c.at ? `<p class="camsay">${w.relay ? 'Connecting to the camera' : 'Asking the camera'}</p>` : ''}</div>`;
+  const pic = w.relay ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture aria-label="Live video from ${esc(w.name)}" style="${turn}"></video>`
+    : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Snapshot from ${esc(w.name)}" draggable="false" style="${turn}">`;
+  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src ? pic : ''}${c.err || (!c.at && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : !c.at ? `<p class="camsay">${w.relay ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
   const st = s.p.print_stats?.state, left = timeLeft(), age = c.at ? Math.round((Date.now() - c.at) / 1000) : null, old = !c.live && !w.relay && c.at && Date.now() - c.at > OLD;
-  const what = c.err ? 'No picture' : w.relay ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'The picture stands still' : 'Connecting') : c.live ? 'Moving picture' : age == null ? 'No picture yet' : old ? `The picture is ${age} s old` : 'A picture every 2 s';
+  const what = c.err ? 'No image' : w.relay ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? 'Live video' : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : 'Snapshot every 2 s';
   const job = printing() ? `${Math.floor((s.p.virtual_sdcard?.progress || 0) * 100)}%${st === 'paused' ? ', paused' : left ? `, ${leftText(left)} left` : ''}` : '';
-  return `<div class="obar"><span class="${c.err || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay ? btn(c.live ? 'Single pictures' : 'Moving picture', 'camlive', { sub: c.live ? '' : 'More work for the Pi' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
+  return `<div class="obar"><span class="${c.err || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Live video', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
 }
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (Math.min(c.n, cams().length - 1) + 1) % cams().length; start(); };

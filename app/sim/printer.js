@@ -358,7 +358,7 @@ export class SimPrinter {
     const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60;
     if (this.INDX_TOOL_MAPPING) await this.INDX_TOOL_MAPPING({ KEEP: '1' });   // the tools that it is to print with: as they are mapped now
-    this.respond(echo(`The print of ${a.FILE} starts in ${+a.HOURS} h, if the printer is free then.`));
+    const secs = m.delay; this.respond(echo(`The print of ${a.FILE} starts in ${Math.floor(secs / 3600)} h ${Math.floor((secs % 3600) / 60)} min${secs % 60 ? ` ${secs % 60} s` : ''}, if the printer is free then. PRINT_AFTER CANCEL=1 drops it.`));
   }
   // Its time has come, and another print ran since: the printer asks
   async _PRINT_AFTER_START() {

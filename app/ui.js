@@ -9,7 +9,7 @@ export const acts = {};
 // says why: every button that is held, every bar that sets something at the
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
-export const LOOK = 'This screen only looks. Nothing is sent to the printer.';
+export const LOOK = 'View-only mode. This screen can’t send printer commands.';
 const SENDS = new Set(['setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
@@ -95,7 +95,7 @@ export function profileOf(name) {
   return from ? { ...l[from], from } : null;
 }
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
-export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'under 1 min'; };
+export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'Less than 1 min'; };
 // How long the print still takes: { sec, about }, or null if nobody can say.
 // The slicer's time less what has run, as long as that leaves something.  A
 // print that has overrun it (slowed down, long tool changes) is not nearly
@@ -115,7 +115,7 @@ export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, 
 export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
   const empty = !type || type === '---', db = dbSpool(spool);
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No colour set', vendor: spool?.vendor || '',
+  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     left: empty ? null : db ? db.left_g ?? null : spool?.left ?? null, weighed: !!db && !s.fdb?.record?.on,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
@@ -133,7 +133,7 @@ export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 // this fault only, and the way back to it stays on the page.
 export const fault = () => { const tc = s.p.indx_toolchanger || {}; return tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
 export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : '');
-export const faultText = () => (fault() === 'unknown' ? 'The nozzle in the head is not known' : fault());
+export const faultText = () => (fault() === 'unknown' ? 'Unknown nozzle in the printhead' : fault());
 acts.recover = () => set({ hushed: null, sheet: null, readings: null });
 export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
@@ -143,8 +143,8 @@ export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; 
 // A long press on a card starts a selection, and sweeping on over others
 // takes them in
 export function toolCard(t, act, { on = false } = {}) {
-  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" ${act === 'sel' ? pressed(on) : ''} data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">In head</i>' : ''}</div>
-    <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : esc(t.nozzle)}</span></div></button>`;
+  return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" ${act === 'sel' ? pressed(on) : ''} data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">Active</i>' : ''}</div>
+    <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Check offsets' : esc(t.nozzle)}</span></div></button>`;
 }
 // A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>'].
 // With a keyboard: the arrows, Home and End.

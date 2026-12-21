@@ -18,57 +18,57 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=dae4a1c89a" onerror="again()">
+<link rel="stylesheet" href="style.css?v=1503387d63" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=dae4a1c89a",
-  "./catalogue.js": "./catalogue.js?v=dae4a1c89a",
-  "./gestures.js": "./gestures.js?v=dae4a1c89a",
-  "./library.js": "./library.js?v=dae4a1c89a",
-  "./morph.js": "./morph.js?v=dae4a1c89a",
-  "./screens/bed.js": "./screens/bed.js?v=dae4a1c89a",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=dae4a1c89a",
-  "./screens/cam.js": "./screens/cam.js?v=dae4a1c89a",
-  "./screens/care.js": "./screens/care.js?v=dae4a1c89a",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=dae4a1c89a",
-  "./screens/charts.js": "./screens/charts.js?v=dae4a1c89a",
-  "./screens/control.js": "./screens/control.js?v=dae4a1c89a",
-  "./screens/fdb.js": "./screens/fdb.js?v=dae4a1c89a",
-  "./screens/filament.js": "./screens/filament.js?v=dae4a1c89a",
-  "./screens/files.js": "./screens/files.js?v=dae4a1c89a",
-  "./screens/fils.js": "./screens/fils.js?v=dae4a1c89a",
-  "./screens/flow.js": "./screens/flow.js?v=dae4a1c89a",
-  "./screens/home.js": "./screens/home.js?v=dae4a1c89a",
-  "./screens/keys.js": "./screens/keys.js?v=dae4a1c89a",
-  "./screens/plate.js": "./screens/plate.js?v=dae4a1c89a",
-  "./screens/problem.js": "./screens/problem.js?v=dae4a1c89a",
-  "./screens/readings.js": "./screens/readings.js?v=dae4a1c89a",
-  "./screens/settings.js": "./screens/settings.js?v=dae4a1c89a",
-  "./screens/setup.js": "./screens/setup.js?v=dae4a1c89a",
-  "./screens/sheets.js": "./screens/sheets.js?v=dae4a1c89a",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=dae4a1c89a",
-  "./sim/data.js": "./sim/data.js?v=dae4a1c89a",
-  "./sim/printer.js": "./sim/printer.js?v=dae4a1c89a",
-  "./sim/setup.js": "./sim/setup.js?v=dae4a1c89a",
-  "./store.js": "./store.js?v=dae4a1c89a",
-  "./ui.js": "./ui.js?v=dae4a1c89a"
+  "./api/moonraker.js": "./api/moonraker.js?v=1503387d63",
+  "./catalogue.js": "./catalogue.js?v=1503387d63",
+  "./gestures.js": "./gestures.js?v=1503387d63",
+  "./library.js": "./library.js?v=1503387d63",
+  "./morph.js": "./morph.js?v=1503387d63",
+  "./screens/bed.js": "./screens/bed.js?v=1503387d63",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=1503387d63",
+  "./screens/cam.js": "./screens/cam.js?v=1503387d63",
+  "./screens/care.js": "./screens/care.js?v=1503387d63",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=1503387d63",
+  "./screens/charts.js": "./screens/charts.js?v=1503387d63",
+  "./screens/control.js": "./screens/control.js?v=1503387d63",
+  "./screens/fdb.js": "./screens/fdb.js?v=1503387d63",
+  "./screens/filament.js": "./screens/filament.js?v=1503387d63",
+  "./screens/files.js": "./screens/files.js?v=1503387d63",
+  "./screens/fils.js": "./screens/fils.js?v=1503387d63",
+  "./screens/flow.js": "./screens/flow.js?v=1503387d63",
+  "./screens/home.js": "./screens/home.js?v=1503387d63",
+  "./screens/keys.js": "./screens/keys.js?v=1503387d63",
+  "./screens/plate.js": "./screens/plate.js?v=1503387d63",
+  "./screens/problem.js": "./screens/problem.js?v=1503387d63",
+  "./screens/readings.js": "./screens/readings.js?v=1503387d63",
+  "./screens/settings.js": "./screens/settings.js?v=1503387d63",
+  "./screens/setup.js": "./screens/setup.js?v=1503387d63",
+  "./screens/sheets.js": "./screens/sheets.js?v=1503387d63",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=1503387d63",
+  "./sim/data.js": "./sim/data.js?v=1503387d63",
+  "./sim/printer.js": "./sim/printer.js?v=1503387d63",
+  "./sim/setup.js": "./sim/setup.js?v=1503387d63",
+  "./store.js": "./store.js?v=1503387d63",
+  "./ui.js": "./ui.js?v=1503387d63"
  }
 }</script>
 </head>
 <body>
 <div id="fit"><div id="screen"></div></div>
-<p id="turn">Turn the phone sideways: the screen is made for a wide display.</p>
+<p id="turn">Rotate your phone to landscape mode. Dockside is designed for a wide screen.</p>
 <button id="more">Things to try ▾</button>
 <div id="bench">
-  <p class="turn">Turn your phone sideways to see the screen at a usable size.</p>
-  <section><h2>This is a prototype</h2>
-    <p>A touchscreen for a Klipper printer with the INDX tool changer. The printer behind it is simulated, so you can press everything, STOP too. Filaments and files are examples. Reload the page to start again.</p>
+  <p class="turn">Rotate your phone to landscape mode for a larger view.</p>
+  <section><h2>Dockside prototype</h2>
+    <p>Try Dockside, a touchscreen for Klipper printers with an INDX tool changer. This demo uses a simulated printer, sample filaments, and example files. Try any control, including STOP. Reload the page to start over.</p>
     <p class="go"><a class="main" href="https://github.com/hyiger/dockside/issues/new?template=feedback.yml" target="_blank" rel="noopener">Give feedback</a> <button id="full">Full screen</button> <a href="?tools=8">8 tools</a> <a href="?tools=4">4 tools</a></p></section>
   <section><h2>Things to try</h2>
-    <ol><li>Change the filament of tool 4 to another colour.</li><li>Long press a tool, then take in others, and unload them together.</li><li>Press "Print, 42% done" below, then press "4 objects" and skip one of them.</li><li>Press "Nozzle falls off" in that print, and get it going again.</li><li>In Control, home the printer and send the head to a corner with a long press.</li><li>In Care, Calibration: look at the bed, or measure the docks.</li><li>Open the file cable_clip_petg, find it other tools, and print it.</li><li>Open the file runout_test: its spool is nearly empty. Let another tool go on.</li><li>In Files, History: print something again. After a print the screen asks whether the plate is clear.</li><li>In Care, Readings: then press "Connection lost" below.</li></ol>
-    <p>Buttons that start something want to be held for half a second. With a mouse, pinch on the trackpad, or hold ctrl and turn the wheel.</p></section>
-  <section><h2>Make something happen</h2>
-    <div><button data-sim="print">Print, 42% done</button><button data-sim="skip">Skip ahead 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Push filament into an empty tool</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unknown nozzle in the head</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><button data-sim="fresh">New printer, nothing calibrated</button><button data-sim="library">300 more files</button><button data-sim="camera">A camera, on and off</button><button data-sim="slip">Next dock is measured wrong</button></div></section>
+    <ol><li>In the eight-tool demo, change the filament color in tool 4.</li><li>Touch and hold one tool, select the others you want to unload, then tap Unload.</li><li>Select “Print at 42%,” tap “4 objects,” then choose an object and hold “Skip this object.”</li><li>During that print, select “Nozzle falls off” and follow the prompts to recover the nozzle and resume printing.</li><li>Open Control and home the printer. Touch and hold a spot near a corner of the map to move the printhead there.</li><li>Open Care → Calibration to view the bed mesh or measure the docks.</li><li>Open cable_clip_petg, reassign its tools, and start the print.</li><li>Open runout_test. One spool is almost empty. Choose a backup tool to take over when the filament runs out.</li><li>Open Files → History and reprint a file. When the print ends, confirm that you’ve cleared the plate.</li><li>Open Care → Maintenance → Readings, then select “Connection lost” below.</li></ol>
+    <p>When a button says Hold, press it for 0.6 seconds. To zoom, pinch on a trackpad or hold Ctrl and scroll the mouse wheel.</p></section>
+  <section><h2>Simulate an event</h2>
+    <div><button data-sim="print">Print at 42%</button><button data-sim="skip">Advance print by 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="push">Insert filament into an empty tool</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unidentified nozzle in printhead</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><button data-sim="fresh">New, uncalibrated printer</button><button data-sim="library">Add 300 files</button><button data-sim="camera">Toggle camera</button><button data-sim="slip">Simulate a dock measurement error</button></div></section>
 </div>
 <script>
 // In a browser the 1280 x 720 screen is scaled to fit: all of it is in the
@@ -106,9 +106,9 @@ const fit = () => {
 fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
 const full = document.getElementById('full'), down = () => scrollY > 40;
 more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench').offsetTop - (more.classList.contains('side') ? 8 : more.offsetHeight + 16), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to the screen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
+addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=dae4a1c89a" onerror="again()"></script>
+<script type="module" src="app.js?v=1503387d63" onerror="again()"></script>
 </body>
 </html>

@@ -5,21 +5,21 @@ import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, 
 import { fdbOn, fromDb } from './fdb.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
-export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Cable' : 'Wi-Fi', a.address]));
+export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
 
 export function settings() {
   const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = printing();
-  return head('Settings', '', btn('Screen dark now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
+  return head('Settings', '', btn('Sleep now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
     ${slider('bright', 'Brightness', p.bright, { min: 10, step: 10 })}
-    <div class="srow"><span>Dark after, min</span>${seg('Dark after, minutes', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
-    <div class="srow"><span>In a print</span>${seg('In a print', 'pprint', p.print, [['show', 'Progress'], ['dark', 'Dark'], ['on', 'Stays on']])}</div>
+    <div class="srow"><span>Sleep after (min)</span>${seg('Minutes before the screen sleeps', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
+    <div class="srow"><span>During a print</span>${seg('During a print', 'pprint', p.print, [['show', 'Show progress'], ['dark', 'Screen off'], ['on', 'Stay on']])}</div>
     <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
-    <p>Counted from the last touch. A tap wakes the screen, and so does every question and every fault.</p></div>
-   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load filament that is pushed in</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
-     <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools in Filament DB` : s.own.list.length ? `${s.own.list.length} of your own` : 'Add your own'}</b>${icon('right', 30)}</button>
-     <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `${s.log.length} messages` : ''}</b>${icon('right', 30)}</button></div>
-    <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No address</p>'}<p class="dimt">Mainsail on your computer: http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
-    <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Switch off', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;
+    <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts and errors also wake it.</p></div>
+   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load new filament</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
+     <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools in Filament DB` : s.own.list.length ? `${s.own.list.length} saved` : 'Add filament'}</b>${icon('right', 30)}</button>
+     <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `Messages (${s.log.length})` : ''}</b>${icon('right', 30)}</button></div>
+    <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No IP address</p>'}<p class="dimt">Open Mainsail on your computer at http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
+    <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Shut down Pi', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;
 }
 acts.psleep = (v) => setPref({ sleep: +v });
 acts.pprint = (v) => setPref({ print: v });
@@ -27,19 +27,19 @@ acts.ph24 = (v) => setPref({ h24: v === 'true' });
 acts['slide-bright'] = (v) => setPref({ bright: v });
 acts.pauto = () => { const on = !macro('AUTOLOAD').enabled; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
 const POWER = {
-  klipper: ['Restart Klipper?', 'The printer forgets where the head is, and what was measured and not saved.', 'Restart Klipper', 'printer.firmware_restart'],
-  reboot: ['Restart the Raspberry Pi?', 'Printer and screen are back in about a minute.', 'Restart the Pi', 'machine.reboot'],
-  off: ['Switch off?', 'The heaters go off and the Raspberry Pi shuts down. Then you can cut the power. It comes back when the power does.', 'Switch off', 'machine.shutdown'],
+  klipper: ['Restart Klipper?', 'Restarting Klipper clears unsaved calibration results. You’ll need to home the printer again.', 'Restart Klipper', 'printer.firmware_restart'],
+  reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],
+  off: ['Shut down the Raspberry Pi?', 'The heaters will turn off and the Raspberry Pi will shut down. Wait for shutdown to finish before disconnecting power. Restore power to restart.', 'Shut down Pi', 'machine.shutdown'],
 };
 acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text, yes, no: 'Back', good: k !== 'off', run: async () => {
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
-  const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (runs === null) addError(`It can not be said whether a print runs: ${why}. ${done}Try it again, or look at the printer.`, 'Nothing was switched off'); else if (runs) toast(text); return runs !== false; };
-  if (await stop('A print is running. Nothing was switched off.')) return;
+  const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (runs === null) addError(`Couldn’t check whether a print is active (${why}). ${done}Check the printer or try again.`, 'Restart or shutdown canceled'); else if (runs) toast(text); return runs !== false; };
+  if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
-    const no = await refusal('TURN_OFF_HEATERS'); if (no !== null) return addError(`The heaters did not go off: ${no}`, 'Nothing was switched off');
-    if (await stop('A print has started, so the printer stays on. Its heaters were turned off: look at it.', 'The heaters were turned off. ')) return;
+    const no = await refusal('TURN_OFF_HEATERS'); if (no !== null) return addError(`Couldn’t turn off the heaters. ${no}`, 'Restart or shutdown canceled');
+    if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }
   if (k !== 'klipper') set({ off: k });
   if (!(await rpc(method))) set({ off: null });

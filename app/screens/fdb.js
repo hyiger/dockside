@@ -22,59 +22,59 @@ const spools = () => fromDb().length;
 // What it is doing, in one sentence
 export function fdbState() {
   const f = s.fdb;
-  if (!f) return 'Asking the printer';
-  if (f.none) return 'This printer has no bridge to Filament DB.';
-  if (f.failed && f.state === undefined) return `The printer did not say: ${f.failed}`;
+  if (!f) return 'Checking Filament DB status…';
+  if (f.none) return 'This printer doesn’t have the Filament DB bridge.';
+  if (f.failed && f.state === undefined) return `Couldn’t retrieve Filament DB status. ${f.failed}`;
   if (!f.installed) return 'Filament DB is not installed on this printer.';
-  const read = f.fetched_at ? `, read ${when(f.fetched_at)}` : '';
-  return { off: 'Off. Dockside offers its own list of filaments.',
-    connecting: 'Connecting to your database.',
-    answering: `${f.filaments} filaments with ${f.spools} spools in use${read}.`,
-    unreachable: `Not reached: ${f.error || 'it does not answer'}.${spools() ? ` The ${spools()} spools read ${when(f.fetched_at)} are offered.` : ''}` }[f.state] || '';
+  const read = f.fetched_at ? `, last updated ${when(f.fetched_at)}` : '';
+  return { off: 'Filament DB is off. Dockside uses its own filament list.',
+    connecting: 'Connecting to Filament DB…',
+    answering: `${f.filaments} filaments and ${f.spools} active spools${read}.`,
+    unreachable: `Couldn’t reach Filament DB (${f.error || 'no response'}).${spools() ? ` Showing the ${spools()} spools last retrieved on ${when(f.fetched_at)}.` : ''}` }[f.state] || '';
 }
 
 acts.fdbpage = () => { set({ fils: { type: null, ...ui.fils, db: true }, sheet: null }); readFdb(); };
 acts.fdbback = () => set({ fils: { ...ui.fils, db: false } });
 acts.fdbswitch = async () => { const r = await askFdb('switch', { on: !fdbOn() }); if (r) toast(r.enabled ? 'Filament DB is on' : 'Filament DB is off'); };
 acts.fdbread = () => readFdb(true);
-acts.fdbrecord = async () => { const on = !s.fdb?.record?.on, r = await askFdb('record', { on }); if (r) toast(on ? 'Prints are taken off their spools' : 'Prints are not recorded'); };
+acts.fdbrecord = async () => { const on = !s.fdb?.record?.on, r = await askFdb('record', { on }); if (r) toast(on ? 'Filament usage tracking enabled' : 'Filament usage tracking disabled'); };
 // (Moonraker with -v writes every request into its log, a connection string too, before the
 // bridge sees it: then the string is not sent from here, but given over SSH)
-const LOGGED = 'Moonraker writes every request into its log now (it runs with -v), and the connection string would be in it. Give it over SSH: ~/klipper/coreone/host/filament-db.sh connect';
-acts.fdbconn = () => (s.fdb?.moonraker_logs_requests ? addError(LOGGED, 'Not from this screen') : openKeys({ title: 'Connection string', value: '', max: 2048, plain: true, secret: true,
-  note: 'mongodb+srv://… of your database, as Atlas gives it. Kept at the printer, never shown again',
-  done: async (v) => { if (v && (await askFdb('connect', { connection_string: v }))) toast('Connection string kept'); } }));
-acts.fdbforget = () => set({ sheet: { k: 'confirm', title: 'Forget the connection string?', text: 'Filament DB goes off, and Dockside offers its own list. To switch it on again, the connection string is given again.', yes: 'Forget it', no: 'Keep it',
-  run: async () => { if (await askFdb('forget')) toast('Forgotten'); } } });
+const LOGGED = 'Moonraker’s verbose logging (-v) would record the connection string. Connect over SSH and run ~/klipper/coreone/host/filament-db.sh connect';
+acts.fdbconn = () => (s.fdb?.moonraker_logs_requests ? addError(LOGGED, 'Use SSH to connect') : openKeys({ title: 'Connection string', value: '', max: 2048, plain: true, secret: true,
+  note: 'Enter the mongodb+srv://… connection string from Atlas. The printer saves it. Dockside won’t display it again.',
+  done: async (v) => { if (v && (await askFdb('connect', { connection_string: v }))) toast('Connection string saved'); } }));
+acts.fdbforget = () => set({ sheet: { k: 'confirm', title: 'Forget the connection string?', text: 'This turns off Filament DB and restores Dockside’s filament list. You’ll need to reenter the connection string to reconnect.', yes: 'Forget', no: 'Keep connection',
+  run: async () => { if (await askFdb('forget')) toast('Connection string removed'); } } });
 
 // What became of the last print that the printer recorded (or did not)
 export function lastRecord() {
   const r = s.fdb?.record;
   if (!r) return '';
-  if (r.pending) return `${r.pending === 1 ? 'A print waits' : `${r.pending} prints wait`} for Filament DB, and go when it answers.`;
+  if (r.pending) return `${r.pending === 1 ? 'One print record is queued' : `${r.pending} print records are queued`} for upload when Filament DB reconnects.`;
   const l = r.last;
-  if (!l) return r.on ? 'No print recorded yet.' : '';
-  const file = l.file ? l.file.replace(/\.gcode$/i, '') : 'The last print', when2 = when(l.at);
-  if (l.result === 'recorded') return `${file}${when2 ? `, ${when2}` : ''}: ${l.tools.map((t) => `${t.grams} g off T${t.tool} (${t.label})`).join(', ')}.${l.skipped?.length ? ` Not recorded: ${l.skipped.join(', ')}.` : ''}`;
-  if (l.result === 'waiting') return `${file}: waits for Filament DB.`;
+  if (!l) return r.on ? 'No prints recorded yet.' : '';
+  const file = l.file ? l.file.replace(/\.gcode$/i, '') : 'Last print', when2 = when(l.at);
+  if (l.result === 'recorded') return `${file}${when2 ? `, ${when2}` : ''}: ${l.tools.map((t) => `${t.grams} g used by T${t.tool} (${t.label})`).join(', ')}.${l.skipped?.length ? ` Skipped ${l.skipped.join(', ')}.` : ''}`;
+  if (l.result === 'waiting') return `${file} is waiting to sync with Filament DB.`;
   // (its answer was lost, and Filament DB's print history does not tell whether it took it)
-  if (l.result === 'unsure') return `${file}${when2 ? `, ${when2}` : ''}: maybe recorded. ${l.message || ''}`.trim();
-  return `${file}${when2 ? `, ${when2}` : ''}: not recorded. ${l.message || ''}`.trim();
+  if (l.result === 'unsure') return `${file}${when2 ? `, ${when2}` : ''} — recording unconfirmed. ${l.message || ''}`.trim();
+  return `${file}${when2 ? `, ${when2}` : ''} — usage wasn’t recorded. ${l.message || ''}`.trim();
 }
 
 export function fdbPage() {
   const f = s.fdb || {}, look = lookOnly(), on = fdbOn(), can = !look && !f.none && f.installed;
-  const tog = `<button class="trow tog" data-act="fdbswitch" role="switch" aria-checked="${on}" ${can && (on || f.connection) ? '' : 'disabled'}><span>Your spools from Filament DB</span><i class="sw2 ${on ? 'on' : ''}"></i></button>`;
-  const conn = `<button class="trow" data-act="fdbconn" ${can ? '' : 'disabled'}><span>Connection string</span><b class="${f.connection ? '' : 'dimt'}">${f.connection ? 'Kept' : f.moonraker_logs_requests ? 'Over SSH' : 'None yet'}</b></button>`;
+  const tog = `<button class="trow tog" data-act="fdbswitch" role="switch" aria-checked="${on}" ${can && (on || f.connection) ? '' : 'disabled'}><span>Filament DB spools</span><i class="sw2 ${on ? 'on' : ''}"></i></button>`;
+  const conn = `<button class="trow" data-act="fdbconn" ${can ? '' : 'disabled'}><span>Connection string</span><b class="${f.connection ? '' : 'dimt'}">${f.connection ? 'Saved' : f.moonraker_logs_requests ? 'Via SSH' : 'Not set'}</b></button>`;
   // (a bridge that records: one of the Klipper port since 2026-12-19)
-  const rec = f.record ? `<div class="card"><button class="trow tog" data-act="fdbrecord" role="switch" aria-checked="${!!f.record.on}" ${can ? '' : 'disabled'}><span>Take each print off its spools</span><i class="sw2 ${f.record.on ? 'on' : ''}"></i></button>
-     <p>At the end of a print, finished or cancelled, the printer records in Filament DB what each tool fed, on the spool it has. A record there can be deleted, which puts the grams back. Weigh a spool now and then to set it right.</p>
+  const rec = f.record ? `<div class="card"><button class="trow tog" data-act="fdbrecord" role="switch" aria-checked="${!!f.record.on}" ${can ? '' : 'disabled'}><span>Deduct filament used by each print</span><i class="sw2 ${f.record.on ? 'on' : ''}"></i></button>
+     <p>After a print finishes or is canceled, Filament DB deducts usage from each identified spool. Tools with unknown or changed spools are skipped. Delete the print record in Filament DB to restore the grams. Weigh spools periodically to check the estimates.</p>
      ${lastRecord() ? `<p class="${f.record.last && !['recorded', 'waiting'].includes(f.record.last.result) && !f.record.pending ? 'w' : ''}">${esc(lastRecord())}</p>` : ''}</div>` : '';
-  return `<header>${back('fdbback')}<h1>Filament DB</h1><span class="sub">${look ? 'This screen only looks' : ''}</span><div class="r">${btn('Read now', 'fdbread', { cls: 'slim', off: !on })}</div></header>
+  return `<header>${back('fdbback')}<h1>Filament DB</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${btn('Refresh now', 'fdbread', { cls: 'slim', off: !on })}</div></header>
    <div class="set"><div class="card">${tog}${conn}<p class="${f.state === 'unreachable' || f.failed ? 'w' : ''}">${esc(fdbState())}</p>
-     ${!f.none && f.installed === false ? '<p>Over SSH, on the Raspberry Pi: sudo ~/klipper/coreone/host/filament-db.sh install</p>' : ''}
+     ${!f.none && f.installed === false ? '<p>Connect to the Raspberry Pi over SSH and run sudo ~/klipper/coreone/host/filament-db.sh install</p>' : ''}
      ${f.connection && can ? btn('Forget the connection string', 'fdbforget', { cls: 'slim' }) : ''}</div>
     ${rec}
-    <div class="card"><p>Filament DB keeps your spools, with its app on your computer. Dockside only reads them: a spool is added, changed or weighed there. The printer only takes off what its prints used, if you let it.</p>
-     <p>When it is on, a tool is loaded with one of its spools. When it is off, Dockside offers its own list of filaments, kept at the printer.</p></div></div>`;
+    <div class="card"><p>Add, edit, and weigh spools in Filament DB on your computer. Dockside reads your inventory. Enable usage tracking to deduct filament after each print.</p>
+     <p>When Filament DB is on, choose a spool from its inventory when loading a tool. When it’s off, choose from Dockside’s filament list on the printer.</p></div></div>`;
 }

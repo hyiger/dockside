@@ -42,8 +42,8 @@ export function shape(m) {
 
 async function get(path) {
   const r = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error(r.status === 404 ? 'It is not in the catalogue' : `The catalogue answered ${r.status}`);
-  try { return await r.json(); } catch { throw new Error('The catalogue sent something that is not a list'); }
+  if (!r.ok) throw new Error(r.status === 404 ? 'Item not found in the catalog' : `The catalog returned HTTP status ${r.status}`);
+  try { return await r.json(); } catch { throw new Error('The catalog returned an invalid list'); }
 }
 
 // What is kept at the printer, or else fetched: { at, list, kept, old }.
@@ -58,14 +58,14 @@ async function load(key, path, each, again) {
   try { got = await get(path); }
   catch (e) {
     if (have) return { ...have, kept: true, old: true };
-    throw new Error(e.name === 'TimeoutError' || e instanceof TypeError ? 'The catalogue can not be reached: is the printer on the internet?' : e.message);
+    throw new Error(e.name === 'TimeoutError' || e instanceof TypeError ? 'Couldn’t reach the catalog. Check the printer’s internet connection.' : e.message);
   }
-  if (!Array.isArray(got)) throw new Error('The catalogue sent something that is not a list');
+  if (!Array.isArray(got)) throw new Error('The catalog returned an invalid list');
   const fresh = { at: Date.now(), list: got.map(each).filter(Boolean) };
   memo.set(key, fresh); keepKept(key, fresh);
   return fresh;
 }
 export const brands = (again = false) => load('catalogue.brands', '/brands/basic.json', brandOf, again).then((r) => ({ ...r, list: [...r.list].sort((a, b) => a.name.localeCompare(b.name)) }));
-export const materialsOf = (slug, again = false) => (SLUG.test(slug) ? load(`catalogue.brand.${slug}`, `/brands/${slug}/materials.json`, shape, again) : Promise.reject(new Error('It is not in the catalogue')));
+export const materialsOf = (slug, again = false) => (SLUG.test(slug) ? load(`catalogue.brand.${slug}`, `/brands/${slug}/materials.json`, shape, again) : Promise.reject(new Error('Item not found in the catalog')));
 // (for a test: as if this page had just been opened)
 export const forget = () => memo.clear();
