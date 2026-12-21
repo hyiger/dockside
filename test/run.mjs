@@ -1211,7 +1211,11 @@ await test('66: on a phone, Control, Care, the calibrations, Settings, the filam
   await A('readings()'); await p.see('Printer readings'); await fine(p, 'readings'); await A('unread()');
   for (const k of ['cold', 'changer', 'about']) { await A(`sheet('${k}')`); await sleep(200); await fine(p, 'sheet-' + k); await p.js(`dockside.set({sheet:null})`); }
   await p.tap('Settings'); await p.see('Brightness'); await fine(p, 'settings'); await p.tap('Filaments'); await p.see('Add filament'); await fine(p, 'fils');
-  await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the filaments are not scrolled'); await p.tap('Add filament'); await p.see('New filament'); await top('the editor'); await fine(p, 'fil-new'); await p.tap('Color'); await p.see('Use this color'); await fine(p, 'hue'); await p.tap('Back');
+  await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the filaments are not scrolled'); await p.tap('Add filament'); await p.see('New filament'); await top('the editor'); await fine(p, 'fil-new');
+  // (a catalog with many brands and long names, as the real one: the printer's copy, the net not reached)
+  const names = ['Example Works', 'Nordline', 'Fiberthree Industrial Polymers', 'Atlas Filament Company', 'Brightwave Materials', 'Coastline Plastics', 'Kestrel Engineering Polymers', 'Meridian 3D', 'Orchard Extrusion Labs'];
+  await p.js(`sim.db.catalogue={brands:{at:Date.now(),list:${JSON.stringify(names.map((name, i) => ({ slug: 'b' + i, name, n: 10 + i })))}},brand:{b0:{at:Date.now(),list:[{type:'PLA',name:'Mystery Grey',color:'#7d8288',uuid:'u-3',slug:'b0-grey',nozzle:null,bed:null}]}}};(async()=>{const c=await import('./catalogue.js');c.forget();c.useSource('http://127.0.0.1:9')})()`);
+  await p.tap('From catalog'); await p.see('OpenPrintTag · 9 brands', 10000); await fine(p, 'cat-brands'); await p.tap('Example Works'); await p.see(/\d+ filaments?/, 10000); await fine(p, 'cat-brand'); await p.tap('Back'); await p.tap('Back'); await p.see('New filament'); await p.tap('Color'); await p.see('Use this color'); await fine(p, 'hue'); await p.tap('Back');
   await p.tap('Name'); await p.see('Color name'); await fine(p, 'keys'); await type(p, 'Moss'); await p.see('Moss'); await p.tap('Done'); await p.see('Moss');
   // the keyboard held sideways too
   await p.tap('Vendor'); await p.see('Prusament'); await p.size(844, 390, true); await sleep(600); eq((await shape(p))[0], 'narrow low', 'low'); await fine(p, 'low-keys'); eq(await p.js(`document.querySelector('.keys .primary').getBoundingClientRect().bottom<=innerHeight+1`), true, 'all of the keyboard in the window'); await p.tap('Done');
@@ -1228,6 +1232,24 @@ await test('66: on a phone the steps of a load say first what to do, and a calib
   // a shutdown and a lost connection: the reason and the way back in the window
   await p.sim('shutdown'); await p.see('Timer too close'); await fine(p, 'shutdown'); await p.find('Restart firmware'); await p.tap('Restart firmware'); await p.see('Pressure advance', 20000);
   await p.js(`sim.up=false; sim.emit('close')`); await sleep(2500); await fine(p, 'lost'); await p.js('sim.start()'); await p.see('Pressure advance', 20000);
+});
+// (every dialog, idle and during a print; the results of vibrations and of pressure advance)
+const each = async (p, kinds, more = {}) => { for (const k of kinds) { await p.js(`dockside.set({sheet:${JSON.stringify({ k, tool: 2, n: 2, type: 'PLA', file: 'cable_clip_petg.gcode', title: 'A question', text: 'Text', yes: 'Yes', ...more[k] })}})`); await fine(p, 'sheet-' + k); if (!(await p.js('!!document.querySelector(".over .dlg")'))) throw new Error(k + ': no dialog'); await p.js('dockside.set({sheet:null})'); await sleep(150); } };
+await test('66: on a phone every dialog fits, idle and during a print', 'page&narrow&speed=6', async (p) => {
+  await p.size(390, 844, true); await sleep(600);
+  await p.tap('Files'); await p.see('on printer'); await p.js(`dockside.acts.lib('done')`); await sleep(500); if (!(await p.js('document.querySelectorAll(".job").length'))) throw new Error('no history'); await fine(p, 'history'); await p.tap('Home');
+  await each(p, ['confirm', 'map', 'lfilter', 'tool', 'pick', 'heat', 'preheat', 'feed', 'stuck', 'fmenu', 'later', 'nzone', 'cold', 'clean', 'notset', 'bin', 'changer', 'about'], { feed: { tool: 3, n: 3 } });
+  // held sideways: the same dialogs, low and wide
+  await p.size(844, 390, true); await sleep(600); await each(p, ['confirm', 'tool', 'pick', 'heat', 'preheat', 'nzone', 'later', 'changer', 'about'], {}); await p.size(390, 844, true); await sleep(600);
+  eq(await p.js(`(()=>{dockside.set({sheet:{k:'feed',tool:3,n:3}});return new Promise((r)=>setTimeout(()=>r(document.querySelector('.over .dlg h2').innerText.startsWith('Manual feed')),400))})()`), true, 'the feed of the tool in the printhead, not a notice'); await p.js('dockside.set({sheet:null})');
+  await p.sim('print'); await p.see('Printing'); await each(p, ['adjust', 'm600', 'fmenu', 'tool']);
+  // a filament change in the print: its steps, and the spools to choose from
+  await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 30000); await fine(p, 'm600'); await p.tap('Which spool are you loading?'); await p.see('Which spool are you loading into tool'); await fine(p, 'm600-spools');
+});
+await test('66: on a phone the results of vibrations and pressure advance fit', 'page&narrow&speed=5', async (p) => {
+  await p.size(390, 844, true); await sleep(600);
+  await p.js(`dockside.acts.cal('shaper')`); await p.tap('Start'); await p.see(/X at \d+ Hz/, 30000); await fine(p, 'shaper-run'); await p.see('Resonance measured', 40000); await fine(p, 'shaper-done'); await p.tap('Done');
+  await p.js(`dockside.acts.cal('pa')`); await p.tap('0 PLA'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await fine(p, 'pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await fine(p, 'pa-done');
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');

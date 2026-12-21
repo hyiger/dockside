@@ -263,7 +263,9 @@ html.narrow .print .acts{display:grid;grid-template-columns:1fr 1fr}
 html.narrow .files,html.narrow .files[class*=" n"]{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));grid-auto-rows:252px;flex:none}
 html.narrow .tabs.lib{order:5;flex:1 1 100%}
 html.narrow .one{display:flex;flex-direction:column;flex:none}html.narrow .one .thumb{height:280px;flex:none}
-html.narrow .needs li{grid-template-columns:1fr}html.narrow .jobs{flex:none}
+html.narrow .needs li{grid-template-columns:1fr}html.narrow .jobs{flex:none;grid-auto-rows:auto}
+/* (a print in the history: its name above, how it ended, how long and how much below) */
+html.narrow .job{grid-template-columns:72px minmax(0,1fr) auto auto 30px;column-gap:12px;row-gap:2px;padding:8px 12px 8px 8px;font-size:21px}html.narrow .job .pic{grid-row:1/3;width:72px;height:60px}html.narrow .job .nm{grid-column:2/5}html.narrow .job>:last-child{grid-area:1/5/3}html.narrow .job .end{gap:6px;min-width:0}html.narrow .job>span:not(.nm):not(.end){white-space:nowrap}
 /* the large picture, and the camera */
 html.narrow .stage{flex:none;height:calc(58dvh/var(--kn,1))}html.narrow .obar{flex-wrap:wrap}html.narrow .obar>span{flex:1 1 100%}
 /* what opens over a page */
@@ -292,6 +294,7 @@ html.narrow .set .srow{grid-template-columns:1fr}html.narrow .set .seg button{wh
 html.narrow .types{flex-wrap:wrap}html.narrow .types .chip,html.narrow .types.many .chip{flex:1 0 96px}html.narrow .types.many{max-height:none;overflow:visible}
 html.narrow .spools{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));grid-auto-rows:220px;flex:none}
 html.narrow .filed{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .filed .sp.show{height:240px}
+html.narrow .brands{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .brands .trow span{min-width:0;overflow-wrap:anywhere}
 html.narrow .hue{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .hue .big{min-height:200px}html.narrow .swatches{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
 /* the keyboard: ten keys in a row, as on a phone */
 html.narrow .v-keys{min-height:calc(100dvh/var(--kn,1) - 120px)}
@@ -305,6 +308,10 @@ html.narrow .rev,html.narrow .flow,html.narrow .fil,html.narrow .pick{grid-templ
 /* (what to do now first, then the picture, smaller, then the list of steps) */
 html.narrow .flow .say{order:-1}html.narrow .flow .art svg{max-height:240px}html.narrow .flow .steps{order:1}html.narrow .rev ol{font-size:24px}
 html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.narrow .facts.ver{grid-template-columns:1fr}
+/* the docks to pick from, the materials and heaters to heat: four in a row */
+html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
+/* the spools to choose from in a filament change of a print: one below the other */
+html.narrow .spin{grid-template-columns:minmax(0,1fr)}
 /* a lost connection, a shutdown, a page that could not be drawn */
 html.narrow .prob{max-width:100%;padding:24px 4px;font-size:24px;gap:16px}html.narrow .prob h1{font-size:36px;white-space:normal;overflow:visible}html.narrow .prob .acts,html.narrow .prob .acts:has(.btn+.btn){width:100%}
 /* ... held sideways: low and wide.  The pages are at the left as on the display, and what is on
