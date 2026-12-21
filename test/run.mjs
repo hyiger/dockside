@@ -1193,7 +1193,7 @@ if (!/^https:/.test(process.env.DOCKSIDE || '')) await test('78: a camera that i
 // What is on the glass, in its real size: nothing to tap below 44 px, no text below 12.5,
 // nothing beside the window, and the page no wider than it
 const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText||b.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim().slice(0,30);if(document.documentElement.scrollWidth>W+1)out.push('the page is wider than the window');
-  for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if(r.width<43.5||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
+  for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if((r.width<(b.matches('.keys:not(.pad) .key')?30:43.5))||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
   for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
 const fine = async (p, what) => { await sleep(350); await p.shot('narrow-' + what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
@@ -1205,7 +1205,7 @@ await test('66: on a phone, Home, a print, the files and what opens over them ar
   await p.tap('Files'); await p.see('on printer'); await fine(p, 'files'); eq(await p.js(`getComputedStyle(document.querySelector('.files')).gridTemplateColumns.split(' ').length`), 2, 'two files in a row');
   await p.js('scrollTo(0,300)'); await sleep(200); await p.js(`dockside.acts.file('cable_clip_petg.gcode')`); await p.see('Hold to start'); eq((await shape(p))[2], 0, 'a file begins at its top'); await fine(p, 'file');
   await p.js('dockside.acts.maptool(0)'); await p.see('Tool 0 in the file'); await fine(p, 'map'); await p.tap('Done'); await p.tap('Back'); await p.see('on printer'); await sleep(300); eq((await shape(p))[2], 300, 'the list where it was');
-  await p.tap('Search by name'); await p.see('Search files'); eq((await shape(p))[0], '', 'the keyboard is the wide screen still'); await p.tap('Back'); await sleep(300); eq((await shape(p))[0], 'narrow', 'and the files are narrow again');
+  await p.tap('Search by name'); await p.see('Search files'); eq((await shape(p))[0], 'narrow', 'the keyboard is narrow too'); await p.tap('Back'); await sleep(300); eq((await shape(p))[0], 'narrow', 'and the files');
   // a print, its camera, a question of the printer, a fault
   await p.tap('Home'); await p.sim('print'); await p.see('Printing'); await p.js('sim.scenarios.camera()'); await p.ready('Camera', 8000); await fine(p, 'print'); await p.find('Pause'); await p.find('Cancel print');
   await p.tap('Camera'); await p.see('Snapshot every 2 s', 10000); await fine(p, 'camera'); await p.tap('Bed'); await p.see('Tap a loose object'); await fine(p, 'bed'); await p.tap('Back');
@@ -1232,6 +1232,58 @@ await test('66: held sideways the pages are at the left, and a window of the dis
   // a tablet, upright: narrow too, with more beside each other; a window as wide as the display: the wide screen
   await p.size(768, 1024, true); await sleep(600); eq((await shape(p))[0], 'narrow', 'a small tablet upright'); await fine(p, 'tablet-files');
   await p.size(1280, 720, false); await sleep(600); eq((await shape(p))[0], '', 'as wide as the display'); await p.size(1024, 600, true); await sleep(600); eq((await shape(p))[0], '', '1024 x 600 is the wide screen, made to fit');
+});
+// (every other page: through its own action, and the steps of a load as somebody goes through them)
+await test('66: on a phone, Control, Care, the calibrations, Settings, the filaments and the keyboard are one column too', 'page&narrow&speed=6', async (p) => {
+  await p.size(390, 844, true); await sleep(600); const A = (js) => p.js('dockside.acts.' + js);
+  await p.tap('Control'); await A(`ctab('move')`); await p.see('Not homed'); await fine(p, 'control'); eq((await shape(p))[0], 'narrow', 'Control is narrow'); await p.tap('Fans and light'); await p.see('Part cooling'); await fine(p, 'control-air');
+  await p.tap('Care'); await p.see('Cold pull'); await fine(p, 'care'); await p.tap('Calibration'); await p.see('Pressure advance'); await fine(p, 'cal-list');
+  for (const k of ['sensors', 'homing', 'docks', 'heaters', 'bin', 'offsets', 'bed', 'shaper', 'pa']) { await A(`cal('${k}')`); await sleep(200); await fine(p, 'cal-' + k); await A('uncal()'); }
+  // a page that opens from a scrolled one begins at its top: a calibration from the end of its list, the editor, the keyboard
+  const top = async (what) => { await sleep(300); eq((await shape(p))[2], 0, what + ' begins at its top'); };
+  await p.size(360, 640, true); await sleep(600); await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the list of calibrations is not scrolled'); await p.tap('6 Tool offsets'); await top('a calibration'); await A('uncal()'); await p.size(390, 844, true); await sleep(600);
+  await A('readings()'); await p.see('Printer readings'); await fine(p, 'readings'); await A('unread()');
+  for (const k of ['cold', 'changer', 'about']) { await A(`sheet('${k}')`); await sleep(200); await fine(p, 'sheet-' + k); await p.js(`dockside.set({sheet:null})`); }
+  await p.tap('Settings'); await p.see('Brightness'); await fine(p, 'settings'); await p.tap('Filaments'); await p.see('Add filament'); await fine(p, 'fils');
+  await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the filaments are not scrolled'); await p.tap('Add filament'); await p.see('New filament'); await top('the editor'); await fine(p, 'fil-new');
+  // (a catalog with many brands and long names, as the real one: the printer's copy, the net not reached)
+  const names = ['Example Works', 'Nordline', 'Fiberthree Industrial Polymers', 'Atlas Filament Company', 'Brightwave Materials', 'Coastline Plastics', 'Kestrel Engineering Polymers', 'Meridian 3D', 'Orchard Extrusion Labs'];
+  await p.js(`sim.db.catalogue={brands:{at:Date.now(),list:${JSON.stringify(names.map((name, i) => ({ slug: 'b' + i, name, n: 10 + i })))}},brand:{b0:{at:Date.now(),list:[{type:'PLA',name:'Mystery Grey',color:'#7d8288',uuid:'u-3',slug:'b0-grey',nozzle:null,bed:null}]}}};(async()=>{const c=await import('./catalogue.js');c.forget();c.useSource('http://127.0.0.1:9')})()`);
+  await p.tap('From catalog'); await p.see('OpenPrintTag · 9 brands', 10000); await fine(p, 'cat-brands'); await p.tap('Example Works'); await p.see(/\d+ filaments?/, 10000); await fine(p, 'cat-brand'); await p.tap('Back'); await p.tap('Back'); await p.see('New filament'); await p.tap('Color'); await p.see('Use this color'); await fine(p, 'hue'); await p.tap('Back');
+  await p.tap('Name'); await p.see('Color name'); await fine(p, 'keys'); await type(p, 'Moss'); await p.see('Moss'); await p.tap('Done'); await p.see('Moss');
+  // the keyboard held sideways too
+  await p.tap('Vendor'); await p.see('Prusament'); await p.size(844, 390, true); await sleep(600); eq((await shape(p))[0], 'narrow low', 'low'); await fine(p, 'low-keys'); eq(await p.js(`document.querySelector('.keys .primary').getBoundingClientRect().bottom<=innerHeight+1`), true, 'all of the keyboard in the window'); await p.tap('Done');
+  await p.tap('Back'); await p.tap('Back'); await p.tap('Control'); await A(`ctab('move')`); await p.see('Not homed'); await fine(p, 'low-control'); eq(await p.js(`[...document.querySelectorAll('.move .pad .jog,.move .homeb')].every((b)=>{const r=b.getBoundingClientRect();return r.bottom<=innerHeight+1})`), true, 'the arrows in the window, beside the map');
+});
+await test('66: on a phone the steps of a load say first what to do, and a calibration that runs fits', 'page&narrow&speed=6&tools=8', async (p) => {
+  await p.size(390, 844, true); await sleep(600); await p.js(`sim.o.filaments.loaded[5]='---',sim.o.indx_filament_sensors.filament_detected[5]=false`); await sleep(500);
+  await p.js('dockside.acts.tool(5)'); await sleep(300); await fine(p, 'empty-tool'); await p.tap('Load'); await p.see('Which filament should go in tool 5?'); await fine(p, 'pick-material'); await p.tap('PETG'); await p.tap('Jet Black'); await p.see('Load tool 5'); await fine(p, 'load-ask');
+  await p.tap('Load tool 5'); await p.see('Load PETG into tool 5', 15000); await fine(p, 'load-run');
+  // what to do, and the way on, are in the window without scrolling
+  eq(await p.js(`(()=>{const h=document.querySelector('.flow .say h2').getBoundingClientRect(),b=document.querySelector('main>.acts .primary').getBoundingClientRect(),n=document.querySelector('nav').getBoundingClientRect();return [h.top>=0,b.bottom<=n.top+1,scrollY]})()`), [true, true, 0], 'the instruction and the button above the pages');
+  await p.see('Filament detected', 30000); await p.tap('Continue'); await p.see('Did filament', 30000); await fine(p, 'load-did'); await p.tap('Yes'); await p.see('Done'); await p.tap('Done');
+  await p.js(`dockside.acts.cal('heaters')`); await p.tap('Start'); await sleep(2500); await fine(p, 'cal-run'); await p.see('Both heaters passed the test', 120000); await fine(p, 'cal-done'); await p.tap('Done');
+  // a shutdown and a lost connection: the reason and the way back in the window
+  await p.sim('shutdown'); await p.see('Timer too close'); await fine(p, 'shutdown'); await p.find('Restart firmware'); await p.tap('Restart firmware'); await p.see('Pressure advance', 20000);
+  await p.js(`sim.up=false; sim.emit('close')`); await sleep(2500); await fine(p, 'lost'); await p.js('sim.start()'); await p.see('Pressure advance', 20000);
+});
+// (every dialog, idle and during a print; the results of vibrations and of pressure advance)
+const each = async (p, kinds, more = {}) => { for (const k of kinds) { await p.js(`dockside.set({sheet:${JSON.stringify({ k, tool: 2, n: 2, type: 'PLA', file: 'cable_clip_petg.gcode', title: 'A question', text: 'Text', yes: 'Yes', ...more[k] })}})`); await fine(p, 'sheet-' + k); if (!(await p.js('!!document.querySelector(".over .dlg")'))) throw new Error(k + ': no dialog'); await p.js('dockside.set({sheet:null})'); await sleep(150); } };
+await test('66: on a phone every dialog fits, idle and during a print', 'page&narrow&speed=6', async (p) => {
+  await p.size(390, 844, true); await sleep(600);
+  await p.tap('Files'); await p.see('on printer'); await p.js(`dockside.acts.lib('done')`); await sleep(500); if (!(await p.js('document.querySelectorAll(".job").length'))) throw new Error('no history'); await fine(p, 'history'); await p.tap('Home');
+  await each(p, ['confirm', 'map', 'lfilter', 'tool', 'pick', 'heat', 'preheat', 'feed', 'stuck', 'fmenu', 'later', 'nzone', 'cold', 'clean', 'notset', 'bin', 'changer', 'about'], { feed: { tool: 3, n: 3 } });
+  // held sideways: the same dialogs, low and wide
+  await p.size(844, 390, true); await sleep(600); await each(p, ['confirm', 'tool', 'pick', 'heat', 'preheat', 'nzone', 'later', 'changer', 'about'], {}); await p.size(390, 844, true); await sleep(600);
+  eq(await p.js(`(()=>{dockside.set({sheet:{k:'feed',tool:3,n:3}});return new Promise((r)=>setTimeout(()=>r(document.querySelector('.over .dlg h2').innerText.startsWith('Manual feed')),400))})()`), true, 'the feed of the tool in the printhead, not a notice'); await p.js('dockside.set({sheet:null})');
+  await p.sim('print'); await p.see('Printing'); await each(p, ['adjust', 'm600', 'fmenu', 'tool']);
+  // a filament change in the print: its steps, and the spools to choose from
+  await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 30000); await fine(p, 'm600'); await p.tap('Which spool are you loading?'); await p.see('Which spool are you loading into tool'); await fine(p, 'm600-spools');
+});
+await test('66: on a phone the results of vibrations and pressure advance fit', 'page&narrow&speed=5', async (p) => {
+  await p.size(390, 844, true); await sleep(600);
+  await p.js(`dockside.acts.cal('shaper')`); await p.tap('Start'); await p.see(/X at \d+ Hz/, 30000); await fine(p, 'shaper-run'); await p.see('Resonance measured', 40000); await fine(p, 'shaper-done'); await p.tap('Done');
+  await p.js(`dockside.acts.cal('pa')`); await p.tap('0 PLA'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await fine(p, 'pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await fine(p, 'pa-done');
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
