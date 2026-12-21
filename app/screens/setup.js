@@ -30,27 +30,27 @@ export function setup() {
 // the same with room, under the steps of Care)
 export function setupSays() {
   const g = setup(), at = g.name ? `${g.nr ? g.nr + ': ' : ''}${g.name}` : '';
-  if (g.k === 'new') return { ...g, head: 'Not set up', text: 'This printer has not been calibrated yet', label: 'Set up this printer', arg: 'start' };
-  if (g.k === 'waits') return { ...g, head: 'Setup waits', alarm: true, text: at, more: `The setup waits for an answer, ${at}`, ...(s.prompt ? {} : { label: 'Show the question', arg: 'go' }) };
-  if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup, ${at}` };
-  if (g.k === 'stopped' && g.resumes) return { ...g, head: 'Setup', text: 'The setup goes on by itself in a moment' };
+  if (g.k === 'new') return { ...g, head: 'Not set up', text: 'No docks have been calibrated yet', label: 'Set up this printer', arg: 'start' };
+  if (g.k === 'waits') return { ...g, head: 'Setup needs your input', alarm: true, text: at, more: `Setup is waiting for your response at ${at}`, ...(s.prompt ? {} : { label: 'Show prompt', arg: 'go' }) };
+  if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup in progress — ${at}` };
+  if (g.k === 'stopped' && g.resumes) return { ...g, head: 'Setup', text: 'Setup will resume automatically in a moment' };
   if (g.k === 'stopped') {
     // (two things that it left are of the hand, and matter before anything else is done: the head
     // at a dock with the motors off, and the screws of the docks tight, where no tool may be fetched.
     // Without them it is a printer that works and has steps left: said, and not as an alarm)
     const warn = g.aside || g.screws;
-    return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Go on with setup', arg: 'go',
-      text: g.aside ? 'Push the head to the middle by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next: ${g.name}` : 'At the docks',
-      more: g.aside ? 'Push the head to the middle of the bed by hand before anything homes' : g.screws ? 'The dock screws are still tight: no tool may be fetched before they are loosened' : g.name ? `The setup was stopped before ${g.name}` : 'The setup was stopped at the docks' };
+    return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Resume setup', arg: 'go',
+      text: g.aside ? 'Move the printhead to the center by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
+      more: g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
   }
-  return { ...g, text: g.k === 'done' ? 'The printer can lead through all of it again' : '' };
+  return { ...g, text: g.k === 'done' ? 'You can repeat guided setup at any time' : '' };
 }
 // Under the nine steps of Care: the same, and the self-test
 export function setupBar() {
   const g = setupSays(); if (g.k === 'absent') return '';
   const off = printing() || s.running > 0 || !!s.prompt, test = has('gcode_macro SELFTEST_PRINTER');
-  const main = g.label ? btn(g.label, 'setup', { arg: g.arg, cls: 'primary', off }) : g.k === 'done' ? btn('Set up again', 'setup', { arg: 'start', off }) : '';
-  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'Nothing moves' : 'Not in this firmware' })}${main}</div>`;
+  const main = g.label ? btn(g.label, 'setup', { arg: g.arg, cls: 'primary', off }) : g.k === 'done' ? btn('Repeat setup', 'setup', { arg: 'start', off }) : '';
+  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
 }
 // All three only bring a question of the printer up: nothing moves before
 // that is answered

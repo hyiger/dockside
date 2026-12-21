@@ -8,7 +8,7 @@
 // sim/printer.js is the simulated printer behind the same four.
 // What a call gets that this screen may not send (no control=1): said by the
 // screen itself, the printer has not heard of it
-export const LOOK_ONLY = 'This screen is set to look only. Nothing was sent to the printer.';
+export const LOOK_ONLY = 'View-only mode. No command was sent.';
 export class Moonraker {
   // host: "name:port".  control: without it every call that could change
   // something on the printer is refused here, before it is sent.
@@ -28,7 +28,7 @@ export class Moonraker {
     ws.onopen = () => { this.retry = 0; this.emit('open'); };
     ws.onmessage = (e) => this.receive(JSON.parse(e.data));
     ws.onclose = () => {
-      for (const { reject } of this.pending.values()) reject(new Error('The connection to the printer was lost'));
+      for (const { reject } of this.pending.values()) reject(new Error('Lost connection to the printer'));
       this.pending.clear();
       this.emit('close');
       // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes

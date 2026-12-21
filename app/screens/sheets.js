@@ -19,12 +19,12 @@ acts.none = () => {};
 // A question about the tool in the head is only good for that tool.  In a
 // print another one can come while it is open: then it has to be asked anew.
 const moved = (o) => { if (o.tool == null || !['m600', 'heat', 'feed'].includes(o.k)) return false; if (held() !== o.tool) o.gone = true; return !!o.gone; };
-const gone = (o) => box(`T${o.tool} is not in the head any more`, '<p>The printer changed tools while this was open. Nothing was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+const gone = (o) => box(`The printhead no longer holds T${o.tool}`, '<p>The active tool changed while this dialog was open. No command was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 // A question that was asked without a print is not answered for one that
 // began since, nor the one about a print for the next print.
 const job = () => (printing() ? `print ${s.p.print_stats.filename}` : '');
 const changed = (o) => { if (!['confirm', 'nzone'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
-const other = (o) => box(o.job ? 'That print is over' : 'A print has started', '<p>Something changed while this question was open. Nothing was done. Ask again if you still want it.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
 const SHEETS = {
@@ -34,12 +34,12 @@ const SHEETS = {
   // Everything about one tool
   tool: ({ tool: n }) => {
     const t = tool(n), off = printing() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
-    const move = btn(t.active ? 'Put away' : 'Pick up', t.active ? 'tpark' : 'pickup', { arg: n, hold: true, off, sub: 'Hold' });
-    return box(`Tool ${n}<em>${t.active ? 'In the head' : 'In its dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
+    const move = btn(t.active ? 'Park tool' : 'Pick up tool', t.active ? 'tpark' : 'pickup', { arg: n, hold: true, off, sub: 'Hold' });
+    return box(`Tool ${n}<em>${t.active ? 'In printhead' : 'In dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
       <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`}</b></div>
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Feed by hand</span><b>${t.active ? 'Push or pull a little' : 'Only in the head'}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>When it is empty</span><b>${((j) => (j ? `T${j[1]} goes on` : 'The print asks you'))(joinsItself() && s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n))}</b></div>` : ''}</div></div>${printing() ? '<p>A print is running. Change the filament of the tool that prints on the print page.</p>' : ''}`,
+      <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? 'Extrude or retract up to 10 mm' : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span><b>${((j) => (j ? `Switch to T${j[1]}` : 'Prompt for filament'))(joinsItself() && s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n))}</b></div>` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
       printing() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // One heater: the tile that was tapped
@@ -56,13 +56,13 @@ const SHEETS = {
     const sub = (x) => (x.db ? [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).join(', ') : x.vendor);
     const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
     const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
-    return box(`Which spool goes into tool ${f.tool}?`, `<p>The tool keeps its material, ${esc(t.type || 'the same')}. If nobody says which spool it is, the screen does not know its colour afterwards, nor what is left on it.</p>
-      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No colour set' && (!db || kind) ? one('same', old.color, db ? 'Another roll of the same' : 'Same kind, new spool', db ? `${old.name}, not one of these` : old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No colour', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+    return box(`Which spool are you loading into tool ${f.tool}?`, `<p>Keep the same material (${esc(t.type || 'the current type')}). Select a spool so Dockside can show its color and remaining filament when available.</p>
+      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
-    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>now ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="1 degree less" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Type the temperature, now set to ${value ? value + ' degrees' : 'off'}">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Type it</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="1 degree more" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}`,
-      btn('Back', 'sheet') + btn(value ? `Heat to ${value}°` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, sub: value ? 'Hold' : '' }));
+    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>currently ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, sub: v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="Decrease by 1 °C" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Enter a temperature. Current target is ${value ? value + ' degrees' : 'off'}.">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Enter temperature</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="Increase by 1 °C" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}`,
+      btn('Back', 'sheet') + btn(value ? `Heat to ${value} °C` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, sub: value ? 'Hold' : '' }));
   },
   // Both heaters for a material.  "on" is the tool, -1 for the bed alone.
   // The temperatures are the printer's, of the entry that the title names;
@@ -70,14 +70,14 @@ const SHEETS = {
   preheat: ({ type, on }) => {
     const t = on >= 0 ? tool(on) : null, off = printing() || s.running > 0, min = s.idle ? Math.round(s.idle / 60) : null, p = profileOf(type), why = s.profilesNote;
     const mats = materials([type, ...tools().map((x) => x.type)]), rows = Math.ceil(mats.length / 10);
-    const note = `${t && !sameAs(t.type, type) && t.type !== type ? `<p class="w">T${on} has ${esc(t.type || 'no filament')}${t.empty ? '' : ' in it'}, not ${esc(type)}.</p>` : ''}<p>${t && held() !== on ? `T${on} is picked up first. ` : ''}${min && rows < 2 ? `After ${min} minutes without use the printer turns the heat off by itself.` : ''}</p>`;
-    const source = p ? (p.from === type ? `${esc(type)}, as the printer has it` : `${esc(type)}: the printer's ${esc(p.from)}`) + (p.custom ? ', set in its configuration' : '') : '';
-    const goal = p ? `<div class="goal"><div><span>${icon('bed', 30)}Bed</span><b>${p.bed}°</b></div><div class="${t ? '' : 'same'}"><span>${icon('nozzle', 30)}${t ? `Nozzle T${on}` : 'Nozzle'}</span><b>${t ? p.nozzle + '°' : 'stays as it is'}</b></div></div>`
-      : `<div class="goal none"><p class="${why === 'reading' || (!why && !s.profiles) ? '' : 'w'}">${why === 'reading' || (!why && !s.profiles) ? 'Asking the printer for its temperatures' : why ? `The printer's temperatures could not be read: ${esc(why)}.` : `The printer has no temperatures for ${esc(type)}. Set the bed and the nozzle by hand.`}</p></div>`;
+    const note = `${t && !sameAs(t.type, type) && t.type !== type ? `<p class="w">T${on} has ${esc(t.type || 'no filament')}${t.empty ? '' : ' loaded'}. You selected ${esc(type)}.</p>` : ''}<p>${t && held() !== on ? `The printer will pick up T${on} first. ` : ''}${min && rows < 2 ? `When idle, the printer turns off the heaters after ${min} min.` : ''}</p>`;
+    const source = p ? (p.from === type ? `${esc(type)} printer preset` : `${esc(type)} uses the printer’s ${esc(p.from)} preset`) + (p.custom ? ', from the printer configuration' : '') : '';
+    const goal = p ? `<div class="goal"><div><span>${icon('bed', 30)}Bed</span><b>${p.bed}°</b></div><div class="${t ? '' : 'same'}"><span>${icon('nozzle', 30)}${t ? `Nozzle T${on}` : 'Nozzle'}</span><b>${t ? p.nozzle + '°' : 'Unchanged'}</b></div></div>`
+      : `<div class="goal none"><p class="${why === 'reading' || (!why && !s.profiles) ? '' : 'w'}">${why === 'reading' || (!why && !s.profiles) ? 'Loading temperature presets…' : why ? `Couldn’t retrieve temperature presets (${esc(why)}).` : `No preset for ${esc(type)}. Set the bed and nozzle temperatures manually.`}</p></div>`;
     const go = p ? btn(t ? `Heat bed and T${on}` : 'Heat the bed', 'phgo', { cls: 'primary', hold: true, off, sub: 'Hold to start' })
-      : why && why !== 'reading' ? btn('Ask again', 'phread', { cls: 'primary', off: s.running > 0 }) : s.profiles ? btn('Bed by hand', 'heat', { arg: 'bed', off }) + (held() >= 0 ? btn(`Nozzle T${held()} by hand`, 'heat', { arg: 'nozzle', off }) : '') : btn('Heat', 'none', { cls: 'primary', off: true, sub: 'Not yet' });
+      : why && why !== 'reading' ? btn('Try again', 'phread', { cls: 'primary', off: s.running > 0 }) : s.profiles ? btn('Set bed temperature', 'heat', { arg: 'bed', off }) + (held() >= 0 ? btn(`Set T${held()} temperature`, 'heat', { arg: 'nozzle', off }) : '') : btn('Heat', 'none', { cls: 'primary', off: true, sub: 'Loading presets' });
     return box(`Preheat${source ? `<em>${source}</em>` : ''}`, `<div class="group tight mats" style="--n:${Math.max(7, Math.ceil(mats.length / rows))}" ${radios('Material')}>${mats.map((k) => btn(k, 'phtype', { arg: k, on: k === type || (!mats.includes(type) && sameAs(k, type)) })).join('')}</div>
-     <div class="group tight" ${radios('What is heated')}>${btn('Bed only', 'phon', { arg: -1, on: on < 0 })}${tools().map((x) => btn(`T${x.n}`, 'phon', { arg: x.n, on: x.n === on, off: x.empty, sub: x.empty ? 'Empty' : x.type })).join('')}</div>
+     <div class="group tight" ${radios('Select heaters')}>${btn('Bed only', 'phon', { arg: -1, on: on < 0 })}${tools().map((x) => btn(`T${x.n}`, 'phon', { arg: x.n, on: x.n === on, off: x.empty, sub: x.empty ? 'Empty' : x.type })).join('')}</div>
      ${goal}${note}`, btn('Back', 'sheet') + go, 'wide');
   },
   // A little filament forth or back, to see whether it moves at all.  What
@@ -85,15 +85,15 @@ const SHEETS = {
   feed: ({ tool: n, mm }) => {
     // The temperatures are those that the printer has for this filament now
     const t = tool(n), e = s.p.extruder || {}, ok = can('SCREEN_FEED'), fil = s.p.filaments || {}, own = fil.active_tool === n && fil.has_parameters && fil.nozzle > 0, want = own ? Math.round(fil.nozzle) : null, need = Math.max(170, own ? fil.nozzle - 30 : 0), cold = !e.can_extrude || e.temperature < need, off = !ok || cold || printing() || s.running > 0, what = esc(t.type || 'this filament');
-    return box(`Feed by hand<em>T${n}, ${t.empty ? 'empty' : esc(t.type)}</em>`, `<div class="feed"><div class="ft ${e.target > 0 ? 'hot' : ''}"><b>${deg(e.temperature)}</b><span>${e.target > 0 ? `to ${deg(e.target)}` : 'heater off'}</span></div>
+    return box(`Manual feed<em>T${n}, ${t.empty ? 'empty' : esc(t.type)}</em>`, `<div class="feed"><div class="ft ${e.target > 0 ? 'hot' : ''}"><b>${deg(e.temperature)}</b><span>${e.target > 0 ? `target ${deg(e.target)}` : 'heater off'}</span></div>
       <div class="fs"><div class="seg" ${radios('Length')}>${[2, 5, 10].map((x) => `<button class="${x === mm ? 'on' : ''}" ${radio(x === mm)} data-act="feedmm" data-arg="${x}">${x} mm</button>`).join('')}</div><div class="pair">${btn('Retract', 'feedgo', { arg: -1, ico: 'up', off })}${btn('Extrude', 'feedgo', { arg: 1, ico: 'down', off })}</div></div></div>
-      <p class="${!ok || cold ? 'w' : ''}">${!ok ? 'This printer can not do it yet: its configuration has no SCREEN_FEED.' : cold ? `Too cold to move filament. ${own ? `Heat the nozzle first, ${what} wants ${want}°.` : t.empty ? 'The printer does not know what is in this tool. Set the temperature yourself.' : `The printer has no temperatures for ${what}. Set one yourself.`}` : ui.fed ? `${Math.abs(ui.fed)} mm ${ui.fed > 0 ? 'pushed out' : 'pulled back'} so far. It comes out where the head is now.` : 'It comes out where the head is now. Look at the nozzle while you press.'}</p>`,
-      (e.target > 0 && (!cold || e.target >= need) ? btn('Heater off', 'feedheat', { arg: 0, off: s.running > 0 }) : own ? btn(`Heat to ${want}°`, 'feedheat', { arg: want, hold: true, cls: cold ? 'primary' : '', off: printing() || s.running > 0, sub: 'Hold' }) : btn('Set temperature', 'heat', { arg: 'nozzle', cls: cold ? 'primary' : '', off: printing() || s.running > 0 })) + btn('Done', 'sheet', { cls: cold ? '' : 'primary' }));
+      <p class="${!ok || cold ? 'w' : ''}">${!ok ? 'Manual feed is unavailable. The printer configuration doesn’t include SCREEN_FEED.' : cold ? `The nozzle is too cold to feed filament. ${own ? `Heat the nozzle to the ${what} preset of ${want} °C.` : t.empty ? 'The loaded material is unknown. Set the nozzle temperature manually.' : `No preset for ${what}. Set the nozzle temperature manually.`}` : ui.fed ? `${Math.abs(ui.fed)} mm ${ui.fed > 0 ? 'extruded' : 'retracted'} so far. The printhead stays in place.` : 'The printhead stays in place. Watch the nozzle while feeding filament.'}</p>`,
+      (e.target > 0 && (!cold || e.target >= need) ? btn('Turn off heater', 'feedheat', { arg: 0, off: s.running > 0 }) : own ? btn(`Heat to ${want} °C`, 'feedheat', { arg: want, hold: true, cls: cold ? 'primary' : '', off: printing() || s.running > 0, sub: 'Hold' }) : btn('Set temperature', 'heat', { arg: 'nozzle', cls: cold ? 'primary' : '', off: printing() || s.running > 0 })) + btn('Done', 'sheet', { cls: cold ? '' : 'primary' }));
   },
   // The printer leads through it with its own questions
   stuck: () => {
     const ok = can(RELEASE), off = printing() || s.running > 0;
-    return box('Release a stuck nozzle', `<p>For a nozzle that does not come off the head. If it is clogged, use the cold pull instead. If it fell off, the screen asks about it by itself.</p>${ok ? '<p>The printer asks before it moves. Stay with it, the nozzle may be hot.</p>' : `<p class="w">Not available on this printer. Its software has no ${RELEASE}.</p>`}`,
+    return box('Release a stuck nozzle', `<p>Use this if the nozzle won’t release from the printhead. For a clog, use Cold pull. If the nozzle fell off, follow the recovery prompt.</p>${ok ? '<p>The printer will ask for confirmation before moving. Stay nearby. The nozzle may be hot.</p>' : `<p class="w">This printer doesn’t support ${RELEASE}.</p>`}`,
       btn('Back', 'sheet') + (ok ? btn('Start', 'stuckgo', { cls: 'primary', hold: true, off, sub: 'Hold to start' }) : ''));
   },
   adjust: () => {
@@ -101,23 +101,23 @@ const SHEETS = {
     return box('Adjust this print', row(slider('speed', 'Speed', sp, { min: 50, max: 150 }), 'slide-speed', sp === 100) + row(slider('flow', 'Flow', fl, { min: 80, max: 120, step: 1 }), 'slide-flow', fl === 100) + slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }), btn('Done', 'sheet', { cls: 'primary' }), 'wide');
   },
   fmenu: ({ file }) => box(fname(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
-  m600: ({ tool: n }) => { const t = tool(n); return box(`Change the filament of tool ${n}?`, `<p>The print pauses. The old filament is unloaded over the waste bin, you swap it by hand, and the print goes on where it stopped.</p><p>The tool keeps its material, ${esc(t.type || 'PLA')}.</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, sub: 'Hold to start' })); },
+  m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, sub: 'Hold to start' })); },
   later: ({ file }) => {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short);
-    return box('Start later', `<p>${fname(file)} starts by itself if the printer is free then. Have the bed clear before you leave.</p>${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">${bad.length} of ${uses.length} tools do not match: ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}. Put that right before it starts.</p>` : few.length ? `<p class="w">Too little filament: ${few.map((u) => `T${u.t.n} has ${u.t.left} g, the print takes ${u.weight.toFixed(1)} g`).join(', ')}.</p>` : ''}<div class="group g6">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h, off: !!why || s.running > 0 })).join('')}</div>`, btn('Back', 'sheet'));
+    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`).join(', ')}.</p>` : ''}<div class="group g6">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h, off: !!why || s.running > 0 })).join('')}</div>`, btn('Back', 'sheet'));
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
   // abrasive filament).  All of it is chosen first and then set at once;
   // only what was changed is told, the printer keeps the rest
   nzone: (o) => { const n = o.n, z = tool(n).noz, d = o.d ?? z.diameter, h = o.h ?? !!z.high_flow, hard = o.hard ?? !!z.hardened, same = d === z.diameter && h === !!z.high_flow && hard === !!z.hardened;
-    return box(`Nozzle of tool ${n}`, `<p>It has ${esc(tool(n).nozzle)}${z.hardened ? ', hardened' : ', not hardened'}. With another nozzle its offsets have to be measured again.</p><div class="group g6" ${radios('Nozzle size')}>${[[.25, 0], [.4, 0], [.4, 1], [.6, 0], [.6, 1], [.8, 0]].map(([x, y]) => btn(`${x}${y ? ' HF' : ''}`, 'nzpick', { arg: `${x},${y}`, on: d === x && h === !!y })).join('')}</div>
-     <div class="group tight" ${radios('Nozzle material')}>${btn('Not hardened', 'nzhard', { arg: 0, on: !hard, sub: 'Brass' })}${btn('Hardened', 'nzhard', { arg: 1, on: !!hard, sub: 'For abrasive filament' })}</div>`,
-      btn('Back', 'tool', { arg: n }) + btn(same ? 'Nothing changed' : `Set ${d}${h ? ' HF' : ''}${hard ? ', hardened' : ''}`, 'nzset', { cls: 'primary', off: same })); },
-  cold: () => box('Cold pull: which tool?', `<p>Takes about 15 minutes, and you have to stay. The tool should be unloaded. Have some light PLA ready.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: printing() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
-  clean: () => box('Clean the nozzle', held() < 0 ? '<p>There is no tool in the head. Pick one up first: tap it on Home.</p>' : tool(held()).empty ? `<p class="w">T${held()} has no filament, so there is nothing to purge with. Load it first.</p>` : `<p>T${held()} heats over the waste bin, pushes 25 mm of ${esc(tool(held()).type)} into it and passes over the brush. Then its heater goes off, and it goes back into its dock.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || tool(held()).empty || printing() || s.running > 0, sub: 'Hold' })),
-  notset: ({ file, why }) => box(`${fname(file)} does not start by itself`, `<p class="w">${esc(why)}.</p><p>So it was not set to start again. Look at it here, and start it now or later.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
-  bin: () => box('Waste bin', `<p>About ${Math.round(binFill() * 100)}% full. That is a count of purges and tool changes, nothing weighs the bin.</p>`, btn('Back', 'sheet') + btn('I emptied it', 'emptied', { cls: 'primary' })),
-  changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Second tries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Lost nozzles</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Head board</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Its fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Stuck' : h.heatbreak_fan_ok === true ? 'Good' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counted since Klipper started. A second try is a tool that was parked or picked up only when it was done again.</p>`, btn('Close', 'sheet'), 'wide'); },
+    return box(`Nozzle for tool ${n}`, `<p>Current nozzle is ${esc(tool(n).nozzle)}${z.hardened ? ', hardened' : ', not hardened'}. Measure the offsets again after replacing the nozzle.</p><div class="group g6" ${radios('Nozzle size')}>${[[.25, 0], [.4, 0], [.4, 1], [.6, 0], [.6, 1], [.8, 0]].map(([x, y]) => btn(`${x}${y ? ' HF' : ''}`, 'nzpick', { arg: `${x},${y}`, on: d === x && h === !!y })).join('')}</div>
+     <div class="group tight" ${radios('Nozzle hardness')}>${btn('Not hardened', 'nzhard', { arg: 0, on: !hard, sub: 'Brass' })}${btn('Hardened', 'nzhard', { arg: 1, on: !!hard, sub: 'For abrasive filament' })}</div>`,
+      btn('Back', 'tool', { arg: n }) + btn(same ? 'No changes' : `Set ${d}${h ? ' HF' : ''}${hard ? ', hardened' : ''}`, 'nzset', { cls: 'primary', off: same })); },
+  cold: () => box('Select a tool for the cold pull', `<p>Unload the tool first and have light-colored PLA ready. Stay at the printer for the entire process, about 15 minutes.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: printing() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
+  clean: () => box('Clean the nozzle', held() < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(held()).empty ? `<p class="w">Load filament into T${held()} before purging.</p>` : `<p>T${held()} heats up over the waste bin and purges 25 mm of ${esc(tool(held()).type)}. The printer wipes the nozzle, turns off the heater, and parks the tool.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || tool(held()).empty || printing() || s.running > 0, sub: 'Hold' })),
+  notset: ({ file, why }) => box(`${fname(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
+  bin: () => box('Waste bin', `<p>The bin is about ${Math.round(binFill() * 100)}% full. The printer estimates this from purges and tool changes.</p>`, btn('Back', 'sheet') + btn('Bin emptied', 'emptied', { cls: 'primary' })),
+  changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed changes</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Retries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Nozzle drops</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply voltage</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Printhead board temperature</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Heat break fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Fan fault' : h.heatbreak_fan_ok === true ? 'OK' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counts reset when Klipper starts. Retries include additional attempts to park or pick up a tool.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
 export const sheet = () => (changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
@@ -129,7 +129,7 @@ acts.phtype = (type) => set({ sheet: { ...ui.sheet, type } });
 acts.phon = (n) => { const t = +n >= 0 ? tool(+n) : null; set({ sheet: { ...ui.sheet, on: +n, type: t && !t.empty ? t.type : ui.sheet.type } }); };
 // The tool first: if the printer refuses that, nothing heats
 acts.phgo = () => {
-  const { type, on } = ui.sheet, p = profileOf(type); if (printing()) return toast('A print is running'); if (!p) return set({});
+  const { type, on } = ui.sheet, p = profileOf(type); if (printing()) return toast('Print in progress'); if (!p) return set({});
   set({ sheet: null });
   gcode([...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n'));
 };
@@ -150,9 +150,9 @@ acts.hkeys = () => {
   const o = ui.sheet; if (o?.k !== 'heat') return;
   const bed = o.what === 'bed', max = most(o.what), now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, known = (bed ? s.limits?.bed : s.limits?.nozzle) != null;
   set({ sheet: null });   // (the keys take the page: the sheet comes back with what was typed, or as it was)
-  openKeys({ title: `${bed ? 'Bed' : `Nozzle T${o.tool}`}: heat to`, value: o.value || '', pad: true, max: 3, unit: '°', note: `Now ${deg(now)}. Up to ${max}°${known ? '' : ', as far as this screen knows'}. 0 is off`,
-    says: (v) => (+v > max ? `${max}° is the most` : ''), back: () => set({ sheet: o }),
-    done: (v) => { const n = Math.round(+v) || 0; if (n > max) toast(`${max}° is the most this heater may get`); set({ sheet: { ...o, value: Math.min(max, Math.max(0, n)) } }); } });
+  openKeys({ title: `Heat ${bed ? 'the bed' : `nozzle T${o.tool}`} to`, value: o.value || '', pad: true, max: 3, unit: '°', note: `Now ${deg(now)}. Max ${max} °C${known ? '' : ' (estimated)'}. 0 turns it off.`,
+    says: (v) => (+v > max ? `Maximum is ${max} °C` : ''), back: () => set({ sheet: o }),
+    done: (v) => { const n = Math.round(+v) || 0; if (n > max) toast(`The maximum setting for this heater is ${max} °C`); set({ sheet: { ...o, value: Math.min(max, Math.max(0, n)) } }); } });
 };
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
@@ -163,7 +163,7 @@ acts['slide-flow'] = (v) => gcode(`M221 S${v}`);
 acts.spoolask = () => { set({ sheet: { k: 'spoolin' }, guess: null }); readOwn(); };
 acts.spoolin = (a) => {
   const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
-  const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No colour set', vendor: '', color: '#8fa6ad' };
+  const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No color set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   // (one of your own filaments stays that one, so that a change to it reaches this tool too)
   // (of Filament DB: the filament stays, the roll is not said, since it is not the one that came out)
@@ -180,7 +180,7 @@ acts.nzset = async () => {
   const say = [...(o.d != null && o.d !== z.diameter ? [`DIAMETER=${o.d}`] : []), ...(o.h != null && o.h !== !!z.high_flow ? [`HIGH_FLOW=${o.h ? 1 : 0}`] : []), ...(o.hard != null && o.hard !== !!z.hardened ? [`HARDENED=${o.hard ? 1 : 0}`] : [])];
   if (!say.length) return set({});
   const { runs, why } = await jobNow(); if (ui.sheet !== o) return;
-  if (runs === null) return addError(`It can not be said whether a print runs: ${why}. Try it again.`, 'The nozzle was not changed');
+  if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Nozzle settings weren’t updated');
   if (runs || changed(o)) { o.other = true; return set({}); }
   set({ sheet: { k: 'tool', tool: +n } }); gcode(`SET_NOZZLE TOOL=${n} ${say.join(' ')}`);
 };

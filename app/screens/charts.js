@@ -9,7 +9,7 @@ export { mm };
 export function offsetPlot(list) {
   const R = Math.max(.1, ...list.flatMap((t) => [Math.abs(t.o[0]), Math.abs(t.o[1])])) * 1.18, S = 200 / R, step = R > .5 ? .5 : R > .22 ? .2 : .1;
   let g = ''; for (let r = step; r < R; r += step) g += `<circle r="${r * S}"/>`;
-  return `<svg class="plot" viewBox="-215 -215 430 430" role="img" aria-label="Offsets of the tools in X and Y"><g class="grid">${g}<path d="M-210 0H210M0-210V210"/></g><text class="ax end" x="${step * S - 8}" y="-8">${step} mm</text><text class="ax" x="196" y="22">X</text><text class="ax" x="8" y="-196">Y</text>
+  return `<svg class="plot" viewBox="-215 -215 430 430" role="img" aria-label="Tool offsets along the X and Y axes"><g class="grid">${g}<path d="M-210 0H210M0-210V210"/></g><text class="ax end" x="${step * S - 8}" y="-8">${step} mm</text><text class="ax" x="196" y="22">X</text><text class="ax" x="8" y="-196">Y</text>
    ${list.map((t) => `<g transform="translate(${t.o[0] * S} ${-t.o[1] * S})"><circle r="15" fill="${esc(t.color || '#3a5a66')}" stroke="#15262d" stroke-width="2"/><circle r="16" fill="none" stroke="#e6f0f2" stroke-width="1.5"/><text y="7" fill="${ink(t.color || '#3a5a66')}">${t.n}</text></g>`).join('')}</svg>`;
 }
 
@@ -20,7 +20,7 @@ const mix = (a, b, k) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).
 export function bedMap(rows) {
   const all = rows.flat().filter((v) => v != null), n = rows[0].length, w = 480 / n, h = 400 / rows.length;
   const mean = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0, span = Math.max(.05, ...all.map((v) => Math.abs(v - mean)));
-  return `<svg class="plot heat" viewBox="0 0 480 400" role="img" aria-label="Height of the bed, in hundredths of a millimetre">${rows.map((r, j) => r.map((v, i) => {
+  return `<svg class="plot heat" viewBox="0 0 480 400" role="img" aria-label="Bed height in hundredths of a millimeter">${rows.map((r, j) => r.map((v, i) => {
     const x = i * w, y = 400 - (j + 1) * h, k = v == null ? 0 : (v - mean) / span;
     return `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" rx="5" fill="${v == null ? '#182b33' : mix(MID, k > 0 ? HIGH : LOW, Math.min(1, Math.abs(k)))}"/>${v == null ? '' : `<text x="${x + w / 2}" y="${y + h / 2 + 7}" fill="${k > .75 ? '#1b1005' : '#e6f0f2'}">${mm((v - mean) * 100, 0)}</text>`}`;
   }).join('')).join('')}</svg>`;

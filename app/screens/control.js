@@ -18,7 +18,7 @@ const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
   const off = printing() || s.running > 0;
-  return head('Control', fault() ? '' : printing() ? 'Moving by hand is locked while a print runs' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
+  return head('Control', fault() ? '' : printing() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
 }
 acts.ctab = (k) => set({ control: k });
 function move(off) {
@@ -28,10 +28,10 @@ function move(off) {
   // mean nothing, so none is shown.
   const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i)).toFixed(1) : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
   return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move">
-   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${printing() ? 'The head, live' : xy ? 'Long press: the head goes there' : 'Home first'}</p></div>
+   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${printing() ? 'Live printhead position' : xy ? 'Touch and hold to move the printhead here' : 'Home the printer first'}</p></div>
    <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
    <div class="side"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
-   <div class="stepr"><div class="seg" ${radios('Step, mm')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
+   <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
 }
 acts.step = (x) => set({ step: +x });
 acts.jog = (a) => { const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
@@ -39,7 +39,7 @@ acts.jog = (a) => { const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MO
 // here, and has to be by the macro too.
 acts.sendto = async (_, { x, y, el }) => {
   const t = placeOf(el, { x, y });
-  if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, the docks or the bin');
+  if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
   set({ aim: t });
   await gcode(`SCREEN_MOVE X=${(t.x - pos(0)).toFixed(1)} Y=${(t.y - pos(1)).toFixed(1)}`);
   set({ aim: null });
@@ -52,7 +52,7 @@ acts.pickup = (n) => { set({ sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {
   const v = (key) => Math.round((s.p[key]?.speed || 0) * 100);
-  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off' })}${slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Slide anywhere on a bar. A tap moves it by one step.</p>`;
+  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off' })}${slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.</p>`;
 }
 acts['slide-fan'] = (v) => gcode(`M106 S${Math.round(v * 2.55)}`);
 acts['slide-chamber'] = (v) => gcode(`SET_FAN_SPEED FAN=chamber_fans SPEED=${v / 100}`);

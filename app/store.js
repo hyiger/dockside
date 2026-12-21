@@ -61,7 +61,7 @@ export function connect(client) {
 // The printer answers, and what the screen knows of it is from now
 export const live = () => s.link === 'up' && s.klippy === 'ready' && s.synced;
 // An answer that does not come must not be waited for without end
-const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The printer did not answer in time')), ms); })]).finally(() => clearTimeout(t)); };
+const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The printer didn’t respond in time')), ms); })]).finally(() => clearTimeout(t)); };
 
 // With every connection and every start of Klipper all is read anew.  Until
 // the printer has said what it does, the old readings are only that, and
@@ -101,7 +101,7 @@ async function printerState(old) {
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
-  if (!now) throw new Error('The printer did not say its state');
+  if (!now) throw new Error('The printer didn’t report its status');
   s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; changed('status');
   const cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null); if (old()) return;
   s.cmds = cmds;
@@ -178,7 +178,7 @@ function line(text) {
 // command: once is enough
 export function addError(text, title) {
   // (that this screen only looks is its own word, not the printer's)
-  if (text === LOOK_ONLY) [text, title] = ['Nothing was sent to the printer.', 'This screen only looks'];
+  if (text === LOOK_ONLY) [text, title] = ['No command was sent.', 'View-only mode'];
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
   s.errors.push({ text, title, at: Date.now() });
@@ -214,7 +214,7 @@ export function promptLine(text) {
 // A name in a command.  In quotes, as Klipper reads them: with a space in
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
-const UNKNOWN = 'The printer has not said yet what it does. Nothing was sent.';
+const UNKNOWN = 'Waiting for printer status. No command was sent.';
 // Resolves when the g-code has ended: null, or why the printer refused it
 export async function refusal(script) {
   if (!s.synced) return UNKNOWN;
@@ -247,7 +247,7 @@ const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state);
 // restart is what is wanted.
 export async function jobNow() {
   if (s.klippy !== 'ready') return { runs: false };
-  try { const p = await statusNow({ print_stats: ['state'] }); if (!p?.print_stats?.state) throw new Error('It has no reading of it'); return { runs: runs(p) }; }
+  try { const p = await statusNow({ print_stats: ['state'] }); if (!p?.print_stats?.state) throw new Error('print status unavailable'); return { runs: runs(p) }; }
   catch (e) { return { runs: null, why: e.message }; }
 }
 // Parts of the status, read anew: false if they can not be
@@ -370,11 +370,11 @@ lineListeners.push((text) => {
 export async function readProfiles() {
   if (s.profilesNote === 'reading') return;
   s.profilesNote = 'reading'; changed('profiles');
-  const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'this printer has no list of its materials (LIST_FILAMENTS)' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
+  const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'the printer doesn’t support LIST_FILAMENTS' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
   if (t !== turn) return;
   for (const end = Date.now() + 1500; no === null && listed === before && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   if (t !== turn) return;
-  s.profilesNote = no !== null ? (no === LOOK_ONLY ? 'this screen only looks, and can not ask for them' : no) : listed === before ? 'the printer did not list its materials' : '';
+  s.profilesNote = no !== null ? (no === LOOK_ONLY ? 'view-only mode prevents Dockside from requesting material settings' : no) : listed === before ? 'the printer didn’t return a list of materials' : '';
   if (s.profilesNote) s.profiles = null;
   changed('profiles');
 }
@@ -500,7 +500,7 @@ export async function askFdb(method, args) {
 // screen added at the same moment, and it needs no reading before, which
 // could fail.  "at" is when one was made: the newest is first.
 const ownOf = (v) => Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {}).filter(([, x]) => x && x.name).map(([id, x]) => ({ ...x, id })).sort((p, q) => (q.at || 0) - (p.at || 0));
-const notKept = (e) => addError(`Your filaments could not be kept at the printer: ${e.message}`, 'Not kept');
+const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
 // page says so, and it is read again.

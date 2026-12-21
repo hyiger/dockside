@@ -105,6 +105,6 @@ async function start(own, close, query, base, ms) {
     close,
   };
   // (STOP, and what Home is headed with when the printer is there)
-  await p.see('STOP', ms); await p.see(/Ready|Printing|Not set up|Setup (waits|stopped)/, ms); await sleep(150);
+  await p.see('STOP', ms); await p.see(/Ready|Printing|Not set up|Setup (needs your input|stopped)/, ms); await sleep(150);
   return p;
 }

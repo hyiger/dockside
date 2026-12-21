@@ -6,12 +6,12 @@ import { AS_SLICED, canMap } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing } from '../ui.js';
 
 const STEPS = {
-  load: [['pick', 'Pick up the tool'], ['push', 'Push the filament in'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['dock', 'Put the tool away']],
-  change: [['unload', 'Unload the old one'], ['pull', 'Pull it out'], ['pick', 'Pick up the tool'], ['push', 'Push the new one in'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['dock', 'Put the tool away']],
-  unload: [['unload', 'Unload'], ['out', 'Pull it out']],
-  purge: [['feed', 'Heat and purge'], ['dock', 'Put the tool away']],
-  m600: [['unload', 'Pause and unload'], ['swap', 'Swap the filament'], ['feed', 'Heat and feed'], ['check', 'Check the colour'], ['resume', 'Print goes on']],
-  cold: [['prep', 'Get ready'], ['tube', 'Take the tube off'], ['push', 'Put light PLA in'], ['flush', 'Flush'], ['check', 'Check the flow'], ['pack', 'Pack and cool'], ['pull', 'Pull the plug'], ['out', 'Take the strand out'], ['look', 'Look at the tip']],
+  load: [['pick', 'Pick up the tool'], ['push', 'Insert filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
+  change: [['unload', 'Unload old filament'], ['pull', 'Remove filament'], ['pick', 'Pick up the tool'], ['push', 'Insert new filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
+  unload: [['unload', 'Unload'], ['out', 'Remove filament']],
+  purge: [['feed', 'Heat and purge'], ['dock', 'Park the tool']],
+  m600: [['unload', 'Pause and unload'], ['swap', 'Replace filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['resume', 'Resume printing']],
+  cold: [['prep', 'Get ready'], ['tube', 'Remove the PTFE tube'], ['push', 'Insert light-colored PLA'], ['flush', 'Flush'], ['check', 'Check the flow'], ['pack', 'Pack and cool PLA'], ['pull', 'Extract the PLA plug'], ['out', 'Remove the strand'], ['look', 'Inspect the tip']],
 };
 const TITLE = { load: 'Load', change: 'Change', unload: 'Unload', purge: 'Purge', m600: 'Filament change', cold: 'Cold pull' };
 // By the g-code of a prompt's button: which flow, at which step it asks,
@@ -175,7 +175,7 @@ const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.l
 // The way on at the right, the way out at the left
 const foot = (p) => `<div class="acts two">${[...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
-const queued = (p) => (p.sent && Date.now() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Sent. The printer takes it when it is done with what it does now.</p>` : '');
+const queued = (p) => (p.sent && Date.now() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
 
 export function flow() {
   // (a row of unloads or purges is one command: which tool it is at is in
@@ -184,28 +184,28 @@ export function flow() {
   const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
   const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
-  return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Then tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
+  return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
   <div class="art">${art(f.step, oldC, newC, f.tool, f.state)}</div><div class="say">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
-  ${f.state === 'ask' && p ? foot(p) : done ? `<div class="acts two">${tool(f.tool).stale && f.kind !== 'unload' && f.kind !== 'purge' ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : '<i></i>'}${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step cannot be interrupted. STOP at the left stops everything.</div>'}`;
+  ${f.state === 'ask' && p ? foot(p) : done ? `<div class="acts two">${tool(f.tool).stale && f.kind !== 'unload' && f.kind !== 'purge' ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : '<i></i>'}${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
 }
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone;
   return `<h2>${esc(p.title)}</h2>${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
-    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>Going in: <b>${esc(f.to.name)}${f.to.label ? `, ${esc(f.to.label)}` : ''}</b></span>` : `<i class="none"></i><span>Which spool goes in?</span>`}${icon('right', 26)}</button>` : ''}
-    ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament seen at the inlet' : 'No filament at the inlet yet'}</p>` : '')}`;
+    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>New spool <b>${esc(f.to.name)}${f.to.label ? `, ${esc(f.to.label)}` : ''}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
+    ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament detected at the inlet' : 'No filament detected at the inlet'}</p>` : '')}`;
 }
 function working() {
   const e = s.p.extruder || {}, hot = e.target > 0, k = hot ? Math.min(1, Math.max(0, (e.temperature - 25) / (e.target - 25))) : 0;
-  return `<h2>${esc(s.p.display_status?.message || 'Working')}</h2><div class="bignum ${hot ? 'hot' : ''}"><b>${held() >= 0 ? deg(e.temperature) : '--'}</b><span>${hot ? `nozzle, heating to ${deg(e.target)}` : 'nozzle, heater off'}</span></div><div class="bar hotbar"><i style="width:${k * 100}%"></i></div><p>Keep your hands out of the printer.</p>`;
+  return `<h2>${esc(s.p.display_status?.message || 'Working')}</h2><div class="bignum ${hot ? 'hot' : ''}"><b>${held() >= 0 ? deg(e.temperature) : '--'}</b><span>${hot ? `Nozzle heating to ${deg(e.target)}` : 'Nozzle heater off'}</span></div><div class="bar hotbar"><i style="width:${k * 100}%"></i></div><p>Keep your hands out of the printer.</p>`;
 }
 function finished(f) {
   const t = tool(f.tool), many = f.tools?.length > 1;
-  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament is 55 mm back from the nozzle. Pull it out of the tool by hand.</p>${many ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Still in the tool' : 'It is out'}</p>`}`;
-  if (f.kind === 'purge') return `<h2>Purged</h2><p>25 mm of filament went into the waste bin, the nozzle passed over the brush, and the tool is back in its dock.</p>`;
-  return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Its offsets are not measured with this nozzle. Measure them before a print with several tools.</span></p>` : ''}`;
+  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
+  if (f.kind === 'purge') return `<h2>Purge complete</h2><p>The printer purged 25 mm of filament into the waste bin, wiped the nozzle, and parked the tool.</p>`;
+  return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets for this nozzle before printing with multiple tools.</span></p>` : ''}`;
 }
-const failed = (f) => `<h2>This did not work</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle is still heated, to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'load', 'change'].includes(f.kind) ? ' The head may be in the waste bin. Home on the Control page takes it out.' : ''}</p><p>Look at the printer before you start again.</p>`;
+const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'load', 'change'].includes(f.kind) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>Check the printer before trying again.</p>`;
 acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 

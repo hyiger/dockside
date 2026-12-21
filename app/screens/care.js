@@ -7,17 +7,17 @@ import { calibration, calibrate, unsaved } from './calibrate.js';
 export const binFill = () => { const v = s.p.save_variables?.variables || {}; return (v.wastebin_fill || 0) / (v.wastebin_capacity || 3000); };
 export function care() {
   if (ui.cal) return calibrate();
-  const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Upkeep'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`;
+  const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Maintenance'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`;
   if (ui.care === 'cal') return head('Care', '', tabs) + calibration();
   const fill = binFill(), off = printing() || s.running > 0;
   const c = (k, ico, title, sub, w = '') => `<button class="cc" data-act="sheet" data-arg="${k}">${icon(ico, 44)}<strong>${title}</strong><span class="${w}">${sub}</span></button>`;
-  return head('Care', printing() ? 'Most of this waits for the print to end' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
+  return head('Care', printing() ? 'Most maintenance tasks are unavailable during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
    ${c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
-   ${c('clean', 'brush', 'Clean the nozzle', 'Purge and brush')}
-   ${c('stuck', 'target', 'Stuck nozzle', 'It does not come off the head')}
-   <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">${Math.round(fill * 100)}% full by count</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>
-   ${c('changer', 'many', 'Tool changer', `${s.p.indx_toolchanger?.stats?.changes ?? 0} changes, ${s.p.indx_toolchanger?.stats?.lost_nozzles ?? 0} lost nozzles`)}
-   <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>What the printer sees now</span></button></div>`;
+   ${c('clean', 'brush', 'Clean the nozzle', 'Purge and wipe')}
+   ${c('stuck', 'target', 'Stuck nozzle', 'Nozzle won’t release from the printhead')}
+   <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">About ${Math.round(fill * 100)}% full</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>
+   ${c('changer', 'many', 'Tool changer', `${s.p.indx_toolchanger?.stats?.changes ?? 0} tool changes, ${s.p.indx_toolchanger?.stats?.lost_nozzles ?? 0} nozzle drops`)}
+   <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>Sensor and fan readings</span></button></div>`;
 }
 acts.caretab = (k) => set({ care: k });
 acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); };
@@ -25,4 +25,4 @@ acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n
 // wait, purge, brush, out of the bin, and the tool into its dock.  (The
 // sequence of the cleaner alone heats nothing, and stays in the bin.)
 acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || printing()) return set({}); set({ sheet: null }); startFlow({ kind: 'purge', tool: n, tools: [n], from: [tool(n)] }, `PURGE_FILAMENT TOOL=${n}`); };
-acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('The count starts again at 0')); };
+acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('Waste bin count reset to 0')); };

@@ -45,21 +45,21 @@ export function filaments() {
   if (ui.fils?.db) return fdbPage();
   if (fdbOn()) return dbList();
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
-  const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Yours</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
-  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Your own could not be read yet' : `${s.own.list.length} of your own`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${dbBtn()}${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add one', 'filnew', { cls: 'slim primary' })}</div></header>
+  const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Saved filaments unavailable' : `${s.own.list.length} saved`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${dbBtn()}${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add filament', 'filnew', { cls: 'slim primary' })}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">None yet. "Add one" makes your first.</p>'}</div>`;
+   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">No saved filaments yet. Select Add filament to create one.</p>'}</div>`;
 }
 // The list of Filament DB: as it is there, changed there
 const dbBtn = () => (s.fdb && !s.fdb.none ? btn('Filament DB', 'fdbpage', { cls: 'slim' }) : '');
-acts.dbspool = () => toast('Spools are changed in Filament DB, on your computer');
+acts.dbspool = () => toast('Edit spools in Filament DB on your computer');
 function dbList() {
   const all = fromDb(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
   const sub = (x) => [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).map(esc).join(', ');
   const tile = (x) => `<button class="sp" data-act="dbspool" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name)}</strong><span>${sub(x)}</span></button>`;
-  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${esc(s.fdb.state === 'answering' ? `From Filament DB: ${all.length} spools` : fdbState())}</span><div class="r">${dbBtn()}</div></header>
+  return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${esc(s.fdb.state === 'answering' ? `${all.length} spools from Filament DB` : fdbState())}</span><div class="r">${dbBtn()}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">Filament DB has no spool in use.</p>'}</div>`;
+   <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">No spools are in use in Filament DB.</p>'}</div>`;
 }
 
 // --- one filament ---------------------------------------------------------
@@ -73,8 +73,8 @@ acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color, opt: x.opt } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null, cat: null });
 const field = (o) => ui.fil && set({ fil: { ...ui.fil, ...o } });
-acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'One of the printer, or a name of your own', done: (v) => v && field({ type: v }) });
-acts.filname = () => ui.fil && openKeys({ title: 'Name of the colour', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
+acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'Choose a printer material or enter a custom name', done: (v) => v && field({ type: v }) });
+acts.filname = () => ui.fil && openKeys({ title: 'Color name', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
 acts.filvendor = () => ui.fil && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
 acts.filcolor = () => ui.fil && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
 acts.filsave = () => {
@@ -84,25 +84,25 @@ acts.filsave = () => {
   keepOwn(one);
   // (a tool that has this one shows what it is now; its material is the printer's)
   renameSpools(one);
-  set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Changed' : 'Added to your filaments'); then?.(one);
+  set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); then?.(one);
 };
-acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'It goes from your list. A tool that has it keeps its colour.', yes: 'Delete', no: 'Keep it', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Deleted'); } } });
+acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Filament deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();
   if (ui.cat) return catalogue();
   const x = ui.fil, p = profileOf(x.type), known = materials().some((m) => m === x.type), look = lookOnly();
-  const heat = !x.type ? 'Choose its material: the catalogue does not give one.' : p ? `The printer heats ${esc(x.type)} to ${p.nozzle}°, the bed to ${p.bed}°${p.from !== x.type ? `: as its ${esc(p.from)}` : ''}.` : s.profiles ? `The printer has no temperatures for ${esc(x.type)}. It can be loaded under that name, and is heated by hand.` : '';
+  const heat = !x.type ? 'The catalog doesn’t specify a material. Select one.' : p ? `For ${esc(x.type)}, the printer sets the nozzle to ${p.nozzle} °C and the bed to ${p.bed} °C${p.from !== x.type ? `, using the ${esc(p.from)} preset` : ''}.` : s.profiles ? `No temperature preset for ${esc(x.type)}. You can load it under this name and set the temperatures manually.` : '';
   // what the catalogue gives as its temperatures: to know only, the printer heats as above
   const r = (v, unit = '°') => (v[0] != null && v[1] != null ? `${v[0]}–${v[1]}${unit}` : v[1] != null ? `up to ${v[1]}${unit}` : `from ${v[0]}${unit}`);
   const said = x.opt ? [x.opt.nozzle && `nozzle ${r(x.opt.nozzle)}`, x.opt.bed && `bed ${r(x.opt.bed)}`].filter(Boolean) : [];
-  const told = x.opt ? `From the OpenPrintTag catalogue${said.length ? `, which gives ${said.join(', ')}` : ''}.` : '';
+  const told = x.opt ? `Source — OpenPrintTag catalog${said.length ? `, which lists ${said.join(', ')}` : ''}.` : '';
   const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
-  return `<header>${back('filback')}<h1>${x.id ? 'Your filament' : x.copy ? 'A copy of your own' : 'New filament'}</h1><span class="sub">${look ? 'This screen only looks' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
-   <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'No name yet')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
-    <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From the catalogue</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Type a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
-     <button class="trow" data-act="filcolor"><span>Colour</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
-     <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} is not on the printer's own list of materials.</p>`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
+  return `<header>${back('filback')}<h1>${x.id ? 'Edit filament' : x.copy ? 'Copy filament' : 'New filament'}</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
+   <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
+    <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From catalog</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Enter a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
+     <button class="trow" data-act="filcolor"><span>Color</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
+     <p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.</p>`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
 }
 
 // --- its colour -----------------------------------------------------------
@@ -112,13 +112,13 @@ acts['slide-hue'] = (v) => tone({ h: +v });
 acts['slide-sat'] = (v) => tone({ s: +v });
 acts['slide-lum'] = (v) => tone({ l: +v });
 acts.swatch = (c) => ui.hue && set({ hue: { color: c, ...hsl(c) } });
-acts.huecode = () => ui.hue && openKeys({ title: 'Colour code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Six characters, 0 to 9 and A to F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('A colour code has six characters')) });
+acts.huecode = () => ui.hue && openKeys({ title: 'Hex color code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Enter six characters using 0–9 and A–F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('Enter a six-digit hex color code')) });
 acts.hueback = () => set({ hue: null });
 acts.huedone = () => { if (!ui.hue || !ui.fil) return; const c = ui.hue.color; set({ hue: null, fil: { ...ui.fil, color: c } }); };
 function colour() {
   const u = ui.hue, c = now();
-  return `<header>${back('hueback')}<h1>Colour</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Take it', 'huedone', { cls: 'slim primary' })}</div></header>
-   <div class="hue"><div class="left"><div class="big" style="background:${c};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Type its code', 'huecode')}</div>
-    <div class="right"><div class="swatches" ${radios('Colour')}>${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" ${radio(x === u.color)} data-act="swatch" data-arg="${x}" aria-label="Colour ${x}" style="background:${x}"></button>`).join('')}</div>
-     ${slider('hue', 'Hue', u.h, { max: 355, step: 5, unit: '°' })}${slider('sat', 'Strength', u.s, { step: 5 })}${slider('lum', 'Light', u.l, { step: 5 })}</div></div>`;
+  return `<header>${back('hueback')}<h1>Color</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Use this color', 'huedone', { cls: 'slim primary' })}</div></header>
+   <div class="hue"><div class="left"><div class="big" style="background:${c};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Enter hex code', 'huecode')}</div>
+    <div class="right"><div class="swatches" ${radios('Color')}>${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" ${radio(x === u.color)} data-act="swatch" data-arg="${x}" aria-label="Color ${x}" style="background:${x}"></button>`).join('')}</div>
+     ${slider('hue', 'Hue', u.h, { max: 355, step: 5, unit: '°' })}${slider('sat', 'Saturation', u.s, { step: 5 })}${slider('lum', 'Lightness', u.l, { step: 5 })}</div></div>`;
 }
