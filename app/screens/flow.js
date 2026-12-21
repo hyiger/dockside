@@ -132,6 +132,9 @@ onLine((text) => {
 
 // A command can be done before the screen hears that its question is closed
 const closed = async (shown, ms) => { for (const end = Date.now() + ms; s.prompt === shown && Date.now() < end;) await new Promise((r) => setTimeout(r, 50)); return s.prompt !== shown; };
+// A question that was answered from a page of this screen and is still open afterwards was not
+// taken (the printer refused the answer): its buttons can be pressed again
+export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { shown.sent = 0; set({}); } };
 // One answer for each question.  It can have to wait until the printer has
 // done what it is at, and the question is open until then: it can be
 // answered again when the printer has refused the answer, or when it is

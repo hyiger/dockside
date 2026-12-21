@@ -100,10 +100,11 @@ await test('autoload: filament pushed into an empty tool gets its vendor and col
   const kept = await p.js('sim.db.spools[6]'); eq([await p.js('sim.o.filaments.loaded[6]'), kept?.name, kept?.type], ['PETG', pick[1], 'PETG'], 'the spool that was chosen is kept');
   const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
   eq([!!kept.vendor && (pick[1].startsWith(kept.vendor) || pick[2].includes(kept.vendor)), rgb(kept.color)], [true, pick[3]], 'with its vendor and color');
-  await p.tap('Done');
+  // Another offer while the page of that load is still up: the choice is shown, not that page
+  await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=7|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+  await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 7?'); eq(await p.js('dockside.ui.flow'), null, 'the page of the load that is over is put away');
   // The offer goes away, here because the printer ends it: so does the choice
-  await p.js(`sim.o.filaments.loaded[7]='---'`); await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=7|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
-  await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 7?'); await p.js('sim.end()'); await sleep(600);
+  await p.js('sim.end()'); await sleep(600);
   if ((await p.text()).includes('Which filament is in tool 7?')) throw new Error('the picker of an offer that is over stays');
   eq(await p.js('dockside.ui.picker'), null, 'no picker');
 });
@@ -120,6 +121,18 @@ await test('autoload: filament pushed in while its load is being chosen here doe
   await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq(await p.js('[sim.o.filaments.loaded[6],sim.o.indx_nozzles.nozzles[6].diameter,sim.db.spools[6].name]'), ['PLA', .6, 'Teal'], 'loaded as chosen, with its nozzle');
   eq((await p.js('sim.lines')).slice(0, 2), ['_AUTOLOAD_DISMISS TOOL=6', 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
+});
+await test('autoload: an answer that the printer refuses leaves the offer to be answered again', 'speed=3', async (p) => {
+  await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That offer to load tool ' + a.TOOL + ' is over: LOAD_FILAMENT TOOL=' + a.TOOL + ' loads it'); }`);
+  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('Choose vendor and color'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
+  await p.see('Operation failed'); await sleep(3600);
+  eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false, false, false, false, false], 'every button of the offer can be pressed again');
+  await p.tap('Not now'); await p.see('Operation failed'); await p.tap('Close'); await p.see('Ready');
+  // The same through a load that was being chosen when the filament came
+  await p.js(`sim.end(); sim._AUTOLOAD_DISMISS = async () => { throw new Error('Refused') }`); await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?');
+  await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await sleep(600);
+  await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Operation failed'); await sleep(3600);
+  eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false], 'and here');
 });
 await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Load it as'); });
 await test('cold pull', 'speed=6', async (p) => {

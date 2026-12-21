@@ -4,7 +4,7 @@ import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn } from './fdb.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, materials, sameAs, radio, radios } from '../ui.js';
-import { startFlow, offerOf } from './flow.js';
+import { startFlow, offerOf, notTaken } from './flow.js';
 
 export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
 
@@ -37,7 +37,8 @@ acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 // The printer's own offer, for filament that was pushed into an empty tool, names only the
 // material: here the vendor and color are chosen too, and the offer is answered with that material.
 // (offer: the tool of the offer.  The picker goes away when the offer does.)
-acts.autopick = (n) => { if (offerOf(s.prompt) !== +n || s.prompt.sent) return; readOwn(); set({ view: 'home', sheet: null, selecting: false, picker: { kind: 'load', offer: +n, tools: [+n], type: firstType(), to: null, keep: false, nozzle: null } }); };
+// (the page of a load or other step that is over gives way to it: nothing of it goes on)
+acts.autopick = (n) => { if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); set({ view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: firstType(), to: null, keep: false, nozzle: null } }); };
 
 function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
@@ -76,8 +77,8 @@ acts.run = () => {
   const { offer } = ui.picker;
   if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
     if (offerOf(s.prompt) !== offer || s.prompt.sent) return set({ picker: null });
-    s.prompt.sent = Date.now();
-    startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `_AUTOLOAD_LOAD TOOL=${offer} FILAMENT=${ui.picker.to.type}`);
+    const shown = s.prompt; shown.sent = Date.now();
+    startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `_AUTOLOAD_LOAD TOOL=${offer} FILAMENT=${ui.picker.to.type}`).then(() => notTaken(shown));
     return set({ picker: null, selecting: false, sel: new Set() });
   }
   const { kind, tools: ts, to, nozzle } = ui.picker, one = ts.length === 1, list = ts.join(','), nz = nozzle ? ` NOZZLE=${nozzle}` : '', ty = to ? ` FILAMENT=${to.type}` : '';
@@ -88,8 +89,9 @@ acts.run = () => {
     purge: ts.map((t) => `PURGE_FILAMENT TOOL=${t}`).join('\n'),
   }[kind];
   // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
-  const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent;
-  if (answer) s.prompt.sent = Date.now();
-  startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, answer ? `_AUTOLOAD_DISMISS TOOL=${ask}\n${script}` : script);
+  const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;
+  if (answer) shown.sent = Date.now();
+  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, answer ? `_AUTOLOAD_DISMISS TOOL=${ask}\n${script}` : script);
+  if (answer) run.then(() => notTaken(shown));
   set({ picker: null, selecting: false, sel: new Set() });
 };
