@@ -24,8 +24,10 @@ function dock(t) {
   const f = has('indx_filament_sensors') && s.p.indx_filament_sensors, st = f?.sensors?.[t.n];
   const [text, cls] = !f ? ['Not reported', 'no'] : DOCK[st] || (st == null ? ['No reading', 'no'] : [st, 'w']);
   // what is written down for the tool, where the sensor says otherwise
+  // (a mismatch is a warning; that the tool is in the printhead is not)
+  const clash = (st === 'has_filament' && t.empty) || (st === 'no_filament' && !t.empty);
   const odd = st === 'has_filament' && t.empty ? 'marked empty' : st === 'no_filament' && !t.empty ? `recorded as ${t.type}` : t.active ? 'in printhead' : '';
-  return `<div class="dk"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong class="${cls}">${esc(text)}</strong><small class="${/^set/.test(odd) ? 'w' : ''}">${esc(odd)}</small></span></div>`;
+  return `<div class="dk"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong class="${cls}">${esc(text)}</strong><small class="${clash ? 'w' : ''}">${esc(odd)}</small></span></div>`;
 }
 const fan = (label, object, rpm, f = s.p[object]) => row(label, !has(object) ? NONE : rpm == null ? (f?.speed != null ? [`Set to ${Math.round(f.speed * 100)}%. RPM unavailable.`, ''] : NOW) : [`${Math.round(rpm)} rpm`, rpm === 0 && f?.speed > 0 ? 'w' : '']);
 
