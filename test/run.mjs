@@ -1205,10 +1205,13 @@ await test('66: on a phone, Control, Care, the calibrations, Settings, the filam
   await p.tap('Control'); await A(`ctab('move')`); await p.see('Not homed'); await fine(p, 'control'); eq((await shape(p))[0], 'narrow', 'Control is narrow'); await p.tap('Fans and light'); await p.see('Part cooling'); await fine(p, 'control-air');
   await p.tap('Care'); await p.see('Cold pull'); await fine(p, 'care'); await p.tap('Calibration'); await p.see('Pressure advance'); await fine(p, 'cal-list');
   for (const k of ['sensors', 'homing', 'docks', 'heaters', 'bin', 'offsets', 'bed', 'shaper', 'pa']) { await A(`cal('${k}')`); await sleep(200); await fine(p, 'cal-' + k); await A('uncal()'); }
+  // a page that opens from a scrolled one begins at its top: a calibration from the end of its list, the editor, the keyboard
+  const top = async (what) => { await sleep(300); eq((await shape(p))[2], 0, what + ' begins at its top'); };
+  await p.size(360, 640, true); await sleep(600); await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the list of calibrations is not scrolled'); await p.tap('6 Tool offsets'); await top('a calibration'); await A('uncal()'); await p.size(390, 844, true); await sleep(600);
   await A('readings()'); await p.see('Printer readings'); await fine(p, 'readings'); await A('unread()');
   for (const k of ['cold', 'changer', 'about']) { await A(`sheet('${k}')`); await sleep(200); await fine(p, 'sheet-' + k); await p.js(`dockside.set({sheet:null})`); }
   await p.tap('Settings'); await p.see('Brightness'); await fine(p, 'settings'); await p.tap('Filaments'); await p.see('Add filament'); await fine(p, 'fils');
-  await p.tap('Add filament'); await p.see('New filament'); await fine(p, 'fil-new'); await p.tap('Color'); await p.see('Use this color'); await fine(p, 'hue'); await p.tap('Back');
+  await p.js('scrollTo(0,document.documentElement.scrollHeight)'); await sleep(200); if ((await shape(p))[2] < 60) throw new Error('the filaments are not scrolled'); await p.tap('Add filament'); await p.see('New filament'); await top('the editor'); await fine(p, 'fil-new'); await p.tap('Color'); await p.see('Use this color'); await fine(p, 'hue'); await p.tap('Back');
   await p.tap('Name'); await p.see('Color name'); await fine(p, 'keys'); await type(p, 'Moss'); await p.see('Moss'); await p.tap('Done'); await p.see('Moss');
   // the keyboard held sideways too
   await p.tap('Vendor'); await p.see('Prusament'); await p.size(844, 390, true); await sleep(600); eq((await shape(p))[0], 'narrow low', 'low'); await fine(p, 'low-keys'); eq(await p.js(`document.querySelector('.keys .primary').getBoundingClientRect().bottom<=innerHeight+1`), true, 'all of the keyboard in the window'); await p.tap('Done');
@@ -1222,6 +1225,9 @@ await test('66: on a phone the steps of a load say first what to do, and a calib
   eq(await p.js(`(()=>{const h=document.querySelector('.flow .say h2').getBoundingClientRect(),b=document.querySelector('main>.acts .primary').getBoundingClientRect(),n=document.querySelector('nav').getBoundingClientRect();return [h.top>=0,b.bottom<=n.top+1,scrollY]})()`), [true, true, 0], 'the instruction and the button above the pages');
   await p.see('Filament detected', 30000); await p.tap('Continue'); await p.see('Did filament', 30000); await fine(p, 'load-did'); await p.tap('Yes'); await p.see('Done'); await p.tap('Done');
   await p.js(`dockside.acts.cal('heaters')`); await p.tap('Start'); await sleep(2500); await fine(p, 'cal-run'); await p.see('Both heaters passed the test', 120000); await fine(p, 'cal-done'); await p.tap('Done');
+  // a shutdown and a lost connection: the reason and the way back in the window
+  await p.sim('shutdown'); await p.see('Timer too close'); await fine(p, 'shutdown'); await p.find('Restart firmware'); await p.tap('Restart firmware'); await p.see('Pressure advance', 20000);
+  await p.js(`sim.up=false; sim.emit('close')`); await sleep(2500); await fine(p, 'lost'); await p.js('sim.start()'); await p.see('Pressure advance', 20000);
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');

@@ -305,6 +305,8 @@ html.narrow .rev,html.narrow .flow,html.narrow .fil,html.narrow .pick{grid-templ
 /* (what to do now first, then the picture, smaller, then the list of steps) */
 html.narrow .flow .say{order:-1}html.narrow .flow .art svg{max-height:240px}html.narrow .flow .steps{order:1}html.narrow .rev ol{font-size:24px}
 html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.narrow .facts.ver{grid-template-columns:1fr}
+/* a lost connection, a shutdown, a page that could not be drawn */
+html.narrow .prob{max-width:100%;padding:24px 4px;font-size:24px;gap:16px}html.narrow .prob h1{font-size:36px;white-space:normal;overflow:visible}html.narrow .prob .acts,html.narrow .prob .acts:has(.btn+.btn){width:100%}
 /* ... held sideways: low and wide.  The pages are at the left as on the display, and what is on
    a page stands side by side where it can */
 html.low #screen{display:grid;grid-template-columns:104px minmax(0,1fr)}

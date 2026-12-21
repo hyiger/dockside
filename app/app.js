@@ -26,7 +26,7 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // A page with a mistake in it must not take the others with it, and STOP
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
-const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page on the left.</p></div>`;
+const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
   if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
@@ -64,8 +64,9 @@ const shape = () => {
   const was = document.documentElement.classList.contains('narrow'), on = document.documentElement.classList.toggle('narrow', document.documentElement.dataset.small === '1');
   if (was !== on) scrollTo(0, 0);   // (from the one kind of page to the other)
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
-  // (a narrow page is scrolled as a whole: another page begins at its top)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing()].join('|');
+  // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
+  // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
