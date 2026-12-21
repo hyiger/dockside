@@ -7,6 +7,9 @@ Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 **[Try it in the browser](https://hyiger.github.io/dockside/app/)**, best on a tablet. The printer
 behind it is simulated, so nothing can break.
 
+**New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
+answer the printer.
+
 ![Home with 8 tools](docs/home.png)
 
 | A filament change, step by step | A print |
