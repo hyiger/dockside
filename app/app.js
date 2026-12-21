@@ -26,7 +26,7 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // A page with a mistake in it must not take the others with it, and STOP
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
-const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page on the left.</p></div>`;
+const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
   if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
@@ -51,24 +51,22 @@ function view() {
   // (a calibration that runs, also one that another screen began, has the page: the editor and its
   // keyboard wait behind it with what was typed, and come back when it is over)
   const edits = calRuns ? '' : ui.keys ? 'keys' : ui.fil || ui.fils ? 'fils' : '';
-  // The pages that have a layout for a narrow window (a phone): Home with the print, the files, and
-  // the large picture with the camera.  The others are the wide screen made small, as before.
-  const narrow = !dead && !inFlow && !edits && !ui.readings && !calRuns && (!!ui.viewer || (ui.view === 'home' && !ui.picker) || ui.view === 'files');
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
-   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${narrow ? 'data-narrow="1"' : ''} ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
+   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
    ${ui.armed ? '<div class="arm">Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP sent. Waiting for the printer to confirm.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
-// Narrow, when the window is small and the page that is drawn has a layout for it (index.html says
-// how large the window is, and tells when that changes)
+// Narrow, when the window is small: every page has a layout for it (index.html says how large the
+// window is, and tells when that changes)
 let page = '';
 const shape = () => {
-  const was = document.documentElement.classList.contains('narrow'), on = document.documentElement.classList.toggle('narrow', document.documentElement.dataset.small === '1' && !!root.querySelector('main[data-narrow]'));
+  const was = document.documentElement.classList.contains('narrow'), on = document.documentElement.classList.toggle('narrow', document.documentElement.dataset.small === '1');
   if (was !== on) scrollTo(0, 0);   // (from the one kind of page to the other)
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
-  // (a narrow page is scrolled as a whole: another page begins at its top)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing()].join('|');
+  // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
+  // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);

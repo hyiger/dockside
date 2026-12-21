@@ -18,46 +18,45 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=7b04ea4a96" onerror="again()">
+<link rel="stylesheet" href="style.css?v=4be779a0bd" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=7b04ea4a96",
-  "./catalogue.js": "./catalogue.js?v=7b04ea4a96",
-  "./gestures.js": "./gestures.js?v=7b04ea4a96",
-  "./library.js": "./library.js?v=7b04ea4a96",
-  "./morph.js": "./morph.js?v=7b04ea4a96",
-  "./screens/bed.js": "./screens/bed.js?v=7b04ea4a96",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=7b04ea4a96",
-  "./screens/cam.js": "./screens/cam.js?v=7b04ea4a96",
-  "./screens/care.js": "./screens/care.js?v=7b04ea4a96",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=7b04ea4a96",
-  "./screens/charts.js": "./screens/charts.js?v=7b04ea4a96",
-  "./screens/control.js": "./screens/control.js?v=7b04ea4a96",
-  "./screens/fdb.js": "./screens/fdb.js?v=7b04ea4a96",
-  "./screens/filament.js": "./screens/filament.js?v=7b04ea4a96",
-  "./screens/files.js": "./screens/files.js?v=7b04ea4a96",
-  "./screens/fils.js": "./screens/fils.js?v=7b04ea4a96",
-  "./screens/flow.js": "./screens/flow.js?v=7b04ea4a96",
-  "./screens/home.js": "./screens/home.js?v=7b04ea4a96",
-  "./screens/keys.js": "./screens/keys.js?v=7b04ea4a96",
-  "./screens/plate.js": "./screens/plate.js?v=7b04ea4a96",
-  "./screens/problem.js": "./screens/problem.js?v=7b04ea4a96",
-  "./screens/readings.js": "./screens/readings.js?v=7b04ea4a96",
-  "./screens/settings.js": "./screens/settings.js?v=7b04ea4a96",
-  "./screens/setup.js": "./screens/setup.js?v=7b04ea4a96",
-  "./screens/sheets.js": "./screens/sheets.js?v=7b04ea4a96",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=7b04ea4a96",
-  "./sim/data.js": "./sim/data.js?v=7b04ea4a96",
-  "./sim/printer.js": "./sim/printer.js?v=7b04ea4a96",
-  "./sim/setup.js": "./sim/setup.js?v=7b04ea4a96",
-  "./store.js": "./store.js?v=7b04ea4a96",
-  "./ui.js": "./ui.js?v=7b04ea4a96"
+  "./api/moonraker.js": "./api/moonraker.js?v=4be779a0bd",
+  "./catalogue.js": "./catalogue.js?v=4be779a0bd",
+  "./gestures.js": "./gestures.js?v=4be779a0bd",
+  "./library.js": "./library.js?v=4be779a0bd",
+  "./morph.js": "./morph.js?v=4be779a0bd",
+  "./screens/bed.js": "./screens/bed.js?v=4be779a0bd",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=4be779a0bd",
+  "./screens/cam.js": "./screens/cam.js?v=4be779a0bd",
+  "./screens/care.js": "./screens/care.js?v=4be779a0bd",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=4be779a0bd",
+  "./screens/charts.js": "./screens/charts.js?v=4be779a0bd",
+  "./screens/control.js": "./screens/control.js?v=4be779a0bd",
+  "./screens/fdb.js": "./screens/fdb.js?v=4be779a0bd",
+  "./screens/filament.js": "./screens/filament.js?v=4be779a0bd",
+  "./screens/files.js": "./screens/files.js?v=4be779a0bd",
+  "./screens/fils.js": "./screens/fils.js?v=4be779a0bd",
+  "./screens/flow.js": "./screens/flow.js?v=4be779a0bd",
+  "./screens/home.js": "./screens/home.js?v=4be779a0bd",
+  "./screens/keys.js": "./screens/keys.js?v=4be779a0bd",
+  "./screens/plate.js": "./screens/plate.js?v=4be779a0bd",
+  "./screens/problem.js": "./screens/problem.js?v=4be779a0bd",
+  "./screens/readings.js": "./screens/readings.js?v=4be779a0bd",
+  "./screens/settings.js": "./screens/settings.js?v=4be779a0bd",
+  "./screens/setup.js": "./screens/setup.js?v=4be779a0bd",
+  "./screens/sheets.js": "./screens/sheets.js?v=4be779a0bd",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=4be779a0bd",
+  "./sim/data.js": "./sim/data.js?v=4be779a0bd",
+  "./sim/printer.js": "./sim/printer.js?v=4be779a0bd",
+  "./sim/setup.js": "./sim/setup.js?v=4be779a0bd",
+  "./store.js": "./store.js?v=4be779a0bd",
+  "./ui.js": "./ui.js?v=4be779a0bd"
  }
 }</script>
 </head>
 <body>
 <div id="fit"><div id="screen"></div></div>
-<p id="turn">Rotate your phone to landscape mode. Dockside is designed for a wide screen.</p>
 <button id="more">Things to try ▾</button>
 <div id="bench">
   <p class="turn">Rotate your phone to landscape mode for a larger view.</p>
@@ -87,9 +86,9 @@ const fit = () => {
   const k = document.body.classList.contains('kiosk') ? 1 : full ? Math.min(w / 1280, h / 720) : live ? Math.min(1, w / 1280, h / 720)
     : matchMedia('(pointer: coarse)').matches && w > h ? room(w, h) : Math.min(1, (w - 24) / 1280, Math.max(.6, (h - 62) / 720));
   document.documentElement.style.setProperty('--k', k.toFixed(4));
-  // A window that is narrow or low, as a phone's: the pages that have a layout of their own for it
-  // (html.narrow in style.css; app.js says which page has one) are drawn in that, one column that
-  // is scrolled, so large that nothing to tap is below 44 px (64 px times --kn).
+  // A window that is narrow or low, as a phone's: every page has a layout of its own for it
+  // (html.narrow in style.css), one column that is scrolled, so large that nothing to tap is below
+  // 44 px (64 px times --kn).
   // (not the page of the prototype with its list of things to try below the screen: that one
   // keeps the whole screen in the window, and the button to the list)
   const small = live && !full && (w < 900 || h < 500);
@@ -98,9 +97,8 @@ const fit = () => {
   document.documentElement.dataset.low = low ? '1' : '';
   document.documentElement.style.setProperty('--kn', Math.min(1, Math.max(.6875, (low ? h : w) / 560)).toFixed(4));
   window.dispatchEvent(new Event('dockside-fit'));
-  // (in the middle of a larger window; upright on a phone it is too small to
-  // use, and the page says how it gets larger)
-  if (live) { box.style.margin = `${Math.max(0, (h - 720 * k) / 2 - (h > w ? 40 : 0)).toFixed(0)}px auto 0`; document.body.classList.toggle('upright', h > w && k < .6); }
+  // (in the middle of a larger window)
+  if (live) box.style.margin = `${Math.max(0, (h - 720 * k) / 2 - (h > w ? 40 : 0)).toFixed(0)}px auto 0`;
   more.classList.toggle('side', (w - 1280 * k) / 2 > 64);
 };
 fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
@@ -109,6 +107,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=7b04ea4a96" onerror="again()"></script>
+<script type="module" src="app.js?v=4be779a0bd" onerror="again()"></script>
 </body>
 </html>

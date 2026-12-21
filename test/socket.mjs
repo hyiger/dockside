@@ -32,16 +32,16 @@ await test('75: the screen\'s own settings are kept in the browser when it only 
 });
 await test('75: with control nothing is marked', 'control=1', async (p) => { for (const page of ['Home', 'Control', 'Care']) { await p.tap(page); await sleep(250); eq(await p.js(`document.querySelectorAll('[data-look]').length`), 0, page); } await p.tap('Home'); await p.tap('Chamber light'); await sleep(300); eq((await p.text()).includes('only looks'), false, 'no note'); });
 // --- 66: a real printer in a browser window that is not 1280 x 720 -----------
-const box66 = (p) => p.js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),d=document.documentElement,c=document.body.classList;return{k:+getComputedStyle(d).getPropertyValue('--k'),l:Math.round(r.left),t:Math.round(r.top),r:Math.round(r.right),b:Math.round(r.bottom),live:c.contains('live'),kiosk:c.contains('kiosk'),turn:getComputedStyle(document.getElementById('turn')).display,bench:getComputedStyle(document.getElementById('bench')).display}})()`);
+const box66 = (p) => p.js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),d=document.documentElement,c=document.body.classList;return{k:+getComputedStyle(d).getPropertyValue('--k'),l:Math.round(r.left),t:Math.round(r.top),r:Math.round(r.right),b:Math.round(r.bottom),live:c.contains('live'),kiosk:c.contains('kiosk'),bench:getComputedStyle(document.getElementById('bench')).display}})()`);
 await test('66: a real printer in a browser is fitted to the window', 'control=1&page', async (p) => {
-  let b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.live, b.kiosk, b.bench, b.turn], [1, 0, 0, 1280, 720, true, false, 'none', 'none'], 'a window of the size of the display');
+  let b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.live, b.kiosk, b.bench], [1, 0, 0, 1280, 720, true, false, 'none'], 'a window of the size of the display');
   await p.size(1024, 600); await sleep(400); b = await box66(p); eq([b.k, b.l >= 0, b.t >= 0, b.r <= 1024, b.b <= 600], [.8, true, true, true, true], '1024 x 600: all of it is in the window');
   // a press lands on what is shown, in every corner: the pages at the left, STOP, the last tool
   await p.tap('Files'); await p.see('cable_clip'); await p.tap('Home'); await p.find('Chamber light'); const stop = await p.find('STOP'); eq([stop.x < 1024, stop.y < 600], [true, true], 'STOP is in the window'); await p.tap('STOP'); await p.see('Tap again within 4 seconds'); await p.shot('fit-1024'); await sleep(3500);
-  // (on a phone the pages that have a narrow layout are that; the others are the whole screen in the window)
+  // (on a phone every page is one column as wide as the window: Control as well)
   await p.js(`dockside.acts.go('control')`); await sleep(300);
-  await p.size(844, 390); await sleep(400); b = await box66(p); eq([b.r <= 844, b.b <= 390, b.turn], [true, true, 'none'], 'a phone held sideways, a wide page');
-  await p.size(390, 844); await sleep(400); b = await box66(p); eq([b.r <= 390, b.b <= 844, b.turn], [true, true, 'block'], 'a phone held upright, a wide page: all of it, and how it gets larger'); await p.shot('fit-upright'); await p.js(`dockside.acts.go('home')`); await sleep(300);
+  await p.size(844, 390); await sleep(400); b = await box66(p); eq([b.r <= 844, await p.js('document.documentElement.className')], [true, 'narrow low'], 'a phone held sideways');
+  await p.size(390, 844); await sleep(400); b = await box66(p); eq([b.r <= 390, await p.js('document.documentElement.className')], [true, 'narrow'], 'a phone held upright'); await p.shot('fit-upright'); await p.js(`dockside.acts.go('home')`); await sleep(300);
   await p.size(1920, 1080, false); await sleep(400); b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b], [1, 320, 180, 1600, 900], 'a large window: not larger than the display, in the middle');
 });
 await test('66: the kiosk keeps the size of its display', 'control=1', async (p) => { await p.size(1024, 600); await sleep(400); const b = await box66(p); eq([b.k, b.l, b.t, b.r, b.b, b.kiosk, b.live], [1, 0, 0, 1280, 720, true, false], 'as it is'); });
@@ -249,12 +249,11 @@ await test('78: a camera over the websocket, for a screen that only looks too', 
 }, { before: (sim) => { sim.scenarios.camera(); sim.cams[0].snapshot_url = sim.cams[0].stream_url = PICTURE; sim.scenarios.print(); } });
 // --- 66: a real printer in the browser of a phone ----------------------------------
 // ("page": an ordinary window of a browser, not the display's own, which the driver asks for otherwise)
-await test('66: a real printer on a phone: one column, STOP in the window, and the wide pages say to turn it', 'page&control=1', async (p) => {
-  const is = () => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1&&r.width>=44&&r.height>=44})(),getComputedStyle(document.getElementById('turn')).display,document.documentElement.scrollWidth<=innerWidth+1]`);
-  await p.see('Ready'); await p.size(390, 844, true); await sleep(700); eq(await is(), ['narrow', true, 'none', true], 'Home is narrow, STOP can be reached, nothing says to turn the phone');
-  // a page that has no narrow layout yet: the wide screen, made small, and the hint to turn the phone
-  await p.js(`dockside.acts.go('control')`); await sleep(500); eq((await is()).filter((x, i) => i !== 1), ['', 'block', true], 'Control is the wide screen, with the hint');
-  await p.js(`dockside.acts.go('home')`); await sleep(500); eq((await is())[0], 'narrow', 'and Home is narrow again');
+await test('66: a real printer on a phone: every page one column, STOP in the window', 'page&control=1', async (p) => {
+  const is = () => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1&&r.width>=44&&r.height>=44})(),document.documentElement.scrollWidth<=innerWidth+1]`);
+  await p.see('Ready'); await p.size(390, 844, true); await sleep(700); eq(await is(), ['narrow', true, true], 'Home is narrow, STOP can be reached');
+  for (const page of ['control', 'care', 'settings']) { await p.js(`dockside.acts.go('${page}')`); await sleep(500); eq(await is(), ['narrow', true, true], page + ' as well'); }
+  await p.js(`dockside.acts.go('home')`); await sleep(500); eq((await is())[0], 'narrow', 'and Home');
   await p.size(844, 390, true); await sleep(700); eq((await is()).slice(0, 2), ['narrow low', true], 'held sideways');
 });
 process.exit(bad);
