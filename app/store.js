@@ -494,7 +494,8 @@ export function renameSpools(one) {
   if (lookOnly()) return Promise.resolve();
   const t = turn, edit = (sp) => sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color), as = (sp) => ({ ...sp, name: one.name, vendor: one.vendor, color: one.color });
   // A choice that is not saved yet takes the edit too: it is what goes on top of every list, and what a retry writes
-  const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); pending.push(n); }
+  // (and the printer has to hear of it: untold, until it is said here or by the save)
+  const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); untold.add(n); pending.push(n); }
   if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); }
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
@@ -502,7 +503,7 @@ export function renameSpools(one) {
     const now = r.value.map((sp, n) => (edit(sp) ? (hit.includes(n) || hit.push(n), as(sp)) : sp));
     const list = spoolList(now); s.spools = list; changed('spools');
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const n of hit) if (list[n]) toPrinter(n, list[n]);
+    for (const n of hit) if (list[n]) { untold.delete(n); toPrinter(n, list[n]); }
     if (hit.length) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
   }));
 }
