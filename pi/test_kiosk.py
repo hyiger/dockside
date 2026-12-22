@@ -162,8 +162,6 @@ class ServerTest(Case):
         self.assertEqual(self.value('lights'), '31')
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class InstallCheckTest(unittest.TestCase):
@@ -240,3 +238,7 @@ class InstallCheckTest(unittest.TestCase):
             r = subprocess.run(['bash', '-c', 'die() { echo "$1"; exit 3; }\nimage=\nunchecked=\nstate=%s\n%s\necho went on' % (state, case)],
                                capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode == 3, refused, (state, r.stdout))
+
+
+if __name__ == '__main__':
+    unittest.main()
