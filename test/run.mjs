@@ -1047,18 +1047,18 @@ await test('106: the bed map after G92 and SET_GCODE_OFFSET', 'speed=4', async (
     await p.js(`sim.script('G92 X'+sim.machine()[0]+' Y'+sim.machine()[1])`); await p.js('sim.off=[0,0,0,0]'); await sleep(300);
   }
   // where the head is on the machine is not known: nothing moves by the map or the arrows
-  await p.js(`(()=>{sim.publish=()=>{};delete dockside.s.p.gcode_move.position;dockside.set({})})()`); await p.see('Printhead position unknown'); await dead(p, 'X plus'); await p.look('map-unknown');
-  await p.js('calls.length=0'); const [x, y] = await at(); await p.touch(x, y, 650); await sleep(800); eq(await calls(p, '/SCREEN_MOVE/'), [], 'without a position');
+  await p.js(`(()=>{sim.publish=()=>{};delete dockside.s.p.gcode_move.position;dockside.set({})})()`); await p.see('Printhead position unknown'); eq(await p.js(`[...document.querySelectorAll('.jog')].filter(b=>!b.disabled).length`), 0, 'arrows that can be pressed'); await p.look('map-unknown');
+  await p.js('calls.length=0'); const [x, y] = await p.js(`(()=>{const r=document.querySelector('.map svg').getBoundingClientRect();return[r.x+r.width*.3,r.y+r.height*.3]})()`); await p.touch(x, y, 650); await sleep(800); eq(await calls(p, '/SCREEN_MOVE/'), [], 'without a position');
 });
 await test('111: STOP ends a start that waits for the printer', 'speed=4', async (p) => {
   await spy(p); await p.js(`(()=>{const a=sim.answer.bind(sim);window.hold=false;sim.answer=async(m,q)=>{if(m==='server.files.list'&&window.hold){window.held=true;await new Promise(r=>window.letGo=r)}return a(m,q)}})()`);
-  const press = async () => { await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js('window.held=false;window.hold=true;calls.length=0'); await p.tap('Start print'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100); eq(await p.js('window.held'), true, 'waits for the file list'); };
+  const press = async () => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js('window.held=false;window.hold=true;calls.length=0'); await p.tap('Start print'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100); eq(await p.js('window.held'), true, 'waits for the file list'); };
   const after = async (what) => { await p.js('window.hold=false;window.letGo()'); await sleep(900); eq([await calls(p, '/M86[34]|print\\.start/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], what); };
   // STOP that does not reach the printer
   await press(); await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); await after('after a STOP that failed'); await p.look('stop-start-failed');
-  await p.js('fail.length=0'); await p.tap('Close').catch(() => p.js('dockside.acts.unhalt()')); await p.js('dockside.acts.unhalt()');
+  await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see('STOP was pressed or the printer stopped before the print started'); await p.tap('OK');
   // STOP that does, and the printer started again before the answer
-  await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready', 20000); await after('after STOP and a restart');
+  await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); for (let i = 0; i < 100 && (await p.js('dockside.s.klippy')) !== 'ready'; i++) await sleep(200); eq(await p.js('dockside.s.klippy'), 'ready', 'started again'); await after('after STOP and a restart'); await p.see('STOP was pressed or the printer stopped before the print started');
 });
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
