@@ -262,10 +262,10 @@ export class SimPrinter {
   // standby for it, also paused; the changer says it (as the port does)
   // G-code positions are the machine's less an offset (G92, SET_GCODE_OFFSET);
   // gcode_move.position is the machine's, as Klipper says it
-  off = [0, 0, 0, 0];
-  machine() { return this.o.gcode_move.gcode_position.map((v, i) => +(v + (this.off[i] || 0)).toFixed(3)); }
-  async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.off[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
-  async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.off[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.off[i]; } }); this.o.gcode_move.position = this.machine(); }
+  shift = [0, 0, 0, 0];
+  machine() { return this.o.gcode_move.gcode_position.map((v, i) => +(v + (this.shift[i] || 0)).toFixed(3)); }
+  async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
+  async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.position = this.machine(); }
   hostJob(on) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
   changerJob() { this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
@@ -334,7 +334,7 @@ export class SimPrinter {
     if (!this.o.toolhead.homed_axes) throw new Error('Must home axis first');
     const g = [...this.o.gcode_move.gcode_position]; ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) g[i] = this.rel ? g[i] + +a[k] : +a[k]; });
     const { axis_minimum: lo, axis_maximum: hi } = this.o.toolhead;
-    if (g.slice(0, 3).some((v, i) => v + (this.off[i] || 0) < lo[i] || v + (this.off[i] || 0) > hi[i])) throw new Error(`Move out of range: ${g.slice(0, 3).map((v) => v.toFixed(3)).join(' ')} [0.000]`);
+    if (g.slice(0, 3).some((v, i) => v + (this.shift[i] || 0) < lo[i] || v + (this.shift[i] || 0) > hi[i])) throw new Error(`Move out of range: ${g.slice(0, 3).map((v) => v.toFixed(3)).join(' ')} [0.000]`);
     await this.wait(.08); this.o.gcode_move.gcode_position = g;
   }
   async M109(a) { await this.heat(+a.S); }
