@@ -496,7 +496,8 @@ export function renameSpools(one) {
   // A choice that is not saved yet takes the edit too: it is what goes on top of every list, and what a retry writes
   // (and the printer has to hear of it: untold, until it is said here or by the save)
   const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); untold.add(n); pending.push(n); }
-  if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); }
+  // (a save of its own: the one that is under way, if any, was of the choice before the edit)
+  if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); clearTimeout(retry); retry = setTimeout(saveSpools, 1000); }
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
     const hit = [...pending];

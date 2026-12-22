@@ -1171,6 +1171,10 @@ await test('113: a spool list that could not be read is not written over', 'spee
   await p.js(`fail.push(['post_item','Disk full'])`); await p.js(`dockside.setSpool(1,{id:'own-edit2',name:'Second Before',type:'PLA',color:'#123456',left:700})`); await sleep(800);
   await p.js(`fail.length=0;fail.push(['get_item','Timeout'])`); await p.js(`dockside.renameSpools({id:'own-edit2',name:'Second After',vendor:'',color:'#abcdef'})`); await sleep(500); await p.js('fail.length=0;calls.length=0'); await sleep(6500);
   eq([await p.js('sim.db.spools[1]?.name'), (await calls(p, '/SET_FILAMENT_SPOOL TOOL=1/')).some((c) => /Second After/.test(c) && /ABCDEF/i.test(c))], ['Second After', true], 'the printer told of the edit');
+  // ... and when it is edited while its first save is under way, which works, and only the edit's own read fails
+  await p.js(`(()=>{const a=sim.answer.bind(sim);let k=0;window.second=true;sim.answer=async(m,q)=>{if(m==='server.database.get_item'&&q.key==='spools'&&window.second&&++k===2){window.second=false;throw new Error('Timeout')}return a(m,q)}})()`);
+  await p.js(`calls.length=0;dockside.setSpool(1,{id:'own-edit3',name:'Third Before',type:'PLA',color:'#123456',left:700});dockside.renameSpools({id:'own-edit3',name:'Third After',vendor:'',color:'#fedcba'})`); await sleep(3500);
+  eq([await p.js('window.second'), await p.js('sim.db.spools[1]?.name'), (await calls(p, '/SET_FILAMENT_SPOOL TOOL=1/')).some((c) => /Third After/.test(c) && /FEDCBA/i.test(c))], [false, 'Third After', true], 'an edit during the first save');
   // the connection goes while a save waits: the choice stays on the screen, and is saved when it is back
   await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Kept Green'); await sleep(800); await p.sim('offline'); await p.see('Printer connection lost'); await p.js('fail.length=0');
   await p.gone('Printer connection lost'); await sleep(2500); eq([await p.js('dockside.s.spools[1].name'), (await names())[0]], ['Kept Green', 'Kept Green'], 'after the connection came back');
