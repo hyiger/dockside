@@ -93,8 +93,10 @@ acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 acts.resume = async () => {
-  const was = s.p.print_stats || {}, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
+  const was = s.p.print_stats || {}, e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);
+  // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
+  if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
   if (!p?.print_stats) return no();
   const st = p.print_stats, kept = p.pause_resume?.is_paused;
   if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null)) return toast('The print status changed. Nothing was sent.');
