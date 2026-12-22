@@ -414,7 +414,8 @@ const lapse = new Map(), holds = (n) => !lapse.has(n) || lapse.get(n)();
 // (untold: kept over a lost connection before the printer was told of it)
 const untold = new Set(), drop = (n, x) => { if (unkept.get(n) === x) { unkept.delete(n); lapse.delete(n); untold.delete(n); } };
 let spoolLine = Promise.resolve();
-const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
+// (every list that is shown or written: a pending choice that no longer holds goes first)
+const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
 export function setSpool(tool, spool, still) {
   unkept.set(tool, spool); if (still) lapse.set(tool, still); else lapse.delete(tool); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { unkept.delete(tool); lapse.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)

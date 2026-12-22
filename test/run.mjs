@@ -1159,6 +1159,10 @@ await test('113: a spool list that could not be read is not written over', 'spee
   // a choice of a moment (an unload in M600) that is over before it could be saved: the retry leaves the other screen's
   await p.js(`window.ok=true;fail.push(['get_item','Timeout'])`); await p.js(`dockside.setSpool(2,null,()=>window.ok)`); await sleep(800);
   await p.js(`window.ok=false;sim.db.spools[2]={name:'Replacement Gray',type:'PLA',color:'#888888',left:900};fail.length=0`); await sleep(6000); eq((await names())[1], 'Replacement Gray', 'a choice that was over');
+  // ... and a save of another tool before that retry does not write it either
+  await p.js(`window.ok=true;fail.push(['get_item','Timeout'])`); await p.js(`dockside.setSpool(2,null,()=>window.ok)`); await sleep(800);
+  await p.js(`window.ok=false;sim.db.spools[2]={name:'Replacement Gray',type:'PLA',color:'#888888',left:900};fail.length=0`); await put(1, 'Other Tool Blue'); await sleep(800);
+  eq(await names(), ['Other Tool Blue', 'Replacement Gray'], 'a save of another tool');
   // the connection goes while a save waits: the choice stays on the screen, and is saved when it is back
   await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Kept Green'); await sleep(800); await p.sim('offline'); await p.see('Printer connection lost'); await p.js('fail.length=0');
   await p.gone('Printer connection lost'); await sleep(2500); eq([await p.js('dockside.s.spools[1].name'), (await names())[0]], ['Kept Green', 'Kept Green'], 'after the connection came back');
