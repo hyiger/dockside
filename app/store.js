@@ -254,7 +254,7 @@ const hostTold = (p) => !(s.p.indx_toolchanger && 'print_active' in s.p.indx_too
 // restart is what is wanted.
 export async function jobNow() {
   if (s.klippy !== 'ready') return { runs: false };
-  try { const p = await statusNow(jobAsk()); if (!p?.print_stats?.state) throw new Error('print status unavailable'); if (!hostTold(p)) throw new Error('tool changer status unavailable'); return { runs: runs(p) }; }
+  try { const p = await statusNow(jobAsk()); if (!p?.print_stats?.state) throw new Error('print status unavailable'); if (!runs(p) && !hostTold(p)) throw new Error('tool changer status unavailable'); return { runs: runs(p) }; }
   catch (e) { return { runs: null, why: e.message }; }
 }
 // Parts of the status, read anew: false if they can not be
