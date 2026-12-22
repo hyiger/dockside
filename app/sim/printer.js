@@ -73,7 +73,7 @@ export class SimPrinter {
     const held = this.o ? this.o.indx_toolchanger.tool : n > 4 ? 3 : 1;
     this.o = {
       webhooks: { state: 'ready', state_message: 'Printer is ready' },
-      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, print_active: false, host_print: false, host_prints: 0, tool_count: n, targets: each(() => 0), calibrating: null,
+      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, print_active: false, host_print: false, host_prints: 0, extruded_id: Math.random().toString(16).slice(2, 10), tool_count: n, targets: each(() => 0), calibrating: null,
         stats: { changes: 0, failed_changes: 0, park_retries: 0, pickup_retries: 0, lost_nozzles: 0 } },
       indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, heatbreak_fan_rpm: 0, print_fan_rpm: 0, voltage: 22.98, board_temp: 34 },
       filaments: { active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
@@ -81,14 +81,14 @@ export class SimPrinter {
       indx_nozzles: nozzles,
       chamber_protection: { state: 'ok', temperature: 26.3, overheating_temp: 60, critical_temp: 65 },
       'temperature_sensor chamber': { temperature: 26.3 },
-      print_stats: { filename: '', total_duration: 0, print_duration: 0, filament_used: 0, state: 'standby', message: '', info: { total_layer: null, current_layer: null } },
+      print_stats: { filename: '', total_duration: 0, print_duration: 0, filament_used: 0, state: 'standby', job_count: 0, message: '', info: { total_layer: null, current_layer: null } },
       virtual_sdcard: { progress: 0, is_active: false, file_position: 0 },
       display_status: { progress: 0, message: null },
       pause_resume: { is_paused: false },
       extruder: { temperature: this.o?.extruder.temperature ?? 26.9, target: 0, power: 0, can_extrude: false },
       heater_bed: { temperature: this.o?.heater_bed.temperature ?? 41.2, target: 0, power: 0 },
       toolhead: { homed_axes: '', axis_minimum: [-1, -34.5, -5, 0], axis_maximum: [262, 206.5, 270, 0] },
-      gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0] },
+      gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0], position: [125, 105, 50, 0] },
       motion_report: { live_position: [125, 105, 50, 0], live_velocity: 0 },
       fan: { speed: 0, rpm: null }, 'fan_generic chamber_fans': { speed: 0, rpm: null }, 'fan_generic filtration_fan': { speed: 0, rpm: null }, 'fan_generic dock_fan': { speed: 0, rpm: 0 },
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
@@ -260,8 +260,14 @@ export class SimPrinter {
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
   // A print that a host streams to the pseudo-terminal: print_stats stays at
   // standby for it, also paused; the changer says it (as the port does)
+  // G-code positions are the machine's less an offset (G92, SET_GCODE_OFFSET);
+  // gcode_move.position is the machine's, as Klipper says it
+  shift = [0, 0, 0, 0];
+  machine() { return this.o.gcode_move.gcode_position.map((v, i) => +(v + (this.shift[i] || 0)).toFixed(3)); }
+  async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
+  async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.position = this.machine(); }
   hostJob(on) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
-  changerJob() { const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
+  changerJob() { this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
   // else the material it is another name for, or the longest one it begins with
   temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
@@ -328,7 +334,7 @@ export class SimPrinter {
     if (!this.o.toolhead.homed_axes) throw new Error('Must home axis first');
     const g = [...this.o.gcode_move.gcode_position]; ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) g[i] = this.rel ? g[i] + +a[k] : +a[k]; });
     const { axis_minimum: lo, axis_maximum: hi } = this.o.toolhead;
-    if (g.slice(0, 3).some((v, i) => v < lo[i] || v > hi[i])) throw new Error(`Move out of range: ${g.slice(0, 3).map((v) => v.toFixed(3)).join(' ')} [0.000]`);
+    if (g.slice(0, 3).some((v, i) => v + (this.shift[i] || 0) < lo[i] || v + (this.shift[i] || 0) > hi[i])) throw new Error(`Move out of range: ${g.slice(0, 3).map((v) => v.toFixed(3)).join(' ')} [0.000]`);
     await this.wait(.08); this.o.gcode_move.gcode_position = g;
   }
   async M109(a) { await this.heat(+a.S); }
@@ -492,6 +498,7 @@ export class SimPrinter {
   begin(f, at) {
     const tm = this.o.indx_tool_mapping, used = (f.meta.filament_weights || [1]).map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools).map((i) => (tm.enabled ? tm.gcode_to_tool[i] : i));
     this.job = { f, used, at: at * f.meta.estimated_time, next: 6, warm: at > 0, layers: f.meta.layer_count || Math.round(f.meta.object_height / f.meta.layer_height) };
+    this.o.print_stats.job_count++;
     Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: this.job.at + 95, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
     const sq = (n, x, y, r) => ({ name: n, center: [x, y], polygon: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] });
     this.o.exclude_object = { objects: f.path.startsWith('cable') ? [sq('CABLE_CLIP_ID_0_COPY_0', 85, 130, 18), sq('CABLE_CLIP_ID_0_COPY_1', 155, 130, 18), sq('CABLE_CLIP_ID_0_COPY_2', 85, 65, 18), sq('CABLE_CLIP_ID_0_COPY_3', 155, 65, 18)] : [sq('BOX_1', 125, 102, 24)], excluded_objects: [], current_object: null };
@@ -530,7 +537,7 @@ export class SimPrinter {
     const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
     this.profile();
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
-    const j = this.job, g = o.gcode_move.gcode_position, w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
+    const j = this.job, g = this.machine(), w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
     ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
     o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : 0;

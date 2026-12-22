@@ -124,6 +124,7 @@ acts.estop = () => {
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);
 };
 async function halt() {
+  s.era++;   // a start that still waits for an answer ends here, whatever STOP did
   const h = { state: 'sent', why: '' }, to = (o) => { if (ui.halt === h) { Object.assign(h, o); set({}); } };
   set({ armed: 0, halt: h }); setTimeout(() => h.state === 'sent' && to({ state: 'late' }), 2500);
   const why = await estop(); if (why !== null) to({ state: 'failed', why });

@@ -13,7 +13,11 @@ import { AREA, bedSvg, placeOf } from './bed.js';
 //   SCREEN_PARK             the same, then the tool into its dock
 //   SCREEN_MOVE X= Y= Z=    a move of so many mm, refused outside of AREA (bed.js)
 const TABS = [['move', 'Move'], ['air', 'Fans and light']];
-const pos = (i) => s.p.gcode_move?.gcode_position?.[i] ?? 0;
+// Where the nozzle is on the machine: what SCREEN_MOVE measures from and
+// what the map shows.  A G92 or SET_GCODE_OFFSET moves gcode_position, not
+// this.  Not known: nothing moves by the map or the arrows.
+const pos = (i) => s.p.gcode_move?.position?.[i] ?? null;
+const placed = (...i) => i.every((n) => typeof pos(n) === 'number');
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
@@ -22,23 +26,24 @@ export function control() {
 }
 acts.ctab = (k) => set({ control: k });
 function move(off) {
-  const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax} ${d > 0 ? 'plus' : 'minus'}">${icon(ico, 48)}</button>`; };
-  const all = ['x', 'y', 'z'].every(homed), live = s.p.motion_report?.live_position, xy = homed('x') && homed('y');
+  const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || !placed(i) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax} ${d > 0 ? 'plus' : 'minus'}">${icon(ico, 48)}</button>`; };
+  const all = ['x', 'y', 'z'].every(homed), live = s.p.motion_report?.live_position, xy = homed('x') && homed('y') && placed(0, 1);
   // Where the head is now, also in a print.  Without a home the numbers
   // mean nothing, so none is shown.
-  const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i)).toFixed(1) : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
+  const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i))?.toFixed(1) ?? '--' : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
   return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move">
-   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : xy ? 'Touch and hold to move the printhead here' : 'Home the printer first'}</p></div>
+   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : xy ? 'Touch and hold to move the printhead here' : homed('x') && homed('y') ? 'Printhead position unknown' : 'Home the printer first'}</p></div>
    <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
    <div class="side"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
 }
 acts.step = (x) => set({ step: +x });
-acts.jog = (a) => { if (occupied()) return toast('Print in progress'); const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
+acts.jog = (a) => { if (occupied()) return toast('Print in progress'); if (!placed('XYZ'.indexOf(a[0]))) return toast('Printhead position unknown'); const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
 // Long press on the map.  Only over the bed: a place outside is refused
 // here, and has to be by the macro too.
 acts.sendto = async (_, { x, y, el }) => {
   if (occupied()) return toast('Print in progress');
+  if (!placed(0, 1)) return toast('Printhead position unknown');
   const t = placeOf(el, { x, y });
   if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
   set({ aim: t });
