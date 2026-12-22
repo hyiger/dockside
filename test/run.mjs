@@ -993,11 +993,11 @@ await test('103, 104: a print of a host locks what moves, starts or ends', 'spee
   await p.tap('Settings'); await dead(p, 'Shut down Pi'); await p.look('host-settings');
   for (const k of ['off', 'reboot', 'klipper']) { await p.js(`calls.length=0;dockside.acts.power('${k}')`); await p.tap({ off: 'Shut down Pi', reboot: 'Restart Pi', klipper: 'Restart Klipper' }[k]); await p.see('Print in progress. Restart or shutdown canceled.'); await sleep(300); eq(await calls(p, '/TURN_OFF|machine\\.|firmware_restart/'), [], k); }
   // a print that a host begins while the heaters go off
-  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('A print started after the heaters turned off');
+  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.see('Shut down the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('A print started after the heaters turned off');
   eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
   // a changer that does not answer whether a print runs: nothing is done
   await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
-  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.see('Restart the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
   // ... nor a start or a schedule (an answer without it leaves the idle of before)
   await p.tap('OK'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); if (await p.js(`document.body.innerText.includes('Is the plate clear?')`)) await p.tap('Plate is clear'); await p.see('Ready to print');
   await p.js('calls.length=0'); await p.tap('Start print'); await p.see('Couldn’t check whether a print is active'); await p.tap('OK'); await p.tap('Start later'); await p.tap('1 h'); await p.see('Print wasn’t scheduled'); await p.tap('OK');
