@@ -1139,7 +1139,7 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
     await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(500); eq(await ran(p, '/M86[34]|SDCARD|PRINT_AFTER/'), [], what);
   }
   // one that does say T0 alone
-  await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.see('0 PLA');
+  await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
