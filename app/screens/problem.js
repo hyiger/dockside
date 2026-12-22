@@ -3,7 +3,7 @@
 import { s, gcode, rpc } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, printing, fault, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, occupied, hostJob, fault, radio, radios } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -33,15 +33,18 @@ export const pickSheet = (box) => box('Which tool was printing?', `<p>The printh
 // before all has stopped: no print that runs, no tool change, and a head
 // that has not moved for a second.  That a nozzle was lost does not say so:
 // the printer tells that first, and pauses then, if it can.
+// A print of a host leaves print_stats at standby: only a pause that the
+// printer says it made stops it.
 let movedAt = 0, later = 0, about = null;
+const runsOn = () => s.p.print_stats?.state === 'printing' || (hostJob() && s.p.pause_resume?.is_paused !== true);
 function still(now) {
   const p = s.p, st = p.print_stats?.state;
-  if (about !== now || st === 'printing' || (st === 'paused' && p.pause_resume?.is_paused === false) || p.indx_toolchanger?.busy || Math.abs(p.motion_report?.live_velocity || 0) > .5) { about = now; movedAt = Date.now(); }
+  if (about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || Math.abs(p.motion_report?.live_velocity || 0) > .5) { about = now; movedAt = Date.now(); }
   const left = movedAt + 1000 - Date.now(); clearTimeout(later);
   if (left > 0) later = setTimeout(() => set({}), left + 20);
   return left <= 0;
 }
-const moving = () => { const runs = s.p.print_stats?.state === 'printing', e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : 'Recovery will continue once motion stops.'}</p>`; };
+const moving = () => { const runs = runsOn(), e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : 'Recovery will continue once motion stops.'}</p>`; };
 
 // STOP was pressed twice, and the printer did not say that it stopped
 export const unstopped = () => { const { state, why } = ui.halt, no = state === 'failed'; return ask(`halt ${state}`, `${icon('warn', 44)}<span id="dlg-title">${no ? 'Couldn’t send STOP' : 'Emergency stop unconfirmed'}</span>`, `${why ? `<p class="why">${esc(why)}</p>` : ''}<p>${no ? 'The printer may still be running.' : 'STOP sent. The printer hasn’t confirmed that it stopped.'} The printer may still move or heat up.</p><p>If the printer needs to stop immediately, turn it off at the power switch.</p>`, btn('Close', 'unhalt') + btn('Retry STOP', 'rehalt', { cls: 'bad', off: s.link !== 'up' })); };
@@ -56,8 +59,8 @@ export function trouble() {
   }
   if (now && now !== 'unknown' && ui.hushed !== now) {
     const n = /T(\d+)/.exec(now)?.[1];
-    if (!safe) return ask(`lost ${now}`, heading(n ? `The nozzle for tool ${n} fell off` : 'The nozzle fell off the printhead'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (s.p.print_stats?.state === 'printing' ? btn('Pause the print', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for motion to stop' })));
-    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${printing() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + (n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()), { cls: n ? '' : 'wide' });
+    if (!safe) return ask(`lost ${now}`, heading(n ? `The nozzle for tool ${n} fell off` : 'The nozzle fell off the printhead'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (runsOn() ? btn('Pause the print', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for motion to stop' })));
+    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + (n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()), { cls: n ? '' : 'wide' });
   }
   const e = s.errors.at(-1);
   if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });

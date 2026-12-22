@@ -1,6 +1,6 @@
 // Control: move, fans and light
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, head, toast, fault, recover, radio, radios, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, head, toast, fault, recover, radio, radios, tabIs, tablist } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 
 // Nothing here knows a way past the docks and the waste bin.  Where the
@@ -17,8 +17,8 @@ const pos = (i) => s.p.gcode_move?.gcode_position?.[i] ?? 0;
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
-  const off = printing() || s.running > 0;
-  return head('Control', fault() ? '' : printing() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
+  const off = occupied() || s.running > 0;
+  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
 }
 acts.ctab = (k) => set({ control: k });
 function move(off) {
@@ -28,24 +28,25 @@ function move(off) {
   // mean nothing, so none is shown.
   const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i)).toFixed(1) : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
   return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move">
-   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${printing() ? 'Live printhead position' : xy ? 'Touch and hold to move the printhead here' : 'Home the printer first'}</p></div>
+   <div class="map ${xy && !off ? '' : 'still'}" ${xy && !off ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !off, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : xy ? 'Touch and hold to move the printhead here' : 'Home the printer first'}</p></div>
    <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
    <div class="side"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
 }
 acts.step = (x) => set({ step: +x });
-acts.jog = (a) => { const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
+acts.jog = (a) => { if (occupied()) return toast('Print in progress'); const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
 // Long press on the map.  Only over the bed: a place outside is refused
 // here, and has to be by the macro too.
 acts.sendto = async (_, { x, y, el }) => {
+  if (occupied()) return toast('Print in progress');
   const t = placeOf(el, { x, y });
   if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
   set({ aim: t });
   await gcode(`SCREEN_MOVE X=${(t.x - pos(0)).toFixed(1)} Y=${(t.y - pos(1)).toFixed(1)}`);
   set({ aim: null });
 };
-acts.home = () => gcode('SCREEN_HOME');
-acts.motors = () => gcode('M84');
+acts.home = () => (occupied() ? toast('Print in progress') : gcode('SCREEN_HOME'));
+acts.motors = () => (occupied() ? toast('Print in progress') : gcode('M84'));
 acts.park = () => gcode('SCREEN_PARK');
 acts.pickup = (n) => { set({ sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
 

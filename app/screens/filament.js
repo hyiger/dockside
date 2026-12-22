@@ -3,7 +3,7 @@
 import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, materials, sameAs, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios } from '../ui.js';
 import { startFlow, offerOf, notTaken } from './flow.js';
 
 export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
@@ -17,7 +17,7 @@ export function selection() {
    ${btn(none.length ? `Load ${none.length > 1 ? none.length + ' empty' : 'T' + none[0].n}` : 'Load', 'pick', { arg: 'load', cls: full.length ? '' : 'primary', off: off || !none.length })}${btn(full.length > 1 ? `Change filament (${full.length})` : 'Change', 'pick', { arg: 'change', cls: full.length ? 'primary' : '', off: off || !full.length })}
    <div class="pair">${btn('Unload', 'pick', { arg: 'unload', off: off || !full.length })}${btn('Purge', 'pick', { arg: 'purge', off: off || !full.length })}</div></div>`;
 }
-acts.selfrom = (n) => { if (!printing()) set({ selecting: true, sel: new Set([...(ui.selecting ? ui.sel : []), +n]), sheet: null }); };
+acts.selfrom = (n) => { if (!occupied()) set({ selecting: true, sel: new Set([...(ui.selecting ? ui.sel : []), +n]), sheet: null }); };
 acts.select = () => set({ selecting: true, sel: new Set() });
 acts.selend = () => set({ selecting: false, sel: new Set() });
 acts.sel = (n) => { ui.sel.has(+n) ? ui.sel.delete(+n) : ui.sel.add(+n); set({}); };

@@ -3,7 +3,7 @@
 // in the row of steps; a prompt it does not know gets a plain dialog.
 import { s, gcode, onLine, setSpool, readSpools, coolAfter } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing, occupied } from '../ui.js';
 
 const STEPS = {
   load: [['pick', 'Pick up the tool'], ['push', 'Insert filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
@@ -164,7 +164,7 @@ acts.prompt = async (g) => {
   shown.sent = Date.now(); late++;
   const cmd = word(g);
   if (cmd === '_AUTOLOAD_LOAD' && over()) ui.flow = null;   // a new load: the page of the last one is done with
-  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !printing() ? `${AS_SLICED}\n${g}` : g);
+  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !occupied() ? `${AS_SLICED}\n${g}` : g);
   late--; if (!ok) shown.sent = 0; else closed(shown, 3000).then((c) => { if (!c) { shown.sent = 0; set({}); } });
   // It had to wait, and so it has closed the next question of the macro
   // instead of its own: nobody can have answered that one yet

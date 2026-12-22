@@ -1,14 +1,14 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
 import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, hm, printing, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
 
 export function settings() {
-  const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = printing();
+  const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = occupied();
   return head('Settings', '', btn('Sleep now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
     ${slider('bright', 'Brightness', p.bright, { min: 10, step: 10 })}
     <div class="srow"><span>Sleep after (min)</span>${seg('Minutes before the screen sleeps', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>

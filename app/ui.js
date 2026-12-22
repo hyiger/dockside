@@ -136,6 +136,12 @@ export const recover = () => (fault() ? `<button class="chip alarm" data-act="re
 export const faultText = () => (fault() === 'unknown' ? 'Unknown nozzle in the printhead' : fault());
 acts.recover = () => set({ hushed: null, sheet: null, readings: null });
 export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
+// A print that a host streams to the printer leaves print_stats at standby,
+// also in its pause.  The changer says it (host_print), and a pause with no
+// print that still holds the place to go back to (print_active).
+export const hostJob = () => { const tc = s.p.indx_toolchanger || {}; return !printing() && !!(tc.host_print || tc.print_active); };
+// What a print forbids, whoever runs it
+export const occupied = () => printing() || hostJob();
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };

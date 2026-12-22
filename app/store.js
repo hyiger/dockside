@@ -241,30 +241,42 @@ export const estop = () => api.call('printer.emergency_stop').then(() => null, (
 
 // Asked now, and not read from the last status, which can be a moment old
 export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
-const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state);
+// A print of a file, or one that a host streams (print_stats stays at
+// standby for it) or a pause with no print: those the changer says.
+const HOST = ['print_active', 'host_print'];
+const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state) || HOST.some((k) => p?.indx_toolchanger?.[k]);
+// What to ask, and whether the answer says enough: a changer that tells of
+// host prints and now does not answer leaves it unknown.
+const jobAsk = () => ({ print_stats: ['state'], ...(s.p.indx_toolchanger ? { indx_toolchanger: ['tool', ...HOST] } : {}) });
+const hostTold = (p) => !(s.p.indx_toolchanger && 'print_active' in s.p.indx_toolchanger) || typeof p?.indx_toolchanger?.print_active === 'boolean';
 // Does a print run?  For what ends one.  true, false, or null when the
 // printer does not say ("why").  Without Klipper none does, and then a
 // restart is what is wanted.
 export async function jobNow() {
   if (s.klippy !== 'ready') return { runs: false };
-  try { const p = await statusNow({ print_stats: ['state'] }); if (!p?.print_stats?.state) throw new Error('print status unavailable'); return { runs: runs(p) }; }
+  try { const p = await statusNow(jobAsk()); if (!p?.print_stats?.state) throw new Error('print status unavailable'); if (!runs(p) && !hostTold(p)) throw new Error('tool changer status unavailable'); return { runs: runs(p) }; }
   catch (e) { return { runs: null, why: e.message }; }
 }
 // Parts of the status, read anew: false if they can not be
+// What the printer said, or false.  Asked with the changer, it says enough
+// only with whether a print runs (jobKnown): an answer without it leaves
+// what was there before, which is no answer.
+export const jobKnown = (st) => !!st && (runs(st) || hostTold(st));
 export async function renew(names) {
   s.running++; changed('run');
-  try { for (const [k, v] of Object.entries(await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))))) s.p[k] = { ...s.p[k], ...v }; return true; }
+  try { const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); for (const [k, v] of Object.entries(st)) s.p[k] = { ...s.p[k], ...v }; return st || false; }
   catch { return false; }
   finally { s.running--; changed('run'); }
 }
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
 // has that target, the nozzle if its target is another one than before.
-// Not when a print has begun since, and not when the printer stopped.
+// Not when a print has begun since or runs, also one of a host, and not
+// when the printer stopped.
 export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
   if (!live()) return;
-  const p = await statusNow({ heater_bed: ['target'], extruder: ['target'], indx_toolchanger: ['tool'], print_stats: ['state'] }).catch(() => null);
-  if (!p?.print_stats || runs(p) || !live()) return;
+  const p = await statusNow({ heater_bed: ['target'], extruder: ['target'], ...jobAsk(), indx_toolchanger: ['tool', ...HOST] }).catch(() => null);
+  if (!p?.print_stats || !hostTold(p) || runs(p) || !live()) return;
   const t = p.extruder?.target, n = p.indx_toolchanger?.tool;
   const off = [...(bed && p.heater_bed?.target === bed ? ['M140 S0'] : []), ...(t > 0 && t !== nozzle && n >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=0`] : [])];
   if (off.length) await gcode(off.join('\n'));

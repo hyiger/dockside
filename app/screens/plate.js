@@ -9,13 +9,13 @@
 //   wait    { file, at, rev }: a delayed print that was taken back from the
 //           printer, because the last one may still lie there
 import { s, gcode, setPlate, lookOnly, quote } from '../store.js';
-import { set, acts, icon, btn, esc, deg, fname, clock, printing, macro, toast } from '../ui.js';
+import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast } from '../ui.js';
 import { notAgain } from './files.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
 const job = () => `${st().filename} ${Math.round(st().total_duration || 0)}`;
-export const plateClear = () => !!s.plate && !printing() && s.plate.clear !== false && (!over() || s.plate.job === job());
+export const plateClear = () => !!s.plate && !occupied() && s.plate.clear !== false && (!over() || s.plate.job === job());
 export const waiting = () => s.plate?.wait || null;
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
@@ -37,7 +37,7 @@ export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').tr
 let putBack = 0;
 function beforeDue(file) {
   const d = s.plate.due;
-  if (!mapped() || s.p.indx_tool_mapping?.kept || printing() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
+  if (!mapped() || s.p.indx_tool_mapping?.kept || occupied() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
   putBack = Date.now(); gcode(AS_SLICED);
 }
 
@@ -46,7 +46,7 @@ function beforeDue(file) {
 let asked = '';
 export function watchPlate() {
   if (!s.plate || !st().state) return;
-  if (s.plate.clear !== false && (printing() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
+  if (s.plate.clear !== false && (occupied() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
   // Its time may come before somebody has looked: so it waits here.  (The
   // printer asks by itself then, for when no screen is on; CANCEL=1 ends
   // that question too.)  Not while the printer has not said what was kept
@@ -55,7 +55,7 @@ export function watchPlate() {
   const file = macro('PRINT_AFTER').file;
   if (file) beforeDue(file);
   if (!file) asked = '';
-  else if (!s.plate.unread && !printing() && !plateClear() && asked !== file && !lookOnly()) {
+  else if (!s.plate.unread && !occupied() && !plateClear() && asked !== file && !lookOnly()) {
     asked = file; const d = s.plate.due;
     gcode('PRINT_AFTER CANCEL=1').then((ok) => ok && setPlate({ wait: { file, at: d?.file === file ? d.at : null, rev: d?.file === file ? d.rev ?? null : null } }));
   }

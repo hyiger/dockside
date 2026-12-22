@@ -1,6 +1,6 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, renew, live, addError, loadHistory } from '../store.js';
-import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, macro, toast, clock, radio, radios, tabIs, tablist, sameAs } from '../ui.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, renew, jobKnown, live, addError, loadHistory } from '../store.js';
+import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
 import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED } from './plate.js';
@@ -148,7 +148,7 @@ function matched(f) {
 // Why a file can not be started, the same wherever it is asked.  As long as
 // the printer has not said what is in the file, nobody knows if it fits.
 // After a lost connection the list is one of before, until it was read again.
-const notNow = (f) => (!s.listed ? (s.listed === false ? 'File details unavailable' : 'Reading file…') : !f ? 'File no longer available' : printing() ? 'Print in progress' : !f.meta ? (f.failed ? 'File details unavailable' : 'Reading file…') : check(f).some((u) => u.none) ? 'Required tool unavailable' : !plateClear() ? 'Is the plate clear?' : '');
+const notNow = (f) => (!s.listed ? (s.listed === false ? 'File details unavailable' : 'Reading file…') : !f ? 'File no longer available' : occupied() ? 'Print in progress' : !f.meta ? (f.failed ? 'File details unavailable' : 'Reading file…') : check(f).some((u) => u.none) ? 'Required tool unavailable' : !plateClear() ? 'Is the plate clear?' : '');
 // ... and why not later
 export function notLater(f) {
   const why = notNow(f), m = f && mapOf(f);
@@ -201,11 +201,11 @@ export function mapSheet(box, o) {
 // its steps, after which this file is here again with what was chosen for
 // it; the nozzle by saying which one is on.  Not while something runs.
 function remedy(f, u, now) {
-  const why = misfit(f, u, now), off = printing() || s.running > 0, noz = /nozzle/.test(why), want = nozzleOf(f, u.tool);
+  const why = misfit(f, u, now), off = occupied() || s.running > 0, noz = /nozzle/.test(why), want = nozzleOf(f, u.tool);
   return `<div class="srow"><span>T${now.n} ${now.empty ? 'is empty' : `has ${esc(now.type)} loaded`}</span><div class="group">${now.empty ? btn(`Load ${u.type || 'filament'}`, 'mapfil', { arg: `load,${now.n}`, off, cls: why ? 'primary' : '' }) : btn('Change', 'mapfil', { arg: `change,${now.n}`, off, cls: why && !noz ? 'primary' : '' }) + btn('Unload', 'mapfil', { arg: `unload,${now.n}`, off })}${noz ? btn('Update nozzle settings', 'mapnoz', { arg: now.n, off, sub: want ? `File requires a ${want} mm nozzle` : '' }) : ''}</div></div>
    ${now.stale ? `<p class="dimt w">Measure the offsets for T${now.n} under Care → Calibration → Tool offsets.</p>` : ''}`;
 }
-acts.mapfil = (a) => { const [kind, n] = a.split(','); if (!rowOf(ui.sheet) || printing()) return set({}); const f = rowOf(ui.sheet), want = check(f).find((u) => u.tool === ui.sheet.g)?.type; ui.back = { file: ui.file }; openPicker(kind, [+n], want); if (!ui.picker) ui.back = null; };
+acts.mapfil = (a) => { const [kind, n] = a.split(','); if (!rowOf(ui.sheet) || occupied()) return set({}); const f = rowOf(ui.sheet), want = check(f).find((u) => u.tool === ui.sheet.g)?.type; ui.back = { file: ui.file }; openPicker(kind, [+n], want); if (!ui.picker) ui.back = null; };
 acts.mapnoz = (n) => set({ sheet: { k: 'nzone', n: +n } });
 // Back at the file.  It is looked at as it is now: a file that was replaced
 // in the meantime is another one, and what was chosen for the old one is not
@@ -233,19 +233,22 @@ acts.start = async (p) => {
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
   // Somebody may have changed a tool in this moment
-  if (!(await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats']))) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
+  const fresh = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger']);
+  if (!fresh) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
+  if (!jobKnown(fresh)) return addError('Couldn’t check whether a print is active. Try again.', 'Print didn’t start');
   // ... or have sent another version of the file
   if (await fileNow(p) === null) return addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print didn’t start');
   if (no() || other()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
   // When it does not start, its tools must not stay for the next one
-  const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !printing() && live()) return gcode(AS_SLICED); };
+  const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !occupied() && live()) return gcode(AS_SLICED); };
   if (canMap() && !(await gcode(mapScript(m))) || no() || other()) return undo();
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
 acts.laterrun = async (h) => {
   const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified, was = says(f); if (why) return toast(why);
-  const now = await fileNow(f); if (ui.sheet !== o) return;
+  const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (ui.sheet !== o) return;
+  if (!jobKnown(fresh)) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');
   if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.');
   set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60)) toast(`Scheduled to start in ${h} h`);

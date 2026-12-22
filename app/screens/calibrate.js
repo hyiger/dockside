@@ -5,7 +5,7 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { s, gcode, onLine, jobNow, statusNow, coolAfter, renew, addError } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, back, ink, toast, radio, radios, pressed } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, occupied, back, ink, toast, radio, radios, pressed } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
 
@@ -75,7 +75,7 @@ export function unsaved() {
 export function calibration() {
   const left = unsaved(), led = ['waits', 'runs'].includes(setup().k);   // (led: the printer's own setup has the word, one step here would cross it)
   return `<div class="cals">${ORDER.map((k, i) => { const c = CAL[k], ok = has(c.object), [t, cls] = ok ? c.state() : ['Unavailable on this printer', '']; return `<button class="cal ${ok ? '' : 'off'}" data-act="cal" data-arg="${k}" ${ok && !led ? '' : 'disabled'}><i>${i + 1}</i><div><strong>${c.title}</strong><span class="${cls}">${cls === 'good' ? icon('check', 24) : cls === 'w' ? icon('warn', 24) : ''}${esc(t)}</span></div></button>`; }).join('')}</div>
-   ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Unsaved changes — ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: printing() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">For initial calibration, run steps 1 through 9 in order. After that, repeat only the steps affected by a change.</p>`}`;
+   ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Unsaved changes — ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: occupied() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">For initial calibration, run steps 1 through 9 in order. After that, repeat only the steps affected by a change.</p>`}`;
 }
 acts.calsave = () => set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${unsaved().join(', ')}. Saving restarts Klipper. This takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: async () => { const { runs, why } = await jobNow(); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } });
 
@@ -115,14 +115,15 @@ const SCRIPT = {
 const failure = () => { const t = s.errors.at(-1)?.text || 'Calibration stopped without an error message'; s.errors = []; return t; };
 
 acts.calrun = async (a) => {
-  const c = ui.cal; if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
+  const c = ui.cal; if (occupied()) return toast('Print in progress');
+  if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
   if (c.k === 'pa') return pressure();
   up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
-  const nozzle = s.p.extruder?.target;
+  const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target;
   if (c.k === 'bed' && !c.bed && (!(await renew(['heater_bed'])) || bedWarm())) return up({ state: 'intro' });
   const ok = await gcode(SCRIPT[c.k](c, a));
   if (ok) return up({ state: 'result' });
-  const note = failure(); await coolAfter({ bed: c.k === 'bed' ? c.bed : 0, nozzle });
+  const note = failure(); await coolAfter({ bed: c.k === 'bed' && c.bed !== bedWas ? c.bed : 0, nozzle });
   up({ state: 'failed', note });
 };
 
@@ -175,7 +176,7 @@ async function heatOf(n) {
   }
 }
 acts.caltemp = (v) => ui.cal?.state === 'temp' && up({ temp: +v });
-acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !printing()) c.answer(c.temp); };
+acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied()) c.answer(c.temp); };
 acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null); };
 // Pressure advance: a command for each tool, so that it can end between
 async function pressure() {
@@ -253,7 +254,7 @@ const WORK = { sensors: 'Reading the sensors', homing: 'Finding the home positio
 function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_status?.message || '')?.[1] : null; return `<table><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>${tools().map((t) => { const o = s.p.indx_toolchanger.offsets?.[t.n] || [0, 0, 0]; return `<tr class="${now === String(t.n) ? 'now' : ''}"><th>T${t.n}</th>${o.map((v) => `<td>${mm(v, 3)}</td>`).join('')}${t.stale ? `<td class="w">${icon('warn', 24)}</td>` : '<td></td>'}</tr>`; }).join('')}</table>`; }
 
 export function calibrate() {
-  const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = printing() || s.running > 0;
+  const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true;
   const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, off: off || !need, sub: 'Hold to start', ...o });
   let say = '', foot = '';

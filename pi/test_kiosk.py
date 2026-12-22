@@ -162,5 +162,83 @@ class ServerTest(Case):
         self.assertEqual(self.value('lights'), '31')
 
 
+
+
+class InstallCheckTest(unittest.TestCase):
+    """The check in install.sh of whether a print runs, against a Moonraker
+    that answers what each case gives"""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'install.sh')) as f:
+            text = f.read()
+        start = text.index("<<'PY'")
+        cls.script = text[text.index('\n', start) + 1:text.index('\nPY\n', start)]
+
+    def ask(self, status, code=200):
+        import http.server
+        import subprocess
+        import threading
+
+        class Fake(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                Fake.path_seen = self.path
+                body = json.dumps({'result': {'status': status}}).encode()
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Fake)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        out = subprocess.run([sys.executable, '-I', '-', '127.0.0.1:%d' % server.server_port],
+                             input=self.script, capture_output=True, text=True, timeout=30)
+        self.assertIn('indx_toolchanger=print_active,host_print', Fake.path_seen)
+        return out.stdout.strip()
+
+    def changer(self, **kw):
+        return dict({'print_active': False, 'host_print': False}, **kw)
+
+    def test_file_print(self):
+        self.assertEqual(self.ask({'print_stats': {'state': 'printing'}, 'indx_toolchanger': self.changer(print_active=True)}), 'printing')
+        self.assertEqual(self.ask({'print_stats': {'state': 'paused'}, 'indx_toolchanger': self.changer(print_active=True)}), 'paused')
+
+    def test_host_print(self):
+        # print_stats stays at standby for a print of a host, also paused
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer(print_active=True, host_print=True)}), 'host')
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer(host_print=True)}), 'host')
+        # ... and a pause with no print still holds the place to go back to
+        self.assertEqual(self.ask({'print_stats': {'state': 'cancelled'}, 'indx_toolchanger': self.changer(print_active=True)}), 'host')
+
+    def test_idle(self):
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer()}), 'standby')
+        self.assertEqual(self.ask({'print_stats': {'state': 'complete'}, 'indx_toolchanger': self.changer()}), 'complete')
+        # a printer without the changer: print_stats is all there is
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}}), 'standby')
+
+    def test_unknown(self):
+        # a changer that does not say whether a print runs leaves it unknown
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': {}}), '')
+        self.assertEqual(self.ask({}), '')
+        self.assertEqual(self.ask({}, code=503), 'off')
+
+    def test_refusal(self):
+        # what the shell does with each answer
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'install.sh')) as f:
+            text = f.read()
+        case = text[text.index('case "${image:+image}${state:-}" in'):]
+        case = case[:case.index('\nesac\n') + 6]
+        import subprocess
+        for state, refused in (('printing', True), ('paused', True), ('host', True), ('standby', False), ('off', False)):
+            r = subprocess.run(['bash', '-c', 'die() { echo "$1"; exit 3; }\nimage=\nunchecked=\nstate=%s\n%s\necho went on' % (state, case)],
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode == 3, refused, (state, r.stdout))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,6 +1,6 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -33,14 +33,14 @@ const SHEETS = {
   lfilter: () => filterSheet(box),
   // Everything about one tool
   tool: ({ tool: n }) => {
-    const t = tool(n), off = printing() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
+    const t = tool(n), off = occupied() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
     const move = btn(t.active ? 'Park tool' : 'Pick up tool', t.active ? 'tpark' : 'pickup', { arg: n, hold: true, off, sub: 'Hold' });
     return box(`Tool ${n}<em>${t.active ? 'In printhead' : 'In dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
       <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`}</b></div>
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? 'Extrude or retract up to 10 mm' : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span><b>${((j) => (j ? `Switch to T${j[1]}` : 'Prompt for filament'))(joinsItself() && s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n))}</b></div>` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
-      printing() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
+      occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // One heater: the tile that was tapped
   pick: () => pickSheet(box),
@@ -68,7 +68,7 @@ const SHEETS = {
   // The temperatures are the printer's, of the entry that the title names;
   // without them nothing is heated from here, and nothing else is taken
   preheat: ({ type, on }) => {
-    const t = on >= 0 ? tool(on) : null, off = printing() || s.running > 0, min = s.idle ? Math.round(s.idle / 60) : null, p = profileOf(type), why = s.profilesNote;
+    const t = on >= 0 ? tool(on) : null, off = occupied() || s.running > 0, min = s.idle ? Math.round(s.idle / 60) : null, p = profileOf(type), why = s.profilesNote;
     const mats = materials([type, ...tools().map((x) => x.type)]), rows = Math.ceil(mats.length / 10);
     const note = `${t && !sameAs(t.type, type) && t.type !== type ? `<p class="w">T${on} has ${esc(t.type || 'no filament')}${t.empty ? '' : ' loaded'}. You selected ${esc(type)}.</p>` : ''}<p>${t && held() !== on ? `The printer will pick up T${on} first. ` : ''}${min && rows < 2 ? `When idle, the printer turns off the heaters after ${min} min.` : ''}</p>`;
     const source = p ? (p.from === type ? `${esc(type)} printer preset` : `${esc(type)} uses the printer’s ${esc(p.from)} preset`) + (p.custom ? ', from the printer configuration' : '') : '';
@@ -92,7 +92,7 @@ const SHEETS = {
   },
   // The printer leads through it with its own questions
   stuck: () => {
-    const ok = can(RELEASE), off = printing() || s.running > 0;
+    const ok = can(RELEASE), off = occupied() || s.running > 0;
     return box('Release a stuck nozzle', `<p>Use this if the nozzle won’t release from the printhead. For a clog, use Cold pull. If the nozzle fell off, follow the recovery prompt.</p>${ok ? '<p>The printer will ask for confirmation before moving. Stay nearby. The nozzle may be hot.</p>' : `<p class="w">This printer doesn’t support ${RELEASE}.</p>`}`,
       btn('Back', 'sheet') + (ok ? btn('Start', 'stuckgo', { cls: 'primary', hold: true, off, sub: 'Hold to start' }) : ''));
   },
@@ -129,7 +129,7 @@ acts.phtype = (type) => set({ sheet: { ...ui.sheet, type } });
 acts.phon = (n) => { const t = +n >= 0 ? tool(+n) : null; set({ sheet: { ...ui.sheet, on: +n, type: t && !t.empty ? t.type : ui.sheet.type } }); };
 // The tool first: if the printer refuses that, nothing heats
 acts.phgo = () => {
-  const { type, on } = ui.sheet, p = profileOf(type); if (printing()) return toast('Print in progress'); if (!p) return set({});
+  const { type, on } = ui.sheet, p = profileOf(type); if (occupied()) return toast('Print in progress'); if (!p) return set({});
   set({ sheet: null });
   gcode([...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n'));
 };
