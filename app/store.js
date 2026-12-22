@@ -492,14 +492,17 @@ function toPrinter(tool, spool) {
 // spool into one of them since.  A list that can not be read is left alone.
 export function renameSpools(one) {
   if (lookOnly()) return Promise.resolve();
-  const t = turn;
+  const t = turn, edit = (sp) => sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color), as = (sp) => ({ ...sp, name: one.name, vendor: one.vendor, color: one.color });
+  // A choice that is not saved yet takes the edit too: it is what goes on top of every list, and what a retry writes
+  const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); pending.push(n); }
+  if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); }
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
-    const hit = [];
-    const now = r.value.map((sp, n) => (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color) ? (hit.push(n), { ...sp, name: one.name, vendor: one.vendor, color: one.color }) : sp));
+    const hit = [...pending];
+    const now = r.value.map((sp, n) => (edit(sp) ? (hit.includes(n) || hit.push(n), as(sp)) : sp));
     const list = spoolList(now); s.spools = list; changed('spools');
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const n of hit) toPrinter(n, now[n]);
+    for (const n of hit) if (list[n]) toPrinter(n, list[n]);
     if (hit.length) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
   }));
 }

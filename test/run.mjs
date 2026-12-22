@@ -1163,6 +1163,10 @@ await test('113: a spool list that could not be read is not written over', 'spee
   await p.js(`window.ok=true;fail.push(['get_item','Timeout'])`); await p.js(`dockside.setSpool(2,null,()=>window.ok)`); await sleep(800);
   await p.js(`window.ok=false;sim.db.spools[2]={name:'Replacement Gray',type:'PLA',color:'#888888',left:900};fail.length=0`); await put(1, 'Other Tool Blue'); await sleep(800);
   eq(await names(), ['Other Tool Blue', 'Replacement Gray'], 'a save of another tool');
+  // a filament that is edited while its choice waits to be saved: the edit is what is saved
+  await p.js(`fail.push(['post_item','Disk full'])`); await p.js(`dockside.setSpool(1,{id:'own-edit',name:'Before Edit',type:'PLA',color:'#123456',left:700})`); await sleep(800); await p.js('fail.length=0');
+  await p.js(`dockside.renameSpools({id:'own-edit',name:'After Edit',vendor:'',color:'#654321'})`); await sleep(6500);
+  eq([await p.js('[sim.db.spools[1]?.name,sim.db.spools[1]?.color]'), await p.js('dockside.s.spools[1].name')], [['After Edit', '#654321'], 'After Edit'], 'an edit of a choice that waits');
   // the connection goes while a save waits: the choice stays on the screen, and is saved when it is back
   await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Kept Green'); await sleep(800); await p.sim('offline'); await p.see('Printer connection lost'); await p.js('fail.length=0');
   await p.gone('Printer connection lost'); await sleep(2500); eq([await p.js('dockside.s.spools[1].name'), (await names())[0]], ['Kept Green', 'Kept Green'], 'after the connection came back');

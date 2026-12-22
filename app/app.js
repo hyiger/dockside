@@ -1,6 +1,6 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
-import { s, connect, onChange, estop, lookOnly, live, setSpool } from './store.js';
+import { s, connect, onChange, estop, lookOnly, live, setSpool, renameSpools } from './store.js';
 import { ui, set, acts, icon, printing, occupied, esc, fault, toast } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
@@ -166,5 +166,5 @@ if (q.get('printer')) {
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });
 }
 if (q.has('view')) ui.view = q.get('view');
-window.dockside = { ui, s, acts, set, setSpool };
+window.dockside = { ui, s, acts, set, setSpool, renameSpools };
 draw(); arrived();
