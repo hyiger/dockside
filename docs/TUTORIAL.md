@@ -229,8 +229,10 @@ You pushed filament into an empty tool:
 
 ![Filament in tool 6: load it as PLA, PETG, ASA, PC or TPU](tutorial/ask-load.png)
 
-Tap its material, and the printer loads it. **Not now** leaves it as it is. If you do not want this
-question, switch off **Offer to load new filament** in [Settings](#settings).
+Tap its material, and the printer loads it. To record the vendor and color too, tap **Choose vendor
+and color** and pick the filament as you would for **Load**. **Not now** leaves it as it is. If you were
+already choosing a load for that tool on the screen, this question does not come up: your load answers
+it. If you do not want this question, switch off **Offer to load new filament** in [Settings](#settings).
 
 ## When something goes wrong
 

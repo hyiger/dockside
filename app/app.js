@@ -8,7 +8,8 @@ import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, watchSpool } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, watchSpool } from './screens/flow.js';
+import { putBack } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet } from './screens/sheets.js';
@@ -38,7 +39,15 @@ function view() {
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
   if (printing()) ui.selecting = false;
-  const inFlow = !dead && ui.flow, calRuns = !dead && busy(), plain = !dead && s.prompt && !known(s.prompt), locked = dead || inFlow || plain || calRuns;
+  // The printer offers to load filament that was pushed into an empty tool.  While a load of that
+  // tool is being chosen here, the offer waits behind it, and the load that is chosen answers it.
+  // (The choice that was begun from the offer is over when the offer is.)
+  const offer = offerOf(s.prompt);
+  if (ui.picker?.offer >= 0 && offer !== ui.picker.offer) ui.picker = null;
+  putBack(dead);
+  const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
+  const inFlow = !dead && ui.flow, calRuns = !dead && busy(), answered = inFlow && offer >= 0 && !!s.prompt.sent;   // (until the printer has put it away)
+  const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered, locked = dead || inFlow || plain || calRuns || choosing;
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }

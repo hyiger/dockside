@@ -4,7 +4,7 @@ import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn } from './fdb.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, materials, sameAs, radio, radios } from '../ui.js';
-import { startFlow } from './flow.js';
+import { startFlow, offerOf, notTaken } from './flow.js';
 
 export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
 
@@ -30,13 +30,27 @@ export function openPicker(kind, list, want) {
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA', to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
 }
+const firstType = () => (materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA');
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
+// The printer's own offer, for filament that was pushed into an empty tool, names only the
+// material: here the vendor and color are chosen too, and the offer is answered with that material.
+// (offer: the tool of the offer.  The picker goes away when the offer does.)
+// (the page of a load or other step that is over gives way to it: nothing of it goes on.  The
+// filaments, their editor with what was typed, and a preview wait behind it, and are back when it
+// is over and what was opened from it is closed.)
+const BEHIND = ['view', 'keys', 'fil', 'fils', 'hue', 'cat', 'viewer'];
+let behind = null;
+export function putBack(dead) {
+  if (dead) behind = null;
+  else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) { Object.assign(ui, behind); behind = null; }
+}
+acts.autopick = (n) => { if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: firstType(), to: null, keep: false, nozzle: null } }); };
 
 function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
-  return `<header>${back('unpick')}<h1>Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?</h1></header>
+  return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1></header>
    <div class="types ${types.length > 10 ? 'many scroll' : ''}" ${radios('Material')}>${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" ${radio(t === type || (!types.includes(type) && sameAs(t, type)))} data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${choices().filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No color</span></button>
@@ -52,22 +66,29 @@ acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: n
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];
 function review() {
-  const { kind, tools: ts, to, nozzle } = ui.picker, one = ts.length === 1 ? tool(ts[0]) : null, t0 = tool(ts[0]);
+  const { kind, tools: ts, to, nozzle, offer } = ui.picker, one = ts.length === 1 ? tool(ts[0]) : null, t0 = tool(ts[0]), offered = offer >= 0, inside = offered || (one && offerOf(s.prompt) === one.n);   // (the filament is in already)
   const verb = { load: 'Load', change: 'Change', unload: 'Unload', purge: 'Purge' }[kind], what = one ? `tool ${one.n}` : `${ts.length} tools`;
   const steps = {
     change: ['The printer heats the nozzle and retracts the old filament', 'Pull the old filament out by hand', `Wait for the tool to move to the waste bin, then insert the ${to?.type} filament`, 'The printer feeds and purges the filament. Check the color.'],
-    load: ['The printer moves the tool to the waste bin', `Insert the ${to?.type} filament`, 'The printer feeds and purges the filament. Check the color.'],
+    load: ['The printer moves the tool to the waste bin', inside ? 'Make sure the filament reaches the drive gears' : `Insert the ${to?.type} filament`, 'The printer feeds and purges the filament. Check the color.'],
     unload: ['The printer heats the nozzle and retracts the filament to 55 mm from the nozzle', 'The printer parks the tool in its dock', 'Pull the filament out by hand'],
     purge: ['The printer heats the nozzle over the waste bin', 'The printer purges 25 mm of filament', 'The printer parks the tool in its dock'],
   }[kind];
   const blob = (c, label, sub) => `<div class="blob"><i style="background:${esc(c)}"></i><strong>${esc(label)}</strong><span>${esc(sub)}</span></div>`;
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header><div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name) : ''}</div>
    <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>
-   ${one && to ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
+   ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
    <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
 }
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
 acts.run = () => {
+  const { offer } = ui.picker;
+  if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
+    if (offerOf(s.prompt) !== offer || s.prompt.sent) return set({ picker: null });
+    const shown = s.prompt; shown.sent = Date.now();
+    startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `_AUTOLOAD_LOAD TOOL=${offer} FILAMENT=${ui.picker.to.type}`).then(() => notTaken(shown));
+    return set({ picker: null, selecting: false, sel: new Set() });
+  }
   const { kind, tools: ts, to, nozzle } = ui.picker, one = ts.length === 1, list = ts.join(','), nz = nozzle ? ` NOZZLE=${nozzle}` : '', ty = to ? ` FILAMENT=${to.type}` : '';
   const script = {
     load: one ? `LOAD_FILAMENT TOOL=${list}${ty}${nz}` : `LOAD_ALL TOOLS=${list}${ty}`,
@@ -75,6 +96,10 @@ acts.run = () => {
     unload: one ? `UNLOAD_FILAMENT TOOL=${list}` : `UNLOAD_ALL TOOLS=${list}`,
     purge: ts.map((t) => `PURGE_FILAMENT TOOL=${t}`).join('\n'),
   }[kind];
-  startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, script);
+  // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
+  const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;
+  if (answer) shown.sent = Date.now();
+  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, answer ? `_AUTOLOAD_DISMISS TOOL=${ask}\n${script}` : script);
+  if (answer) run.then(() => notTaken(shown));
   set({ picker: null, selecting: false, sel: new Set() });
 };

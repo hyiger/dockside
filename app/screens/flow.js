@@ -26,6 +26,8 @@ const CMD = {
 const word = (g) => g.trim().split(/\s+/)[0];
 const buttons = (p) => [...p.groups.flat(), ...p.footer];
 export const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
+// The printer's offer to load filament that was pushed into an empty tool: which tool (-1: not one)
+export const offerOf = (p) => { const g = p && buttons(p).find((b) => word(b.gcode).toUpperCase() === '_AUTOLOAD_LOAD')?.gcode, m = g && /\bTOOL=(\d+)/i.exec(g); return m ? +m[1] : -1; };
 
 export async function startFlow(flow, script) {
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
@@ -130,6 +132,9 @@ onLine((text) => {
 
 // A command can be done before the screen hears that its question is closed
 const closed = async (shown, ms) => { for (const end = Date.now() + ms; s.prompt === shown && Date.now() < end;) await new Promise((r) => setTimeout(r, 50)); return s.prompt !== shown; };
+// A question that was answered from a page of this screen and is still open afterwards was not
+// taken (the printer refused the answer): its buttons can be pressed again
+export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { shown.sent = 0; set({}); } };
 // One answer for each question.  It can have to wait until the printer has
 // done what it is at, and the question is open until then: it can be
 // answered again when the printer has refused the answer, or when it is
@@ -210,7 +215,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Choose vendor and color', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

@@ -87,6 +87,79 @@ await test('prompts: autoload and waste bin', 'speed=3', async (p) => {
   await p.sim('push'); await p.see('Load it as'); await p.look('prompt-autoload'); await sleep(500); await p.tap('PC'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   await p.sim('binfull'); await p.see('The waste bin is full'); await p.look('prompt-bin'); await sleep(500); await p.tap('Later'); await p.see('Ready'); await p.sim('binfull'); await p.see('waste bin is full'); await sleep(500); await p.tap('Emptied'); await p.see('Ready'); eq(await p.js('sim.o.save_variables.variables.wastebin_fill'), 0, 'fill');
 });
+await test('autoload: filament pushed into an empty tool gets its vendor and color too', 'speed=3', async (p) => {
+  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.look('prompt-autoload-choose'); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?');
+  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the picker');
+  await p.tap('Back'); await p.see('Load it as');   // (the offer waits: back to it)
+  await p.tap('Choose vendor and color'); await p.tap('PETG'); await sleep(200);
+  const pick = await p.js(`(()=>{const b=document.querySelector('.spools .sp:not(.add)');return [b.dataset.arg,b.querySelector('strong').innerText,b.querySelector('span').innerText,getComputedStyle(b.querySelector('i')).backgroundColor]})()`);
+  await p.tap(pick[1]); await p.see('Hold to start'); await p.see('Make sure the filament reaches the drive gears'); await p.look('autoload-review');
+  if (await p.js(`!!document.querySelector('.nozrow')`)) throw new Error('a nozzle choice the offer can not pass on');
+  await p.brush('Load tool 6'); await sleep(300); if (!(await p.text()).includes('Hold to start')) throw new Error('a short touch must not start');
+  await p.tap('Load tool 6'); await p.see('Load PETG into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded');
+  const kept = await p.js('sim.db.spools[6]'); eq([await p.js('sim.o.filaments.loaded[6]'), kept?.name, kept?.type], ['PETG', pick[1], 'PETG'], 'the spool that was chosen is kept');
+  const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+  eq([!!kept.vendor && (pick[1].startsWith(kept.vendor) || pick[2].includes(kept.vendor)), rgb(kept.color)], [true, pick[3]], 'with its vendor and color');
+  // Another offer while the page of that load is still up: the choice is shown, not that page
+  await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=7|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+  await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 7?'); eq(await p.js('dockside.ui.flow'), null, 'the page of the load that is over is put away');
+  // The offer goes away, here because the printer ends it: so does the choice
+  await p.js('sim.end()'); await sleep(600);
+  if ((await p.text()).includes('Which filament is in tool 7?')) throw new Error('the picker of an offer that is over stays');
+  eq(await p.js('dockside.ui.picker'), null, 'no picker');
+});
+await test('autoload: filament pushed in while its load is being chosen here does not ask again', 'speed=3', async (p) => {
+  await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?');
+  await p.sim('push'); await sleep(1200); eq(await p.js('dockside.s.prompt?.title'), 'Filament in tool 6', 'the printer offers');
+  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the load that is being chosen');
+  await p.tap('Back'); await p.see('Load it as');   // (backed out of the choice: the offer is there)
+  await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?'); await sleep(300);
+  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the load that is chosen again');
+  await p.tap('PLA'); await p.tap('Teal'); await p.see('Make sure the filament reaches the drive gears'); await p.tap('0.6 HF'); await p.look('autoload-while-choosing');
+  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the review');
+  await p.js(`sim.lines=[]; const run=sim.run.bind(sim); sim.run=(l)=>(sim.lines.push(l), run(l))`);
+  await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
+  eq(await p.js('[sim.o.filaments.loaded[6],sim.o.indx_nozzles.nozzles[6].diameter,sim.db.spools[6].name]'), ['PLA', .6, 'Teal'], 'loaded as chosen, with its nozzle');
+  eq((await p.js('sim.lines')).slice(0, 2), ['_AUTOLOAD_DISMISS TOOL=6', 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
+});
+await test('autoload: an answer that the printer refuses leaves the offer to be answered again', 'speed=3', async (p) => {
+  await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That offer to load tool ' + a.TOOL + ' is over: LOAD_FILAMENT TOOL=' + a.TOOL + ' loads it'); }`);
+  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('Choose vendor and color'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
+  await p.see('Operation failed'); await sleep(3600);
+  eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false, false, false, false, false], 'every button of the offer can be pressed again');
+  await p.tap('Not now'); await p.see('Operation failed'); await p.tap('Close'); await p.see('Ready');
+  // The same through a load that was being chosen when the filament came
+  await p.js(`sim.end(); sim._AUTOLOAD_DISMISS = async () => { throw new Error('Refused') }`); await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?');
+  await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await sleep(600);
+  await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Operation failed'); await sleep(3600);
+  eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false], 'and here');
+});
+await test('autoload: after a print, the choice for the offer comes in front of its summary', 'speed=3', async (p) => {
+  for (const state of ['complete', 'cancelled', 'error']) {
+    await p.js(`sim.end(); sim.o.print_stats.state=${JSON.stringify(state)}; sim.publish()`); await sleep(400); eq(await p.js(`!!dockside.ui.picker`), false, 'no choice yet');
+    await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+    await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?'); await p.look(`autoload-after-${state}`);
+    await p.tap('Back'); await p.see('Load it as:');
+  }
+});
+await test('autoload: the choice for the offer comes in front of the editor and a preview, which wait behind it', 'speed=3', async (p) => {
+  const offer = () => p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`);
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.tap('Name'); await p.key('x');
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?'); await p.look('autoload-over-editor');
+  await p.tap('Back'); await p.see('Load it as:'); await p.tap('Not now'); await sleep(600);
+  eq([await p.js('dockside.ui.keys?.value'), await p.js('dockside.ui.view')], ['x', 'settings'], 'the editor is back with what was typed');
+  // A new filament made from the choice opens on top of it; the editor from before waits until that is closed
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?');
+  await p.tap('Add filament'); await sleep(400); if ((await p.text()).includes('Which filament is in tool 6?')) throw new Error('the new filament is not drawn over the choice');
+  eq(await p.js('dockside.ui.keys?.value ?? null'), null, 'the editor of the new filament is empty');
+  await p.js('sim.end()'); await sleep(600); eq(await p.js('dockside.ui.picker'), null, 'the offer is over, and so is the choice');
+  eq(await p.js('dockside.ui.keys?.value ?? null'), null, 'what is open stays open');
+  await p.js('dockside.set({keys:null,fil:null})'); await sleep(400); eq(await p.js('dockside.ui.keys?.value'), 'x', 'then the editor from before is back');
+  // A preview of a file
+  await p.js('dockside.set({keys:null,fil:null,fils:null,view:"files"})'); await p.js(`dockside.acts.view('cable_clip_petg.gcode')`); await sleep(500);
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?');
+  await p.tap('Back'); await p.see('Load it as:'); eq(await p.js('dockside.ui.viewer?.file'), 'cable_clip_petg.gcode', 'the preview is back');
+});
 await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Load it as'); });
 await test('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.tap('Cold pull'); await p.look('cold-pick'); await p.tap('T1'); await p.see('Unload the tool'); await p.look('cold-1'); await sleep(500);
