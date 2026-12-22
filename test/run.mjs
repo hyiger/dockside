@@ -234,7 +234,8 @@ await test('tools of a file: 4 tools, and a file for 8', 'speed=4&tools=4', asyn
 });
 await test('tools of a file: printer without the mapping', 'speed=4', async (p) => {
   await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);return m==='printer.objects.list'?{objects:r.objects.filter(x=>x!=='indx_tool_mapping')}:r};window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.restart()})()`); await p.see('is starting'); await p.see('Ready', 20000);
-  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Tool assignments are fixed'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); if ((await p.js('ran')).some((l) => /^M86/.test(l))) throw new Error('a mapping was sent');
+  // (another start of Klipper: nobody knows what ran before it, so the plate is asked for again)
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Tool assignments are fixed'); await p.tap('Plate is clear'); await p.tap('Start print'); await p.see(/Getting ready|Printing/); if ((await p.js('ran')).some((l) => /^M86/.test(l))) throw new Error('a mapping was sent');
 });
 // --- Filament DB: the spools of the owner's inventory, through the printer's bridge --
 await test('Filament DB: one of its spools goes into a tool, and the printer knows which', 'speed=4&fdb=on', async (p) => {
@@ -1048,7 +1049,7 @@ await test('106: the bed map after G92 and SET_GCODE_OFFSET', 'speed=4', async (
     await p.js(`sim.script('G90\\nG1 X125 Y105')`); await sleep(600); await p.js(`sim.script('${cmd}')`); await sleep(500);
     await p.js('calls.length=0'); const [x, y] = await at(); await p.touch(x, y, 650); await sleep(1400);
     const [mx, my] = await where(); if (Math.abs(mx - 64) > 4 || Math.abs(my - 152) > 4) throw new Error(`${what}: the head went to ${mx} ${my}, ${JSON.stringify(await calls(p, '/SCREEN_MOVE/'))}`);
-    await p.js(`sim.script('G92 X'+sim.machine()[0]+' Y'+sim.machine()[1])`); await p.js('sim.off=[0,0,0,0]'); await sleep(300);
+    await p.js(`sim.script('G92 X'+sim.machine()[0]+' Y'+sim.machine()[1])`); await p.js('sim.shift=[0,0,0,0]'); await sleep(300);
   }
   // where the head is on the machine is not known: nothing moves by the map or the arrows
   await p.js(`(()=>{sim.publish=()=>{};delete dockside.s.p.gcode_move.position;dockside.set({})})()`); await p.see('Printhead position unknown'); eq(await p.js(`[...document.querySelectorAll('.jog')].filter(b=>!b.disabled).length`), 0, 'arrows that can be pressed'); await p.look('map-unknown');
