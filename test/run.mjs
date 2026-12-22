@@ -993,11 +993,11 @@ await test('103, 104: a print of a host locks what moves, starts or ends', 'spee
   await p.tap('Settings'); await dead(p, 'Shut down Pi'); await p.look('host-settings');
   for (const k of ['off', 'reboot', 'klipper']) { await p.js(`calls.length=0;dockside.acts.power('${k}')`); await p.tap({ off: 'Shut down Pi', reboot: 'Restart Pi', klipper: 'Restart Klipper' }[k]); await p.see('Print in progress. Restart or shutdown canceled.'); await sleep(300); eq(await calls(p, '/TURN_OFF|machine\\.|firmware_restart/'), [], k); }
   // a print that a host begins while the heaters go off
-  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('A print started after the heaters turned off');
+  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.see('Shut down the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('A print started after the heaters turned off');
   eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
   // a changer that does not answer whether a print runs: nothing is done
   await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
-  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.see('Restart the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
   // ... nor a start or a schedule (an answer without it leaves the idle of before)
   await p.tap('OK'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); if (await p.js(`document.body.innerText.includes('Is the plate clear?')`)) await p.tap('Plate is clear'); await p.see('Ready to print');
   await p.js('calls.length=0'); await p.tap('Start print'); await p.see('Couldn’t check whether a print is active'); await p.tap('OK'); await p.tap('Start later'); await p.tap('1 h'); await p.see('Print wasn’t scheduled'); await p.tap('OK');
@@ -1090,6 +1090,11 @@ await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=pri
   await p.js(`sim.script('PAUSE')`); await p.see('Paused'); eq(await resume(), ['printer.print.resume'], 'after PAUSE'); await p.see('Printing');
   await p.js(`sim.script('M25').then(()=>sim.script('PAUSE'))`); await p.see('Paused'); await sleep(900); eq(await resume(), ['printer.print.resume'], 'PAUSE after M25');
   await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js(`fail.push(['objects.query','Timeout'])`); eq(await resume(), [], 'unknown'); await p.see('Couldn’t check how the print was paused'); eq(await p.js('sim.o.print_stats.state'), 'paused', 'still paused');
+  // STOP while Resume waits for that answer, and STOP does not get through
+  await p.tap('OK'); await p.js(`fail.length=0;(()=>{const a=sim.answer.bind(sim);window.wait=true;sim.answer=async(m,q)=>{if(m==='printer.objects.query'&&q.objects.pause_resume&&window.wait){window.held=true;await new Promise(r=>window.letGo=r)}return a(m,q)}})()`);
+  await p.js('calls.length=0;window.held=false'); await p.ready('Resume'); await p.tap('Resume'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100);
+  await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); await p.js('window.wait=false;window.letGo()'); await sleep(900);
+  eq([await calls(p, '/^M24$|RESUME|print\\.resume/'), await p.js('sim.o.print_stats.state')], [[], 'paused'], 'after STOP');
 });
 await test('112: Manual feed of the tool that a print took', 'speed=6', async (p) => {
   await ear(p); await p.js(`sim.hold(3)`); await sleep(300);
@@ -1139,7 +1144,7 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
     await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(500); eq(await ran(p, '/M86[34]|SDCARD|PRINT_AFTER/'), [], what);
   }
   // one that does say T0 alone
-  await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.see('0 PLA');
+  await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
 await test('113: a spool list that could not be read is not written over', 'speed=4', async (p) => {
   await spy(p); const names = () => p.js('[sim.db.spools[1]?.name,sim.db.spools[2]?.name]'), put = (n, name) => p.js(`dockside.setSpool(${n},{name:'${name}',type:'PLA',color:'#118899',left:700})`);
