@@ -1105,6 +1105,47 @@ await test('112: Manual feed of the tool that a print took', 'speed=6', async (p
     await p.tap('Close'); await p.js(`sim.script('CANCEL_PRINT')`); await sleep(800);
   }
 });
+await test('110: a backup whose inlet sensor says it has no filament', 'speed=4', async (p) => {
+  const pick = async () => { await p.tap('0 PLA'); await p.tap('Switch to T2'); await p.tap('Done'); await p.see('then T2, 365 g'); await p.see('Ready to print'); }, inlet = (on) => p.js(`sim.o.indx_filament_sensors.filament_detected[2]=${on}`);
+  await ear(p); await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament');
+  // when it is chosen
+  await inlet(false); await sleep(500); await p.tap('0 PLA'); await p.see('Tool 0 in the file'); await dead(p, 'Switch to T2'); await p.look('backup-no-inlet'); await p.tap('Done'); await inlet(true); await sleep(500);
+  // after it was chosen
+  await pick(); await inlet(false); await p.see('T0 has too little filament'); await p.see('no filament at its inlet'); await p.find('Print anyway'); await inlet(true); await sleep(500);
+  // in the check right before the start, before the screen has heard of it
+  await pick(); await p.js(`sim.publish=()=>{};sim.o.indx_filament_sensors.filament_detected[2]=false;ran.length=0`); await p.tap('Start print'); await p.see('The print settings changed'); await p.see('too little');
+  eq([await ran(p, '/M864 J|SDCARD/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], 'sent');
+});
+await test('114: an offset warning that the start itself finds', 'speed=4', async (p) => {
+  await ear(p); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print');
+  await p.js(`sim.publish=()=>{};sim.o.indx_nozzles.stale_offsets[1]=true;ran.length=0`); await p.tap('Start print'); await p.see('The print settings changed'); await p.see('Check offsets');
+  eq([await ran(p, '/M86[34]|SDCARD/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], 'a new warning');
+  // a warning that was there to see already: the start goes on
+  await p.js('delete sim.publish'); await sleep(500); await p.see('Check offsets'); await p.tap('Start print'); await sleep(1500); eq(await p.js('sim.o.print_stats.state'), 'printing', 'a warning seen before');
+});
+await test('118: a spool that Filament DB does not have any more', 'speed=4&fdb=on', async (p) => {
+  const read = async () => { await p.js('dockside.acts.fdbread()'); await sleep(700); }, roll = (n, f, sp) => p.js(`(()=>{const s=dockside.s;s.spools[${n}]={...(s.spools[${n}]||{}),name:'Galaxy Black',vendor:'Prusament',color:'#2f3137',left:300,db:{filament:'${f}',spool:'${sp}'}};dockside.set({})})()`);
+  await p.js(`sim.fdb.items[0].spools[0].left_g=3`); await read(); await roll(0, 'fdb-pla-1', 'sp-1');
+  await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.find('Print anyway');
+  // gone from its list: 300 g from when it was chosen do not come back
+  await p.js(`window.inv=sim.fdb.items;sim.fdb.items=[]`); await read(); await p.see('Amount unknown on T0'); await p.see('Spool not in Filament DB'); await p.find('Print anyway'); await p.look('fdb-spool-gone');
+  if ((await p.text()).includes('300 g')) throw new Error('the weight from when it was chosen');
+  // and back
+  await p.js('sim.fdb.items=inv'); await read(); await p.see('T0 has too little filament');
+  // a backup whose spool is gone covers nothing
+  await p.tap('0 PLA'); await p.tap('Switch to T2'); await p.tap('Done'); await p.see('Ready to print'); await roll(2, 'fdb-pla-2', 'sp-3'); await p.js(`sim.fdb.items=sim.fdb.items.filter(f=>f.id!=='fdb-pla-2')`); await read(); await p.see('T0 has too little filament');
+});
+await test('119: file details that say nothing of the tools', 'speed=4', async (p) => {
+  await ear(p); await p.js(`(()=>{const a=sim.answer.bind(sim),P='cable_clip_4x.gcode';window.M=null;window.v=0;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='server.files.list')return r.map(f=>f.path===P?{...f,modified:f.modified+window.v}:f);if(m==='server.files.metadata'&&q.filename===P&&window.M)return window.M;return r}})()`);
+  const as = async (meta) => { await p.js(`window.M=${JSON.stringify(meta)};window.v++;sim.notify('notify_filelist_changed',{})`); await sleep(700); };
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print');
+  for (const [what, meta] of [['an empty answer', {}], ['only the size and the time', { filename: 'cable_clip_4x.gcode', size: 1840220, modified: 1766000000 }]]) {
+    await as(meta); await p.see('Couldn’t read this file'); await p.find('Try again'); await dead(p, 'Start print'); await dead(p, 'Start later'); await p.look('file-no-tools');
+    await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(500); eq(await ran(p, '/M86[34]|SDCARD|PRINT_AFTER/'), [], what);
+  }
+  // one that does say T0 alone
+  await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);
