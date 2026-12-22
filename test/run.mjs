@@ -996,7 +996,11 @@ await test('103, 104: a print of a host locks what moves, starts or ends', 'spee
   eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
   // a changer that does not answer whether a print runs: nothing is done
   await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
-  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown'); await p.js('window.mute=false');
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
+  // ... nor a start or a schedule (an answer without it leaves the idle of before)
+  await p.tap('OK'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); if (await p.js(`document.body.innerText.includes('Is the plate clear?')`)) await p.tap('Plate is clear'); await p.see('Ready to print');
+  await p.js('calls.length=0'); await p.tap('Start print'); await p.see('Couldn’t check whether a print is active'); await p.tap('OK'); await p.tap('Start later'); await p.tap('1 h'); await p.see('Print wasn’t scheduled'); await p.tap('OK');
+  eq(await calls(p, '/M86[34]|print\\.start|PRINT_AFTER/'), [], 'a start without an answer'); await p.js('window.mute=false');
 });
 await test('102: a lost nozzle while a host prints, without a pause', 'speed=2', async (p) => {
   const lose = () => p.js(`(()=>{const tc=sim.o.indx_toolchanger;sim.hold(-1);sim.o.extruder.target=0;tc.notice='The head lost the nozzle of T1'})()`);
@@ -1047,18 +1051,18 @@ await test('106: the bed map after G92 and SET_GCODE_OFFSET', 'speed=4', async (
     await p.js(`sim.script('G92 X'+sim.machine()[0]+' Y'+sim.machine()[1])`); await p.js('sim.off=[0,0,0,0]'); await sleep(300);
   }
   // where the head is on the machine is not known: nothing moves by the map or the arrows
-  await p.js(`(()=>{sim.publish=()=>{};delete dockside.s.p.gcode_move.position;dockside.set({})})()`); await p.see('Printhead position unknown'); await dead(p, 'X plus'); await p.look('map-unknown');
-  await p.js('calls.length=0'); const [x, y] = await at(); await p.touch(x, y, 650); await sleep(800); eq(await calls(p, '/SCREEN_MOVE/'), [], 'without a position');
+  await p.js(`(()=>{sim.publish=()=>{};delete dockside.s.p.gcode_move.position;dockside.set({})})()`); await p.see('Printhead position unknown'); eq(await p.js(`[...document.querySelectorAll('.jog')].filter(b=>!b.disabled).length`), 0, 'arrows that can be pressed'); await p.look('map-unknown');
+  await p.js('calls.length=0'); const [x, y] = await p.js(`(()=>{const r=document.querySelector('.map svg').getBoundingClientRect();return[r.x+r.width*.3,r.y+r.height*.3]})()`); await p.touch(x, y, 650); await sleep(800); eq(await calls(p, '/SCREEN_MOVE/'), [], 'without a position');
 });
 await test('111: STOP ends a start that waits for the printer', 'speed=4', async (p) => {
   await spy(p); await p.js(`(()=>{const a=sim.answer.bind(sim);window.hold=false;sim.answer=async(m,q)=>{if(m==='server.files.list'&&window.hold){window.held=true;await new Promise(r=>window.letGo=r)}return a(m,q)}})()`);
-  const press = async () => { await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js('window.held=false;window.hold=true;calls.length=0'); await p.tap('Start print'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100); eq(await p.js('window.held'), true, 'waits for the file list'); };
+  const press = async () => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js('window.held=false;window.hold=true;calls.length=0'); await p.tap('Start print'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100); eq(await p.js('window.held'), true, 'waits for the file list'); };
   const after = async (what) => { await p.js('window.hold=false;window.letGo()'); await sleep(900); eq([await calls(p, '/M86[34]|print\\.start/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], what); };
   // STOP that does not reach the printer
   await press(); await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); await after('after a STOP that failed'); await p.look('stop-start-failed');
-  await p.js('fail.length=0'); await p.tap('Close').catch(() => p.js('dockside.acts.unhalt()')); await p.js('dockside.acts.unhalt()');
+  await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see('STOP was pressed or the printer stopped before the print started'); await p.tap('OK');
   // STOP that does, and the printer started again before the answer
-  await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready', 20000); await after('after STOP and a restart');
+  await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); for (let i = 0; i < 100 && (await p.js('dockside.s.klippy')) !== 'ready'; i++) await sleep(200); eq(await p.js('dockside.s.klippy'), 'ready', 'started again'); await after('after STOP and a restart'); await p.see('STOP was pressed or the printer stopped before the print started');
 });
 await test('107: a Cancel question for one print does not cancel the next of the same file', 'speed=2&scene=print', async (p) => {
   await spy(p); await p.see('Printing'); await p.ready('Cancel print'); await p.tap('Cancel print'); await p.see('Cancel this print?');
