@@ -1146,6 +1146,49 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
   // one that does say T0 alone
   await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
+await test('113: a spool list that could not be read is not written over', 'speed=4', async (p) => {
+  await spy(p); const names = () => p.js('[sim.db.spools[1]?.name,sim.db.spools[2]?.name]'), put = (n, name) => p.js(`dockside.setSpool(${n},{name:'${name}',type:'PLA',color:'#118899',left:700})`);
+  // another screen has saved another spool for T2 meanwhile
+  await p.js(`sim.db.spools[2]={name:'Other Screen Red',type:'PLA',color:'#c0392b',left:500}`);
+  await p.js(`fail.push(['get_item','Timeout'])`); await put(1, 'New Teal'); await sleep(800);
+  eq((await names())[1], 'Other Screen Red', 'written over'); if ((await names())[0] === 'New Teal') throw new Error('saved without a list'); await p.see('Filament not saved'); await p.look('spool-unsaved');
+  await p.js('fail.length=0'); await sleep(6000); eq(await names(), ['New Teal', 'Other Screen Red'], 'saved later, with the other screen’s');
+  // a write that fails is not taken for one that worked
+  await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Newer Blue'); await sleep(800); eq((await names())[0], 'New Teal', 'not saved yet'); await p.see('Newer Blue'.slice(0, 5)).catch(() => {});
+  eq(await p.js('dockside.s.spools[1].name'), 'Newer Blue', 'kept here'); await p.js('fail.length=0'); await sleep(6000); eq((await names())[0], 'Newer Blue', 'saved later');
+  // a choice of a moment (an unload in M600) that is over before it could be saved: the retry leaves the other screen's
+  await p.js(`window.ok=true;fail.push(['get_item','Timeout'])`); await p.js(`dockside.setSpool(2,null,()=>window.ok)`); await sleep(800);
+  await p.js(`window.ok=false;sim.db.spools[2]={name:'Replacement Gray',type:'PLA',color:'#888888',left:900};fail.length=0`); await sleep(6000); eq((await names())[1], 'Replacement Gray', 'a choice that was over');
+  // ... and a save of another tool before that retry does not write it either
+  await p.js(`window.ok=true;fail.push(['get_item','Timeout'])`); await p.js(`dockside.setSpool(2,null,()=>window.ok)`); await sleep(800);
+  await p.js(`window.ok=false;sim.db.spools[2]={name:'Replacement Gray',type:'PLA',color:'#888888',left:900};fail.length=0`); await put(1, 'Other Tool Blue'); await sleep(800);
+  eq(await names(), ['Other Tool Blue', 'Replacement Gray'], 'a save of another tool');
+  // a filament that is edited while its choice waits to be saved: the edit is what is saved
+  await p.js(`fail.push(['post_item','Disk full'])`); await p.js(`dockside.setSpool(1,{id:'own-edit',name:'Before Edit',type:'PLA',color:'#123456',left:700})`); await sleep(800); await p.js('fail.length=0');
+  await p.js(`dockside.renameSpools({id:'own-edit',name:'After Edit',vendor:'',color:'#654321'})`); await sleep(6500);
+  eq([await p.js('[sim.db.spools[1]?.name,sim.db.spools[1]?.color]'), await p.js('dockside.s.spools[1].name')], [['After Edit', '#654321'], 'After Edit'], 'an edit of a choice that waits');
+  // ... also when the edit itself can not read the list: the printer still hears of it when the choice is saved
+  await p.js(`fail.push(['post_item','Disk full'])`); await p.js(`dockside.setSpool(1,{id:'own-edit2',name:'Second Before',type:'PLA',color:'#123456',left:700})`); await sleep(800);
+  await p.js(`fail.length=0;fail.push(['get_item','Timeout'])`); await p.js(`dockside.renameSpools({id:'own-edit2',name:'Second After',vendor:'',color:'#abcdef'})`); await sleep(500); await p.js('fail.length=0;calls.length=0'); await sleep(6500);
+  eq([await p.js('sim.db.spools[1]?.name'), (await calls(p, '/SET_FILAMENT_SPOOL TOOL=1/')).some((c) => /Second After/.test(c) && /ABCDEF/i.test(c))], ['Second After', true], 'the printer told of the edit');
+  // ... and when it is edited while its first save is under way, which works, and only the edit's own read fails
+  await p.js(`(()=>{const a=sim.answer.bind(sim);let k=0;window.second=true;sim.answer=async(m,q)=>{if(m==='server.database.get_item'&&q.key==='spools'&&window.second&&++k===2){window.second=false;throw new Error('Timeout')}return a(m,q)}})()`);
+  await p.js(`calls.length=0;dockside.setSpool(1,{id:'own-edit3',name:'Third Before',type:'PLA',color:'#123456',left:700});dockside.renameSpools({id:'own-edit3',name:'Third After',vendor:'',color:'#fedcba'})`); await sleep(3500);
+  eq([await p.js('window.second'), await p.js('sim.db.spools[1]?.name'), (await calls(p, '/SET_FILAMENT_SPOOL TOOL=1/')).some((c) => /Third After/.test(c) && /FEDCBA/i.test(c))], [false, 'Third After', true], 'an edit during the first save');
+  // the connection goes while a save waits: the choice stays on the screen, and is saved when it is back
+  await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Kept Green'); await sleep(800); await p.sim('offline'); await p.see('Printer connection lost'); await p.js('fail.length=0');
+  await p.gone('Printer connection lost'); await sleep(2500); eq([await p.js('dockside.s.spools[1].name'), (await names())[0]], ['Kept Green', 'Kept Green'], 'after the connection came back');
+});
+await test('115: the bed mesh result is what the printer measured', 'speed=8', async (p) => {
+  await spy(p); const want = () => p.js('(()=>{const v=sim.o.bed_mesh.probed_matrix.flat();return (Math.max(...v)-Math.min(...v)).toFixed(2)})()'), again = async () => { await p.js('dockside.set({cal:null})'); await bedLevel(p); await p.tap('Start'); };
+  // the status comes after the end of the script, and the screen has an older bed
+  await p.js(`sim.o.bed_mesh.probed_matrix=[[]];dockside.s.p.bed_mesh={...dockside.s.p.bed_mesh,probed_matrix:[[0,0.9],[0.1,0.2]]};window.pub=sim.publish;sim.publish=()=>{}`);
+  await bedLevel(p); await p.tap('Start'); await p.see('height difference', 60000); const d = await want(); if (d === '0.00' || d === '0.90') throw new Error('the simulated mesh ' + d); await p.see(`${d} mm height difference`); await p.look('bed-result-late'); await p.js('sim.publish=pub');
+  // it can not be read: no number
+  await p.js(`(()=>{const B=sim.BED_MESH_CALIBRATE;window.B=B;sim.BED_MESH_CALIBRATE=async function(a){await B.call(sim,a);fail.push(['objects.query','Timeout'])}})()`); await again(); await p.see('No measurements received', 60000); await p.gone('mm height difference'); await p.js('fail.length=0');
+  // a bed that is flat says so
+  await p.js(`sim.BED_MESH_CALIBRATE=async function(a){await window.B.call(sim,a);sim.o.bed_mesh.probed_matrix=sim.o.bed_mesh.probed_matrix.map(r=>r.map(()=>0))}`); await again(); await p.see('0.00 mm height difference', 60000);
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);

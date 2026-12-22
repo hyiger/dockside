@@ -399,33 +399,72 @@ export async function readProfiles() {
 // they are kept in Moonraker's own database, under this screen's name.
 async function loadSpools() {
   const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'spools' }).catch(() => null);
-  s.spools = r?.value || [];
+  // (a choice of this screen that is not saved yet stays on top, and goes out now)
+  s.spools = spoolList(r?.value || []);
+  if (unkept.size) setTimeout(saveSpools, 0);
 }
 // One tool's spool goes into the list as the database has it now, not as
 // this screen saw it last: another screen can have written since.  What was
 // said here and is not kept yet stays on top of what is read; one write
 // after the other, so that two from here keep their order.
 const unkept = new Map();
+// ... and for how long it holds ("still"): a choice of a moment (an unload
+// in M600) is asked again before every try, and dropped once it is over
+const lapse = new Map(), holds = (n) => !lapse.has(n) || lapse.get(n)();
+// (untold: kept over a lost connection before the printer was told of it)
+const untold = new Set(), drop = (n, x) => { if (unkept.get(n) === x) { unkept.delete(n); lapse.delete(n); untold.delete(n); } };
 let spoolLine = Promise.resolve();
-const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
+// (every list that is shown or written: a pending choice that no longer holds goes first)
+const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
 export function setSpool(tool, spool, still) {
-  unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
-  if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
+  unkept.set(tool, spool); if (still) lapse.set(tool, still); else lapse.delete(tool); s.spools = spoolList(s.spools); changed('spools');
+  if (lookOnly()) { unkept.delete(tool); lapse.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'), go = t === turn && (!still || still());
     // (still: what was to be written is of a moment that can be over when
     // the list has been read.  Then it is not written, and what is kept counts)
-    if (!go && unkept.get(tool) === spool) unkept.delete(tool);
-    if (t !== turn) return;
-    const list = spoolList(r.read && Array.isArray(r.value) ? r.value : s.spools);
-    s.spools = list; changed('spools');
-    if (!go) return;
+    if (!still || still()) { if (t !== turn) return void untold.add(tool); } else { drop(tool, spool); if (t !== turn) return; }
+    // (a connection that went meanwhile: the choice stays, and loadSpools sends it when it is back)
     // (the printer is told in the same turn and by the same rule: what does not hold any more is not
     // said, and a spool that is forgotten late does not take away one that was named since)
+    // A list that could not be read is not written over: what another
+    // screen saved there would go.  The choice is kept here, and saved later.
+    if (!r.read) { if (go) { toPrinter(tool, spool); unsaved(); } return; }
+    const list = spoolList(Array.isArray(r.value) ? r.value : s.spools);
+    s.spools = list; changed('spools');
+    if (!go) return;
     toPrinter(tool, spool);
-    await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
-    if (unkept.get(tool) === spool) unkept.delete(tool);
+    if (!(await post(list))) return unsaved();
+    drop(tool, spool);
+    if (!unkept.size) failing = false;
+  }));
+}
+// Choices that are not saved yet: said once, kept, and tried again until
+// they are (also after a lost connection: loadSpools and readSpools)
+let failing = false, retry = 0;
+const post = (list) => api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).then(() => true, () => false);
+function unsaved() {
+  if (!failing) addError('Couldn’t save the filament choice in the printer’s database. Dockside keeps it and tries again.', 'Filament not saved');
+  failing = true; clearTimeout(retry); retry = setTimeout(saveSpools, 5000);
+}
+function saveSpools() {
+  clearTimeout(retry); const t = turn;
+  return (spoolLine = spoolLine.then(async () => {
+    for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x);
+    if (!unkept.size) { failing = false; return; }
+    if (t !== turn || lookOnly()) return;   // (loadSpools tries when the connection is back)
+    if (!live()) { retry = setTimeout(saveSpools, 1000); return; }   // (nothing goes out before the state is known)
+    const r = await stored('spools'); if (t !== turn) return;
+    if (!r.read) return unsaved();
+    for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x);
+    const now = new Map(unkept), list = spoolList(Array.isArray(r.value) ? r.value : s.spools);
+    s.spools = list; changed('spools');
+    if (!now.size) { failing = false; return; }
+    for (const [n, x] of now) if (untold.has(n)) { untold.delete(n); toPrinter(n, x); }
+    if (!(await post(list))) return unsaved();
+    for (const [n, x] of now) drop(n, x);
+    if (!unkept.size) failing = false;
   }));
 }
 // The printer itself keeps which filament a tool has (SET_FILAMENT_SPOOL of
@@ -453,14 +492,19 @@ function toPrinter(tool, spool) {
 // spool into one of them since.  A list that can not be read is left alone.
 export function renameSpools(one) {
   if (lookOnly()) return Promise.resolve();
-  const t = turn;
+  const t = turn, edit = (sp) => sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color), as = (sp) => ({ ...sp, name: one.name, vendor: one.vendor, color: one.color });
+  // A choice that is not saved yet takes the edit too: it is what goes on top of every list, and what a retry writes
+  // (and the printer has to hear of it: untold, until it is said here or by the save)
+  const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); untold.add(n); pending.push(n); }
+  // (a save of its own: the one that is under way, if any, was of the choice before the edit)
+  if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); clearTimeout(retry); retry = setTimeout(saveSpools, 1000); }
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'); if (t !== turn || !r.read || !Array.isArray(r.value)) return;
-    const hit = [];
-    const now = r.value.map((sp, n) => (sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color) ? (hit.push(n), { ...sp, name: one.name, vendor: one.vendor, color: one.color }) : sp));
+    const hit = [...pending];
+    const now = r.value.map((sp, n) => (edit(sp) ? (hit.includes(n) || hit.push(n), as(sp)) : sp));
     const list = spoolList(now); s.spools = list; changed('spools');
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const n of hit) toPrinter(n, now[n]);
+    for (const n of hit) if (list[n]) { untold.delete(n); toPrinter(n, list[n]); }
     if (hit.length) await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
   }));
 }
@@ -469,6 +513,7 @@ export function renameSpools(one) {
 export async function readSpools() {
   const t = turn, r = await stored('spools');
   if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
+  if (t === turn && unkept.size) saveSpools();
 }
 // Filament DB: the owner's filaments and spools, kept with its own app on a
 // computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,
