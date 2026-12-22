@@ -1090,6 +1090,11 @@ await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=pri
   await p.js(`sim.script('PAUSE')`); await p.see('Paused'); eq(await resume(), ['printer.print.resume'], 'after PAUSE'); await p.see('Printing');
   await p.js(`sim.script('M25').then(()=>sim.script('PAUSE'))`); await p.see('Paused'); await sleep(900); eq(await resume(), ['printer.print.resume'], 'PAUSE after M25');
   await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js(`fail.push(['objects.query','Timeout'])`); eq(await resume(), [], 'unknown'); await p.see('Couldn’t check how the print was paused'); eq(await p.js('sim.o.print_stats.state'), 'paused', 'still paused');
+  // STOP while Resume waits for that answer, and STOP does not get through
+  await p.tap('OK'); await p.js(`fail.length=0;(()=>{const a=sim.answer.bind(sim);window.wait=true;sim.answer=async(m,q)=>{if(m==='printer.objects.query'&&q.objects.pause_resume&&window.wait){window.held=true;await new Promise(r=>window.letGo=r)}return a(m,q)}})()`);
+  await p.js('calls.length=0;window.held=false'); await p.ready('Resume'); await p.tap('Resume'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100);
+  await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); await p.js('window.wait=false;window.letGo()'); await sleep(900);
+  eq([await calls(p, '/^M24$|RESUME|print\\.resume/'), await p.js('sim.o.print_stats.state')], [[], 'paused'], 'after STOP');
 });
 await test('112: Manual feed of the tool that a print took', 'speed=6', async (p) => {
   await ear(p); await p.js(`sim.hold(3)`); await sleep(300);
