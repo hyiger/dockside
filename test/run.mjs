@@ -993,11 +993,11 @@ await test('103, 104: a print of a host locks what moves, starts or ends', 'spee
   await p.tap('Settings'); await dead(p, 'Shut down Pi'); await p.look('host-settings');
   for (const k of ['off', 'reboot', 'klipper']) { await p.js(`calls.length=0;dockside.acts.power('${k}')`); await p.tap({ off: 'Shut down Pi', reboot: 'Restart Pi', klipper: 'Restart Klipper' }[k]); await p.see('Print in progress. Restart or shutdown canceled.'); await sleep(300); eq(await calls(p, '/TURN_OFF|machine\\.|firmware_restart/'), [], k); }
   // a print that a host begins while the heaters go off
-  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('A print started after the heaters turned off');
+  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.see('Shut down the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('A print started after the heaters turned off');
   eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
   // a changer that does not answer whether a print runs: nothing is done
   await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
-  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.see('Restart the Raspberry Pi?'); await p.js('dockside.acts.yes()'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
   // ... nor a start or a schedule (an answer without it leaves the idle of before)
   await p.tap('OK'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); if (await p.js(`document.body.innerText.includes('Is the plate clear?')`)) await p.tap('Plate is clear'); await p.see('Ready to print');
   await p.js('calls.length=0'); await p.tap('Start print'); await p.see('Couldn’t check whether a print is active'); await p.tap('OK'); await p.tap('Start later'); await p.tap('1 h'); await p.see('Print wasn’t scheduled'); await p.tap('OK');
@@ -1064,6 +1064,46 @@ await test('111: STOP ends a start that waits for the printer', 'speed=4', async
   await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see('STOP was pressed or the printer stopped before the print started'); await p.tap('OK');
   // STOP that does, and the printer started again before the answer
   await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); for (let i = 0; i < 100 && (await p.js('dockside.s.klippy')) !== 'ready'; i++) await sleep(200); eq(await p.js('dockside.s.klippy'), 'ready', 'started again'); await after('after STOP and a restart'); await p.see('STOP was pressed or the printer stopped before the print started');
+});
+await test('107: a Cancel question for one print does not cancel the next of the same file', 'speed=2&scene=print', async (p) => {
+  await spy(p); await p.see('Printing'); await p.ready('Cancel print'); await p.tap('Cancel print'); await p.see('Cancel this print?');
+  // one ends and the next of the same file begins, between two statuses
+  await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;calls.length=0})()`); eq(await p.js('sim.o.print_stats.job_count'), 2, 'the next print');
+  await sleep(600); await p.see('That print has ended'); await p.look('cancel-other-job'); await dead(p, 'Keep printing'); await p.js('dockside.acts.yes&&dockside.ui.sheet?.run&&dockside.acts.yes()'); await sleep(300);
+  eq([await calls(p, '/print\\.cancel|CANCEL_PRINT/'), await p.js('sim.o.print_stats.state')], [[], 'printing'], 'the next print'); await p.tap('Close');
+  // a pause and a resume are the same print
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js(`sim.script('PAUSE')`); await sleep(1500); await p.js(`sim.script('RESUME')`); await sleep(1500); await p.see('Cancel this print?'); await p.tap('Cancel print'); await p.see('Canceled');
+});
+await test('108: a delayed print whose file was sent again with its time kept', 'speed=3&tools=4', async (p) => {
+  const set = () => p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), wait = async (f) => { await p.js(`dockside.acts.go('files')`); await p.tap(f); await p.tap('Start later'); await p.tap('4 h'); await p.see('is scheduled'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('needs a clear plate'); };
+  await ear(p); await wait('m600_test, 9 min'); const before = await p.js(`dockside.s.files.find(f=>f.path==='m600_test.gcode')`);
+  await p.js(`(()=>{const a=sim.answer.bind(sim),P='m600_test.gcode';sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='server.files.list')return r.map(f=>f.path===P?{...f,size:f.size+400}:f);if(m==='server.files.metadata'&&q.filename===P)return{...r,size:r.size+400,filament_type:'PETG'};return r};sim.notify('notify_filelist_changed',{})})()`); await sleep(600);
+  const after = await p.js(`dockside.s.files.find(f=>f.path==='m600_test.gcode')`); eq([after.modified === before.modified, after.size - before.size], [true, 400], 'the same time, another size');
+  await p.js('ran.length=0'); await p.tap('Plate is clear'); await p.see('m600_test won’t start automatically'); await p.see('The file has changed since you scheduled it'); eq([await set(), await ran(p, '/PRINT_AFTER FILE|M86[34]/')], ['', []], 'not set');
+  // one that was kept before the size was: not known
+  await p.tap('Close'); await wait('m600_test, 9 min'); await p.js(`dockside.s.plate.wait.rev=dockside.s.files.find(f=>f.path==='m600_test.gcode').modified`); await p.tap('Plate is clear'); await p.see('Couldn’t verify whether the file has changed'); eq(await set(), '', 'a revision of before');
+});
+await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=print', async (p) => {
+  await spy(p); await p.see('Printing'); const resume = async () => { await p.js('calls.length=0'); await p.ready('Resume'); await p.tap('Resume'); await sleep(900); return calls(p, '/^M24$|RESUME|print\\.resume/'); };
+  await p.js(`sim.script('M25')`); await p.see('Paused'); eq(await p.js('[sim.o.print_stats.state,sim.o.pause_resume.is_paused]'), ['paused', false], 'M25');
+  eq(await resume(), ['M24'], 'after M25'); await p.see('Printing'); eq(await p.js('sim.o.print_stats.state'), 'printing', 'goes on');
+  await p.js(`sim.script('PAUSE')`); await p.see('Paused'); eq(await resume(), ['printer.print.resume'], 'after PAUSE'); await p.see('Printing');
+  await p.js(`sim.script('M25').then(()=>sim.script('PAUSE'))`); await p.see('Paused'); await sleep(900); eq(await resume(), ['printer.print.resume'], 'PAUSE after M25');
+  await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js(`fail.push(['objects.query','Timeout'])`); eq(await resume(), [], 'unknown'); await p.see('Couldn’t check how the print was paused'); eq(await p.js('sim.o.print_stats.state'), 'paused', 'still paused');
+  // STOP while Resume waits for that answer, and STOP does not get through
+  await p.tap('OK'); await p.js(`fail.length=0;(()=>{const a=sim.answer.bind(sim);window.wait=true;sim.answer=async(m,q)=>{if(m==='printer.objects.query'&&q.objects.pause_resume&&window.wait){window.held=true;await new Promise(r=>window.letGo=r)}return a(m,q)}})()`);
+  await p.js('calls.length=0;window.held=false'); await p.ready('Resume'); await p.tap('Resume'); for (let i = 0; i < 40 && !(await p.js('window.held')); i++) await sleep(100);
+  await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); await p.js('window.wait=false;window.letGo()'); await sleep(900);
+  eq([await calls(p, '/^M24$|RESUME|print\\.resume/'), await p.js('sim.o.print_stats.state')], [[], 'paused'], 'after STOP');
+});
+await test('112: Manual feed of the tool that a print took', 'speed=6', async (p) => {
+  await ear(p); await p.js(`sim.hold(3)`); await sleep(300);
+  for (const kind of ['printing', 'paused']) {
+    await p.js(`dockside.acts.go('home');dockside.acts.feed(3)`); await p.see('Manual feed'); await p.tap('Heat to 230 °C'); await p.ready('Turn off heater');
+    await p.js(`(()=>{sim.begin({path:'cable_clip_4x.gcode',meta:{filament_weights:[0,0,0,1],estimated_time:999,first_layer_bed_temp:60,object_height:1,layer_height:.2}},.1);sim.hold(3);${kind === 'paused' ? "sim.o.pause_resume.is_paused=true;sim.o.print_stats.state='paused';" : ''}ran.length=0})()`);
+    await p.see('A new print has started'); await dead(p, 'Turn off heater'); await p.js(`dockside.ui.sheet&&dockside.acts.feedheat(0)`); await sleep(300); eq(await ran(p, '/TARGET=0|SCREEN_FEED/'), [], kind); await p.look('feed-print-' + kind);
+    await p.tap('Close'); await p.js(`sim.script('CANCEL_PRINT')`); await sleep(800);
+  }
 });
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);

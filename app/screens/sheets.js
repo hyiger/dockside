@@ -22,8 +22,12 @@ const moved = (o) => { if (o.tool == null || !['m600', 'heat', 'feed'].includes(
 const gone = (o) => box(`The printhead no longer holds T${o.tool}`, '<p>The active tool changed while this dialog was open. No command was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 // A question that was asked without a print is not answered for one that
 // began since, nor the one about a print for the next print.
-const job = () => (printing() ? `print ${s.p.print_stats.filename}` : '');
-const changed = (o) => { if (!['confirm', 'nzone'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+// Which print: the same file printed again is another print (job_count), so
+// is one of a host (host_prints) and anything after another start of
+// Klipper.  A pause and its resume are the same print.  Feeding by hand is
+// for no print at all.
+const job = () => { if (!occupied()) return ''; const p = s.p, tc = p.indx_toolchanger || {}; return `print ${p.print_stats?.filename || ''} ${p.print_stats?.job_count ?? ''} ${tc.host_prints ?? ''} ${tc.extruded_id ?? ''}`; };
+const changed = (o) => { if (!['confirm', 'nzone', 'feed'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
 const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
@@ -135,8 +139,8 @@ acts.phgo = () => {
 };
 acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } }); };
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });
-acts.feedheat = (v) => { const o = ui.sheet; if (moved(o)) return set({}); gcode(`SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`); };
-acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
+acts.feedheat = (v) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); gcode(`SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`); };
+acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
 acts.yes = () => { const o = ui.sheet; if (changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };

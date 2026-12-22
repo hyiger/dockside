@@ -1,10 +1,10 @@
 // Home: the printer when it does not print, and the print when it does
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, statusNow, addError } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
 import { cams } from './cam.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, toast } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -88,7 +88,22 @@ export function afterPrint() {
 }
 acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
 acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
-acts.resume = () => { s.p.indx_toolchanger.notice = null; rpc('printer.print.resume'); };
+// Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
+// file, after which Klipper has no PAUSE to resume from (pause_resume says
+// is_paused false) and M24 goes on (the port's M24 heats the nozzle again
+// first).  Asked anew, for the same print: unknown sends nothing.
+acts.resume = async () => {
+  const was = s.p.print_stats || {}, e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
+  const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);
+  // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
+  if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
+  if (!p?.print_stats) return no();
+  const st = p.print_stats, kept = p.pause_resume?.is_paused;
+  if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null)) return toast('The print status changed. Nothing was sent.');
+  if (typeof kept !== 'boolean') return no();
+  if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
+  return kept ? rpc('printer.print.resume') : gcode('M24');
+};
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
 acts.again = (f) => set({ view: 'files', file: f });
 acts.closejob = () => gcode('SDCARD_RESET_FILE');
