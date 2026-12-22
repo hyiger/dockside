@@ -142,6 +142,24 @@ await test('autoload: after a print, the choice for the offer comes in front of 
     await p.tap('Back'); await p.see('Load it as:');
   }
 });
+await test('autoload: the choice for the offer comes in front of the editor and a preview, which wait behind it', 'speed=3', async (p) => {
+  const offer = () => p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`);
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.tap('Name'); await p.key('x');
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?'); await p.look('autoload-over-editor');
+  await p.tap('Back'); await p.see('Load it as:'); await p.tap('Not now'); await sleep(600);
+  eq([await p.js('dockside.ui.keys?.value'), await p.js('dockside.ui.view')], ['x', 'settings'], 'the editor is back with what was typed');
+  // A new filament made from the choice opens on top of it; the editor from before waits until that is closed
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?');
+  await p.tap('Add filament'); await sleep(400); if ((await p.text()).includes('Which filament is in tool 6?')) throw new Error('the new filament is not drawn over the choice');
+  eq(await p.js('dockside.ui.keys?.value ?? null'), null, 'the editor of the new filament is empty');
+  await p.js('sim.end()'); await sleep(600); eq(await p.js('dockside.ui.picker'), null, 'the offer is over, and so is the choice');
+  eq(await p.js('dockside.ui.keys?.value ?? null'), null, 'what is open stays open');
+  await p.js('dockside.set({keys:null,fil:null})'); await sleep(400); eq(await p.js('dockside.ui.keys?.value'), 'x', 'then the editor from before is back');
+  // A preview of a file
+  await p.js('dockside.set({keys:null,fil:null,fils:null,view:"files"})'); await p.js(`dockside.acts.view('cable_clip_petg.gcode')`); await sleep(500);
+  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?');
+  await p.tap('Back'); await p.see('Load it as:'); eq(await p.js('dockside.ui.viewer?.file'), 'cable_clip_petg.gcode', 'the preview is back');
+});
 await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Load it as'); });
 await test('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.tap('Cold pull'); await p.look('cold-pick'); await p.tap('T1'); await p.see('Unload the tool'); await p.look('cold-1'); await sleep(500);
