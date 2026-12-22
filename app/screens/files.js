@@ -87,8 +87,11 @@ acts.rehistory = () => loadHistory();
 // and "lost" why one that was chosen for that does not any more.  All of it
 // is for one version of the file ("rev").
 const count = () => tools().length;
-const asSliced = (f) => ({ file: f.path, rev: f.modified, to: Array.from({ length: count() }, (_, i) => i), join: {}, lost: {} });
-const mapOf = (f) => (ui.map?.file === f.path && ui.map.rev === f.modified && ui.map.to.length === count() ? ui.map : asSliced(f));
+// (its time and its size, as the file cache compares them: a file sent again
+// can keep its time)
+export const revOf = (f) => (f ? `${f.modified}:${f.size}` : null);
+const asSliced = (f) => ({ file: f.path, rev: revOf(f), to: Array.from({ length: count() }, (_, i) => i), join: {}, lost: {} });
+const mapOf = (f) => (ui.map?.file === f.path && ui.map.rev === revOf(f) && ui.map.to.length === count() ? ui.map : asSliced(f));
 const changedMap = (m) => m.to.some((t, i) => t !== i);
 const nozzleOf = (f, i) => { const d = f.meta?.nozzle_diameter, l = Array.isArray(d) ? d : String(d ?? '').split(/[;,]/).map(Number); return l[i] || l[0] || null; };
 const misfit = (f, u, t) => { const d = nozzleOf(f, u.tool); return t.empty ? 'Empty' : u.type && t.type !== u.type ? `${t.type} loaded` : d && t.noz && Math.abs(t.noz.diameter - d) > .01 ? `${t.noz.diameter} mm nozzle` : ''; };
@@ -162,8 +165,9 @@ export async function notAgain(w) {
   const f = await fileNow(w.file);
   if (f === null) return 'Couldn’t retrieve the printer’s file list';
   if (!f) return 'The file was deleted';
-  if (w.rev == null) return 'Couldn’t verify whether the file has changed';
-  if (f.modified !== w.rev) return 'The file has changed since you scheduled it';
+  // (one kept before the size was: its time alone does not say it)
+  if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
+  if (revOf(f) !== w.rev) return 'The file has changed since you scheduled it';
   return { 'File details unavailable': 'Couldn’t read the file details' }[notNow(f)] || notNow(f) || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '');
 }
 function one(f) {
@@ -184,9 +188,9 @@ export const fileOf = (p) => s.files?.find((f) => f.path === p);
 acts.reread = (p) => { if (s.listed === false) return void loadFiles(); const f = fileOf(p); if (f) readFile(f); };
 acts.mapauto = (p) => { const f = fileOf(p); if (f?.meta) set({ map: matched(f) }); };
 acts.mapreset = () => set({ map: null });
-acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file, rev: fileOf(ui.file)?.modified } });
+acts.maptool = (g) => set({ sheet: { k: 'map', g: +g, file: ui.file, rev: revOf(fileOf(ui.file)) } });
 // (the row that the dialog is about has to be there still)
-const rowOf = (o) => { const f = fileOf(o.file); return !o.gone && f?.meta && f.modified === o.rev && check(f).some((u) => u.tool === o.g && u.t) ? f : null; };
+const rowOf = (o) => { const f = fileOf(o.file); return !o.gone && f?.meta && revOf(f) === o.rev && check(f).some((u) => u.tool === o.g && u.t) ? f : null; };
 acts.mapto = (a) => { const [g, t] = a.split(',').map(Number), f = rowOf(ui.sheet); if (f) set({ map: prune(f, swap(mapOf(f), g, t)) }); };
 acts.mapjoin = (a) => { const [n, t] = a.split(',').map(Number), f = rowOf(ui.sheet); if (!f) return; const m = mapOf(f), join = { ...m.join }, lost = { ...m.lost }; delete lost[n]; if (t < 0) delete join[n]; else join[n] = t; set({ map: { ...m, join, lost } }); };
 export function mapSheet(box, o) {
@@ -215,7 +219,7 @@ export function backToFile() {
   if (ui.file !== b.file) return;   // (somebody went elsewhere)
   ui.view = 'files';
   if (!f) setTimeout(() => toast('File no longer available'), 0);   // (after this drawing: it is called from within one)
-  else if (ui.map?.file === f.path && ui.map.rev !== f.modified) { ui.map = null; setTimeout(() => toast('The file changed. Tool assignments have been reset to the slicer settings.'), 0); }
+  else if (ui.map?.file === f.path && ui.map.rev !== revOf(f)) { ui.map = null; setTimeout(() => toast('The file changed. Tool assignments have been reset to the slicer settings.'), 0); }
 }
 // Sent before every start: what the print before had set must not stay
 export const mapScript = (m) => [AS_SLICED, ...(changedMap(m) ? [...m.to.map((t, g) => `M863 M P${t} L${g}`), 'M863 E1'] : []), ...Object.entries(m.join).map(([a, b]) => `M864 J A${a} B${b}`)].join('\n');
@@ -249,7 +253,7 @@ acts.start = async (p) => {
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
 acts.laterrun = async (h) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified, was = says(f), e = s.era; if (why) return toast(why);
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = revOf(fileOf(f)), was = says(f), e = s.era; if (why) return toast(why);
   const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (!fresh) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');

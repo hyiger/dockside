@@ -1060,6 +1060,41 @@ await test('111: STOP ends a start that waits for the printer', 'speed=4', async
   // STOP that does, and the printer started again before the answer
   await press(); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready', 20000); await after('after STOP and a restart');
 });
+await test('107: a Cancel question for one print does not cancel the next of the same file', 'speed=2&scene=print', async (p) => {
+  await spy(p); await p.see('Printing'); await p.ready('Cancel print'); await p.tap('Cancel print'); await p.see('Cancel this print?');
+  // one ends and the next of the same file begins, between two statuses
+  await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;calls.length=0})()`); eq(await p.js('sim.o.print_stats.job_count'), 2, 'the next print');
+  await sleep(600); await p.see('That print has ended'); await p.look('cancel-other-job'); await dead(p, 'Keep printing'); await p.js('dockside.acts.yes&&dockside.ui.sheet?.run&&dockside.acts.yes()'); await sleep(300);
+  eq([await calls(p, '/print\\.cancel|CANCEL_PRINT/'), await p.js('sim.o.print_stats.state')], [[], 'printing'], 'the next print'); await p.tap('Close');
+  // a pause and a resume are the same print
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js(`sim.script('PAUSE')`); await sleep(1500); await p.js(`sim.script('RESUME')`); await sleep(1500); await p.see('Cancel this print?'); await p.tap('Cancel print'); await p.see('Canceled');
+});
+await test('108: a delayed print whose file was sent again with its time kept', 'speed=3&tools=4', async (p) => {
+  const set = () => p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), wait = async (f) => { await p.js(`dockside.acts.go('files')`); await p.tap(f); await p.tap('Start later'); await p.tap('4 h'); await p.see('is scheduled'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('needs a clear plate'); };
+  await ear(p); await wait('m600_test, 9 min'); const before = await p.js(`dockside.s.files.find(f=>f.path==='m600_test.gcode')`);
+  await p.js(`(()=>{const a=sim.answer.bind(sim),P='m600_test.gcode';sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='server.files.list')return r.map(f=>f.path===P?{...f,size:f.size+400}:f);if(m==='server.files.metadata'&&q.filename===P)return{...r,size:r.size+400,filament_type:'PETG'};return r};sim.notify('notify_filelist_changed',{})})()`); await sleep(600);
+  const after = await p.js(`dockside.s.files.find(f=>f.path==='m600_test.gcode')`); eq([after.modified === before.modified, after.size - before.size], [true, 400], 'the same time, another size');
+  await p.js('ran.length=0'); await p.tap('Plate is clear'); await p.see('m600_test won’t start automatically'); await p.see('The file has changed since you scheduled it'); eq([await set(), await ran(p, '/PRINT_AFTER FILE|M86[34]/')], ['', []], 'not set');
+  // one that was kept before the size was: not known
+  await p.tap('Close'); await wait('m600_test, 9 min'); await p.js(`dockside.s.plate.wait.rev=dockside.s.files.find(f=>f.path==='m600_test.gcode').modified`); await p.tap('Plate is clear'); await p.see('Couldn’t verify whether the file has changed'); eq(await set(), '', 'a revision of before');
+});
+await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=print', async (p) => {
+  await spy(p); await p.see('Printing'); const resume = async () => { await p.js('calls.length=0'); await p.ready('Resume'); await p.tap('Resume'); await sleep(900); return calls(p, '/^M24$|RESUME|print\\.resume/'); };
+  await p.js(`sim.script('M25')`); await p.see('Paused'); eq(await p.js('[sim.o.print_stats.state,sim.o.pause_resume.is_paused]'), ['paused', false], 'M25');
+  eq(await resume(), ['M24'], 'after M25'); await p.see('Printing'); eq(await p.js('sim.o.print_stats.state'), 'printing', 'goes on');
+  await p.js(`sim.script('PAUSE')`); await p.see('Paused'); eq(await resume(), ['printer.print.resume'], 'after PAUSE'); await p.see('Printing');
+  await p.js(`sim.script('M25').then(()=>sim.script('PAUSE'))`); await p.see('Paused'); await sleep(900); eq(await resume(), ['printer.print.resume'], 'PAUSE after M25');
+  await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js(`fail.push(['objects.query','Timeout'])`); eq(await resume(), [], 'unknown'); await p.see('Couldn’t check how the print was paused'); eq(await p.js('sim.o.print_stats.state'), 'paused', 'still paused');
+});
+await test('112: Manual feed of the tool that a print took', 'speed=6', async (p) => {
+  await ear(p); await p.js(`sim.hold(3)`); await sleep(300);
+  for (const kind of ['printing', 'paused']) {
+    await p.js(`dockside.acts.go('home');dockside.acts.feed(3)`); await p.see('Manual feed'); await p.js(`sim.script('SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230')`); await p.find('Turn off heater');
+    await p.js(`(()=>{sim.begin({path:'cable_clip_4x.gcode',meta:{filament_weights:[0,0,0,1],estimated_time:999,first_layer_bed_temp:60,object_height:1,layer_height:.2}},.1);sim.hold(3);${kind === 'paused' ? "sim.o.pause_resume.is_paused=true;sim.o.print_stats.state='paused';" : ''}ran.length=0})()`);
+    await p.see('A new print has started'); await dead(p, 'Turn off heater'); await p.js(`dockside.ui.sheet&&dockside.acts.feedheat(0)`); await sleep(300); eq(await ran(p, '/TARGET=0|SCREEN_FEED/'), [], kind); await p.look('feed-print-' + kind);
+    await p.tap('Close'); await p.js(`sim.script('CANCEL_PRINT')`); await sleep(800);
+  }
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);

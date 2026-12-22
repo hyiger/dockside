@@ -519,6 +519,9 @@ export class SimPrinter {
     m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
     this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: printing with tool ${to}`));
   }
+  // M25 pauses the file only: no PAUSE_STATE, so RESUME does nothing; M24 goes on
+  async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }
+  async M24() { if (this.o.pause_resume.is_paused) throw new Error('Print is paused, use RESUME'); if (this.job && this.o.print_stats.state === 'paused') this.o.print_stats.state = 'printing'; }
   async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; await this.wait(.8); }
   async RESUME() { if (!this.o.pause_resume.is_paused) return; if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }
