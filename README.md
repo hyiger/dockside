@@ -247,6 +247,11 @@ Placeholder:
   printer", "No reading now" and "not live" are three different things.
 - **Switching off, restarting and saving** ask the printer first whether a print runs, and do
   nothing if it does not answer. Switching off also needs the heaters to go off.
+- **A print that a host sends** (streamed to Klipper, so `print_stats` stays at `standby`) counts
+  as a print, as does a pause with no print that still holds its place: the changer says both
+  (`print_active`, `host_print`). Then, as in any print, nothing moves, homes, calibrates, loads or
+  starts another file, the plate counts as used, and a lost nozzle waits for a pause that the
+  printer confirms. STOP stays.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.

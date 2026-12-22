@@ -5,7 +5,7 @@
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode } from '../store.js';
-import { acts, btn, esc, icon, printing } from '../ui.js';
+import { acts, btn, esc, icon, printing, occupied } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -48,7 +48,7 @@ export function setupSays() {
 // Under the nine steps of Care: the same, and the self-test
 export function setupBar() {
   const g = setupSays(); if (g.k === 'absent') return '';
-  const off = printing() || s.running > 0 || !!s.prompt, test = has('gcode_macro SELFTEST_PRINTER');
+  const off = occupied() || s.running > 0 || !!s.prompt, test = has('gcode_macro SELFTEST_PRINTER');
   const main = g.label ? btn(g.label, 'setup', { arg: g.arg, cls: 'primary', off }) : g.k === 'done' ? btn('Repeat setup', 'setup', { arg: 'start', off }) : '';
   return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
 }

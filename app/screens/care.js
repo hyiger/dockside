@@ -1,6 +1,6 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tool, printing, held, head, toast, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tool, printing, occupied, held, head, toast, tabIs, tablist } from '../ui.js';
 import { startFlow } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 
@@ -9,9 +9,9 @@ export function care() {
   if (ui.cal) return calibrate();
   const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Maintenance'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`;
   if (ui.care === 'cal') return head('Care', '', tabs) + calibration();
-  const fill = binFill(), off = printing() || s.running > 0;
+  const fill = binFill(), off = occupied() || s.running > 0;
   const c = (k, ico, title, sub, w = '') => `<button class="cc" data-act="sheet" data-arg="${k}">${icon(ico, 44)}<strong>${title}</strong><span class="${w}">${sub}</span></button>`;
-  return head('Care', printing() ? 'Most maintenance tasks are unavailable during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
+  return head('Care', occupied() ? 'Most maintenance tasks are unavailable during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
    ${c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
    ${c('clean', 'brush', 'Clean the nozzle', 'Purge and wipe')}
    ${c('stuck', 'target', 'Stuck nozzle', 'Nozzle won’t release from the printhead')}
@@ -24,5 +24,5 @@ acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n
 // The macro for the whole of it: home if need be, into the bin, heat and
 // wait, purge, brush, out of the bin, and the tool into its dock.  (The
 // sequence of the cleaner alone heats nothing, and stays in the bin.)
-acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || printing()) return set({}); set({ sheet: null }); startFlow({ kind: 'purge', tool: n, tools: [n], from: [tool(n)] }, `PURGE_FILAMENT TOOL=${n}`); };
+acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'purge', tool: n, tools: [n], from: [tool(n)] }, `PURGE_FILAMENT TOOL=${n}`); };
 acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('Waste bin count reset to 0')); };

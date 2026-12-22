@@ -973,6 +973,57 @@ await test('46: switching off when a check or the heaters fail', 'speed=4', asyn
   // a Klipper that has stopped is started again without any of it
   await p.js(`fail=[['objects.query','Timeout']];sim.shutdown('Timer too close');calls.length=0`); await p.see('Timer too close'); await p.tap('Restart firmware'); await p.see('is starting'); eq(await sent(), ['printer.firmware_restart'], 'a restart');
 });
+// --- a print that a host streams: print_stats stays at standby, the changer says it
+const hostOn = (p, on = true) => p.js(`sim.hostJob(${on})`);
+await test('103, 104: a print of a host locks what moves, starts or ends', 'speed=4', async (p) => {
+  await spy(p); await hostOn(p);
+  // Control: nothing moves, the motors stay on, and STOP stays
+  await p.tap('Control'); await p.see('Manual movement is disabled during a print'); await dead(p, 'Motors off'); await p.find('STOP'); await p.look('host-control');
+  await p.js(`calls.length=0;dockside.acts.motors();dockside.acts.home();dockside.acts.jog('X1')`); await sleep(300); eq(await calls(p, '/M84|SCREEN_/'), [], 'from Control');
+  // Files: no second print, and no tool mapping is sent for one
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Print in progress'); await dead(p, 'Start print'); await p.look('host-file');
+  await p.js(`calls.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(400); eq(await calls(p, '/M86[34]|print\\.start|PRINT_AFTER/'), [], 'a start while a host prints');
+  // ... also one that a host begins after the page said Ready, before the screen heard of it
+  // (a print of a host takes the plate too)
+  await hostOn(p, false); await p.see('Is the plate clear?'); await p.tap('Plate is clear'); await p.see('Ready to print'); await p.js(`window.pub=sim.publish;sim.publish=()=>{};sim.hostJob(true);calls.length=0`); await p.tap('Start print'); await sleep(600);
+  eq([await calls(p, '/M86[34]|print\\.start/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], 'a start as a host print begins'); await p.js('sim.publish=pub'); await p.see('Print in progress'); await sleep(600);
+  await p.js(`sim.hostJob(false)`); await p.see('Is the plate clear?'); await p.tap('Plate is clear'); await p.see('Ready to print'); await p.js(`sim.publish=()=>{};sim.hostJob(true);calls.length=0`); await p.tap('Start later'); await p.tap('1 h'); await sleep(600); eq(await calls(p, '/M86[34]|PRINT_AFTER/'), [], 'scheduled as a host print begins'); await p.js('sim.publish=pub'); await p.js(`dockside.set({sheet:null})`);
+  // Settings: the buttons are off, and a question that was open checks again
+  await p.tap('Settings'); await dead(p, 'Shut down Pi'); await p.look('host-settings');
+  for (const k of ['off', 'reboot', 'klipper']) { await p.js(`calls.length=0;dockside.acts.power('${k}')`); await p.tap({ off: 'Shut down Pi', reboot: 'Restart Pi', klipper: 'Restart Klipper' }[k]); await p.see('Print in progress. Restart or shutdown canceled.'); await sleep(300); eq(await calls(p, '/TURN_OFF|machine\\.|firmware_restart/'), [], k); }
+  // a print that a host begins while the heaters go off
+  await hostOn(p, false); await p.js(`window.T=sim.TURN_OFF_HEATERS;sim.TURN_OFF_HEATERS=async function(){await T.call(sim);sim.hostJob(true)};calls.length=0;dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('A print started after the heaters turned off');
+  eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
+  // a changer that does not answer whether a print runs: nothing is done
+  await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown'); await p.js('window.mute=false');
+});
+await test('102: a lost nozzle while a host prints, without a pause', 'speed=2', async (p) => {
+  const lose = () => p.js(`(()=>{const tc=sim.o.indx_toolchanger;sim.hold(-1);sim.o.extruder.target=0;tc.notice='The head lost the nozzle of T1'})()`);
+  await p.js('sim.hold(1)'); await hostOn(p); await p.js(`(()=>{const P=sim.PAUSE.bind(sim);window.ok=false;sim.PAUSE=async()=>{if(!window.ok)throw new Error('Pause failed');await P()}})()`); await lose(); await p.see('The print is still running'); await sleep(1600);
+  const t = await p.text(); if (/is paused|by hand|pick it up/i.test(t)) throw new Error('It sends a hand into a printer that a host prints with'); await dead(p, 'Pick up T'); await p.look('lost-host');
+  // a pause that fails, then one that the printer makes
+  await p.tap('Pause the print'); await p.see('Pause failed'); await sleep(1200); await dead(p, 'Pick up T'); await p.js('window.ok=true'); await p.ready('Pause the print'); await p.tap('Pause the print'); await p.ready('Pick up T'); await p.see('The print is paused.');
+  // the head moves again while the question is open
+  await p.js(`(()=>{const t=sim.tick.bind(sim);sim.tick=(d)=>{t(d);if(window.drive)sim.o.motion_report.live_velocity=50};window.drive=true})()`); await p.see('Recovery will continue once motion stops'); await dead(p, 'Pick up T'); await p.js('window.drive=false'); await p.ready('Pick up T');
+  // a pause that the printer does not say: unknown, so nobody reaches in
+  await p.js(`delete sim.o.pause_resume.is_paused;sim.sent.pause_resume={}`); await p.js(`dockside.s.p.pause_resume={};dockside.set({})`); await sleep(1500); await dead(p, 'Pick up T');
+});
+await test('117: a bed level that fails leaves heat it did not set', 'speed=8', async (p) => {
+  await spy(p);
+  // the bed was at 60 before: a refused first move turns nothing off
+  await p.js(`sim.o.heater_bed.target=60;sim.o.extruder.target=sim.o.indx_toolchanger.targets[Math.max(0,sim.o.indx_toolchanger.tool)]=220;fail.push(['^SCREEN_HOME','Not now'])`); await bedLevel(p); await p.tap('Start'); await p.see('No result', 40000); await sleep(400);
+  eq([await calls(p, '/^M140 S0$|TARGET=0/'), (await heat(p)).slice(0, 2)], [[], [220, 60]], 'heat from before'); await p.tap('Back to calibration');
+  // a host that begins to print while it fails keeps its heat
+  await p.js(`fail.length=0;sim.o.heater_bed.target=0;sim.BED_MESH_CALIBRATE=async()=>{sim.hostJob(true);throw new Error('Probe failed')};calls.length=0`); await bedLevel(p); await p.tap('Start'); await p.see('No result', 40000); await sleep(400);
+  eq(await calls(p, '/^M140 S0$|TARGET=0/'), [], 'a host print began');
+  // ... and while it runs nothing starts
+  await p.tap('Back to calibration'); await p.tap('7 Bed mesh').catch(() => {}); await dead(p, 'Start'); await p.js(`calls.length=0;dockside.acts.calrun()`); await sleep(400); eq(await calls(p, '/SCREEN_|M190|BED_MESH/'), [], 'a calibration in a host print');
+});
+await test('105: a print of a host takes the plate', 'speed=4', async (p) => {
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print');
+  await hostOn(p); await p.see('Print in progress'); await hostOn(p, false); await p.see('Is the plate clear?'); eq(await p.js('dockside.s.plate.clear'), false, 'the plate after a host print');
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);

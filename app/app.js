@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live } from './store.js';
-import { ui, set, acts, icon, printing, esc, fault, toast } from './ui.js';
+import { ui, set, acts, icon, printing, occupied, esc, fault, toast } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -38,7 +38,7 @@ function view() {
   if (ui.sleep) return asleep();
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
-  if (printing()) ui.selecting = false;
+  if (occupied()) ui.selecting = false;
   // The printer offers to load filament that was pushed into an empty tool.  While a load of that
   // tool is being chosen here, the offer waits behind it, and the load that is chosen answers it.
   // (The choice that was begun from the offer is over when the offer is.)

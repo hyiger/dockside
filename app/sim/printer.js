@@ -73,7 +73,7 @@ export class SimPrinter {
     const held = this.o ? this.o.indx_toolchanger.tool : n > 4 ? 3 : 1;
     this.o = {
       webhooks: { state: 'ready', state_message: 'Printer is ready' },
-      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, tool_count: n, targets: each(() => 0), calibrating: null,
+      indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, print_active: false, host_print: false, host_prints: 0, tool_count: n, targets: each(() => 0), calibrating: null,
         stats: { changes: 0, failed_changes: 0, park_retries: 0, pickup_retries: 0, lost_nozzles: 0 } },
       indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, heatbreak_fan_rpm: 0, print_fan_rpm: 0, voltage: 22.98, board_temp: 34 },
       filaments: { active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
@@ -116,7 +116,7 @@ export class SimPrinter {
       case 'machine.shutdown': this.off(); return;
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
-      case 'printer.objects.query': this.profile(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
+      case 'printer.objects.query': this.profile(); this.changerJob(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x]])) : o[k]])) };
       case 'printer.objects.subscribe': this.sent = structuredClone(o); return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
@@ -144,7 +144,7 @@ export class SimPrinter {
   off() { this.epoch++; setTimeout(() => { this.up = false; this.emit('close'); }, 100); }
   publish() {
     if (!this.up) return;
-    this.sensorStates(); this.slots();
+    this.sensorStates(); this.slots(); this.changerJob();
     const diff = {};
     for (const [k, v] of Object.entries(this.o)) for (const [f, x] of Object.entries(v)) {
       if (JSON.stringify(x) !== JSON.stringify(this.sent[k]?.[f])) ((diff[k] ||= {})[f] = structuredClone(x), (this.sent[k] ||= {})[f] = structuredClone(x));
@@ -258,6 +258,10 @@ export class SimPrinter {
   }
   end() { this.respond(say('action:prompt_end')); }
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
+  // A print that a host streams to the pseudo-terminal: print_stats stays at
+  // standby for it, also paused; the changer says it (as the port does)
+  hostJob(on) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
+  changerJob() { const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
   // else the material it is another name for, or the longest one it begins with
   temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
@@ -508,8 +512,8 @@ export class SimPrinter {
     m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
     this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: printing with tool ${to}`));
   }
-  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; this.o.print_stats.state = 'paused'; await this.wait(.8); }
-  async RESUME() { if (!this.o.pause_resume.is_paused) return; const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
+  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; await this.wait(.8); }
+  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }
   async SDCARD_RESET_FILE() { Object.assign(this.o.print_stats, { filename: '', state: 'standby', print_duration: 0, total_duration: 0, info: { total_layer: null, current_layer: null } }); this.o.virtual_sdcard.progress = 0; }
   // Moonraker writes down how a print ended
