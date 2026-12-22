@@ -996,7 +996,11 @@ await test('103, 104: a print of a host locks what moves, starts or ends', 'spee
   eq(await calls(p, '/machine\\./'), [], 'shut down as a host print began'); await p.js('sim.TURN_OFF_HEATERS=T');
   // a changer that does not answer whether a print runs: nothing is done
   await hostOn(p, false); await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&window.mute&&r.status.indx_toolchanger){r.status.indx_toolchanger={tool:r.status.indx_toolchanger.tool}}return r}})()`);
-  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown'); await p.js('window.mute=false');
+  await p.js(`calls.length=0;dockside.acts.power('reboot')`); await p.tap('Restart Pi'); await p.see('tool changer status unavailable'); eq(await calls(p, '/machine\\./'), [], 'unknown');
+  // ... nor a start or a schedule (an answer without it leaves the idle of before)
+  await p.tap('OK'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); if (await p.js(`document.body.innerText.includes('Is the plate clear?')`)) await p.tap('Plate is clear'); await p.see('Ready to print');
+  await p.js('calls.length=0'); await p.tap('Start print'); await p.see('Couldn’t check whether a print is active'); await p.tap('OK'); await p.tap('Start later'); await p.tap('1 h'); await p.see('Print wasn’t scheduled'); await p.tap('OK');
+  eq(await calls(p, '/M86[34]|print\\.start|PRINT_AFTER/'), [], 'a start without an answer'); await p.js('window.mute=false');
 });
 await test('102: a lost nozzle while a host prints, without a pause', 'speed=2', async (p) => {
   const lose = () => p.js(`(()=>{const tc=sim.o.indx_toolchanger;sim.hold(-1);sim.o.extruder.target=0;tc.notice='The head lost the nozzle of T1'})()`);
