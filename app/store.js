@@ -258,9 +258,13 @@ export async function jobNow() {
   catch (e) { return { runs: null, why: e.message }; }
 }
 // Parts of the status, read anew: false if they can not be
+// What the printer said, or false.  Asked with the changer, it says enough
+// only with whether a print runs (jobKnown): an answer without it leaves
+// what was there before, which is no answer.
+export const jobKnown = (st) => !!st && (runs(st) || hostTold(st));
 export async function renew(names) {
   s.running++; changed('run');
-  try { for (const [k, v] of Object.entries(await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))))) s.p[k] = { ...s.p[k], ...v }; return true; }
+  try { const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); for (const [k, v] of Object.entries(st)) s.p[k] = { ...s.p[k], ...v }; return st || false; }
   catch { return false; }
   finally { s.running--; changed('run'); }
 }
