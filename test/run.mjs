@@ -1094,7 +1094,7 @@ await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=pri
 await test('112: Manual feed of the tool that a print took', 'speed=6', async (p) => {
   await ear(p); await p.js(`sim.hold(3)`); await sleep(300);
   for (const kind of ['printing', 'paused']) {
-    await p.js(`dockside.acts.go('home');dockside.acts.feed(3)`); await p.see('Manual feed'); await p.js(`sim.script('SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230')`); await p.find('Turn off heater');
+    await p.js(`dockside.acts.go('home');dockside.acts.feed(3)`); await p.see('Manual feed'); await p.tap('Heat to 230 °C'); await p.ready('Turn off heater');
     await p.js(`(()=>{sim.begin({path:'cable_clip_4x.gcode',meta:{filament_weights:[0,0,0,1],estimated_time:999,first_layer_bed_temp:60,object_height:1,layer_height:.2}},.1);sim.hold(3);${kind === 'paused' ? "sim.o.pause_resume.is_paused=true;sim.o.print_stats.state='paused';" : ''}ran.length=0})()`);
     await p.see('A new print has started'); await dead(p, 'Turn off heater'); await p.js(`dockside.ui.sheet&&dockside.acts.feedheat(0)`); await sleep(300); eq(await ran(p, '/TARGET=0|SCREEN_FEED/'), [], kind); await p.look('feed-print-' + kind);
     await p.tap('Close'); await p.js(`sim.script('CANCEL_PRINT')`); await sleep(800);
