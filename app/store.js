@@ -399,25 +399,32 @@ export async function readProfiles() {
 // they are kept in Moonraker's own database, under this screen's name.
 async function loadSpools() {
   const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'spools' }).catch(() => null);
-  s.spools = r?.value || [];
+  // (a choice of this screen that is not saved yet stays on top, and goes out now)
+  s.spools = spoolList(r?.value || []);
+  if (unkept.size) setTimeout(saveSpools, 0);
 }
 // One tool's spool goes into the list as the database has it now, not as
 // this screen saw it last: another screen can have written since.  What was
 // said here and is not kept yet stays on top of what is read; one write
 // after the other, so that two from here keep their order.
 const unkept = new Map();
+// ... and for how long it holds ("still"): a choice of a moment (an unload
+// in M600) is asked again before every try, and dropped once it is over
+const lapse = new Map(), holds = (n) => !lapse.has(n) || lapse.get(n)();
+// (untold: kept over a lost connection before the printer was told of it)
+const untold = new Set(), drop = (n, x) => { if (unkept.get(n) === x) { unkept.delete(n); lapse.delete(n); untold.delete(n); } };
 let spoolLine = Promise.resolve();
 const spoolList = (from) => { const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
 export function setSpool(tool, spool, still) {
-  unkept.set(tool, spool); s.spools = spoolList(s.spools); changed('spools');
-  if (lookOnly()) { unkept.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
+  unkept.set(tool, spool); if (still) lapse.set(tool, still); else lapse.delete(tool); s.spools = spoolList(s.spools); changed('spools');
+  if (lookOnly()) { unkept.delete(tool); lapse.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     const r = await stored('spools'), go = t === turn && (!still || still());
     // (still: what was to be written is of a moment that can be over when
     // the list has been read.  Then it is not written, and what is kept counts)
-    if (!go && unkept.get(tool) === spool) unkept.delete(tool);
-    if (t !== turn) return;
+    if (!still || still()) { if (t !== turn) return void untold.add(tool); } else { drop(tool, spool); if (t !== turn) return; }
+    // (a connection that went meanwhile: the choice stays, and loadSpools sends it when it is back)
     // (the printer is told in the same turn and by the same rule: what does not hold any more is not
     // said, and a spool that is forgotten late does not take away one that was named since)
     // A list that could not be read is not written over: what another
@@ -428,12 +435,12 @@ export function setSpool(tool, spool, still) {
     if (!go) return;
     toPrinter(tool, spool);
     if (!(await post(list))) return unsaved();
-    if (unkept.get(tool) === spool) unkept.delete(tool);
+    drop(tool, spool);
     if (!unkept.size) failing = false;
   }));
 }
 // Choices that are not saved yet: said once, kept, and tried again until
-// they are (also after a lost connection, see readSpools)
+// they are (also after a lost connection: loadSpools and readSpools)
 let failing = false, retry = 0;
 const post = (list) => api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).then(() => true, () => false);
 function unsaved() {
@@ -443,13 +450,19 @@ function unsaved() {
 function saveSpools() {
   clearTimeout(retry); const t = turn;
   return (spoolLine = spoolLine.then(async () => {
-    if (!unkept.size || t !== turn || lookOnly()) return;
+    for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x);
+    if (!unkept.size) { failing = false; return; }
+    if (t !== turn || lookOnly()) return;   // (loadSpools tries when the connection is back)
+    if (!live()) { retry = setTimeout(saveSpools, 1000); return; }   // (nothing goes out before the state is known)
     const r = await stored('spools'); if (t !== turn) return;
     if (!r.read) return unsaved();
+    for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x);
     const now = new Map(unkept), list = spoolList(Array.isArray(r.value) ? r.value : s.spools);
     s.spools = list; changed('spools');
+    if (!now.size) { failing = false; return; }
+    for (const [n, x] of now) if (untold.has(n)) { untold.delete(n); toPrinter(n, x); }
     if (!(await post(list))) return unsaved();
-    for (const [n, x] of now) if (unkept.get(n) === x) unkept.delete(n);
+    for (const [n, x] of now) drop(n, x);
     if (!unkept.size) failing = false;
   }));
 }
