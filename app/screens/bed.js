@@ -11,7 +11,7 @@ const W = 250, D = 206;
 // Where the buttons may send the head: over the bed, away from the docks
 // and from the bin.
 export const AREA = { X: [5, 240], Y: [10, 200], Z: [2, 265] };
-const pos = () => s.p.motion_report?.live_position || s.p.gcode_move?.gcode_position || [0, 0, 0];
+const pos = () => s.p.motion_report?.live_position || s.p.gcode_move?.position || [0, 0, 0];
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function bedSvg({ objects = false, target = null, area = false } = {}) {

@@ -4,6 +4,11 @@
 // s.plate, kept in Moonraker's database, so that it outlives this page:
 //   clear   somebody said so, and no print has begun since
 //   job     the print that it was said after
+//   mark    { id, jobs, hosts } when it was said: which start of Klipper
+//           (the changer's extruded_id) and how many prints of files
+//           (print_stats.job_count) and of hosts (host_prints) there had
+//           been.  Another number, or another start, is another print
+//           since, also one that ended while no screen looked.
 //   due     { file, at, rev }: the delayed print that this screen has set
 //           up, and which version of the file was looked at for it
 //   wait    { file, at, rev }: a delayed print that was taken back from the
@@ -15,7 +20,10 @@ import { notAgain } from './files.js';
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
 const job = () => `${st().filename} ${Math.round(st().total_duration || 0)}`;
-export const plateClear = () => !!s.plate && !occupied() && s.plate.clear !== false && (!over() || s.plate.job === job());
+const mark = () => { const tc = s.p.indx_toolchanger || {}; return { id: tc.extruded_id ?? null, jobs: st().job_count ?? null, hosts: tc.host_prints ?? null }; };
+// A print since it was said?  Not known (another start of Klipper) is yes
+const since = () => { const m = s.plate?.mark, now = mark(); return !!m && ['id', 'jobs', 'hosts'].some((k) => (m[k] ?? null) !== now[k]); };
+export const plateClear = () => !!s.plate && !occupied() && s.plate.clear !== false && (!over() || s.plate.job === job()) && !since();
 export const waiting = () => s.plate?.wait || null;
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
@@ -46,7 +54,9 @@ function beforeDue(file) {
 let asked = '';
 export function watchPlate() {
   if (!s.plate || !st().state) return;
-  if (s.plate.clear !== false && (occupied() || (over() && s.plate.job !== job()))) setPlate({ clear: false, job: null });
+  if (s.plate.clear !== false && (occupied() || (over() && s.plate.job !== job()) || since())) setPlate({ clear: false, job: null, mark: null });
+  // (kept from before there was a mark: it counts from now)
+  else if (s.plate.clear !== false && !s.plate.mark && !s.plate.unread && Object.values(mark()).some((v) => v != null)) setPlate({ mark: mark() });
   // Its time may come before somebody has looked: so it waits here.  (The
   // printer asks by itself then, for when no screen is on; CANCEL=1 ends
   // that question too.)  Not while the printer has not said what was kept
@@ -62,21 +72,23 @@ export function watchPlate() {
 }
 let setting = false;
 acts.plateok = async () => {
-  const w = waiting(); setPlate({ clear: true, job: over() ? job() : null });
+  const e = s.era, w = waiting(); setPlate({ clear: true, job: over() ? job() : null, mark: mark() });
   if (!w || setting) return;
   // Its time is over: somebody starts it, or not.  And so it is when the
   // file is not any more what was looked at when it was set.
   const open = (sheet = null) => { setPlate({ wait: null }); set({ view: 'files', file: w.file, sheet }); };
   if (!due(w)) return open();
   setting = true; const why = await notAgain(w); setting = false;
+  if (s.era !== e) return;   // STOP or a stop of the printer meanwhile: it stays waiting
   if (waiting() !== w) return;   // somebody took it back meanwhile
   if (why) return open({ k: 'notset', file: w.file, why });
   if (!due(w)) return open();
   setPlate({ wait: null });
-  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at)) toast(`Scheduled for ${clock(new Date(w.at))}`);
+  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at, e)) toast(`Scheduled for ${clock(new Date(w.at))}`);
 };
 acts.unwait = () => setPlate({ wait: null });
-export async function later(file, rev, minutes, at = Date.now() + minutes * 60000) {
+export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era) {
+  if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
   // (the mapping second: if a print runs the printer refuses the first
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:

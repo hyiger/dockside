@@ -228,26 +228,31 @@ const narrow = () => document.documentElement.classList.contains('narrow');
 acts.file = (p) => set({ file: p || null, map: null, ...(p ? { libAt: narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) });
 // What its page says of it: the same file, tools and warnings?
 const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f?.modified, f?.size, notNow(f), f?.meta ? check(f).map((u) => [u.t?.n, u.bad, u.short, u.join]) : 0]); };
+// STOP, a lost connection or a stop of Klipper since it was pressed: it
+// does not go on, and a new start needs a new press
+const stopped = (e) => { if (s.era === e) return false; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
 acts.start = async (p) => {
-  const no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
   // Somebody may have changed a tool in this moment
-  if (!(await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger']))) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
+  const fresh = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger']); if (stopped(e)) return;
+  if (!fresh) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
   // ... or have sent another version of the file
-  if (await fileNow(p) === null) return addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print didn’t start');
+  const listed = await fileNow(p); if (stopped(e)) return;
+  if (listed === null) return addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print didn’t start');
   if (no() || other()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
   // When it does not start, its tools must not stay for the next one
   const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !occupied() && live()) return gcode(AS_SLICED); };
-  if (canMap() && !(await gcode(mapScript(m))) || no() || other()) return undo();
+  if (canMap() && !(await gcode(mapScript(m))) || stopped(e) || no() || other()) return undo();
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
 acts.later = (p) => set({ sheet: { k: 'later', file: p } });
 acts.laterrun = async (h) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified, was = says(f); if (why) return toast(why);
-  const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (ui.sheet !== o) return;
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), rev = fileOf(f)?.modified, was = says(f), e = s.era; if (why) return toast(why);
+  const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (!fresh) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');
   if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.');
-  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60)) toast(`Scheduled to start in ${h} h`);
+  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60, undefined, e)) toast(`Scheduled to start in ${h} h`);
 };

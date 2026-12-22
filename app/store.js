@@ -6,6 +6,7 @@ export const VERSION = '0.2';
 export const s = {
   link: 'connecting',   // connecting | up | down
   synced: false,        // "p" is what this connection and this start of Klipper has said
+  era: 0,               // one more at each STOP, lost connection and stop of Klipper: what was begun before it does not go on
   syncError: '',        // ... and why not yet, if it was tried
   klippy: 'startup',    // startup | ready | shutdown | error | disconnected
   klippyMessage: '',
@@ -54,7 +55,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
+  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
   api.on('notify', notify);
   api.start();
 }
@@ -134,7 +135,7 @@ function notify(method, params) {
   } else if (method === 'notify_klippy_ready') {
     begin();
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
-    s.prompt = null; building = null;
+    s.prompt = null; building = null; s.era++;
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
