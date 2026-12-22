@@ -360,7 +360,10 @@ function tidy(meta) {
   // All filaments of one colour in the profile: the slicer's tool colours tell more
   const same = colors.length > 1 && new Set(colors).size === 1;
   let used = meta.referenced_tools?.length ? meta.referenced_tools : weights.map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0);
-  if (!used.length) used = [0];
+  // One tool and no list of them: T0, but only for a file that says it uses
+  // filament at all.  An answer without any of it ({}, or only the size and
+  // the time) says nothing, and no tool is made up for it.
+  if (!used.length) { if (!(meta.filament_weight_total > 0 || meta.filament_total > 0 || types.some(Boolean))) throw new Error('The file details don’t say which tools it uses'); used = [0]; }
   return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] })) };
 }
 
