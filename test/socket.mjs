@@ -89,17 +89,19 @@ await test('pictures of files in folders', '', async (p) => {
 });
 // --- 63: whether the plate is clear, when the printer does not say or keep it
 const db = {}, dbx = (sim) => { const call = sim.call.bind(sim); db.get = db.post = false; sim.call = async (m, a) => { if (a?.key === 'plate' && ((m === 'server.database.get_item' && db.get) || (m === 'server.database.post_item' && db.post))) throw new Error('Timeout waiting for the database'); return call(m, a); }; };
-const plate = (p) => p.js('dockside.s.plate'), file = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); }, start = (p) => p.js(`document.querySelector('.acts [data-act=start]').disabled`);
+// (without its mark: which start of Klipper and how many prints, see plate.js)
+const bare = (o) => { if (!o) return o; const { mark, ...x } = o; return x; };
+const plate = async (p) => bare(await p.js('dockside.s.plate')), file = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); }, start = (p) => p.js(`document.querySelector('.acts [data-act=start]').disabled`);
 await test('63: a plate state that can not be read is not a clear plate', 'control=1', async (p, { s }) => {
   await p.see('Ready'); eq(await plate(p), { clear: false, job: null, unread: true }, 'not read'); await file(p); await p.see('Is the plate clear?'); await p.see('Plate status unavailable'); eq(await start(p), true, 'Start print');
   await p.js(`dockside.acts.start('m600_test.gcode')`); await sleep(300); eq(s.sim.o.print_stats.state, 'standby', 'nothing starts'); await p.shot('plate-unread');
   // the next try reads it: a print was left there
   db.get = false; await sleep(3800); eq(await plate(p), { clear: false, job: null }, 'what was kept'); await p.see('Previous print removed'); eq(await start(p), true, 'Start print, still');
-  await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(s.sim.db.plate, { clear: true, job: null }, 'kept');
+  await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(bare(s.sim.db.plate), { clear: true, job: null }, 'kept'); eq(typeof s.sim.db.plate.mark?.id, 'string', 'kept with its mark');
 }, { before: (sim) => { dbx(sim); db.get = true; sim.db.plate = { clear: false, job: null }; } });
 await test('63: somebody says that the plate is clear while it can not be read', 'control=1', async (p, { s }) => {
   await p.see('Ready'); await file(p); await p.see('Plate status unavailable'); await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200);
-  eq(await plate(p), { clear: true, job: null }, 'on the screen'); eq(s.sim.db.plate, { clear: true, job: null }, 'kept, and nothing of "not read" with it');
+  eq(await plate(p), { clear: true, job: null }, 'on the screen'); eq(bare(s.sim.db.plate), { clear: true, job: null }, 'kept, and nothing of "not read" with it');
 }, { before: (sim) => { dbx(sim); db.get = true; } });
 await test('63: a delayed print stays with the printer while the plate state can not be read', 'control=1', async (p, { s }) => {
   const set = () => s.sim.o['gcode_macro PRINT_AFTER'].file;
