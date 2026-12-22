@@ -39,6 +39,8 @@ function status() {
 }
 
 export function home() {
+  // (the filament for the printer's offer is chosen in front of the summary of a print that is over)
+  if (!printing() && ui.picker?.offer >= 0) return filling();
   if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, up = setupSays(), fresh = up.k === 'new';

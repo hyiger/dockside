@@ -134,6 +134,14 @@ await test('autoload: an answer that the printer refuses leaves the offer to be 
   await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Operation failed'); await sleep(3600);
   eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false], 'and here');
 });
+await test('autoload: after a print, the choice for the offer comes in front of its summary', 'speed=3', async (p) => {
+  for (const state of ['complete', 'cancelled', 'error']) {
+    await p.js(`sim.end(); sim.o.print_stats.state=${JSON.stringify(state)}; sim.publish()`); await sleep(400); eq(await p.js(`!!dockside.ui.picker`), false, 'no choice yet');
+    await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+    await p.tap('Choose vendor and color'); await p.see('Which filament is in tool 6?'); await p.look(`autoload-after-${state}`);
+    await p.tap('Back'); await p.see('Load it as:');
+  }
+});
 await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Load it as'); });
 await test('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.tap('Cold pull'); await p.look('cold-pick'); await p.tap('T1'); await p.see('Unload the tool'); await p.look('cold-1'); await sleep(500);
