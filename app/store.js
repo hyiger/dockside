@@ -414,14 +414,39 @@ export function setSpool(tool, spool, still) {
     // the list has been read.  Then it is not written, and what is kept counts)
     if (!go && unkept.get(tool) === spool) unkept.delete(tool);
     if (t !== turn) return;
-    const list = spoolList(r.read && Array.isArray(r.value) ? r.value : s.spools);
-    s.spools = list; changed('spools');
-    if (!go) return;
     // (the printer is told in the same turn and by the same rule: what does not hold any more is not
     // said, and a spool that is forgotten late does not take away one that was named since)
+    // A list that could not be read is not written over: what another
+    // screen saved there would go.  The choice is kept here, and saved later.
+    if (!r.read) { if (go) { toPrinter(tool, spool); unsaved(); } return; }
+    const list = spoolList(Array.isArray(r.value) ? r.value : s.spools);
+    s.spools = list; changed('spools');
+    if (!go) return;
     toPrinter(tool, spool);
-    await api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).catch(() => {});
+    if (!(await post(list))) return unsaved();
     if (unkept.get(tool) === spool) unkept.delete(tool);
+    if (!unkept.size) failing = false;
+  }));
+}
+// Choices that are not saved yet: said once, kept, and tried again until
+// they are (also after a lost connection, see readSpools)
+let failing = false, retry = 0;
+const post = (list) => api.call('server.database.post_item', { namespace: 'dockside', key: 'spools', value: list }).then(() => true, () => false);
+function unsaved() {
+  if (!failing) addError('Couldn’t save the filament choice in the printer’s database. Dockside keeps it and tries again.', 'Filament not saved');
+  failing = true; clearTimeout(retry); retry = setTimeout(saveSpools, 5000);
+}
+function saveSpools() {
+  clearTimeout(retry); const t = turn;
+  return (spoolLine = spoolLine.then(async () => {
+    if (!unkept.size || t !== turn || lookOnly()) return;
+    const r = await stored('spools'); if (t !== turn) return;
+    if (!r.read) return unsaved();
+    const now = new Map(unkept), list = spoolList(Array.isArray(r.value) ? r.value : s.spools);
+    s.spools = list; changed('spools');
+    if (!(await post(list))) return unsaved();
+    for (const [n, x] of now) if (unkept.get(n) === x) unkept.delete(n);
+    if (!unkept.size) failing = false;
   }));
 }
 // The printer itself keeps which filament a tool has (SET_FILAMENT_SPOOL of
@@ -465,6 +490,7 @@ export function renameSpools(one) {
 export async function readSpools() {
   const t = turn, r = await stored('spools');
   if (t === turn && r.read && Array.isArray(r.value)) { s.spools = spoolList(r.value); changed('spools'); }
+  if (t === turn && unkept.size) saveSpools();
 }
 // Filament DB: the owner's filaments and spools, kept with its own app on a
 // computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,

@@ -1136,6 +1136,27 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
   // one that does say T0 alone
   await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.see('0 PLA');
 });
+await test('113: a spool list that could not be read is not written over', 'speed=4', async (p) => {
+  await spy(p); const names = () => p.js('[sim.db.spools[1]?.name,sim.db.spools[2]?.name]'), put = (n, name) => p.js(`dockside.setSpool(${n},{name:'${name}',type:'PLA',color:'#118899',left:700})`);
+  // another screen has saved another spool for T2 meanwhile
+  await p.js(`sim.db.spools[2]={name:'Other Screen Red',type:'PLA',color:'#c0392b',left:500}`);
+  await p.js(`fail.push(['get_item','Timeout'])`); await put(1, 'New Teal'); await sleep(800);
+  eq((await names())[1], 'Other Screen Red', 'written over'); if ((await names())[0] === 'New Teal') throw new Error('saved without a list'); await p.see('Filament not saved'); await p.look('spool-unsaved');
+  await p.js('fail.length=0'); await sleep(6000); eq(await names(), ['New Teal', 'Other Screen Red'], 'saved later, with the other screen’s');
+  // a write that fails is not taken for one that worked
+  await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Newer Blue'); await sleep(800); eq((await names())[0], 'New Teal', 'not saved yet'); await p.see('Newer Blue'.slice(0, 5)).catch(() => {});
+  eq(await p.js('dockside.s.spools[1].name'), 'Newer Blue', 'kept here'); await p.js('fail.length=0'); await sleep(6000); eq((await names())[0], 'Newer Blue', 'saved later');
+});
+await test('115: the bed mesh result is what the printer measured', 'speed=8', async (p) => {
+  await spy(p); const want = () => p.js('(()=>{const v=sim.o.bed_mesh.probed_matrix.flat();return (Math.max(...v)-Math.min(...v)).toFixed(2)})()'), again = async () => { await p.js('dockside.set({cal:null})'); await bedLevel(p); await p.tap('Start'); };
+  // the status comes after the end of the script, and the screen has an older bed
+  await p.js(`sim.o.bed_mesh.probed_matrix=[[]];dockside.s.p.bed_mesh={...dockside.s.p.bed_mesh,probed_matrix:[[0,0.9],[0.1,0.2]]};window.pub=sim.publish;sim.publish=()=>{}`);
+  await bedLevel(p); await p.tap('Start'); await p.see('height difference', 60000); const d = await want(); if (d === '0.00' || d === '0.90') throw new Error('the simulated mesh ' + d); await p.see(`${d} mm height difference`); await p.look('bed-result-late'); await p.js('sim.publish=pub');
+  // it can not be read: no number
+  await p.js(`(()=>{const B=sim.BED_MESH_CALIBRATE;window.B=B;sim.BED_MESH_CALIBRATE=async function(a){await B.call(sim,a);fail.push(['objects.query','Timeout'])}})()`); await again(); await p.see('No measurements received', 60000); await p.gone('mm height difference'); await p.js('fail.length=0');
+  // a bed that is flat says so
+  await p.js(`sim.BED_MESH_CALIBRATE=async function(a){await window.B.call(sim,a);sim.o.bed_mesh.probed_matrix=sim.o.bed_mesh.probed_matrix.map(r=>r.map(()=>0))}`); await again(); await p.see('0.00 mm height difference', 60000);
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);

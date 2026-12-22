@@ -122,6 +122,9 @@ acts.calrun = async (a) => {
   const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target;
   if (c.k === 'bed' && !c.bed && (!(await renew(['heater_bed'])) || bedWarm())) return up({ state: 'intro' });
   const ok = await gcode(SCRIPT[c.k](c, a));
+  // The mesh as the printer has it now: the status can come after the end
+  // of the script, and what it had before is an older bed.  Not read: no result.
+  if (ok && c.k === 'bed') { const m = await statusNow({ bed_mesh: ['probed_matrix'] }).then((r) => r?.bed_mesh?.probed_matrix, () => null); return up({ state: 'result', mesh: m?.[0]?.length ? m : null }); }
   if (ok) return up({ state: 'result' });
   const note = failure(); await coolAfter({ bed: c.k === 'bed' && c.bed !== bedWas ? c.bed : 0, nozzle });
   up({ state: 'failed', note });
@@ -218,6 +221,7 @@ export function sample() { const c = ui.cal; if (c?.k === 'heaters' && c.state =
 const meshCfg = () => { const m = s.meshCfg || {}, n = [m.probe_count ?? 7].flat(); return { lo: m.mesh_min || [10, 10], hi: m.mesh_max || [240, 195], nx: n[0], ny: n[1] ?? n[0] }; };
 function meshRows(c) {
   const { lo, hi, nx, ny } = meshCfg(), r = Array.from({ length: ny }, () => Array(nx).fill(null)), at = (v, i, n) => Math.min(n - 1, Math.max(0, Math.round((v - lo[i]) / (hi[i] - lo[i]) * (n - 1))));
+  if (c.state === 'result' && c.k === 'bed') return c.mesh || r;
   if (c.state !== 'run' || !c.grid) return mesh() || r;
   for (const [x, y, z] of c.grid) r[at(y, 1, ny)][at(x, 0, nx)] = z;
   return r;
@@ -244,7 +248,7 @@ const OUT = {
   heaters: () => { const t = s.p.indx_heater_selftest || {}; return ['Both heaters passed the test', `Nozzle — ${esc(plain(t.nozzle_message))}`, `Bed — ${esc(plain(t.bed_message))}`]; },
   bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0], w = s.p.indx_nozzle_cleaner?.last_calibration?.width; return ['Waste bin located', `The bin is offset from its expected position by ${mm(o[0])} mm along X and ${mm(o[1])} mm along Y.`, 'The printer will now wipe the nozzle across the center of the brush.']; },
   offsets: () => { const e = s.p.indx_tool_offset?.last_result?.closing, off = e ? Math.max(Math.abs(e[0]), Math.abs(e[1])) : null; return ['Tool offsets measured', '', off == null ? '' : `The printer rechecked the first tool. The largest difference along X or Y was ${off.toFixed(3)} mm.`]; },
-  bed: () => { const d = spread(mesh() || [[0]]); return [`${d.toFixed(2)} mm height difference`, d < .3 ? 'The bed mesh can compensate for this variation.' : 'The height varies more than expected. Check for debris under the sheet and make sure it lies flat.', 'Each number shows how far the surface is above or below the average height, in hundredths of a millimeter.']; },
+  bed: (c) => { if (!c.mesh) return ['No measurements received', 'The calibration finished, but Dockside couldn’t read the bed mesh from the printer. Run it again, or check the mesh in Klipper.']; const d = spread(c.mesh); return [`${d.toFixed(2)} mm height difference`, d < .3 ? 'The bed mesh can compensate for this variation.' : 'The height varies more than expected. Check for debris under the sheet and make sure it lies flat.', 'Each number shows how far the surface is above or below the average height, in hundredths of a millimeter.']; },
   shaper: (c) => ['Resonance measured', `Recommended frequencies are ${c.axes?.x.best?.freq} Hz for X and ${c.axes?.y.best?.freq} Hz for Y. The X-axis filter is ${esc(c.axes?.x.best?.name)}. The bars show residual vibration for each filter.`, c.axes?.y.best?.acc ? `To limit smoothing, set the maximum acceleration in your slicer to ${Math.min(c.axes.x.best.acc, c.axes.y.best.acc)} mm/s² or less.` : ''],
   pa: (c) => { const is = (v) => Object.keys(c.results).filter((k) => c.results[k] === v).map(Number), bad = is('failed'), un = is('unread'), n = Object.values(c.results).filter((v) => typeof v === 'number').length; return [`${n} tool${n === 1 ? '' : 's'} measured`, n ? 'Enter each value in the corresponding filament profile in your slicer. The printer clears these results when the next print starts.' : '', bad.length ? `<span class="w">No result for ${list(bad)}. Flexible filament can be difficult to measure.</span>` : '', un.length ? `<span class="w">No reading for ${list(un)}. Repeat the measurement.</span>` : '']; },
 };
