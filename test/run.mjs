@@ -1147,13 +1147,17 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
   // one that does say T0 alone
   await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
+// STOP that does not reach the printer, while something waits for an answer: "held" is a request that is held back
+const holdBack = (p, re) => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{const t=m+' '+JSON.stringify(q||{});const r=c.call(sim,m,q);if(on&&${re}.test(t)){on=false;window.held++;await new Promise(f=>window.letGo=f)}return r}})()`);
+const stopFails = async (p) => { await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); };
+const holds = async (p) => { for (let i = 0; i < 80 && !(await p.js('held')); i++) await sleep(100); eq(await p.js('held'), 1, 'waits for the answer'); };
 await test('113: a spool list that could not be read is not written over', 'speed=4', async (p) => {
   await spy(p); const names = () => p.js('[sim.spoolsKept[1]?.name,sim.spoolsKept[2]?.name]'), put = (n, name) => p.js(`dockside.setSpool(${n},{name:'${name}',type:'PLA',color:'#118899',left:700})`);
   // another screen has saved another spool for T2 meanwhile
-  await p.js(`(sim.db.tool_spools??={})[2]={name:'Other Screen Red',type:'PLA',color:'#c0392b',left:500}`);
+  await p.js(`(sim.db.tool_spools??={})[2]={name:'Other Red',type:'PLA',color:'#c0392b',left:500}`);
   await p.js(`fail.push(['get_item','Timeout'])`); await put(1, 'New Teal'); await sleep(800);
   // (each tool has its own record: naming one needs no list, and leaves the others alone)
-  eq(await names(), ['New Teal', 'Other Screen Red'], 'saved, with the other screen’s'); await p.js('fail.length=0');
+  eq(await names(), ['New Teal', 'Other Red'], 'saved, with the other screen’s'); await p.js('fail.length=0');
   // a write that fails is not taken for one that worked
   await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Newer Blue'); await sleep(800); await p.see('Filament not saved'); await p.look('spool-unsaved'); eq((await names())[0], 'New Teal', 'not saved yet'); await p.see('Newer Blue'.slice(0, 5)).catch(() => {});
   eq(await p.js('dockside.s.spools[1].name'), 'Newer Blue', 'kept here'); await p.js('fail.length=0'); await sleep(6000); eq((await names())[0], 'Newer Blue', 'saved later');
@@ -1176,6 +1180,9 @@ await test('113: a spool list that could not be read is not written over', 'spee
   await p.js(`(()=>{const a=sim.answer.bind(sim);let k=0;window.second=true;sim.answer=async(m,q)=>{if(m==='server.database.get_item'&&q.key==='tool_spools'&&window.second&&++k===1){window.second=false;throw new Error('Timeout')}return a(m,q)}})()`);
   await p.js(`calls.length=0;dockside.setSpool(1,{id:'own-edit3',name:'Third Before',type:'PLA',color:'#123456',left:700});dockside.renameSpools({id:'own-edit3',name:'Third After',vendor:'',color:'#fedcba'})`); await sleep(3500);
   eq([await p.js('window.second'), await p.js('sim.spoolsKept[1]?.name'), (await calls(p, '/SET_FILAMENT_SPOOL TOOL=1/')).some((c) => /Third After/.test(c) && /FEDCBA/i.test(c))], [false, 'Third After', true], 'an edit during the first save');
+  // a spool that is forgotten when a load begins, and the answer to that comes when the load is over and another screen has named the new one: the printer keeps that name
+  await p.js(`calls.length=0;window.ok=true;sim.script('SET_FILAMENT_SPOOL TOOL=2 VENDOR="Elsewhere" NAME="Named There" COLOR=112233')`); await sleep(500); await holdBack(p, '/post_item.*tool_spools\\.2/'); await p.js(`void dockside.setSpool(2,null,()=>window.ok)`); await holds(p); await p.js(`calls.length=0;window.ok=false;sim.db.tool_spools[2]={name:'Named There',type:'PLA',color:'#112233'};letGo()`); await sleep(900);
+  eq([await calls(p, '/SET_FILAMENT_SPOOL/'), await p.js('sim.o.filaments.slots[2].name'), await p.js('dockside.s.spools[2]?.name')], [[], 'Named There', 'Named There'], 'an answer after its moment');
   // the connection goes while a save waits: the choice stays on the screen, and is saved when it is back
   await p.js(`fail.push(['post_item','Disk full'])`); await put(1, 'Kept Green'); await sleep(800); await p.sim('offline'); await p.see('Printer connection lost'); await p.js('fail.length=0');
   await p.gone('Printer connection lost'); await sleep(2500); eq([await p.js('dockside.s.spools[1].name'), (await names())[0]], ['Kept Green', 'Kept Green'], 'after the connection came back');
@@ -1234,10 +1241,6 @@ await test('a tool with no filament in it is marked as empty from its page', 'sp
 await test('a printer without CLEAR_FILAMENT', 'speed=4', async (p) => {
   await p.js(`dockside.s.cmds=new Set([...dockside.s.cmds].filter(c=>c!=='CLEAR_FILAMENT'));dockside.set({})`); await p.tap('1 PLA'); await p.see('Manual feed'); if ((await p.text()).includes('Mark as empty')) throw new Error('offered'); 
 });
-// STOP that does not reach the printer, while something waits for an answer: "held" is a request that is held back
-const holdBack = (p, re) => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{const t=m+' '+JSON.stringify(q||{});const r=c.call(sim,m,q);if(on&&${re}.test(t)){on=false;window.held++;await new Promise(f=>window.letGo=f)}return r}})()`);
-const stopFails = async (p) => { await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); };
-const holds = async (p) => { for (let i = 0; i < 80 && !(await p.js('held')); i++) await sleep(100); eq(await p.js('held'), 1, 'waits for the answer'); };
 await test('126: STOP ends a calibration that waits, also when STOP fails', 'speed=8', async (p) => {
   await spy(p); const after = async (what) => { await p.js('calls.length=0;letGo()'); await sleep(1500); eq(await calls(p, '/SCREEN_|INDX_|M190|BED_MESH|PROBE/'), [], what); await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see('STOP was pressed'); await p.see('No more commands were sent'); };
   // pressure advance of several tools, between the pick and the heat
@@ -1390,6 +1393,9 @@ await test('140: Filament DB goes away, and its weights do not come back up', 's
   await p.js('window.F=sim.fdb;sim.fdb=null'); await read(); await p.see('T0 has too little filament'); await p.see('3 g when last read'); await p.find('Print anyway'); if ((await p.text()).includes('853')) throw new Error('the weight from when it was chosen'); await p.look('fdb-away');
   // back, and weighed anew
   await p.js('sim.fdb=F;sim.fdb.items[0].spools[0].left_g=500'); await read(); await p.see('Ready to print'); await p.see('500 g');
+  // the spool is taken out of Filament DB, which has none at all then, and it goes away after that: its weight does not come back
+  await p.js('window.I=sim.fdb.items;sim.fdb.items=[]'); await read(); await p.see('Spool not in Filament DB'); await p.js('sim.fdb=null'); await read(); await p.see('Filament DB unavailable'); await p.see('Amount unknown'); if (/500 g/.test(await p.text())) throw new Error('a spool that was taken out weighs again');
+  await p.js('sim.fdb=F;sim.fdb.on=false'); await read(); if (/500 g/.test(await p.text())) throw new Error('... with Filament DB off'); await p.js('sim.fdb.on=true;sim.fdb.items=I'); await read(); await p.see('500 g');
   // away from the start: nothing is known
   await p.js('sim.fdb=null;dockside.s.fdbLast=null'); await read(); await p.see('Amount unknown'); await p.see('Filament DB unavailable'); await p.find('Print anyway');
   await p.js('sim.fdb=F'); await read(); await p.see('Ready to print');

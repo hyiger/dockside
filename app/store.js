@@ -468,6 +468,10 @@ export function setSpool(tool, spool, still) {
     const ok = await post(tool, spool);
     // (the printer after the record: another screen that sees the printer's change finds the record)
     if (t !== turn) return void untold.add(tool);
+    // (the answer can come after its moment: another screen may have named what was loaded since, and
+    // the printer must not forget that)
+    if (unkept.get(tool) !== spool) return;
+    if (!holds(tool)) { drop(tool, spool); return readSpools(); }
     toPrinter(tool, spool);
     if (!ok) return unsaved();
     drop(tool, spool); if (!unkept.size) failing = false;
@@ -492,6 +496,7 @@ function saveSpools() {
       if (!holds(n)) { drop(n, x); continue; }
       const ok = await post(n, x); if (t !== turn) return;
       if (unkept.get(n) !== x) continue;
+      if (!holds(n)) { drop(n, x); continue; }
       if (untold.delete(n)) toPrinter(n, x);
       if (!ok) return unsaved();
       drop(n, x);
@@ -556,8 +561,9 @@ const FDB = 'filament_db';
 // switched, or said another state, is older than what the screen knows: it
 // is not taken, and asked for again.  Of two reads the later one counts.
 let fdbAt = 0, fdbAsk = 0;
-// (the spools as they were read last: a bridge that is away does not make them weigh more)
-const known = (f) => { if (f?.items?.length) s.fdbLast = f.items; return f; };
+// (the spools as they were read last: a bridge that is away does not make them weigh more.  None at all
+// is an inventory too, when Filament DB answers: off or not there yet, the empty list says nothing)
+const known = (f) => { if (f?.enabled && Array.isArray(f.items) && (f.items.length || f.state === 'answering')) s.fdbLast = f.items; return f; };
 export async function readFdb(refresh = false) {
   const t = turn, was = fdbAt, mine = ++fdbAsk, r = await soon(api.call('server.extensions.request', { agent: FDB, method: 'inventory', arguments: { refresh } }), refresh ? 60000 : 15000).then((v) => v, (e) => ({ failed: e.message }));
   if (t !== turn || mine !== fdbAsk) return;
