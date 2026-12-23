@@ -3,7 +3,7 @@
 import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, toast } from '../ui.js';
 import { startFlow, offerOf, notTaken } from './flow.js';
 
 export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
@@ -26,6 +26,7 @@ acts.selempty = () => set({ sel: new Set(tools().filter((t) => t.empty).map((t) 
 
 // (want: the material that is asked for, where somebody came for one: a file that needs it)
 export function openPicker(kind, list, want) {
+  if (occupied()) return toast('Print in progress');
   const ts = list.map(tool).filter((t) => (kind === 'load' ? t.empty : !t.empty)).map((t) => t.n);
   if (!ts.length) return;
   const had = tool(ts[0]).type;

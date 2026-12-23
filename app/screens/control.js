@@ -52,8 +52,8 @@ acts.sendto = async (_, { x, y, el }) => {
 };
 acts.home = () => (occupied() ? toast('Print in progress') : gcode('SCREEN_HOME'));
 acts.motors = () => (occupied() ? toast('Print in progress') : gcode('M84'));
-acts.park = () => gcode('SCREEN_PARK');
-acts.pickup = (n) => { set({ sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.park = () => (occupied() ? toast('Print in progress') : gcode('SCREEN_PARK'));
+acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); gcode(`SCREEN_PICK TOOL=${n}`); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {
