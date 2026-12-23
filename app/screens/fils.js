@@ -72,23 +72,26 @@ acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
 acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color, opt: x.opt } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null, cat: null });
-const field = (o) => ui.fil && !ui.fil.saving && set({ fil: { ...ui.fil, ...o } });
-acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'Choose a printer material or enter a custom name', done: (v) => v && field({ type: v }) });
-acts.filname = () => ui.fil && openKeys({ title: 'Color name', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
-acts.filvendor = () => ui.fil && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
-acts.filcolor = () => ui.fil && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
+const open = () => !!ui.fil && !ui.fil.saving;   // (what is being saved is not changed meanwhile)
+const field = (o) => open() && set({ fil: { ...ui.fil, ...o } });
+acts.filtype = () => open() && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'Choose a printer material or enter a custom name', done: (v) => v && field({ type: v }) });
+acts.filname = () => open() && openKeys({ title: 'Color name', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
+acts.filvendor = () => open() && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
+acts.filcolor = () => open() && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
 acts.filsave = async () => {
-  if (!ui.fil || ui.fil.saving) return;   // (a second tap, when it is kept already)
+  if (!open()) return;   // (a second tap, when it is kept already)
   const { then, copy, saving, ...x } = ui.fil; if (!x.name || !x.type) return set({});
   const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
   // (refused: the editor stays with what was typed, and no tool and no list says otherwise)
-  set({ fil: { ...ui.fil, saving: true } });
-  if (!(await keepOwn(one))) { if (ui.fil?.saving) set({ fil: { ...ui.fil, saving: false } }); return; }
+  // (by then another one can be open, with a save of its own: that is not this editor)
+  const mine = {}, here = () => ui.fil?.saving === mine; set({ fil: { ...ui.fil, saving: mine } });
+  if (!(await keepOwn(one))) { if (here()) set({ fil: { ...ui.fil, saving: false } }); return; }
   // (a tool that has this one shows what it is now; its material is the printer's)
   renameSpools(one);
-  if (ui.fil?.saving) set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); then?.(one);
+  // (who went back meanwhile has it in the list, and nothing goes on with it by itself)
+  const goesOn = here(); if (goesOn) set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); if (goesOn) then?.(one);
 };
-acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: async () => { const f = ui.fil; if (!f?.id || !(await dropOwn(f.id))) return; if (ui.fil === f) set({ fil: null }); toast('Filament deleted'); } } });
+acts.fildel = () => open() && ui.fil.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: async () => { const f = ui.fil; if (!f?.id || !(await dropOwn(f.id))) return; if (ui.fil === f) set({ fil: null }); toast('Filament deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();

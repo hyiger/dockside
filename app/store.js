@@ -455,6 +455,17 @@ const untold = new Set(), drop = (n, x) => { if (unkept.get(n) === x) { unkept.d
 let spoolLine = Promise.resolve();
 // (every list that is shown or written: a pending choice that no longer holds goes first)
 const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
+// What a tool had is forgotten when a load, an unload or a change says so, and that holds until somebody
+// names what is in it now: however long that takes, whichever screen it is, and also when the database
+// takes nothing until the load is over.  The printer tells: it forgets the name of a tool at every load
+// and has one again when it is given one.  So its new names are counted, for each tool.  A printer that
+// keeps no names: as long as "runs" says.
+const SPOOL = ['vendor', 'name', 'color', 'filament_id', 'spool_id'], given = [], lastName = [];
+const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? (SPOOL.some((k) => x[k]) ? JSON.stringify(SPOOL.map((k) => x[k])) : '') : null; };
+export function seeNames() {
+  (s.p.filaments?.slots || []).forEach((_, n) => { const x = nameThere(n), was = lastName[n]; lastName[n] = x; if (x && was !== undefined && was !== x) given[n] = (given[n] || 0) + 1; });
+}
+export const unnamed = (n, runs = () => true) => { seeNames(); const at = given[n] || 0; return () => { seeNames(); return nameThere(n) === null ? runs() : (given[n] || 0) === at; }; };
 export function setSpool(tool, spool, still) {
   unkept.set(tool, spool); if (still) lapse.set(tool, still); else lapse.delete(tool); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { unkept.delete(tool); lapse.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
@@ -516,8 +527,8 @@ function saveSpools() {
 function toPrinter(tool, spool) {
   if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
   if (!spool) {
-    const slot = s.p.filaments?.slots?.[tool], has = s.p.filaments?.loaded?.[tool];
-    if (!slot || !has || has === '---' || !['vendor', 'name', 'color', 'filament_id', 'spool_id'].some((k) => slot[k])) return;
+    const has = s.p.filaments?.loaded?.[tool];
+    if (!has || has === '---' || !nameThere(tool)) return;
     return void refusal(`SET_FILAMENT_SPOOL TOOL=${tool}`).then((no) => no && console.warn(`the printer did not forget the spool of tool ${tool}:`, no));
   }
   const c = /^#?([0-9a-f]{6})$/i.exec(spool.color || '')?.[1], db = spool.db || {}, id = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');

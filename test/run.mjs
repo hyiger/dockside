@@ -1148,6 +1148,22 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
   // one that does say T0 alone
   await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
+const till = async (p, what, ms = 8000) => { for (const end = Date.now() + ms; !(await p.js(what)); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); };
+// The database takes nothing while the spool of a tool is forgotten, and the next try comes when the load is over
+await test('130: a spool that could not be forgotten at once does not come back', 'speed=6', async (p) => {
+  await spy(p); const kept = () => p.js(`[sim.db.tool_spools?.[1]?.none??sim.db.tool_spools?.[1]?.name??'(old list)',dockside.s.spools[1]?.name??null]`), refuse = () => p.js(`fail.push(['post_item','Disk full'])`), again = () => p.js(`fail.length=0`);
+  const old = `{type:'PLA',name:'Old Red',vendor:'Example',color:'#aa0000'}`, name = (x) => p.js(`(sim.db.tool_spools??={})[1]={type:'PLA',name:'${x}',color:'#112233'};sim.script('SET_FILAMENT_SPOOL TOOL=1 NAME="${x}" COLOR=112233')`);
+  const load = async () => { await p.js(`void sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('Push the filament'); await till(p, 'sim.o.indx_filament_sensors.filament_detected[1]'); await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await p.see('Did filament'); await p.js(`void sim.script('_LOAD_FILAMENT_DONE')`); await sleep(700); };
+  const start = async () => { await p.js(`dockside.setSpool(1,${old})`); await sleep(300); eq(await kept(), ['Old Red', 'Old Red'], 'before'); await refuse(); };
+  // led from elsewhere, and nobody names what was loaded
+  await start(); await load(); eq((await kept())[0], 'Old Red', 'refused until the load is over'); await again(); await sleep(6000); eq(await kept(), [true, null], 'forgotten all the same');
+  // the same, and another screen named it before the next try: that name stays
+  await start(); await load(); await name('Named There'); await sleep(300); await again(); await sleep(6000); eq(await kept(), ['Named There', 'Named There'], 'named meanwhile');
+  // the same spool goes in again, and is named again
+  await start(); await load(); await p.js(`sim.db.tool_spools[1]=${old};sim.script('SET_FILAMENT_SPOOL TOOL=1 NAME="Old Red" VENDOR=Example COLOR=aa0000')`); await sleep(300); await again(); await sleep(6000); eq(await kept(), ['Old Red', 'Old Red'], 'the same spool, named again');
+  // forgotten at the unload, and loaded and named elsewhere before the next try
+  await start(); await p.js(`void sim.script('UNLOAD_FILAMENT TOOL=1')`); await till(p, `dockside.s.p.filaments.loaded[1]==='---'`); await sleep(900); eq((await kept())[0], 'Old Red', 'the unload was refused too'); await load(); await name('Named After'); await sleep(300); await again(); await sleep(6000); eq(await kept(), ['Named After', 'Named After'], 'after an unload');
+});
 // STOP that does not reach the printer, while something waits for an answer: "held" is a request that is held back
 const holdBack = (p, re) => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{const t=m+' '+JSON.stringify(q||{});const r=c.call(sim,m,q);if(on&&${re}.test(t)){on=false;window.held++;await new Promise(f=>window.letGo=f)}return r}})()`);
 const stopFails = async (p) => { await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); };
@@ -1410,6 +1426,13 @@ await test('141: a filament that could not be saved changes nothing', 'speed=4',
   await p.tap('OK'); await p.js('fail.length=0;dockside.acts.filsave()'); await p.see('Filament updated'); await sleep(500); eq(await names(), ['Changed Name', 'Changed Name', 'Changed Name', 'Changed Name'], 'at the second try');
   // a new one, that a load waits for: nothing goes on with it
   await p.js(`window.then=0;dockside.acts.go('home');dockside.ui.sel=new Set([6]);dockside.acts.pick('load')`); await p.tap('Add filament'); await p.js(`Object.assign(dockside.ui.fil,{name:'Fresh Blue',color:'#0000ff'});fail.push(['post_item','Disk full']);dockside.acts.filsave()`); await p.see('Changes not saved'); eq([await p.js(`dockside.s.own.list.some(x=>x.name==='Fresh Blue')`), await p.js('dockside.ui.picker.to'), await p.js('dockside.ui.fil.name')], [false, null, 'Fresh Blue'], 'a new one'); await p.tap('OK'); await p.js('fail.length=0;dockside.acts.filsave()'); await p.see('Hold to start'); eq(await p.js('dockside.ui.picker.to.name'), 'Fresh Blue', 'and then it goes on'); await p.js('dockside.set({picker:null})');
+  // Back while it is saved, and another one is opened and saved: the first answer is not about the second
+  const slow = (n) => p.js(`(()=>{const c=sim.call;window.gate=[];let left=${n};sim.call=(m,q)=>m==='server.database.post_item'&&/^filaments/.test(q.key)&&left-->0?new Promise((ok,no)=>gate.push({ok:()=>ok(c.call(sim,m,q)),no:()=>no({message:'Disk full'})})):c.call(sim,m,q)})()`);
+  await p.js(`dockside.acts.go('settings')`); await p.tap('Filaments'); await slow(2);
+  const add = async (name) => { await p.js('dockside.acts.filnew()'); await p.js(`dockside.ui.fil.name='${name}';void dockside.acts.filsave()`); await sleep(150); };
+  await add('First One'); await p.js('dockside.acts.filname();dockside.acts.filcolor();dockside.acts.catopen();dockside.acts.fildel()'); eq(await p.js('[!!dockside.ui.keys,!!dockside.ui.hue,!!dockside.ui.cat,!!dockside.ui.sheet]'), [false, false, false, false], 'not changed while it is saved'); await p.js('dockside.acts.filback()'); await add('Second One'); await p.js('gate[0].ok()'); await p.see('Filament added'); await sleep(300);
+  eq(await p.js(`[dockside.ui.fil?.name,!!dockside.ui.fil?.saving,dockside.s.own.list.some(x=>x.name==='First One')]`), ['Second One', true, true], 'the second one is still open');
+  await p.js('gate[1].no()'); await p.see('Changes not saved'); eq(await p.js(`[dockside.ui.fil?.name,dockside.ui.fil?.saving,dockside.s.own.list.some(x=>x.name==='Second One')]`), ['Second One', false, false], 'and keeps its draft'); await p.tap('OK'); await p.js('dockside.acts.filsave()'); await till(p, `dockside.s.own.list.some(x=>x.name==='Second One')&&!dockside.ui.fil`);
   // one that is deleted
   await p.js(`dockside.acts.go('settings')`); await p.tap('Filaments'); await p.tap('Custom Changed Name'); await p.js(`fail.push(['delete_item','Disk full']);dockside.acts.fildel()`); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Changes not saved'); eq((await names()).at(-1), 'Changed Name', 'still there'); await p.tap('OK'); await p.js('fail.length=0;dockside.acts.fildel()'); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Filament deleted'); eq((await names())[0], null, 'deleted');
 });

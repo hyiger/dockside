@@ -402,7 +402,7 @@ export class SimPrinter {
     this.refusePrint('LOAD_FILAMENT'); this.nozzle(a);
     if (!a.QUEUED) this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
     this.msg(`Loading T${t}`); await this.pick(t, true); await this.wait(.8);
-    this.o.filaments.loaded[t] = type; Object.assign(lf, { tool: t, waiting: true, check: false }); this.msg('Insert the filament');
+    this.o.filaments.loaded[t] = type; if (this.hasSlots) this.o.filaments.slots[t] = null; this.slots(); Object.assign(lf, { tool: t, waiting: true, check: false }); this.msg('Insert the filament');
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], ['Continue|_LOAD_FILAMENT_RUN|primary', 'Abort|_LOAD_FILAMENT_ABORT|error']);
     this.hand(t, true);
   }
