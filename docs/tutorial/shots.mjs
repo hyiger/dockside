@@ -57,7 +57,7 @@ await scene('plate', 'speed=3', async (p) => {
 });
 await scene('questions', 'speed=3', async (p) => {
   await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.take('ask-load');
-  await p.tap('PC'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
+  await p.tap('PC'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   await p.sim('binfull'); await p.see('The waste bin is full'); await sleep(500); await p.take('ask-bin'); await p.tap('Emptied');
 });
 await scene('problem', 'speed=3&scene=print', async (p) => {

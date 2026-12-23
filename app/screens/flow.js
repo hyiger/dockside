@@ -1,9 +1,9 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, coolAfter } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, coolAfter, can } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, macro, head, held, printing, occupied } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, toast } from '../ui.js';
 
 const STEPS = {
   load: [['pick', 'Pick up the tool'], ['push', 'Insert filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
@@ -116,9 +116,24 @@ export function watchSpool() {
   setSpool(n, null, () => { const x = macro('M600'); return !!x.step && x.tool === n; });
 }
 
+// Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
+// heats), and so does the spool here once the printer says so, unless a load has begun since.
+export async function forget(n) {
+  if (!(await gcode(`CLEAR_FILAMENT TOOL=${n}`))) return false;
+  for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  setSpool(n, null, () => tool(n).empty);
+  return true;
+}
+// A load notes its material in the printer when it begins, and an abort leaves it there.  Nothing
+// was fed by then, so a tool that was empty before is empty again: this one, once the printer says
+// that it did abort (an Abort that came too late says nothing of the kind, and the tool is loaded).
+let givenUp = null;
+const wasEmpty = (f) => f?.step === 'push' && can('CLEAR_FILAMENT') && !occupied() && (f.kind === 'change' || !!f.from?.find((x) => x.n === f.tool)?.empty || sensed(f.tool) === false);
+
 // What the macros say at the end of a tool
 onLine((text) => {
   const f = ui.flow; let m;
+  if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp === +m[1]) { const n = givenUp; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
   // (another spool is in the tool now: the one that was named here.  A
@@ -145,9 +160,13 @@ export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { s
 acts.prompt = async (g) => {
   const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
+  // A material in the printer's offer: the vendor and color come next, and then the load
+  const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
+  if (into >= 0 && type && over()) return acts.autopick(`${into},${type}`);
   s.errors = [];
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
+    givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? ui.flow.tool : null;
     shown.then = abort ? null : k[2]; shown.sent = Date.now(); ui.flow.note = ''; set({});
     const ok = await gcode(g);
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
@@ -215,7 +234,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Choose vendor and color', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {
