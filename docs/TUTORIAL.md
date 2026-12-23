@@ -164,7 +164,7 @@ the right the tool of the printer that will print it, and how much filament is l
 print* means that everything fits. **Hold** **Start print**.
 
 **Start later** starts the print at a time you choose. Home then says when it starts, and has a
-button to cancel it.
+button to cancel it. After a print, both buttons are off until you tap **Plate is clear**.
 
 When a tool does not have what the file asks for, Dockside says so:
 

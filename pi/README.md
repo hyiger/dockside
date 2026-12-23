@@ -3,7 +3,7 @@
 For the Raspberry Pi Touch Display 2 (7 inch) on a Raspberry Pi with Raspberry Pi OS 13 ("trixie",
 also as MainsailOS) that runs Klipper and Moonraker. No desktop is needed.
 
-**Tried in a container with a pretend touch panel, not on the display yet.**
+**In use on this display.**
 
 ## Install
 
@@ -44,6 +44,8 @@ What is not named stays as it was. After an update of the files: `sudo systemctl
   when the account gets another name, as MainsailOS gives it the owner's at the first start.
 - `kiosk.py` serves the page on `http://127.0.0.1:8127`, for this Raspberry Pi only. Moonraker trusts
   that address already. It does not trust the name `localhost`.
+- The display shows no mouse arrow, also when something at the Raspberry Pi counts as a mouse (the HDMI
+  port's input for a remote control does). A mouse that is moved has one, until the next touch.
 - **The light of the display** follows the brightness in Settings, and is off when the screen is dark. In
   a print the dark screen shows the progress at a fifth of the light.
 - **If the browser ends, or the page is silent for 90 seconds,** the light goes on and everything starts

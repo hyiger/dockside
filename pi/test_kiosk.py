@@ -5,6 +5,7 @@ import io
 import json
 import os
 import socket
+import struct
 import sys
 import tempfile
 import unittest
@@ -98,6 +99,53 @@ class SettingsTest(Case):
                 with contextlib.redirect_stderr(io.StringIO()) as said:
                     self.assertRaises(SystemExit, kiosk.main)
         self.assertIn('cage, wlr-randr, chromium', said.getvalue())
+
+
+class PointerTest(Case):
+    def test_theme(self):
+        # As the readers of cursor files take it: a table with one picture,
+        # of one dot that is clear
+        folder = kiosk.no_pointer(os.path.join(self.dir, 'theme'))
+        for name in ('left_ptr', 'default'):
+            with open(os.path.join(folder, 'default', 'cursors', name),
+                      'rb') as f:
+                data = f.read()
+            magic, header, version, count = struct.unpack('<4s3I', data[:16])
+            self.assertEqual((magic, header, version, count),
+                             (b'Xcur', 16, 0x10000, 1))
+            kind, size, at = struct.unpack('<3I', data[16:28])
+            self.assertEqual((kind, size), (0xfffd0002, 24))
+            self.assertEqual(struct.unpack('<9I', data[at:at + 36]),
+                             (36, kind, size, 1, 1, 1, 0, 0, 0))
+            self.assertEqual(data[at + 36:], b'\0\0\0\0')
+
+    def test_no_room(self):
+        # A folder that can not be written: the arrow stays, all else goes on
+        path = os.path.join(self.dir, 'file')
+        open(path, 'w').close()
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(kiosk.no_pointer(path), path)
+
+    def test_compositor_has_it(self):
+        path = os.path.join(self.dir, 'conf')
+        open(path, 'w').close()
+        with unittest.mock.patch.dict(
+                os.environ, {'XDG_CACHE_HOME': self.dir}), \
+                unittest.mock.patch.object(kiosk.shutil, 'which', str), \
+                unittest.mock.patch.object(kiosk, 'serve'), \
+                unittest.mock.patch.object(kiosk.signal, 'signal'), \
+                unittest.mock.patch.object(kiosk, 'log'), \
+                unittest.mock.patch.object(
+                    kiosk.threading.Event, 'wait', lambda *a: True), \
+                unittest.mock.patch.object(
+                    kiosk.subprocess, 'Popen') as start, \
+                unittest.mock.patch.object(
+                    sys, 'argv', ['kiosk.py', '--config', path]):
+            kiosk.main()
+        folder = start.call_args[1]['env']['XCURSOR_PATH']
+        self.assertTrue(os.path.isfile(
+            os.path.join(folder, 'default', 'cursors', 'left_ptr')))
 
 
 class SilentTest(unittest.TestCase):
