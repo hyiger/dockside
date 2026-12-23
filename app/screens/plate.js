@@ -85,9 +85,14 @@ acts.plateok = async () => {
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
   setting = true; const ok = await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at, e).finally(() => { setting = false; });
-  if (ok) { setPlate({ wait: null }); toast(`Scheduled for ${clock(new Date(w.at))}`); }
+  if (!ok) return;
+  // (taken back while the printer was setting it, or the file was sent again: it has to go from there too)
+  if (waiting() !== w) { if (await gcode('PRINT_AFTER CANCEL=1') && !waiting()) toast('The scheduled print was canceled'); return; }
+  setPlate({ wait: null }); toast(`Scheduled for ${clock(new Date(w.at))}`);
 };
-acts.unwait = () => setPlate({ wait: null });
+// (also at the printer, if it has that print set: one that could not be canceled before, or that is
+// being set at this moment)
+acts.unwait = () => { const w = waiting(); setPlate({ wait: null }); if (w && macro('PRINT_AFTER').file === w.file) gcode('PRINT_AFTER CANCEL=1'); };
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era) {
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
   const { file: had, id: idWas } = macro('PRINT_AFTER');
