@@ -216,6 +216,28 @@ await test('130: ... and one that comes in the middle of a filament change', '',
   const sim = s.sim; sim.scenarios.print(); await p.see('Printing'); const n = sim.o.indx_toolchanger.tool, was = sim.spoolsKept[n]; if (!was?.name) throw new Error('no spool before'); sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); eq(sim.spoolsKept[n]?.name, was.name, 'nobody has said it yet');
   const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('come out clean', 30000).catch(() => {}); await sleep(800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'gone when it came'); await answers(q); await sleep(1800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'and nobody named the new one'); } finally { await q.close(); }
 });
+// (nothing in the printer tells that a tool was named: what is to be forgotten holds until it is saved, and is older than what it finds later)
+await test('130: a printer that keeps no names, and a database that takes nothing until the load is over', 'control=1', async (p, { s }) => {
+  const sim = s.sim, run = (x) => { sim.script(x).catch(() => {}); }, till = async (fn, what) => { for (const end = Date.now() + 25000; !(await fn()); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); }, lf = () => sim.o['gcode_macro LOAD_FILAMENT'];
+  const X = (name) => ({ type: 'PLA', name, vendor: '', color: '#aa0000', left: 500 }), kept = async () => [sim.spoolsKept[1]?.name ?? null, await p.js('dockside.s.spools[1]?.name??null')], records = () => Object.values(sim.db.tool_spools || {}).map((x) => x.spool?.name).filter((x) => /^Is|^Old/.test(x));
+  const call = sim.call; let no = ''; sim.call = async (m, a) => { if (no && (no === 'all' ? /_item/ : /(post|delete)_item/).test(m) && /^tool_spools/.test(a.key)) throw { code: 500, message: 'Disk full' }; return call.call(sim, m, a); };
+  // (another screen's naming, as far as it gets when the old one can not be deleted)
+  let at = 0; const named = (name) => { sim.db.tool_spools[`1_z${++at}`] = { at: Date.now() + at, spool: X(name) }; };
+  const load = async (over = () => {}, fed = () => {}) => { sim.o.indx_filament_sensors.filament_detected[1] = false; run('LOAD_FILAMENT TOOL=1 FILAMENT=PLA'); await till(() => lf().waiting && sim.o.indx_filament_sensors.filament_detected[1], 'the question'); await sleep(300); run('_LOAD_FILAMENT_RUN'); await till(() => lf().check, 'fed'); await sleep(200); await fed(); run('_LOAD_FILAMENT_DONE'); await till(() => !lf().check && !lf().waiting, 'done'); await sleep(200); over(); await sleep(1800); };
+  const start = async (how = 'write') => { no = ''; await p.js(`dockside.setSpool(1,${JSON.stringify(X('Old Red'))})`); await sleep(500); eq(await kept(), ['Old Red', 'Old Red'], 'before'); no = how; }, again = async () => { no = ''; await sleep(6500); };
+  eq(sim.o.filaments.slots, undefined, 'no names in the printer');
+  await start(); await load(); eq(sim.spoolsKept[1]?.name, 'Old Red', 'refused until the load is over'); await again(); eq(await kept(), [null, null], 'forgotten all the same');
+  await start(); await load(() => named('Is New')); await again(); eq(await kept(), ['Is New', 'Is New'], 'named meanwhile'); eq(records(), ['Is New'], 'and the old one is gone');
+  // ... and another load after that, that nobody names
+  await start(); await load(() => named('Is Second')); await load(); await again(); eq(await kept(), [null, null], 'the second load');
+  // this screen knows of no spool in it, and another one has named one
+  no = ''; await p.js('dockside.setSpool(1,null)'); await sleep(1500); named('Is Unseen'); eq(await kept(), ['Is Unseen', null], 'not read here'); await load(); eq(await kept(), [null, null], 'one that was not read here');
+  // the same while nothing can be read or saved.  The connection comes back in the middle of that load, and reading works before saving does
+  await start('all'); named('Is Unseen'); await load(() => {}, async () => { s.cut(); await p.see('Printer connection lost'); no = 'write'; await till(() => p.js('dockside.s.synced'), 'the connection'); await sleep(1500); }); await again(); eq(await kept(), [null, null], 'one that was not read before the connection was lost');
+  // nothing can be read either, and the connection is lost: the load ends and the new one is named while this screen is away
+  await start('all'); await load(() => named('Is Later'), async () => { s.cut(); await p.see('Printer connection lost'); }); await till(() => p.js('dockside.s.synced'), 'the connection'); await sleep(800); await again(); eq(await kept(), ['Is Later', 'Is Later'], 'named while it was away');
+  sim.call = call;
+}, { fdb: 'none', slots: false });
 await test('131: two screens name two tools at the same moment', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   const X = (name) => `{type:'PLA',name:'${name}',vendor:'',color:'#118899'}`, names = () => [s.sim.spoolsKept[1]?.name, s.sim.spoolsKept[2]?.name], screens = async () => [await p.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]'), await q.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]')];
   // what is asked of the database by the first is answered late
