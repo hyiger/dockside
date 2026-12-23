@@ -15,7 +15,7 @@ function fetchList(again = false) {
     (r) => n === ask && ui.cat && set({ cat: { ...ui.cat, busy: false, list: r.list, at: r.at, kept: !!r.kept, old: !!r.old } }),
     (e) => n === ask && ui.cat && set({ cat: { ...ui.cat, busy: false, list: null, error: e.message } }));
 }
-acts.catopen = () => { if (!ui.fil) return; set({ cat: { brand: null, q: '', type: null, list: null } }); fetchList(); };
+acts.catopen = () => { if (!ui.fil || (ui.fil.saving && !ui.fil.saving.refused)) return; set({ cat: { brand: null, q: '', type: null, list: null } }); fetchList(); };
 acts.catback = () => { ask++; set({ cat: ui.cat?.brand ? { brand: null, q: '', type: null, list: null } : null }); if (ui.cat) fetchList(); };
 acts.catbrand = (slug) => { const b = ui.cat?.list?.find((x) => x.slug === slug); if (!b || ui.cat.brand) return; set({ cat: { brand: { slug: b.slug, name: b.name }, q: '', type: null, list: null } }); fetchList(); };
 acts.catagain = () => fetchList(true);

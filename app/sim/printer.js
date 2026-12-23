@@ -402,7 +402,7 @@ export class SimPrinter {
     this.refusePrint('LOAD_FILAMENT'); this.nozzle(a);
     if (!a.QUEUED) this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
     this.msg(`Loading T${t}`); await this.pick(t, true); await this.wait(.8);
-    this.o.filaments.loaded[t] = type; Object.assign(lf, { tool: t, waiting: true, check: false }); this.msg('Insert the filament');
+    this.o.filaments.loaded[t] = type; if (this.hasSlots) this.o.filaments.slots[t] = null; this.slots(); Object.assign(lf, { tool: t, waiting: true, check: false }); this.msg('Insert the filament');
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], ['Continue|_LOAD_FILAMENT_RUN|primary', 'Abort|_LOAD_FILAMENT_ABORT|error']);
     this.hand(t, true);
   }
@@ -572,6 +572,15 @@ export class SimPrinter {
   // What the buttons below the screen do
   // The slicer sends a file again: the same name, another file
   resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.sentFile(f); }
+  // The spools as the screens keep them: one record for each tool, over the list of before
+  get spoolsKept() {
+    const a = [...(this.db.spools || [])], at = [], l = Object.entries(this.db.tool_spools || {});
+    for (const [k] of l) if (/^\d+$/.test(k)) a[+k] = null;
+    for (const [k, x] of l) if (/_/.test(k) && !(x.at <= at[parseInt(k, 10)])) { at[parseInt(k, 10)] = x.at; a[parseInt(k, 10)] = x.spool; }
+    return a;
+  }
+  // Another screen names the spool of a tool, or says that nobody knows it
+  keepSpool(n, x) { const r = this.db.tool_spools ||= {}; for (const k of Object.keys(r)) if (parseInt(k, 10) === n) delete r[k]; r[n] = { none: true }; if (x) r[`${n}_sim${this.named = (this.named || 0) + 1}`] = { at: Date.now(), spool: x }; }
   sentFile(f, action = 'modify_file') { this.notify('notify_filelist_changed', { action, item: { path: f.path, root: 'gcodes', modified: f.modified, size: f.size } }); }
   // Another content under the same name, time and size
   edit(path, meta, say = true) { const f = FILES.find((x) => x.path === path); f.meta = { ...f.meta, ...meta }; if (say) this.sentFile(f); }

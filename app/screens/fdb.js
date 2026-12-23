@@ -16,6 +16,8 @@ export const fdbOn = () => !!s.fdb?.enabled;
 export const fromDb = () => (s.fdb?.items || []).flatMap((f) => (f.spools || []).map((sp) => ({
   key: `d${sp.id}`, id: `d${sp.id}`, type: f.type || '', name: f.name || '', vendor: f.vendor || '', color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : '#8d9399',
   left: sp.left_g ?? null, label: sp.label || '', where: sp.location || '', db: { filament: f.id, spool: sp.id } })));
+// ... and one entry for each filament, for several tools at once: a roll can only be in one of them
+export const kindsDb = () => (s.fdb?.items || []).filter((f) => f.spools?.length).map((f) => ({ key: `f${f.id}`, id: `f${f.id}`, type: f.type || '', name: f.name || '', vendor: f.vendor || '', color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : '#8d9399', left: null, label: `${f.spools.length} ${f.spools.length > 1 ? 'spools' : 'spool'}`, where: '', db: { filament: f.id } }));
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clock(d)}` : ''; };
 const spools = () => fromDb().length;
 

@@ -29,5 +29,5 @@ export function serve(port, options) {
     });
   });
   server.listen(port, '127.0.0.1');
-  return { sim, stop: () => { for (const k of sockets) k.destroy(); server.close(); } };
+  return { sim, cut: () => { for (const k of sockets) k.destroy(); }, stop: () => { for (const k of sockets) k.destroy(); server.close(); } };
 }
