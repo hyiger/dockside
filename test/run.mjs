@@ -840,7 +840,7 @@ await test('editor: in a filament change of a print, what another screen added, 
 });
 // --- 64: a printer that notes the mapping with a delayed print -------------
 await test('64: a delayed print keeps the tools that were looked at', 'speed=6', async (p) => {
-  await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length])(sim.o.indx_tool_mapping)'), kept = () => p.js('sim.kept&&[sim.kept.enabled,sim.spoolsKept.gcode_to_tool[0],sim.spoolsKept.joins.length]');
+  await ear(p); const map = () => p.js('(m=>[m.enabled,m.gcode_to_tool[0],m.joins.length])(sim.o.indx_tool_mapping)'), kept = () => p.js('sim.kept&&[sim.kept.enabled,sim.kept.gcode_to_tool[0],sim.kept.joins.length]');
   const set = () => p.js(`sim.script('M863 M P4 L0\\nM863 M P0 L4\\nM863 E1\\nM864 J A2 B3')`);
   // another screen has left a mapping and a join: the printer notes them with the delayed print, and after them what was looked at here
   await set(); await sleep(400); eq(await map(), [true, 4, 1], 'left by another screen'); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled');
