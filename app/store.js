@@ -436,9 +436,12 @@ async function storedSpools() {
   for (const [n, x] of Object.entries(each.value && typeof each.value === 'object' ? each.value : {})) value[+n] = x && !x.none ? x : null;
   return { read: true, value };
 }
+let spoolsOf = -1;   // the connection in which the kept spools were read
+export const spoolsRead = () => spoolsOf === s.era;
 async function loadSpools() {
   const t = turn, r = await storedSpools(); if (t !== turn) return;
   // (a choice of this screen that is not saved yet stays on top, and goes out now)
+  if (r.read) spoolsOf = s.era;
   s.spools = spoolList(r.read ? r.value : s.spools);
   if (!r.read) setTimeout(() => t === turn && readSpools(), 3000);
   if (unkept.size) setTimeout(saveSpools, 0);
@@ -460,7 +463,7 @@ const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(n)) d
 // and has one again when it is given one.  So its new names are counted, for each tool.  A printer that
 // keeps no names: as long as "runs" says.
 const SPOOL = ['vendor', 'name', 'color', 'filament_id', 'spool_id'], given = [], lastName = [];
-const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? (SPOOL.some((k) => x[k]) ? JSON.stringify(SPOOL.map((k) => x[k])) : '') : null; };
+export const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? (SPOOL.some((k) => x[k]) ? JSON.stringify(SPOOL.map((k) => x[k])) : '') : null; };
 export function seeNames() {
   (s.p.filaments?.slots || []).forEach((_, n) => { const x = nameThere(n), was = lastName[n]; lastName[n] = x; if (x && was !== undefined && was !== x) given[n] = (given[n] || 0) + 1; });
 }
@@ -558,7 +561,7 @@ export function renameSpools(one) {
 // changes nothing here.
 export async function readSpools() {
   const t = turn, r = await storedSpools();
-  if (t === turn && r.read) { s.spools = spoolList(r.value); changed('spools'); }
+  if (t === turn && r.read) { spoolsOf = s.era; s.spools = spoolList(r.value); changed('spools'); }
 }
 // Filament DB: the owner's filaments and spools, kept with its own app on a
 // computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,

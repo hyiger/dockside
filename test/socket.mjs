@@ -195,6 +195,27 @@ await test('130: a load is named by the screen where it was chosen, whoever is f
   // one that nobody names, led from elsewhere, into a tool that had one: it is not known then, at no screen
   s.sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA').catch(() => {}); await say(q, 1); await sleep(2500); eq([s.sim.spoolsKept[1], await p.js('dockside.s.spools[1]'), await q.js('dockside.s.spools[1]')], [null, null, null], 'nobody named it');
 }));
+// (p only looks and writes nothing: nobody else says that the old spool is gone)
+await test('130: a screen that comes in the middle of a load forgets the old spool too', '', async (p, { s }) => {
+  const sim = s.sim, run = (x) => { sim.script(x).catch(() => {}); }, till = async (fn, what) => { for (const end = Date.now() + 25000; !fn(); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); }, lf = () => sim.o['gcode_macro LOAD_FILAMENT'];
+  const old = { type: 'PLA', name: 'Old Red', vendor: 'Example', color: '#aa0000', left: 500 }, begin = async () => { (sim.db.tool_spools ??= {})[1] = { ...old }; sim.o.filaments.slots[1] = { material: 'PLA', vendor: 'Example', name: 'Old Red', color: '#aa0000', filament_id: null, spool_id: null }; await sleep(400); run('LOAD_FILAMENT TOOL=1 FILAMENT=PLA'); await till(() => lf().waiting && sim.o.indx_filament_sensors.filament_detected[1], 'the question'); };
+  const feed = () => run('_LOAD_FILAMENT_RUN'), checks = () => till(() => lf().check, 'fed'), done = async () => { await checks(); run('_LOAD_FILAMENT_DONE'); await till(() => !lf().check, 'done'); await sleep(3500); };
+  const come = async (what, fn) => { const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('STOP', 20000); await fn(q); eq([sim.spoolsKept[1], await q.js('dockside.s.spools[1]')], [null, null], what); if (q.problems.length) throw new Error(q.problems.join()); } finally { await q.close(); } };
+  await begin(); await come('at the first question', async () => { await sleep(600); feed(); await done(); });
+  await begin(); feed(); await sleep(300); await come('while it is fed', done);
+  await begin(); feed(); await sleep(300); lf().active = true; await come('while it is fed, and the printer says that a load runs', async () => { await checks(); lf().active = false; await done(); });
+  await begin(); feed(); await checks(); await come('at the second question', done);
+  // the kept spools can not be read at first, and the load goes on
+  const call = sim.call; let no = 0; sim.call = async (m, a) => { if (m === 'server.database.get_item' && a.key === 'tool_spools' && no-- > 0) throw { code: 500, message: 'busy' }; return call.call(sim, m, a); };
+  await begin(); no = 1; await come('and the kept spools are read later', async (q) => { eq(no < 1, true, 'the first reading was refused'); feed(); await sleep(3500); await done(); }); sim.call = call;
+  // one that was named already is not forgotten
+  await begin(); feed(); await checks(); run('_LOAD_FILAMENT_DONE'); await till(() => !lf().check, 'done'); await sleep(1200); const q = await open(`printer=localhost:${PORT}&control=1&busy=1`);
+  try { await q.see('STOP', 20000); await sleep(1500); await q.js(`dockside.setSpool(1,{type:'PLA',name:'Named',color:'#00aa00'})`); await sleep(1200); await q.js('location.reload()'); await sleep(500); await q.see('STOP', 20000); await sleep(1500); eq([sim.spoolsKept[1]?.name, await q.js('dockside.s.spools[1]?.name')], ['Named', 'Named'], 'after a load that is over'); } finally { await q.close(); }
+});
+await test('130: ... and one that comes in the middle of a filament change', '', async (p, { s }) => {
+  const sim = s.sim; sim.scenarios.print(); await p.see('Printing'); const n = sim.o.indx_toolchanger.tool, was = sim.spoolsKept[n]; if (!was?.name) throw new Error('no spool before'); sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); eq(sim.spoolsKept[n]?.name, was.name, 'nobody has said it yet');
+  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('come out clean', 30000).catch(() => {}); await sleep(800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'gone when it came'); await answers(q); await sleep(1800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'and nobody named the new one'); } finally { await q.close(); }
+});
 await test('131: two screens name two tools at the same moment', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   const X = (name) => `{type:'PLA',name:'${name}',vendor:'',color:'#118899'}`, names = () => [s.sim.spoolsKept[1]?.name, s.sim.spoolsKept[2]?.name], screens = async () => [await p.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]'), await q.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]')];
   // what is asked of the database by the first is answered late

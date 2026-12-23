@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, seeNames, unnamed, coolAfter, can } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, coolAfter, can } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, toast } from '../ui.js';
 
@@ -116,11 +116,21 @@ export const nameSpool = (tool, to) => { named = to ? { tool, to } : null; };
 // kept for it is over (the printer forgets its own at that moment too).  Its end only names it, and
 // only at the screen where it was chosen.  A screen that merely sees "is loaded" reads what is kept:
 // it can not know whether somebody named it.
-let lastLoad, lastSlots, load = null;   // load: the one that runs, until its last line
-function watchLoad() {
-  seeNames();
+// The same for a screen that comes when the load runs already (opened, reloaded, or without its
+// connection when it began), and the kept spools can be read later than that: until then it waits.
+const past = new Map();   // the tools whose kept spool is over: { still, first } (first: do this before it goes)
+function forgetOver() {
+  if (past.size && spoolsRead()) for (const [n, x] of [...past]) { past.delete(n); if (x.still() && (s.spools[n] || x.always)) { x.first?.(); setSpool(n, null, x.still); } }
+}
+const names = (n, to) => { past.delete(n); setSpool(n, to); };
+let lastLoad, lastSlots, load = null, era;   // load: the one that runs, until its last line
+function watchLoad(first) {
   const lf = macro('LOAD_FILAMENT'), n = lf.waiting ? lf.tool : -1, was = lastLoad; lastLoad = n;
-  if (was !== undefined && was !== n && n >= 0) { const mine = load = { n }; if (s.spools[n]) setSpool(n, null, unnamed(n, () => load === mine)); }
+  if (first) load = null;
+  // (check: it was fed when this screen came, and the printer does not say "active".  A tool that the
+  // printer has a name for was named since, or its load has not come to it)
+  const came = first ? lf.waiting || lf.check || lf.active : lf.check && !load;
+  if ((n >= 0 && was !== n) || came) { const mine = load = {}, t = lf.tool; if (t >= 0 && !(came && nameThere(t))) past.set(t, { still: unnamed(t, () => load === mine && !mine.done) }); }
   // (the printer was told of a spool, by this screen or another: the records have it by now)
   const slots = JSON.stringify(s.p.filaments?.slots?.map((x) => [x?.vendor, x?.name, x?.color, x?.spool_id]) ?? null), had = lastSlots; lastSlots = slots;
   if (had !== undefined && had !== slots) setTimeout(readSpools, 500);
@@ -129,13 +139,15 @@ function watchLoad() {
 // which roll is in which tool nobody has said, so neither is what is left on it.
 export const rollOf = ({ to, tools: ts }) => { if (!(ts?.length > 1) || !to?.db?.spool) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
 export function watchSpool() {
-  watchLoad();
+  seeNames(); const first = era !== s.era; era = s.era;
+  watchLoad(first); watchChange(first); forgetOver();
+}
+function watchChange(first) {
   const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
   lastStep = now;
-  if (was === undefined || was === now || m.step !== 'unloaded' || !(n >= 0)) return;
-  if (/^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
-  if (s.spools[n]) out[n] = tool(n);
-  setSpool(n, null, unnamed(n, () => { const x = macro('M600'); return !!x.step && x.tool === n; }));
+  if (!(n >= 0) || !(first ? m.step && m.step !== 'unloading' : was !== now && m.step === 'unloaded')) return;
+  if (!first && /^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
+  past.set(n, { always: !first, first: () => { if (s.spools[n]) out[n] = tool(n); }, still: unnamed(n, () => { const x = macro('M600'); return !!x.step && x.tool === n; }) });
 }
 
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
@@ -158,15 +170,15 @@ const wasEmpty = (f) => f?.step === 'push' && can('CLEAR_FILAMENT') && !occupied
 // What the macros say at the end of a tool
 onLine((text) => {
   const f = ui.flow; let m;
-  if (/^(Tool \d+ is loaded\.|Load aborted)/.test(text)) load = null;
+  if (load && /^(Tool \d+ is loaded\.|Load aborted)/.test(text)) load.done = true;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') setSpool(+m[1], rollOf(f)); else setTimeout(readSpools, 1000); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') names(+m[1], rollOf(f)); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null, unnamed(+m[1]));
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away
   // the answer given at another screen: it reads what is kept.  That the
   // old spool is gone was said when it came out, see watchSpool)
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) setSpool(+m[1], to); else setTimeout(readSpools, 1000); }
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) names(+m[1], to); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
   if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
