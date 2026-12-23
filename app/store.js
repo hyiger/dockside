@@ -476,7 +476,8 @@ const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) d
 // names what is in it now: however long that takes, whichever screen it is, and also when the database
 // takes nothing until the load is over.  The printer tells: it forgets the name of a tool at every load
 // and has one again when it is given one.  So its new names are counted, for each tool.  A printer that
-// keeps no names: as long as "runs" says.
+// keeps no names tells nothing: there it holds until it is saved, and as it deletes only what is older,
+// what was named since comes out from under it then.
 const SPOOL = ['vendor', 'name', 'color', 'filament_id', 'spool_id'], given = [], lastName = [];
 export const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? (SPOOL.some((k) => x[k]) ? JSON.stringify(SPOOL.map((k) => x[k])) : '') : null; };
 export function seeNames() {
@@ -484,14 +485,16 @@ export function seeNames() {
 }
 // (early: what the database has for the tool is from before this.  A new spool is only named when its
 // load or change is over, and the line that says so comes to every screen before the name can be read.
+// Without a connection the line is missed: a printer that keeps no names says nothing of it later.
 // keys: what this screen knew when it began)
 const ends = [];
 onLine((text) => { const m = /^(?:Tool (\d+) is loaded\.|Filament change of tool (\d+) done)/.exec(text), n = +(m?.[1] ?? m?.[2]); if (m) ends[n] = (ends[n] || 0) + 1; });
-export const unnamed = (n, runs = () => true) => {
-  seeNames(); const at = given[n] || 0, end = ends[n] || 0;
-  const still = () => { seeNames(); return nameThere(n) === null ? runs() : (given[n] || 0) === at; };
-  return Object.assign(still, { keys: [...know(n).keys], early: () => (ends[n] || 0) === end && still() });
+export const unnamed = (n) => {
+  seeNames(); const at = given[n] || 0, end = ends[n] || 0, { era } = s;
+  const still = () => { seeNames(); return (given[n] || 0) === at; };
+  return Object.assign(still, { keys: [...know(n).keys], early: () => (ends[n] || 0) === end && (nameThere(n) !== null || s.era === era) && still() });
 };
+export const unsavedSpool = (n) => unkept.has(n);
 export function setSpool(tool, spool, still) {
   const x = choice(tool, spool, still);
   unkept.set(tool, x); s.spools = spoolList(s.spools); changed('spools');
@@ -514,6 +517,7 @@ export function setSpool(tool, spool, still) {
     toPrinter(tool, spool);
     if (!ok) return unsaved();
     drop(tool, x); if (!unkept.size) failing = false;
+    if (!spool && know(tool).keys.size) return readSpools();   // (named since, and not shown until now)
   }));
 }
 // Choices that are not saved yet: said once, kept, and tried again until
@@ -526,7 +530,7 @@ async function write(n, x) {
   const early = () => !x.early || x.early();
   if (early()) {
     const r = await storedSpools();
-    if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); }
+    if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); if (x.early) x.early = () => false; }   // (a forgetting knows now what is older than itself)
     else if (x.early && early()) return false;   // (what is to be forgotten is not known yet)
   }
   const k = know(n);
