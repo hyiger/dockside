@@ -38,7 +38,11 @@ function view() {
   if (ui.sleep) return asleep();
   if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
-  if (occupied()) ui.selecting = false;
+  if (occupied()) {
+    ui.selecting = false;
+    // What was being chosen for a tool was for a printer that prints nothing
+    if (ui.picker && !dead) { ui.picker = null; setTimeout(() => toast('A print has started. The filament choice was closed.'), 0); }
+  }
   // The printer offers to load filament that was pushed into an empty tool.  While a load of that
   // tool is being chosen here, the offer waits behind it, and the load that is chosen answers it.
   // (The choice that was begun from the offer is over when the offer is.)

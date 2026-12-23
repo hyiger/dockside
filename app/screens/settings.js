@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, refusal, setPref, jobNow, addError } from '../store.js';
+import { s, rpc, gcode, refusal, setPref, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
@@ -34,11 +34,13 @@ const POWER = {
 acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text, yes, no: 'Back', good: k !== 'off', run: async () => {
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
-  const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (runs === null) addError(`Couldn’t check whether a print is active (${why}). ${done}Check the printer or try again.`, 'Restart or shutdown canceled'); else if (runs) toast(text); return runs !== false; };
+  // STOP meanwhile ends it as well: a restart would take the printer out of the stop.
+  const gone = since(), halted = () => { if (gone()) addError(`${STOPPED}Nothing was restarted or shut down.`, 'Restart or shutdown canceled'); return gone(); };
+  const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (halted()) return true; if (runs === null) addError(`Couldn’t check whether a print is active (${why}). ${done}Check the printer or try again.`, 'Restart or shutdown canceled'); else if (runs) toast(text); return runs !== false; };
   if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
-    const no = await refusal('TURN_OFF_HEATERS'); if (no !== null) return addError(`Couldn’t turn off the heaters. ${no}`, 'Restart or shutdown canceled');
+    const no = await refusal('TURN_OFF_HEATERS'); if (halted()) return; if (no !== null) return addError(`Couldn’t turn off the heaters. ${no}`, 'Restart or shutdown canceled');
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }
   if (k !== 'klipper') set({ off: k });

@@ -30,7 +30,10 @@ export const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(
 // The printer's offer to load filament that was pushed into an empty tool: which tool (-1: not one)
 export const offerOf = (p) => { const g = p && buttons(p).find((b) => word(b.gcode).toUpperCase() === '_AUTOLOAD_LOAD')?.gcode, m = g && /\bTOOL=(\d+)/i.exec(g); return m ? +m[1] : -1; };
 
+// (all but the filament change of a print are for a printer that prints nothing, whoever sends the
+// print: a review can be open since before it began)
 export async function startFlow(flow, script) {
+  if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
   await follow(script);
 }

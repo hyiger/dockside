@@ -253,7 +253,13 @@ Placeholder:
   as a print, as does a pause with no print that still holds its place: the changer says both
   (`print_active`, `host_print`). Then, as in any print, nothing moves, homes, calibrates, loads or
   starts another file, the plate counts as used, and a lost nozzle waits for a pause that the
-  printer confirms. STOP stays.
+  printer confirms. Home says that a computer is sending a print, and a filament choice that was
+  open is closed. STOP stays.
+- **STOP ends what waits here too**: a start, a schedule, a resume, a calibration of several steps, a
+  restart or shutdown and a save that wait for an answer of the printer send nothing more, also when
+  STOP itself did not get through. Somebody has to begin them again.
+- **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that
+  the head has stood in the same place for a second. No answer is not a stand still.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.

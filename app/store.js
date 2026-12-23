@@ -240,6 +240,11 @@ export async function rpc(method, params) {
 // Klipper's emergency stop, always: null, or why it did not get through
 export const estop = () => api.call('printer.emergency_stop').then(() => null, (e) => e.message);
 
+// For what waits for an answer and then sends more: has STOP been pressed since, or has the
+// connection or Klipper stopped?  Then it does not go on, and somebody has to begin it again.
+export const since = () => { const e = s.era; return () => s.era !== e; };
+export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
+
 // Asked now, and not read from the last status, which can be a moment old
 export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
 // A print of a file, or one that a host streams (print_stats stays at

@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc } from '../store.js';
+import { s, gcode, rpc, statusNow } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, occupied, hostJob, fault, radio, radios } from '../ui.js';
@@ -35,23 +35,39 @@ export const pickSheet = (box) => box('Which tool was printing?', `<p>The printh
 // the printer tells that first, and pauses then, if it can.
 // A print of a host leaves print_stats at standby: only a pause that the
 // printer says it made stops it.
-let movedAt = 0, later = 0, about = null;
+// And it has to be shown: the status brings changes only, so silence can be
+// a head that stands still, or one that nobody tells of.  The place and the
+// speed at the start of the second are the ones that a fresh question at
+// its end has to give again.  No speed or no place is no answer.
+let win = null, later = 0;   // win: { about, at, pos, sure, asks }, the second that is being watched
 const runsOn = () => s.p.print_stats?.state === 'printing' || (hostJob() && s.p.pause_resume?.is_paused !== true);
+const place = (m) => (Number.isFinite(m?.live_velocity) && Array.isArray(m?.live_position) && m.live_position.slice(0, 3).every(Number.isFinite) ? m.live_position.slice(0, 3) : null);
+const rests = (m, pos) => { const now = place(m); return !!now && Math.abs(m.live_velocity) <= .01 && (!pos || now.every((v, i) => Math.abs(v - pos[i]) <= .01)); };
+const told = () => !!place(s.p.motion_report);
 function still(now) {
-  const p = s.p, st = p.print_stats?.state;
-  if (about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || Math.abs(p.motion_report?.live_velocity || 0) > .5) { about = now; movedAt = Date.now(); }
-  const left = movedAt + 1000 - Date.now(); clearTimeout(later);
-  if (left > 0) later = setTimeout(() => set({}), left + 20);
-  return left <= 0;
+  const p = s.p, st = p.print_stats?.state, m = p.motion_report;
+  if (win?.about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || (win.pos ? !rests(m, win.pos) : told()))
+    win = { about: now, at: Date.now(), pos: rests(m) ? place(m) : null, sure: false, asks: false };
+  const w = win, left = w.at + 1000 - Date.now(); clearTimeout(later);
+  if (!w.sure && !w.asks) later = setTimeout(async () => {
+    if (win !== w || Date.now() < w.at + 1000) return void set({});
+    w.asks = true; const r = (await statusNow({ motion_report: ['live_velocity', 'live_position'] }).catch(() => null))?.motion_report;
+    if (win !== w) return;
+    if (w.pos && rests(r, w.pos)) w.sure = true;
+    // (moved, or no answer: another second, from what was said now)
+    else { if (place(r)) s.p.motion_report = { ...s.p.motion_report, ...r }; win = { ...w, at: Date.now(), pos: rests(r) ? place(r) : null, asks: false }; }
+    set({});
+  }, Math.max(0, left) + 20);
+  return w.sure;
 }
-const moving = () => { const runs = runsOn(), e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : 'Recovery will continue once motion stops.'}</p>`; };
+const moving = () => { const runs = runsOn(), e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
 
 // STOP was pressed twice, and the printer did not say that it stopped
 export const unstopped = () => { const { state, why } = ui.halt, no = state === 'failed'; return ask(`halt ${state}`, `${icon('warn', 44)}<span id="dlg-title">${no ? 'Couldn’t send STOP' : 'Emergency stop unconfirmed'}</span>`, `${why ? `<p class="why">${esc(why)}</p>` : ''}<p>${no ? 'The printer may still be running.' : 'STOP sent. The printer hasn’t confirmed that it stopped.'} The printer may still move or heat up.</p><p>If the printer needs to stop immediately, turn it off at the power switch.</p>`, btn('Close', 'unhalt') + btn('Retry STOP', 'rehalt', { cls: 'bad', off: s.link !== 'up' })); };
 
 // Opens over the page
 export function trouble() {
-  const tc = s.p.indx_toolchanger || {}, now = fault(), safe = now && ui.hushed !== now ? still(now) : (about = null);
+  const tc = s.p.indx_toolchanger || {}, now = fault(), safe = now && ui.hushed !== now ? still(now) : (win = null);
   if (now === 'unknown' && ui.hushed !== now && !tc.busy) {
     const pick = ui.guess;
     return ask('unknown', heading('Which nozzle is in the printhead?'), `<p>The printer detects a nozzle but can’t identify it. Find the empty dock and tap its number.</p>
@@ -67,7 +83,7 @@ export function trouble() {
   return '';
 }
 acts.guess = (n) => set({ guess: +n });
-acts.parkin = () => { const n = ui.guess; set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
-acts.repick = (n) => { s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.parkin = () => { const n = ui.guess; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
+acts.repick = (n) => { if (fault() && ui.hushed !== fault() && !still(fault())) return set({}); s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
 acts.hush = (k) => set({ hushed: k, guess: null });
 acts.ok = () => { s.errors = []; set({}); };

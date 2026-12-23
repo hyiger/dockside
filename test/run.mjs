@@ -1233,6 +1233,59 @@ await test('a tool with no filament in it is marked as empty from its page', 'sp
 await test('a printer without CLEAR_FILAMENT', 'speed=4', async (p) => {
   await p.js(`dockside.s.cmds=new Set([...dockside.s.cmds].filter(c=>c!=='CLEAR_FILAMENT'));dockside.set({})`); await p.tap('1 PLA'); await p.see('Manual feed'); if ((await p.text()).includes('Mark as empty')) throw new Error('offered'); 
 });
+// STOP that does not reach the printer, while something waits for an answer: "held" is a request that is held back
+const holdBack = (p, re) => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{const t=m+' '+JSON.stringify(q||{});const r=c.call(sim,m,q);if(on&&${re}.test(t)){on=false;window.held++;await new Promise(f=>window.letGo=f)}return r}})()`);
+const stopFails = async (p) => { await p.js(`fail.push(['emergency_stop','Printer did not answer'])`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Couldn’t send STOP'); };
+const holds = async (p) => { for (let i = 0; i < 80 && !(await p.js('held')); i++) await sleep(100); eq(await p.js('held'), 1, 'waits for the answer'); };
+await test('126: STOP ends a calibration that waits, also when STOP fails', 'speed=8', async (p) => {
+  await spy(p); const after = async (what) => { await p.js('calls.length=0;letGo()'); await sleep(1500); eq(await calls(p, '/SCREEN_|INDX_|M190|BED_MESH|PROBE/'), [], what); await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see('STOP was pressed'); await p.see('No more commands were sent'); };
+  // pressure advance of several tools, between the pick and the heat
+  await holdBack(p, '/objects.query.*active_tool.*has_parameters/'); await cal(p, '9 Pressure advance'); await p.tap('Measure 7 tools'); await holds(p); await stopFails(p); await after('pressure advance, held'); await p.look('cal-stopped'); eq((await heat(p))[0], 0, 'nothing heats');
+  // ... and while the first tool is measured: the command ends, the next tool is not begun, and nothing parks
+  await p.js(`dockside.set({cal:null});sim.INDX_PA_CALIBRATE=()=>new Promise(r=>window.letGo=r)`); await cal(p, '9 Pressure advance'); await p.tap('Measure 7 tools'); await p.js('held=0'); for (let i = 0; i < 80 && !(await calls(p, '/INDX_PA_CAL/')).length; i++) await sleep(100); await sleep(300); await stopFails(p); await after('during the first tool');
+  // the bed, cold
+  await p.js(`dockside.set({cal:null});sim.o.heater_bed.temperature=25;sim.o.heater_bed.target=0`); await sleep(300); await holdBack(p, '/objects.query.*heater_bed/'); await bedLevel(p); await p.tap('Cold'); await p.tap('Start'); await holds(p); await stopFails(p); await after('cold bed');
+});
+await test('127: STOP ends a restart or shutdown that waits', 'speed=4', async (p) => {
+  await spy(p); const sent = () => calls(p, '/machine\\.|restart|SAVE_CONFIG/');
+  // STOP works, and the answer that no print runs comes after it: the printer stays stopped
+  await holdBack(p, '/objects.query.*print_stats/'); await p.js(`dockside.acts.go('settings');dockside.acts.power('klipper')`); await p.see('Restart Klipper?'); await p.js('dockside.acts.yes()'); await holds(p); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.js('calls.length=0;letGo()'); await sleep(1500);
+  eq([await sent(), await p.js('sim.o.webhooks.state')], [[], 'shutdown'], 'after a stop that worked'); await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Sleep now', 20000).catch(() => {}); await p.js('dockside.s.errors.length=0;dockside.set({})');
+  // STOP fails: in the check before, in the one after the heaters, and before saving
+  for (const [what, go, first, says] of [['reboot', `power('reboot')`, true, 'Restart or shutdown canceled'], ['the second check of a shutdown', `power('off')`, false, 'Restart or shutdown canceled'], ['saving', 'calsave()', true, 'Changes weren’t saved']]) {
+    if (first) await holdBack(p, '/objects.query.*print_stats/'); else await p.js(`(()=>{const T=sim.TURN_OFF_HEATERS;window.held=0;window.letGo=()=>{};sim.TURN_OFF_HEATERS=async function(){await T.call(this);sim.TURN_OFF_HEATERS=T;window.held++;await new Promise(f=>window.letGo=f)}})()`);
+    await p.js(`dockside.acts.go('settings');dockside.acts.${go}`); await sleep(300); await p.js('dockside.acts.yes()'); await holds(p); await stopFails(p); await p.js('calls.length=0;letGo()'); await sleep(900); eq(await sent(), [], what); await p.js('fail.length=0;dockside.acts.unhalt()'); await p.see(says); await p.see('STOP was pressed'); await p.tap('OK');
+  }
+});
+await test('128: Home during a print that a host sends', 'speed=4', async (p) => {
+  await ear(p); const heats = `sim.o.extruder.target=215;sim.o.heater_bed.target=60;sim.o.indx_toolchanger.targets[3]=215;sim.publish()`; await hostOn(p); await p.js(heats);
+  await p.see('Printing'); await p.see('A computer is sending this print'); await dead(p, 'Cool down'); await dead(p, 'Preheat'); await p.find('STOP'); if (/\bReady\b/.test(await p.text())) throw new Error('it says Ready'); await p.look('host-home');
+  await p.js('ran.length=0;dockside.acts.cooldown()'); await sleep(400); eq([await ran(p, '/TURN_OFF/'), (await heat(p)).slice(0, 2)], [[], [215, 60]], 'running');
+  await p.js(`sim.script('PAUSE')`); await p.see('Paused'); await p.see('Resume it there'); await dead(p, 'Cool down'); await p.js('dockside.acts.cooldown()'); await sleep(300); eq(await ran(p, '/TURN_OFF/'), [], 'paused'); await p.js(`sim.script('RESUME')`); await sleep(500);
+  await hostOn(p, false); await p.see('Ready'); await p.ready('Cool down'); await p.tap('Cool down'); await sleep(500); eq((await heat(p)).slice(0, 2), [0, 0], 'over');
+});
+await test('129: a print of a host ends what was being prepared', 'speed=4', async (p) => {
+  await ear(p); const none = async (what) => { await sleep(500); eq([await ran(p, '/FILAMENT|LOAD_|UNLOAD|COLD_PULL|SCREEN_|INDX_CLEAN|INDX_RELEASE/'), await p.js('dockside.ui.flow')], [[], null], what); };
+  await p.tap('1 PLA'); await p.tap('Unload'); await p.see('Unload tool 1'); await hostOn(p); await p.see('The filament choice was closed'); eq(await p.js('dockside.ui.picker'), null, 'closed'); await none('the review');
+  // held in the same moment, before anything is drawn
+  await hostOn(p, false); await sleep(400); await p.tap('1 PLA'); await p.tap('Unload'); await p.see('Unload tool 1'); await p.js(`dockside.s.p.indx_toolchanger={...dockside.s.p.indx_toolchanger,host_print:true,print_active:true};dockside.acts.run()`); await none('at once'); await hostOn(p); await sleep(300);
+  await p.tap('Care'); await p.tap('Cold pull'); await p.see('Select a tool for the cold pull'); await dead(p, 'T0'); await p.js('dockside.acts.coldrun(0)'); await none('cold pull'); await p.js('dockside.acts.cleanrun();dockside.acts.stuckgo();dockside.acts.park();dockside.acts.pickup(1)'); await none('the rest');
+  // and free again
+  await hostOn(p, false); await sleep(400); await p.js('dockside.acts.sheet("")'); await p.tap('Home'); await p.tap('1 PLA'); await p.tap('Unload'); await p.tap('Unload tool 1'); await p.see(/Unloading/); eq(await ran(p, '/UNLOAD_FILAMENT/'), ['UNLOAD_FILAMENT TOOL=1'], 'when it is over');
+});
+await test('133: a lost nozzle needs proof that the head stands still', 'speed=2', async (p) => {
+  const lose = () => p.js(`(()=>{const tc=sim.o.indx_toolchanger;sim.hold(-1);sim.o.extruder.target=0;tc.notice='The head lost the nozzle of T1'})()`), wary = async (what) => { await sleep(2600); if (/by hand/i.test(await p.text())) throw new Error('It sends a hand in: ' + what); await dead(p, 'Pick up T1'); };
+  // crawling, by its speed and by its place
+  await p.js(`(()=>{const t=sim.tick.bind(sim);window.x=100;window.m=()=>{x+=.1;return{live_position:[x,100,50,0],live_velocity:.4}};sim.tick=(d)=>{t(d);if(window.m)Object.assign(sim.o.motion_report,m())}})()`); await p.js('sim.hold(1)'); await sleep(200); await lose(); await p.see('fell off'); await wary('0.4 mm/s'); await p.look('lost-crawls');
+  await p.js('window.m=()=>{x+=.1;return{live_position:[x,100,50,0],live_velocity:0}}'); await wary('a place that changes');
+  await p.js('window.m=null'); await p.ready('Pick up T1'); await p.see('by hand');
+  // it moves again, and what is told is missing or null
+  await p.js('window.m=()=>({live_velocity:5})'); await p.see('Recovery will continue once motion stops'); await p.js('window.m=()=>({live_velocity:null})'); await p.see('isn’t reporting whether the printhead is moving'); await wary('no speed'); await p.look('lost-unknown');
+  await p.js(`window.m=null;sim.o.motion_report.live_velocity=0;window.keep=sim.o.motion_report;delete sim.o.motion_report;sim.tick=()=>{};delete dockside.s.p.motion_report;dockside.set({})`); await wary('no motion report');
+  // a stand still that the last status says, and a fresh question does not
+  await p.js(`sim.o.motion_report={...keep,live_velocity:0};dockside.s.p.motion_report={...sim.o.motion_report};sim.publish=()=>{};sim.o.motion_report={...sim.o.motion_report,live_velocity:3};dockside.set({})`); await wary('a status of before');
+  await p.js('sim.o.motion_report.live_velocity=0'); await p.ready('Pick up T1');
+});
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
   await p.js(`(()=>{window.got=[];window.now=0;window.most=0;window.lists=0;window.rev=1;const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list'){lists++;await new Promise(r=>setTimeout(r,10));return Array.from({length:30},(_,i)=>({path:'n'+i+'.gcode',size:1,modified:i===7?rev:1}))}if(m==='server.files.metadata'){got.push(q.filename);most=Math.max(most,++now);await new Promise(r=>setTimeout(r,20));now--;return{estimated_time:60*(q.filename==='n7.gcode'?rev:1),referenced_tools:[0]}}return a(m,q)}})()`);
