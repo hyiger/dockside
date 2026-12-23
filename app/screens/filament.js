@@ -35,7 +35,8 @@ export function openPicker(kind, list, want) {
 const firstType = () => (materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA');
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 // The printer's own offer, for filament that was pushed into an empty tool, names only the
-// material: here the vendor and color are chosen too, and the offer is answered with that material.
+// material.  Its buttons would load at once, so a tap on one leads here first (acts.prompt in
+// flow.js): the vendor and color are chosen too, and then the offer is answered with that material.
 // (offer: the tool of the offer.  The picker goes away when the offer does.)
 // (the page of a load or other step that is over gives way to it: nothing of it goes on.  The
 // filaments, their editor with what was typed, and a preview wait behind it, and are back when it
@@ -46,7 +47,8 @@ export function putBack(dead) {
   if (dead) behind = null;
   else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) { Object.assign(ui, behind); behind = null; }
 }
-acts.autopick = (n) => { if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: firstType(), to: null, keep: false, nozzle: null } }); };
+// (arg: the tool, and the material that was tapped in the offer)
+acts.autopick = (arg) => { const [n, want] = String(arg).split(','); if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: want || firstType(), to: null, keep: false, nozzle: null } }); };
 
 function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)

@@ -10,7 +10,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
+const SENDS = new Set(['forget', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const looks = (el) => lookOnly() && !!(el.dataset.hold || SENDS.has(el.dataset.act) || SENDS.has(el.dataset.long) || (el.dataset.slide && SENDS.has(`slide-${el.dataset.slide}`)));
@@ -130,6 +130,8 @@ function dbSpool(spool) {
   for (const f of s.fdb.items || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
   return undefined;
 }
+// Does the sensor of a tool see filament?  null: it has none that works
+export const sensed = (n) => { const f = s.p.indx_filament_sensors, st = f?.sensors?.[n]; return !f || f.enabled?.[n] === false || ['not_calibrated', 'disconnected'].includes(st) ? null : f.filament_detected?.[n] ?? null; };
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 // A nozzle that is lost, or not known.  "Later" puts the question away for

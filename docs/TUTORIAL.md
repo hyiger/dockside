@@ -75,6 +75,9 @@ Tap a tool's card to see that tool:
 - **Unload:** take the filament out and leave the tool empty.
 - **Purge:** push some filament through the nozzle into the waste bin.
 - **Pick up tool** (hold): the printhead takes this tool from its dock.
+- **Mark as empty:** for a tool that has a filament assigned but none in it. This only clears the
+  assignment: nothing moves or heats. To take loaded filament out, use **Unload**. A load that you
+  abort clears the tool by itself.
 - Tap **Nozzle** to tell the printer that another nozzle is in this tool. Tap **Offsets** to see or
   measure the position of the nozzle.
 
@@ -229,8 +232,8 @@ You pushed filament into an empty tool:
 
 ![Filament in tool 6: load it as PLA, PETG, ASA, PC or TPU](tutorial/ask-load.png)
 
-Tap its material, and the printer loads it. To record the vendor and color too, tap **Choose vendor
-and color** and pick the filament as you would for **Load**. **Not now** leaves it as it is. If you were
+Tap its material, then pick its vendor and color as you would for **Load**. Nothing moves until you
+hold **Load tool**. **Another material** shows all materials. **Not now** leaves it as it is. If you were
 already choosing a load for that tool on the screen, this question does not come up: your load answers
 it. If you do not want this question, switch off **Offer to load new filament** in [Settings](#settings).
 

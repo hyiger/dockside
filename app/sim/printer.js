@@ -422,7 +422,8 @@ export class SimPrinter {
   async _LOAD_FILAMENT_DONE() {
     const lf = this.o['gcode_macro LOAD_FILAMENT']; this.end(); lf.check = false; await this.dock(); this.respond(echo(`Tool ${lf.tool} is loaded.`)); await this.next();
   }
-  async _LOAD_FILAMENT_ABORT() { this.end(); this.o['gcode_macro LOAD_FILAMENT'].waiting = false; this.o['gcode_macro _FILAMENT_QUEUE'].loads = []; this.o.extruder.target = 0; this.msg(); this.respond(echo(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`)); }
+  CLEAR_FILAMENT(a) { const t = a.TOOL === undefined ? this.o.indx_toolchanger.tool : +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error('No tool selected'); this.o.filaments.loaded[t] = '---'; this.respond(say(`Tool ${t}: material cleared`)); }
+  async _LOAD_FILAMENT_ABORT() { this.end(); if (!this.o['gcode_macro LOAD_FILAMENT'].waiting) return void this.respond(echo('No load waits: nothing to abort')); this.o['gcode_macro LOAD_FILAMENT'].waiting = false; this.o['gcode_macro _FILAMENT_QUEUE'].loads = []; this.o.extruder.target = 0; this.msg(); this.respond(echo(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`)); }
   async next() { const q = this.o['gcode_macro _FILAMENT_QUEUE']; if (q.loads.length) { const l = q.loads[0]; q.loads = q.loads.slice(1); await this.run(`LOAD_FILAMENT ${l} QUEUED=1`); } }
   async CHANGE_FILAMENT(a) {
     const t = +a.TOOL, cf = this.o['gcode_macro CHANGE_FILAMENT'], had = this.o.filaments.loaded[t];

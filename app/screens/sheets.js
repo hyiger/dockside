@@ -1,11 +1,11 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn } from './fdb.js';
-import { startFlow, wasIn, nameSpool } from './flow.js';
+import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf } from './files.js';
 import { pickSheet } from './problem.js';
@@ -40,7 +40,8 @@ const SHEETS = {
     const t = tool(n), off = occupied() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
     const move = btn(t.active ? 'Park tool' : 'Pick up tool', t.active ? 'tpark' : 'pickup', { arg: n, hold: true, off, sub: 'Hold' });
     return box(`Tool ${n}<em>${t.active ? 'In printhead' : 'In dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
-      <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`}</b></div>
+      <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`}</b></div>${t.empty || occupied() || !can('CLEAR_FILAMENT') ? '' : `
+      <button class="trow" data-act="forget" data-arg="${n}" ${off ? 'disabled' : ''}><span class="${sensed(n) === false ? 'w' : ''}">${sensed(n) === false ? 'No filament at sensor' : 'Nothing in this tool?'}</span><b>Mark as empty</b>${icon('right', 30)}</button>`}
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? 'Extrude or retract up to 10 mm' : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span><b>${((j) => (j ? `Switch to T${j[1]}` : 'Prompt for filament'))(joinsItself() && s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n))}</b></div>` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
@@ -136,6 +137,14 @@ acts.phgo = () => {
   const { type, on } = ui.sheet, p = profileOf(type); if (occupied()) return toast('Print in progress'); if (!p) return set({});
   set({ sheet: null });
   gcode([...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n'));
+};
+// The filament that is assigned to a tool, when there is none in it
+acts.forget = (n) => {
+  const t = tool(+n), seen = sensed(+n); if (t.empty || occupied()) return;
+  set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
+    text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${s.spools[+n]?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
+    // (a load that began elsewhere meanwhile needs the material that it has noted)
+    run: () => { const lf = macro('LOAD_FILAMENT'), now = tool(+n); return lf.waiting || lf.check || now.type !== t.type || now.name !== t.name ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
 };
 acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } }); };
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });

@@ -134,9 +134,11 @@ Placeholder:
   browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
-  When the printer offers to load filament that was pushed into an empty tool, "Choose vendor and
-  color" picks the filament as Load does; while a load of that tool is being chosen, the offer stays
-  behind it and the load answers it.
+  When the printer offers to load filament that was pushed into an empty tool, a tap on a material
+  leads on to its vendor and color, as Load does; while a load of that tool is being chosen, the
+  offer stays behind it and the load answers it. A load that is aborted here before anything was fed
+  leaves the tool empty again, and "Mark as empty" on a tool's page clears a filament that is
+  assigned but not there (both send `CLEAR_FILAMENT`: nothing moves or heats).
 - **Setting up a new printer** is led by the printer itself, where its firmware can (the port's
   `SETUP_PRINTER`, `SELFTEST_PRINTER` and `CALIBRATE_PRINTER`): a self-test in which nothing moves,
   then every calibration in the order of what needs what, each with a question before anything
