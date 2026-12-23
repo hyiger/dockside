@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc, statusNow } from '../store.js';
+import { s, gcode, rpc, statusNow, live } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, occupied, hostJob, fault, radio, radios } from '../ui.js';
@@ -36,29 +36,36 @@ export const pickSheet = (box) => box('Which tool was printing?', `<p>The printh
 // A print of a host leaves print_stats at standby: only a pause that the
 // printer says it made stops it.
 // And it has to be shown: the status brings changes only, so silence can be
-// a head that stands still, or one that nobody tells of.  The place and the
-// speed at the start of the second are the ones that a fresh question at
-// its end has to give again.  No speed or no place is no answer.
-let win = null, later = 0;   // win: { about, at, pos, sure, asks }, the second that is being watched
+// a head that stands still, or one that nobody tells of.  So the printer is
+// asked, again and again while this question is open: a second with the same
+// place and no speed in every answer is a stand still.  No speed or no place
+// is no answer.  What it answers stays here: put into the status it could
+// say "moves" for good, when the status has never told of that moment.
+let win = null, eye = 0;   // win: { about, at, pos, sure, said }, the second that is being watched
 const runsOn = () => s.p.print_stats?.state === 'printing' || (hostJob() && s.p.pause_resume?.is_paused !== true);
 const place = (m) => (Number.isFinite(m?.live_velocity) && Array.isArray(m?.live_position) && m.live_position.slice(0, 3).every(Number.isFinite) ? m.live_position.slice(0, 3) : null);
-const rests = (m, pos) => { const now = place(m); return !!now && Math.abs(m.live_velocity) <= .01 && (!pos || now.every((v, i) => Math.abs(v - pos[i]) <= .01)); };
-const told = () => !!place(s.p.motion_report);
+const goes = (m, pos) => { const now = place(m); return !!now && (Math.abs(m.live_velocity) > .01 || (!!pos && now.some((v, i) => Math.abs(v - pos[i]) > .01))); };
+const told = () => !!place(s.p.motion_report) || !!win?.said;
 function still(now) {
-  const p = s.p, st = p.print_stats?.state, m = p.motion_report;
-  if (win?.about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || (win.pos ? !rests(m, win.pos) : told()))
-    win = { about: now, at: Date.now(), pos: rests(m) ? place(m) : null, sure: false, asks: false };
-  const w = win, left = w.at + 1000 - Date.now(); clearTimeout(later);
-  if (!w.sure && !w.asks) later = setTimeout(async () => {
-    if (win !== w || Date.now() < w.at + 1000) return void set({});
-    w.asks = true; const r = (await statusNow({ motion_report: ['live_velocity', 'live_position'] }).catch(() => null))?.motion_report;
-    if (win !== w) return;
-    if (w.pos && rests(r, w.pos)) w.sure = true;
-    // (moved, or no answer: another second, from what was said now)
-    else { if (place(r)) s.p.motion_report = { ...s.p.motion_report, ...r }; win = { ...w, at: Date.now(), pos: rests(r) ? place(r) : null, asks: false }; }
-    set({});
-  }, Math.max(0, left) + 20);
-  return w.sure;
+  const p = s.p, st = p.print_stats?.state;
+  // (whatever says that it can move, the status too, begins the second anew)
+  if (win?.about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
+    win = { about: now, at: Date.now(), pos: null, sure: false, said: win?.about === now && win.said };
+  if (!eye) eye = setTimeout(lookAgain, 0);
+  return win.sure;
+}
+// (by itself, and not by the drawings of the page: they come often or not at all)
+async function lookAgain() {
+  const w = win; if (!w || fault() !== w.about || ui.hushed === w.about || !live()) { eye = 0; return; }
+  const m = (await statusNow({ motion_report: ['live_velocity', 'live_position'] }).catch(() => null))?.motion_report, at = place(m);
+  if (win === w) {
+    const was = `${w.sure} ${w.said}`; w.said = !!at;
+    if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
+    else if (!w.pos) { w.pos = at; w.at = Date.now(); }
+    else if (Date.now() - w.at >= 1000) w.sure = true;
+    if (was !== `${w.sure} ${w.said}`) set({});
+  }
+  eye = setTimeout(lookAgain, win?.sure ? 1000 : 300);
 }
 const moving = () => { const runs = runsOn(), e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
 

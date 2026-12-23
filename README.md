@@ -258,6 +258,13 @@ Placeholder:
 - **STOP ends what waits here too**: a start, a schedule, a resume, a calibration of several steps, a
   restart or shutdown and a save that wait for an answer of the printer send nothing more, also when
   STOP itself did not get through. Somebody has to begin them again.
+- **What was agreed to is what is done.** A hold on Start print ends when the file, a tool or a warning
+  changes under the finger. Dialogs for heat, a filament change, the adjustments, Delete and Start
+  later belong to the print or the version of the file they were opened for. A file that the printer
+  says was sent again is read again, also when its time and size stayed the same, and every start and
+  schedule reads it anew.
+- **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
+  and if that does not work either the screen says that the print may still start.
 - **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that
   the head has stood in the same place for a second. No answer is not a stand still.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the

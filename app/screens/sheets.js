@@ -7,7 +7,7 @@ import { choices, choice } from './fils.js';
 import { fdbOn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
-import { mapSheet, filterSheet, check, notLater, fileOf } from './files.js';
+import { mapSheet, filterSheet, check, notLater, fileOf, replaced } from './files.js';
 import { pickSheet } from './problem.js';
 import { joinsItself } from './plate.js';
 
@@ -27,7 +27,9 @@ const gone = (o) => box(`The printhead no longer holds T${o.tool}`, '<p>The acti
 // Klipper.  A pause and its resume are the same print.  Feeding by hand is
 // for no print at all.
 const job = () => { if (!occupied()) return ''; const p = s.p, tc = p.indx_toolchanger || {}; return `print ${p.print_stats?.filename || ''} ${p.print_stats?.job_count ?? ''} ${tc.host_prints ?? ''} ${tc.extruded_id ?? ''}`; };
-const changed = (o) => { if (!['confirm', 'nzone', 'feed'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+// (heat, the change and the adjustments too: they are for the print, or for the time without one, in
+// which they were opened.  The number keys come back to the same question)
+const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
 const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
@@ -108,8 +110,8 @@ const SHEETS = {
   fmenu: ({ file }) => box(fname(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, sub: 'Hold to start' })); },
   later: ({ file }) => {
-    const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short);
-    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`).join(', ')}.</p>` : ''}<div class="group g6">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h, off: !!why || s.running > 0 })).join('')}</div>`, btn('Back', 'sheet'));
+    const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
+    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.</p>` : ''}<div class="group g6">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h, off: !!why || s.running > 0 })).join('')}</div>`, btn('Back', 'sheet'));
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
   // abrasive filament).  All of it is chosen first and then set at once;
@@ -125,7 +127,8 @@ const SHEETS = {
   changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed changes</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Retries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Nozzle drops</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply voltage</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Printhead board temperature</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Heat break fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Fan fault' : h.heatbreak_fan_ok === true ? 'OK' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counts reset when Klipper starts. Retries include additional attempts to park or pick up a tool.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
-export const sheet = () => (changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
+const swapped = () => box('This file has changed', '<p>The file was replaced or deleted while this dialog was open. No command was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+export const sheet = () => (replaced(ui.sheet) ? swapped() : changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
 const RELEASE = 'INDX_RELEASE_NOZZLE';
 acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); gcode(RELEASE); };
 acts.preheat = () => { const t = held() >= 0 && !tool(held()).empty ? tool(held()) : null, first = tools().find((x) => !x.empty); set({ sheet: { k: 'preheat', type: t ? t.type : first?.type || materials()[0] || 'PLA', on: t ? t.n : -1 } }); readProfiles(); };
@@ -150,7 +153,7 @@ acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } });
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });
 acts.feedheat = (v) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); gcode(`SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`); };
 acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
-acts.yes = () => { const o = ui.sheet; if (changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
+acts.yes = () => { const o = ui.sheet; if (replaced(o) || changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => set({ sheet: { ...ui.sheet, value: +v } });
@@ -169,9 +172,11 @@ acts.hkeys = () => {
 };
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
-acts.hgo = () => { const o = ui.sheet; if (moved(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
-acts['slide-speed'] = (v) => gcode(`M220 S${v}`);
-acts['slide-flow'] = (v) => gcode(`M221 S${v}`);
+acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
+// (from the sheet of a print that is over: not for the next one)
+export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
+acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));
+acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
 acts.spoolask = () => { set({ sheet: { k: 'spoolin' }, guess: null }); readOwn(); };
 acts.spoolin = (a) => {
@@ -184,7 +189,7 @@ acts.spoolin = (a) => {
   nameSpool(f.tool, f.to);
   set({ sheet: null });
 };
-acts.m600go = (n) => { if (moved(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}`); };
+acts.m600go = (n) => { if (moved(ui.sheet) || changed(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}`); };
 acts.nzone = (n) => set({ sheet: { k: 'nzone', n: +n } });
 acts.nzpick = (a) => { const [d, h] = a.split(','); set({ sheet: { ...ui.sheet, d: +d, h: h === '1' } }); };
 acts.nzhard = (v) => set({ sheet: { ...ui.sheet, hard: v === '1' } });

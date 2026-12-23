@@ -13,7 +13,7 @@
 //           up, and which version of the file was looked at for it
 //   wait    { file, at, rev }: a delayed print that was taken back from the
 //           printer, because the last one may still lie there
-import { s, gcode, setPlate, lookOnly, quote } from '../store.js';
+import { s, gcode, refusal, statusNow, addError, live, setPlate, lookOnly, quote } from '../store.js';
 import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast } from '../ui.js';
 import { notAgain } from './files.js';
 
@@ -78,24 +78,40 @@ acts.plateok = async () => {
   // file is not any more what was looked at when it was set.
   const open = (sheet = null) => { setPlate({ wait: null }); set({ view: 'files', file: w.file, sheet }); };
   if (!due(w)) return open();
-  setting = true; const why = await notAgain(w); setting = false;
+  setting = true; const why = await notAgain(w).finally(() => { setting = false; });
   if (s.era !== e) return;   // STOP or a stop of the printer meanwhile: it stays waiting
   if (waiting() !== w) return;   // somebody took it back meanwhile
   if (why) return open({ k: 'notset', file: w.file, why });
   if (!due(w)) return open();
-  setPlate({ wait: null });
-  if (await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at, e)) toast(`Scheduled for ${clock(new Date(w.at))}`);
+  // (it stays waiting here until the printer has it: a refusal can be tried again)
+  setting = true; const ok = await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at, e).finally(() => { setting = false; });
+  if (!ok) return;
+  // (taken back while the printer was setting it, or the file was sent again: it has to go from there too)
+  if (waiting() !== w) { if (await gcode('PRINT_AFTER CANCEL=1') && !waiting()) toast('The scheduled print was canceled'); return; }
+  setPlate({ wait: null }); toast(`Scheduled for ${clock(new Date(w.at))}`);
 };
-acts.unwait = () => setPlate({ wait: null });
+// (also at the printer, if it has that print set: one that could not be canceled before, or that is
+// being set at this moment)
+acts.unwait = () => { const w = waiting(); setPlate({ wait: null }); if (w && macro('PRINT_AFTER').file === w.file) gcode('PRINT_AFTER CANCEL=1'); };
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era) {
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
+  const { file: had, id: idWas } = macro('PRINT_AFTER');
   // (the mapping second: if a print runs the printer refuses the first
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:
   // so it notes again, what was looked at here.)
-  const ok = await gcode([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
-  if (ok) setPlate({ due: { file, at, rev } });
-  return ok;
+  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
+  if (no === null) { setPlate({ due: { file, at, rev } }); return true; }
+  if (!live()) return false;
+  // The first line sets the print, so a later one that is refused leaves it set, with the tools of
+  // somebody else.  What the printer has now says which line it was.
+  // (the printer counts them: one that another screen has set since is not this one)
+  let id; const armed = () => statusNow({ 'gcode_macro PRINT_AFTER': ['file', 'id'] }).then((r) => { const m = r?.['gcode_macro PRINT_AFTER']; id = m?.id; return m?.file ?? null; }, () => null);
+  let has = await armed();
+  if (has === file && !had && (idWas == null || id === idWas + 1)) { await refusal('PRINT_AFTER CANCEL=1'); has = await armed(); if (has === '') { addError(`The printer refused to set the tools for it, so the scheduled print was canceled. ${no}`, 'Print wasn’t scheduled'); return false; } }
+  if (has === null || has === file) addError(`${file.replace(/\.gcode$/i, '')} may still start by itself, and with the wrong tools. Cancel it on the Home page, or restart Klipper. ${no}`, 'Check the scheduled print');
+  else addError(`The printer refused it. ${no}`, 'Print wasn’t scheduled');
+  return false;
 }
 // The delayed print that the printer has, and when, if this screen set it
 export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : macro('PRINT_AFTER').asking ? `${fname(f)} needs a clear plate` : `${fname(f)} is scheduled${d?.file === f ? ` for ${clock(new Date(d.at))}` : ''}`; };

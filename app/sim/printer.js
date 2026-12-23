@@ -571,7 +571,10 @@ export class SimPrinter {
 
   // What the buttons below the screen do
   // The slicer sends a file again: the same name, another file
-  resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.notify('notify_filelist_changed', { action: 'create_file' }); }
+  resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.sentFile(f); }
+  sentFile(f, action = 'modify_file') { this.notify('notify_filelist_changed', { action, item: { path: f.path, root: 'gcodes', modified: f.modified, size: f.size } }); }
+  // Another content under the same name, time and size
+  edit(path, meta, say = true) { const f = FILES.find((x) => x.path === path); f.meta = { ...f.meta, ...meta }; if (say) this.sentFile(f); }
   // A library that has grown: n more files, some in folders, each with what one of the first ten has
   library(n = 300) {
     const names = ['bracket', 'hook', 'clip', 'gear', 'knob', 'case', 'lid', 'spacer', 'mount', 'stand'], dirs = ['', '', 'brackets/', 'fixtures/2026/', 'calibration/', 'toys/'], base = FILES.slice(0, 10);
