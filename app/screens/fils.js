@@ -6,7 +6,7 @@ import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles,
 import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openKeys } from './keys.js';
-import { fdbOn, fromDb, fdbPage, fdbState } from './fdb.js';
+import { fdbOn, fromDb, kindsDb, fdbPage, fdbState } from './fdb.js';
 import { catalogue } from './catalogue.js';
 
 // --- colours ------------------------------------------------------------
@@ -31,8 +31,8 @@ export const inkOn = (c) => (valid(c) && hsl(c).l > 58 ? '#10191c' : '#f3f7f8');
 // All that can be chosen: your own first, then the examples (unless they are
 // put away).  "key" is what a button carries: o<id> for your own
 // With Filament DB on: its spools, and nothing else
-export const choices = () => (fdbOn() ? fromDb() : [...s.own.list.map((x) => ({ ...x, key: `o${x.id}`, own: true })), ...(s.own.hide ? [] : LIBRARY.map((x, i) => ({ ...fromList(x, !s.simulated), key: String(i) })))]);
-export const choice = (key) => choices().find((x) => x.key === String(key)) || null;
+export const choices = (many = false) => (fdbOn() ? (many ? kindsDb() : fromDb()) : [...s.own.list.map((x) => ({ ...x, key: `o${x.id}`, own: true })), ...(s.own.hide ? [] : LIBRARY.map((x, i) => ({ ...fromList(x, !s.simulated), key: String(i) })))]);
+export const choice = (key) => [...choices(), ...(fdbOn() ? kindsDb() : [])].find((x) => x.key === String(key)) || null;
 export const ownTypes = () => (fdbOn() ? fromDb() : s.own.list).map((x) => x.type);
 const vendors = () => [...new Set([...s.own.list, ...LIBRARY].map((x) => x.vendor).filter(Boolean))];
 
@@ -72,21 +72,23 @@ acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
 acts.filedit = (key) => { const x = choice(key); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color, opt: x.opt } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null, cat: null });
-const field = (o) => ui.fil && set({ fil: { ...ui.fil, ...o } });
+const field = (o) => ui.fil && !ui.fil.saving && set({ fil: { ...ui.fil, ...o } });
 acts.filtype = () => ui.fil && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'Choose a printer material or enter a custom name', done: (v) => v && field({ type: v }) });
 acts.filname = () => ui.fil && openKeys({ title: 'Color name', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
 acts.filvendor = () => ui.fil && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
 acts.filcolor = () => ui.fil && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
-acts.filsave = () => {
-  if (!ui.fil) return;   // (a second tap, when it is kept already)
-  const { then, copy, ...x } = ui.fil; if (!x.name || !x.type) return set({});
+acts.filsave = async () => {
+  if (!ui.fil || ui.fil.saving) return;   // (a second tap, when it is kept already)
+  const { then, copy, saving, ...x } = ui.fil; if (!x.name || !x.type) return set({});
   const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
-  keepOwn(one);
+  // (refused: the editor stays with what was typed, and no tool and no list says otherwise)
+  set({ fil: { ...ui.fil, saving: true } });
+  if (!(await keepOwn(one))) { if (ui.fil?.saving) set({ fil: { ...ui.fil, saving: false } }); return; }
   // (a tool that has this one shows what it is now; its material is the printer's)
   renameSpools(one);
-  set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); then?.(one);
+  if (ui.fil?.saving) set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); then?.(one);
 };
-acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: () => { const id = ui.fil?.id; if (!id) return; dropOwn(id); set({ fil: null }); toast('Filament deleted'); } } });
+acts.fildel = () => ui.fil?.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: async () => { const f = ui.fil; if (!f?.id || !(await dropOwn(f.id))) return; if (ui.fil === f) set({ fil: null }); toast('Filament deleted'); } } });
 
 function editor() {
   if (ui.hue) return colour();

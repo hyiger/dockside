@@ -55,7 +55,7 @@ function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
   return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1></header>
    <div class="types ${types.length > 10 ? 'many scroll' : ''}" ${radios('Material')}>${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" ${radio(t === type || (!types.includes(type) && sameAs(t, type)))} data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${choices().filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
+   <div class="spools scroll">${choices(ts.length > 1).filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No color</span></button>
    ${fdbOn() ? '' : '<button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add filament"><i aria-hidden="true">+</i><strong>Add filament</strong><span>Name and color</span></button>'}</div>`;
 }
@@ -78,8 +78,9 @@ function review() {
     purge: ['The printer heats the nozzle over the waste bin', 'The printer purges 25 mm of filament', 'The printer parks the tool in its dock'],
   }[kind];
   const blob = (c, label, sub) => `<div class="blob"><i style="background:${esc(c)}"></i><strong>${esc(label)}</strong><span>${esc(sub)}</span></div>`;
+  const rolls = !one && to?.db ? '<p class="dimt">Dockside doesn’t know which spool goes into which tool, so the remaining weight isn’t tracked. To track it, load one tool at a time.</p>' : '';
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header><div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name) : ''}</div>
-   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>
+   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${rolls}</div>
    ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
    <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
 }

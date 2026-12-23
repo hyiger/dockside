@@ -1,7 +1,7 @@
 // The client for the real Moonraker, against a websocket on this machine
 import { open, sleep } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
-const PORT = 7199; let bad = 0;
+const PORT = +(process.env.FAKE_PORT || 7199); let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 const test = async (name, query, fn, { before = () => {}, ...more } = {}) => { const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=localhost:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in printhead'); });
@@ -54,7 +54,7 @@ await test('Filament DB: a screen that only looks reads it, and switches nothing
 await test('Filament DB: a printer without the bridge, and one without the spool of a tool', 'control=1', async (p, { s }) => {
   await p.tap('Settings'); await p.see('Add filament'); await p.tap('Filaments'); await p.see(' saved'); eq(await p.js(`!!document.querySelector('[data-act="fdbpage"]')`), false, 'no way to Filament DB');
   await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(400);
-  eq([s.sim.db.spools[6].name, s.sim.o.filaments.slots], ['Teal', undefined], 'kept by the screen; the printer has no place for it, and was not asked');
+  eq([s.sim.spoolsKept[6].name, s.sim.o.filaments.slots], ['Teal', undefined], 'kept by the screen; the printer has no place for it, and was not asked');
   eq(await p.js('dockside.s.errors.length'), 0, 'no error');
 }, { fdb: 'none', slots: false });
 await test('a load and a refusal, allowed to act', 'control=1', async (p) => { await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); });
@@ -62,7 +62,7 @@ await test('a load and a refusal, allowed to act', 'control=1', async (p) => { a
 await test('65: a spool from the list has no made-up weight on a real printer', 'control=1', async (p, { s }) => {
   await p.tap('6 Empty'); await p.tap('Load'); await p.see('Teal'); const row = await p.js(`[...document.querySelectorAll('.sp')].find(b=>b.innerText.includes('Teal')).innerText`); if (/\d\s*g\b/.test(row)) throw new Error('grams in the list: ' + row);
   await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(250); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await sleep(300);
-  const kept = s.sim.db.spools[6]; eq([kept.name, kept.type, 'left' in kept], ['Teal', 'PLA', false], 'what is kept'); eq(await p.js(`'left' in dockside.s.spools[6]`), false, 'on the screen');
+  const kept = s.sim.spoolsKept[6]; eq([kept.name, kept.type, 'left' in kept], ['Teal', 'PLA', false], 'what is kept'); eq(await p.js(`'left' in dockside.s.spools[6]`), false, 'on the screen');
   await p.tap('Done'); await p.tap('6 PLA'); await p.see('PLA, Teal'); if (/g left/.test(await p.js(`document.querySelector('.trow').innerText`))) throw new Error('grams on the card of the tool');
 });
 await test('connects again by itself', 'control=1', async (p, box) => { await p.see('Ready'); box.s.stop(); await p.see('Printer connection lost'); await sleep(2500); box.s = serve(PORT, { speed: 4 }); await p.see('Galaxy Black'); await p.gone('Printer connection lost'); });
@@ -143,44 +143,69 @@ await test('52: one version, to the printer and on the screen', '', async (p) =>
 }, { before: (sim) => { const call = sim.call.bind(sim); sim.call = (m, a) => { if (m === 'server.connection.identify') was.version = a.version; return call(m, a); }; } });
 // --- 69: two screens at one printer, and the spool of a filament change ------
 // (what each of them writes into the printer's database, in its order)
-const writes = (s) => { const list = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (m === 'server.database.post_item' && a.key === 'spools') list.push(a.value); return call(m, a); }; return list; };
+const writes = (s) => { const list = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (m === 'server.database.post_item' && /^tool_spools\.\d+$/.test(a.key)) list.push({ [a.key.split('.')[1]]: a.value.none ? null : a.value }); return call(m, a); }; return list; };
 const answers = async (p) => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); };
 await test('69: a spool named at one screen is not taken away by another', 'control=1', async (p, { s }) => {
   const q = await open(`printer=localhost:${PORT}&control=1`);
   try {
-    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = s.sim.db.spools[n], type = s.sim.o.filaments.loaded[n], sent = writes(s);
+    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = s.sim.spoolsKept[n], type = s.sim.o.filaments.loaded[n], sent = writes(s);
     eq([!!was.name, await q.js(`dockside.s.spools[${n}].name`)], [true, was.name], 'the spool before');
     // led from elsewhere.  The old filament comes out: both say that its spool is gone, and nothing else
     s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await q.see('55 mm back'); await sleep(400);
-    eq([s.sim.db.spools[n], sent.length > 0, sent.every((l) => l[n] === null)], [null, true, true], 'gone when it came out'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'at the other screen'); eq(s.sim.db.spools.filter(Boolean).length, s.sim.o.filaments.loaded.filter((x) => x && x !== '---').length - 1, 'the other tools keep theirs');
+    eq([s.sim.spoolsKept[n], sent.length > 0, sent.every((l) => l[n] === null)], [null, true, true], 'gone when it came out'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'at the other screen'); eq(s.sim.spoolsKept.filter(Boolean).length, s.sim.o.filaments.loaded.filter((x) => x && x !== '---').length - 1, 'the other tools keep theirs');
     // one screen names the new spool, the other answers the printer's questions and names nothing
     const other = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was.name)}).name})()`);
     await p.tap('Which spool are you loading?'); await p.tap(other); await p.see('New spool'); const before = sent.length;
     await answers(q); await p.see('Printing'); await sleep(1800);
-    eq(s.sim.db.spools[n]?.name, other, 'kept'); eq(sent.slice(before).map((l) => l[n]?.name ?? null), [other], 'one write at the end, of the screen with the answer');
+    eq(s.sim.spoolsKept[n]?.name, other, 'kept'); eq(sent.slice(before).map((l) => l[n]?.name ?? null), [other], 'one write at the end, of the screen with the answer');
     eq([await p.js(`dockside.s.spools[${n}].name`), await q.js(`dockside.s.spools[${n}]?.name`)], [other, other], 'on both screens');
     // nobody names one: it stays unknown, and no screen writes at the end
     s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await sleep(400); const then = sent.length; await answers(p); await q.see('Printing'); await sleep(1500);
-    eq([s.sim.db.spools[n], sent.length - then], [null, 0], 'not said'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'not said, at the other screen');
+    eq([s.sim.spoolsKept[n], sent.length - then], [null, 0], 'not said'); eq(await q.js(`dockside.s.spools[${n}]`), null, 'not said, at the other screen');
     if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
 });
 await test('69: the same kind again, in a change that was led from elsewhere', 'control=1', async (p, { s }) => {
-  s.sim.scenarios.print(); await p.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = { ...s.sim.db.spools[n] };
-  s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await sleep(300); eq(s.sim.db.spools[n], null, 'gone when it came out');
+  s.sim.scenarios.print(); await p.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, was = { ...s.sim.spoolsKept[n] };
+  s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await sleep(300); eq(s.sim.spoolsKept[n], null, 'gone when it came out');
   await p.tap('Which spool are you loading?'); await p.see(was.name); await p.tap('Same filament, new spool'); await p.see('New spool'); await p.see(was.name); await answers(p); await sleep(400);
-  eq([s.sim.db.spools[n].name, s.sim.db.spools[n].color, 'left' in s.sim.db.spools[n]], [was.name, was.color, false], 'its colour again');
+  eq([s.sim.spoolsKept[n].name, s.sim.spoolsKept[n].color, 'left' in s.sim.spoolsKept[n]], [was.name, was.color, false], 'its colour again');
 });
 await test('69: a screen that only looks writes nothing, and reads what the other one said', '', async (p, { s }) => {
   const q = await open(`printer=localhost:${PORT}&control=1`);
   try {
-    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, type = s.sim.o.filaments.loaded[n], was = s.sim.db.spools[n];
+    s.sim.scenarios.print(); await p.see('Printing'); await q.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, type = s.sim.o.filaments.loaded[n], was = s.sim.spoolsKept[n];
     s.sim.script('M600').catch(() => {}); await p.see('55 mm back'); await q.see('55 mm back'); await sleep(400); eq(await p.js(`dockside.s.spools[${n}]`), null, 'gone here too');
     const other = await q.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was.name)}).name})()`);
-    await q.tap('Which spool are you loading?'); await q.tap(other); await answers(q); await p.see('Printing'); await sleep(1800); eq([s.sim.db.spools[n].name, await p.js(`dockside.s.spools[${n}]?.name`)], [other, other], 'read');
+    await q.tap('Which spool are you loading?'); await q.tap(other); await answers(q); await p.see('Printing'); await sleep(1800); eq([s.sim.spoolsKept[n].name, await p.js(`dockside.s.spools[${n}]?.name`)], [other, other], 'read');
     if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
 });
+// --- 130, 131: two screens that may both write, and the spools of the tools -----
+const two = async (p, s, fn) => { const q = await open(`printer=localhost:${PORT}&control=1`); try { await q.see('Ready', 20000); await fn(q); if (q.problems.length) throw new Error(q.problems.join()); } finally { await q.close(); } };
+await test('130: a load is named by the screen where it was chosen, whoever is faster', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const say = async (who, n = 6) => { await who.see(`into tool ${n}`, 20000); await sleep(900); await who.ready('Continue'); await who.tap('Continue'); await who.see('Did filament', 20000); await sleep(700); await who.tap('Yes'); };
+  for (const [what, slow] of [['the other screen writes last', q], ['the other screen writes first', p]]) {
+    // (what one of the two writes comes late to the database)
+    const call = s.sim.call; let ends = false; s.sim.call = async (m, a) => { if (ends && /post_item/.test(m) && /^tool_spools/.test(a.key) && (slow === p) === !a.value.none) await sleep(900); return call.call(s.sim, m, a); }; const end = s.sim._LOAD_FILAMENT_DONE; s.sim._LOAD_FILAMENT_DONE = function (...x) { ends = true; return end.apply(this, x); };
+    s.sim.o.filaments.loaded[6] = '---'; s.sim.o.indx_filament_sensors.filament_detected[6] = false; await sleep(500);
+    await p.js(`dockside.set({flow:null});dockside.ui.sel=new Set([6]);dockside.acts.pick('load')`); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await say(p); await p.see('Tool 6 is loaded', 20000); await sleep(2200);
+    eq([s.sim.spoolsKept[6]?.name, await p.js('dockside.s.spools[6]?.name'), await q.js('dockside.s.spools[6]?.name'), s.sim.o.filaments.slots[6].name], ['Teal', 'Teal', 'Teal', 'Teal'], what); s.sim.call = call; delete s.sim._LOAD_FILAMENT_DONE; await p.js('dockside.set({flow:null})'); await q.js('dockside.set({flow:null})');
+  }
+  // one that nobody names, led from elsewhere, into a tool that had one: it is not known then, at no screen
+  s.sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA').catch(() => {}); await say(q, 1); await sleep(2500); eq([s.sim.spoolsKept[1], await p.js('dockside.s.spools[1]'), await q.js('dockside.s.spools[1]')], [null, null, null], 'nobody named it');
+}));
+await test('131: two screens name two tools at the same moment', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const X = (name) => `{type:'PLA',name:'${name}',vendor:'',color:'#118899'}`, names = () => [s.sim.spoolsKept[1]?.name, s.sim.spoolsKept[2]?.name], screens = async () => [await p.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]'), await q.js('[dockside.s.spools[1]?.name,dockside.s.spools[2]?.name]')];
+  // what is asked of the database by the first is answered late
+  const call = s.sim.call, late = () => { let go; const gate = new Promise((r) => { go = r; }); let first = true; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (m === 'server.database.get_item' && /spools/.test(a.key) && first) { first = false; await gate; } return r; }; return () => { s.sim.call = call; go(); }; };
+  let go = late(); p.js(`void dockside.setSpool(1,${X('First One')})`); await sleep(200); await q.js(`void dockside.setSpool(2,${X('Second Two')})`); await sleep(500); go(); await sleep(900); eq(names(), ['First One', 'Second Two'], 'two saves');
+  // a filament that is renamed at one screen, while the other names another tool
+  await p.js(`void dockside.setSpool(1,{id:'own-1',type:'PLA',name:'Own Old',vendor:'',color:'#118899'})`); await sleep(400); go = late(); await p.js(`void dockside.renameSpools({id:'own-1',name:'Own New',vendor:'',color:'#118899'})`); await sleep(200); await q.js(`void dockside.setSpool(2,${X('Third Two')})`); await sleep(500); go(); await sleep(900); eq(names(), ['Own New', 'Third Two'], 'a save and a rename');
+  // a save that is tried again
+  let bad = true; s.sim.call = async (m, a) => { if (bad && m === 'server.database.post_item' && a.key === 'tool_spools.1') throw new Error('Disk full'); return call.call(s.sim, m, a); }; await p.js(`void dockside.setSpool(1,${X('Later One')})`); await sleep(400); await q.js(`void dockside.setSpool(2,${X('Fourth Two')})`); await sleep(400); bad = false; await sleep(6000); s.sim.call = call; eq(names(), ['Later One', 'Fourth Two'], 'a save and a retry');
+  await p.js('0'); eq((await screens()).flat().filter((x) => !['Later One', 'Fourth Two', 'Own New', 'Third Two'].includes(x)), [], 'the screens'); eq(Array.isArray(s.sim.db.spools), true, 'the list of before is left alone');
+}));
 // --- your own filaments, at a real Moonraker -----------------------------------
 const add = async (p, name, color) => { await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.see('New filament'); await p.js(`Object.assign(dockside.ui.fil,{name:${JSON.stringify(name)},vendor:'Own',color:${JSON.stringify(color)}});dockside.set({})`); await p.tap('Add'); await p.see(name); await sleep(400); };
 await test('editor: kept at the printer, and a screen that only looks reads it', '', async (p, { s }) => {

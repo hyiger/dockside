@@ -572,6 +572,8 @@ export class SimPrinter {
   // What the buttons below the screen do
   // The slicer sends a file again: the same name, another file
   resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.sentFile(f); }
+  // The spools as the screens keep them: one record for each tool, over the list of before
+  get spoolsKept() { const a = [...(this.db.spools || [])]; for (const [n, x] of Object.entries(this.db.tool_spools || {})) a[+n] = x && !x.none ? x : null; return a; }
   sentFile(f, action = 'modify_file') { this.notify('notify_filelist_changed', { action, item: { path: f.path, root: 'gcodes', modified: f.modified, size: f.size } }); }
   // Another content under the same name, time and size
   edit(path, meta, say = true) { const f = FILES.find((x) => x.path === path); f.meta = { ...f.meta, ...meta }; if (say) this.sentFile(f); }

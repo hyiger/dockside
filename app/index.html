@@ -18,40 +18,40 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=7e607e506e" onerror="again()">
+<link rel="stylesheet" href="style.css?v=d91acd7e20" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=7e607e506e",
-  "./catalogue.js": "./catalogue.js?v=7e607e506e",
-  "./gestures.js": "./gestures.js?v=7e607e506e",
-  "./library.js": "./library.js?v=7e607e506e",
-  "./morph.js": "./morph.js?v=7e607e506e",
-  "./screens/bed.js": "./screens/bed.js?v=7e607e506e",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=7e607e506e",
-  "./screens/cam.js": "./screens/cam.js?v=7e607e506e",
-  "./screens/care.js": "./screens/care.js?v=7e607e506e",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=7e607e506e",
-  "./screens/charts.js": "./screens/charts.js?v=7e607e506e",
-  "./screens/control.js": "./screens/control.js?v=7e607e506e",
-  "./screens/fdb.js": "./screens/fdb.js?v=7e607e506e",
-  "./screens/filament.js": "./screens/filament.js?v=7e607e506e",
-  "./screens/files.js": "./screens/files.js?v=7e607e506e",
-  "./screens/fils.js": "./screens/fils.js?v=7e607e506e",
-  "./screens/flow.js": "./screens/flow.js?v=7e607e506e",
-  "./screens/home.js": "./screens/home.js?v=7e607e506e",
-  "./screens/keys.js": "./screens/keys.js?v=7e607e506e",
-  "./screens/plate.js": "./screens/plate.js?v=7e607e506e",
-  "./screens/problem.js": "./screens/problem.js?v=7e607e506e",
-  "./screens/readings.js": "./screens/readings.js?v=7e607e506e",
-  "./screens/settings.js": "./screens/settings.js?v=7e607e506e",
-  "./screens/setup.js": "./screens/setup.js?v=7e607e506e",
-  "./screens/sheets.js": "./screens/sheets.js?v=7e607e506e",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=7e607e506e",
-  "./sim/data.js": "./sim/data.js?v=7e607e506e",
-  "./sim/printer.js": "./sim/printer.js?v=7e607e506e",
-  "./sim/setup.js": "./sim/setup.js?v=7e607e506e",
-  "./store.js": "./store.js?v=7e607e506e",
-  "./ui.js": "./ui.js?v=7e607e506e"
+  "./api/moonraker.js": "./api/moonraker.js?v=d91acd7e20",
+  "./catalogue.js": "./catalogue.js?v=d91acd7e20",
+  "./gestures.js": "./gestures.js?v=d91acd7e20",
+  "./library.js": "./library.js?v=d91acd7e20",
+  "./morph.js": "./morph.js?v=d91acd7e20",
+  "./screens/bed.js": "./screens/bed.js?v=d91acd7e20",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=d91acd7e20",
+  "./screens/cam.js": "./screens/cam.js?v=d91acd7e20",
+  "./screens/care.js": "./screens/care.js?v=d91acd7e20",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=d91acd7e20",
+  "./screens/charts.js": "./screens/charts.js?v=d91acd7e20",
+  "./screens/control.js": "./screens/control.js?v=d91acd7e20",
+  "./screens/fdb.js": "./screens/fdb.js?v=d91acd7e20",
+  "./screens/filament.js": "./screens/filament.js?v=d91acd7e20",
+  "./screens/files.js": "./screens/files.js?v=d91acd7e20",
+  "./screens/fils.js": "./screens/fils.js?v=d91acd7e20",
+  "./screens/flow.js": "./screens/flow.js?v=d91acd7e20",
+  "./screens/home.js": "./screens/home.js?v=d91acd7e20",
+  "./screens/keys.js": "./screens/keys.js?v=d91acd7e20",
+  "./screens/plate.js": "./screens/plate.js?v=d91acd7e20",
+  "./screens/problem.js": "./screens/problem.js?v=d91acd7e20",
+  "./screens/readings.js": "./screens/readings.js?v=d91acd7e20",
+  "./screens/settings.js": "./screens/settings.js?v=d91acd7e20",
+  "./screens/setup.js": "./screens/setup.js?v=d91acd7e20",
+  "./screens/sheets.js": "./screens/sheets.js?v=d91acd7e20",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=d91acd7e20",
+  "./sim/data.js": "./sim/data.js?v=d91acd7e20",
+  "./sim/printer.js": "./sim/printer.js?v=d91acd7e20",
+  "./sim/setup.js": "./sim/setup.js?v=d91acd7e20",
+  "./store.js": "./store.js?v=d91acd7e20",
+  "./ui.js": "./ui.js?v=d91acd7e20"
  }
 }</script>
 </head>
@@ -107,6 +107,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=7e607e506e" onerror="again()"></script>
+<script type="module" src="app.js?v=d91acd7e20" onerror="again()"></script>
 </body>
 </html>

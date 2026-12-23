@@ -112,7 +112,23 @@ export const wasIn = (n) => out[n] || null;   // the spool that came out, for "t
 // before its last line comes, and the page is put away with the status.
 let named = null;
 export const nameSpool = (tool, to) => { named = to ? { tool, to } : null; };
+// A load that begins, from wherever, puts something into the tool that nobody has named yet: what was
+// kept for it is over (the printer forgets its own at that moment too).  Its end only names it, and
+// only at the screen where it was chosen.  A screen that merely sees "is loaded" reads what is kept:
+// it can not know whether somebody named it.
+let lastLoad, lastSlots;
+function watchLoad() {
+  const lf = macro('LOAD_FILAMENT'), n = lf.waiting ? lf.tool : -1, was = lastLoad; lastLoad = n;
+  if (was !== undefined && was !== n && n >= 0 && s.spools[n]) setSpool(n, null, () => { const x = macro('LOAD_FILAMENT'); return (x.waiting || x.check) && x.tool === n; });
+  // (the printer was told of a spool, by this screen or another: the records have it by now)
+  const slots = JSON.stringify(s.p.filaments?.slots?.map((x) => [x?.vendor, x?.name, x?.color, x?.spool_id]) ?? null), had = lastSlots; lastSlots = slots;
+  if (had !== undefined && had !== slots) setTimeout(readSpools, 500);
+}
+// Several tools that were loaded with one choice have the same filament, and not the same roll:
+// which roll is in which tool nobody has said, so neither is what is left on it.
+export const rollOf = ({ to, tools: ts }) => { if (!(ts?.length > 1) || !to?.db?.spool) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
 export function watchSpool() {
+  watchLoad();
   const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
   lastStep = now;
   if (was === undefined || was === now || m.step !== 'unloaded' || !(n >= 0)) return;
@@ -141,7 +157,7 @@ const wasEmpty = (f) => f?.step === 'push' && can('CLEAR_FILAMENT') && !occupied
 onLine((text) => {
   const f = ui.flow; let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') setSpool(+m[1], rollOf(f)); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away

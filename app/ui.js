@@ -114,20 +114,21 @@ export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, 
 // One tool, from the five objects that know something about it
 export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
-  const empty = !type || type === '---', db = dbSpool(spool), fdb = !!spool?.db?.spool && !!s.fdb?.enabled;
+  const empty = !type || type === '---', db = dbSpool(spool), fdb = !!spool?.db?.spool, away = fdb && !s.fdb?.enabled;
   // (a spool of Filament DB that its list, as read, does not have any more: what is on it is not known)
-  const gone = fdb && !db && Array.isArray(s.fdb.items);
+  // (away: Filament DB does not answer or is off.  What it said last counts then, and nothing if it said nothing)
+  const gone = fdb && !db && (away || Array.isArray(s.fdb.items));
   return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
-    // (with Filament DB on, its own number only: the copy from when it was chosen can be more than there is now)
-    left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !s.fdb?.record?.on, gone: !empty && gone,
+    // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
+    left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
-// A tool's spool as Filament DB has it now (undefined: it is none of its spools, or it is off)
+// A tool's spool as Filament DB has it now, or had it when it answered last (undefined: it is none of its spools)
 function dbSpool(spool) {
-  if (!spool?.db?.spool || !s.fdb?.enabled) return undefined;
-  for (const f of s.fdb.items || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
+  if (!spool?.db?.spool) return undefined;
+  for (const f of (s.fdb?.enabled ? s.fdb.items : s.fdbLast) || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
   return undefined;
 }
 // Does the sensor of a tool see filament?  null: it has none that works
