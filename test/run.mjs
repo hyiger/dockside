@@ -1288,7 +1288,7 @@ await test('133: a lost nozzle needs proof that the head stands still', 'speed=2
   await p.js(`sim.o.motion_report={...keep,live_velocity:0};dockside.s.p.motion_report={...sim.o.motion_report};sim.publish=()=>{};sim.o.motion_report={...sim.o.motion_report,live_velocity:3};dockside.set({})`); await wary('a status of before');
   await p.js('sim.o.motion_report.live_velocity=0'); await p.ready('Pick up T1');
   // a question that catches a move which the status never tells of, on a page that is drawn all the time: over when it is over, and not said for ever
-  await p.js(`(()=>{const a=sim.answer.bind(sim);window.flick=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(window.flick&&r?.status?.motion_report)r.status.motion_report={...r.status.motion_report,live_velocity:5};return r};window.D=setInterval(()=>dockside.set({}),150)})()`); await p.see('Recovery will continue once motion stops'); await sleep(1500); await dead(p, 'Pick up T1');
+  await p.js(`(()=>{const a=sim.answer.bind(sim);window.flick=true;sim.answer=async(m,q)=>{const r=await a(m,q);if(window.flick&&r?.status?.motion_report)r.status.motion_report={...r.status.motion_report,live_velocity:5};return r};window.D=setInterval(()=>dockside.set({}),150);window.v=(x)=>{dockside.s.p.motion_report={...dockside.s.p.motion_report,live_velocity:x};dockside.set({})};v(5)})()`); await p.see('Recovery will continue once motion stops'); await p.js('v(0)'); await sleep(1800); await dead(p, 'Pick up T1');
   await p.js('window.flick=false'); await p.ready('Pick up T1', 2500); await p.js('clearInterval(D)');
 });
 await test('132: a hold on Start print is for what the button said when it began', 'speed=4', async (p) => {
