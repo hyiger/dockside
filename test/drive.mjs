@@ -31,11 +31,20 @@ export async function open(query, base = process.env.DOCKSIDE || 'http://localho
   try { return await start(own, close, query, base, ms); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
+// The browser tells its address before its first page is there: that is waited for
+export async function firstPage(host, ms = 5000) {
+  for (const end = Date.now() + ms; ;) {
+    const page = await fetch(`http://${host}/json`).then((r) => r.json()).then((l) => l.find((x) => x.type === 'page' && x.webSocketDebuggerUrl), () => null);
+    if (page) return page;
+    if (Date.now() > end) throw new Error(`The browser started and opened no page within ${ms / 1000} s`);
+    await sleep(50);
+  }
+}
 async function start(own, close, query, base, ms) {
   const { chrome } = own;
   const browser = await new Promise((r, no) => { let t = ''; chrome.once('error', no); chrome.once('exit', (c) => no(new Error(`The browser ended by itself (${c})\n${t}`))); chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
   const host = new URL(browser).host;
-  const page = (await (await fetch(`http://${host}/json`)).json()).find((x) => x.type === 'page');
+  const page = await firstPage(host);
   const ws = own.ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   let id = 0; const wait = new Map(), problems = [];

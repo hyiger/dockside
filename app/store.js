@@ -343,7 +343,8 @@ export function readFile(f, anew = false) {
   const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
   const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
   if (!anew) put({ failed: false });
-  const p = api.call('server.files.metadata', { filename: f.path }).then(tidy).then((meta) => {
+  // (a question that gets no answer ends too: the next file has its turn, and this one can be asked again)
+  const p = soon(api.call('server.files.metadata', { filename: f.path }), 15000).then(tidy).then((meta) => {
     // (another content under the same time and size, and nobody said so)
     if (f.meta && JSON.stringify(f.meta.uses) !== JSON.stringify(meta.uses) && last.get(f.path) === turnOf && key(f) === k) { renewed(f.path); for (const x of new Set([f, ...(s.files || [])])) if (x.path === f.path) x.meta = meta; return changed('files'); }
     put({ meta, failed: false });

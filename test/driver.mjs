@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { open, sleep } from './drive.mjs';
+import { open, sleep, firstPage } from './drive.mjs';
 
 // the browser that this test has started, and the profile that it was given
 const ps = (...a) => { try { return execFileSync(...a).toString().trim(); } catch { return ''; } };
@@ -19,4 +19,8 @@ check(!!mine, 'there was a browser');
 check(mine && !existsSync(mine.dir), 'its profile is gone');
 check(mine && !ps('pgrep', ['-f', mine.dir]), 'the browser is gone');
 if (!bad) console.log('ok     53: a page that does not come leaves no browser and no profile');
+// 144: the browser answers before its page is there, and one whose page never comes
+{ let asked = 0, from = 3; const s = http.createServer((q, r) => r.end(JSON.stringify(++asked < from ? [] : [{ type: 'page' }, { type: 'page', webSocketDebuggerUrl: 'ws://x' }]))); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const host = `127.0.0.1:${s.address().port}`, was = bad;
+  check((await firstPage(host)).webSocketDebuggerUrl === 'ws://x' && asked === 3, 'the page is waited for'); from = Infinity; const at = Date.now(); let no = ''; try { await firstPage(host, 400); } catch (e) { no = e.message; }
+  check(/opened no page/.test(no) && Date.now() - at < 2000, `a page that never comes ends the wait, not: ${no}`); s.close(); if (bad === was) console.log('ok     144: the first page of the browser is waited for, and not for ever'); }
 process.exit(bad);

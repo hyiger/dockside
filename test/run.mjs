@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { open, sleep } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
@@ -544,7 +545,7 @@ await test('stock: too little, a backup, other tools, not known', 'speed=4', asy
   await p.tap('cable_clip_petg'); await p.tap('Match tools'); await p.see('Amount unknown'); await p.gone('too little'); await p.look('stock-unknown'); await p.js('for(const x of dockside.s.spools)if(x)delete x.left;dockside.set({})'); await sleep(200); eq(await p.js(`document.querySelectorAll('.mrow').length===document.querySelector('.needs').innerText.split('Amount unknown').length-1`), true, 'nothing is known');
 });
 await test("the display's own light", 'speed=4&light=1', async (p) => {
-  await p.js(`window.lit=[];window.fetch=async(u,o)=>{if(u!=='/light'||o.method!=='PUT')throw new Error(u);lit.push(JSON.parse(o.body).level);return{ok:true}}`);
+  await p.js(`window.lit=[];window.fetch=async(u,o)=>{if(u!=='/light'||o.method!=='PUT')throw new Error(u);lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}}`);
   const is = async (l, what) => { const end = Date.now() + 4000; while ((await p.js('lit.at(-1)')) !== l) { if (Date.now() > end) throw new Error(`${what}: ${await p.js('lit.at(-1)')}, not ${l}`); await sleep(50); } };
   await p.tap('Settings'); await p.see('Brightness'); eq(await p.js(`document.querySelectorAll('.shade').length`), 0, 'black layers');
   await p.js('dockside.acts["slide-bright"](40)'); await is(40, 'less bright');
@@ -1388,6 +1389,42 @@ await test('141: a filament that could not be saved changes nothing', 'speed=4',
   await p.js(`window.then=0;dockside.acts.go('home');dockside.ui.sel=new Set([6]);dockside.acts.pick('load')`); await p.tap('Add filament'); await p.js(`Object.assign(dockside.ui.fil,{name:'Fresh Blue',color:'#0000ff'});fail.push(['post_item','Disk full']);dockside.acts.filsave()`); await p.see('Changes not saved'); eq([await p.js(`dockside.s.own.list.some(x=>x.name==='Fresh Blue')`), await p.js('dockside.ui.picker.to'), await p.js('dockside.ui.fil.name')], [false, null, 'Fresh Blue'], 'a new one'); await p.tap('OK'); await p.js('fail.length=0;dockside.acts.filsave()'); await p.see('Hold to start'); eq(await p.js('dockside.ui.picker.to.name'), 'Fresh Blue', 'and then it goes on'); await p.js('dockside.set({picker:null})');
   // one that is deleted
   await p.js(`dockside.acts.go('settings')`); await p.tap('Filaments'); await p.tap('Custom Changed Name'); await p.js(`fail.push(['delete_item','Disk full']);dockside.acts.fildel()`); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Changes not saved'); eq((await names()).at(-1), 'Changed Name', 'still there'); await p.tap('OK'); await p.js('fail.length=0;dockside.acts.fildel()'); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Filament deleted'); eq((await names())[0], null, 'deleted');
+});
+await test('142: no heat above what the printer allows', 'speed=4', async (p) => {
+  await ear(p); const heats = () => ran(p, '/M140|TEMPERATURE|SCREEN_PICK/'), limit = async (bed, nozzle) => { await p.js(`sim.o.configfile.settings.heater_bed.max_temp=${bed};sim.o.configfile.settings.extruder.max_temp=${nozzle};sim.notify('notify_klippy_ready')`); await sleep(1200); eq(await p.js('dockside.s.limits'), { nozzle, bed }, 'the limits'); };
+  await p.see('Ready'); await limit(75, 235); await p.js(`dockside.acts.heat('bed')`); await p.see('85°, max. 75°'); await dead(p, 'PETG'); await p.look('heat-max'); await p.js('dockside.acts.hset(85);dockside.acts.hgo()'); await sleep(300); if ((await heats()).some((x) => /85/.test(x))) throw new Error('sent'); await p.js('dockside.set({sheet:null});ran.length=0');
+  await p.js(`dockside.acts.heat('nozzle')`); await p.see('max. 235°'); await dead(p, 'ASA'); await p.js('dockside.set({sheet:null})');
+  // both at once, of a material that wants more
+  await p.js(`dockside.acts.preheat();dockside.acts.phtype('PETG');dockside.acts.phon(-1)`); await p.see('The bed preset is 85 °C, and this printer allows 75 °C at most'); await dead(p, 'Heat the bed'); await p.look('preheat-max'); await p.js('dockside.acts.phgo()'); await sleep(300); eq(await heats(), [], 'preheat'); await p.js('dockside.set({sheet:null})');
+  // at the limit exactly, and a limit that is lower when it is sent
+  await limit(85, 290); await p.js(`dockside.acts.heat('bed')`); await p.tap('PETG'); await p.tap('Heat to 85 °C'); await sleep(300); eq(await heats(), ['M140 S85'], 'at the limit'); await p.js(`ran.length=0;dockside.acts.heat('bed')`); await p.see('currently'); await p.js(`dockside.acts.hset(80);dockside.s.limits={...dockside.s.limits,bed:60};dockside.acts.hgo()`); await sleep(300); eq([await heats(), await p.js('dockside.ui.sheet.value')], [[], 60], 'lower by now');
+});
+await test('143: a file whose details never come does not hold up the others', 'speed=4', async (p) => {
+  await spy(p); await p.tap('Files'); await p.see('fan_duct'); await sleep(800); const F = 'cable_clip_4x.gcode', of = (f) => p.js(`(()=>{const x=dockside.s.files.find(f=>f.path==='${f}');return[!!x.meta,!!x.failed]})()`);
+  await p.js(`(()=>{const a=sim.answer.bind(sim);window.mute=true;window.late=[];sim.answer=(m,q)=>m==='server.files.metadata'&&q.filename==='${F}'&&window.mute?new Promise(r=>late.push(()=>r({referenced_tools:[7],filament_weights:[0,0,0,0,0,0,0,9]}))):a(m,q)})()`);
+  await p.js(`sim.resend('${F}')`); await sleep(200); await p.js(`sim.resend('m600_test.gcode')`); await sleep(1500); eq(await of('m600_test.gcode'), [false, false], 'waits its turn'); await sleep(15000); eq([await of(F), await of('m600_test.gcode')], [[false, true], [true, false]], 'given up, and the next one read');
+  // asked again, it answers, and the first answer comes after that one
+  await p.tap('cable_clip_4x'); await p.see('Couldn’t read this file'); await p.js('window.mute=false'); await p.tap('Try again'); await p.see('Ready to print'); await p.js('late.forEach(f=>f())'); await sleep(500); eq(await p.js(`dockside.s.files.find(f=>f.path==='${F}').meta.uses.map(u=>u.tool)`), [1, 2], 'a late answer');
+});
+await test('145: a stream without a picture is not live', 'speed=4', async (p) => {
+  // (a camera whose stream answers and sends nothing, until "on")
+  // (a JPEG, as cameras send: of very small pictures of other kinds the browser shows none)
+  const jpg = Buffer.from(await p.js(`(()=>{const c=document.createElement('canvas');c.width=64;c.height=48;const x=c.getContext('2d');for(let i=0;i<64;i+=4){x.fillStyle='hsl('+i*6+',80%,50%)';x.fillRect(i,0,4,48)}return c.toDataURL('image/jpeg').split(',')[1]})()`), 'base64'); let on = false, asked = 0; const open = new Set();
+  const part = Buffer.concat([Buffer.from(`Content-Type: image/jpeg\r\nContent-Length: ${jpg.length}\r\n\r\n`), jpg, Buffer.from('\r\n--abc\r\n')]);
+  const cam = http.createServer((q, r) => { if (q.url.startsWith('/snap')) { r.writeHead(200, { 'Content-Type': 'image/jpeg' }); return r.end(jpg); } asked++; open.add(r); r.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=abc' }); r.flushHeaders(); if (on) { r.write('--abc\r\n'); for (let i = 0; i < 3; i++) setTimeout(() => r.write(part), i * 150); } });
+  await new Promise((r) => cam.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${cam.address().port}`;
+  try {
+    await p.js(`sim.cams=[{name:'Test cam',enabled:true,service:'mjpegstreamer',snapshot_url:'${at}/snap',stream_url:'${at}/stream?action=stream',flip_horizontal:false,flip_vertical:false,rotation:0}];sim.notify('notify_webcams_changed',{webcams:[]})`); await sleep(500); await p.tap('Camera'); await p.see('Snapshot every 2 s'); await p.tap('Live video'); await p.see('Connecting'); if (/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`))) throw new Error('it says live'); await p.look('cam-connects');
+    await p.see('isn’t sending live video', 16000); await p.see('No image'); const n = asked; eq(n >= 2 && n <= 3, true, `asked again, ${n} times`); await p.look('cam-silent'); await p.find('Snapshots');
+    // it sends: live, and it says so
+    on = true; await p.gone('isn’t sending live video', 16000); await sleep(300); eq(/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`)), true, 'live'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s');
+  } finally { for (const r of open) r.destroy(); cam.close(); }
+});
+await test('146: a light that did not go on is tried again', 'speed=4&light=1', async (p) => {
+  await p.js(`window.lit=[];window.bad=true;window.fetch=async(u,o)=>{const l=JSON.parse(o.body).level;lit.push(l);return window.bad==='500'?{ok:false,json:async()=>({light:true})}:{ok:true,json:async()=>({light:!(window.bad&&l>0)})}}`);
+  await p.tap('Settings'); await p.tap('Sleep now'); await sleep(1500); await p.js('lit.length=0;dockside.acts.wake()'); await sleep(3400); const n = await p.js('lit'); eq([n.length >= 3, n.every((l) => l === 100)], [true, true], `tried again: ${n}`);
+  // another level meanwhile is the one that is tried, an error of the server counts as well, and then it is done
+  await p.js(`lit.length=0;window.bad='500';dockside.s.prefs.bright=60;dockside.set({})`); await sleep(2400); eq([(await p.js('lit')).length >= 2, (await p.js('lit')).slice(1).every((l) => l === 60)], [true, true], 'the new level'); await p.js('window.bad=false'); await sleep(1500); await p.js('lit.length=0'); await sleep(2500); eq(await p.js('lit'), [], 'set, and left alone');
 });
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);

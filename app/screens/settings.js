@@ -71,7 +71,8 @@ const level = () => !ui.sleep ? bright() : printing() && s.prefs.print === 'show
 async function light(again) {
   if (!lamp || sending || (!again && lit === level())) return;
   const l = level(); sending = true;
-  try { await fetch('/light', { method: 'PUT', body: JSON.stringify({ level: l }) }); lit = l; } catch { lit = null; }   // the next round tries again
+  // (only what kiosk.py says it has set is set: the screen can be dark still.  If not, the next round, a second later, tries again)
+  try { const r = await fetch('/light', { method: 'PUT', body: JSON.stringify({ level: l }) }); lit = r.ok && (await r.json()).light === true ? l : null; } catch { lit = null; }
   sending = false;
   if (lit !== null && lit !== level()) light();
 }
