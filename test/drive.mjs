@@ -103,6 +103,7 @@ async function start(own, close, query, base, ms) {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o, text: undefined }); await sleep(120);
     },
     // another window, with a finger or with a mouse
+    zone: (timezoneId) => send('Emulation.setTimezoneOverride', { timezoneId }),   // the time zone of the display
     async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
     focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),
     at: () => js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':(e.getAttribute('aria-label')||e.innerText||e.tagName).replace(/\\s+/g,' ').trim()})()`),

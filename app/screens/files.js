@@ -3,7 +3,7 @@ import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, jobKnown
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, sensed } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
-import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED } from './plate.js';
+import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
@@ -273,14 +273,22 @@ acts.start = async (p, { tag } = {}) => {
   const own = canMap() && (changedMap(m) || Object.keys(m.join).length > 0), undo = () => { if (own && !occupied() && live()) return gcode(AS_SLICED); };
   if (canMap() && !(await gcode(mapScript(m))) || stopped(e) || no() || other()) return undo();
   set({ map: null }); if (!(await rpc('printer.print.start', { filename: p }))) await undo(); };
+export const waits = (m) => (m % 60 ? `${m} min` : `${m / 60} h`);
 acts.later = (p) => set({ sheet: { k: 'later', ...about(p) } });
-acts.laterrun = async (h) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era; if (replaced(o)) return set({}); if (why) return toast(why);
+// (at a time of day instead of after a while: the same dialog, with that moment in it)
+acts.latertime = () => { const o = ui.sheet; if (o?.k === 'later') set({ sheet: { ...o, at: o.at ? null : firstTime() } }); };
+acts.laterstep = (m) => { const o = ui.sheet; if (o?.k === 'later' && o.at) set({ sheet: { ...o, at: stepTime(o.at, +m) } }); };
+const PAST = 'That time has passed. Choose another time.';
+export const passed = (at) => at - Date.now() < 5000;
+// (after so many minutes, or 'at': at the time that the dialog shows)
+acts.laterrun = async (m) => {
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
   const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (!jobKnown(fresh)) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
   const rev = revOf(now);
   if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.');
-  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, h * 60, undefined, e)) toast(`Scheduled to start in ${h} h`);
+  if (at && passed(at)) return toast(PAST);
+  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, at ? (at - Date.now()) / 60000 : +m, at, e)) toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`);
 };

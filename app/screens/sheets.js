@@ -1,13 +1,14 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, jobNow, addError, since, STOPPED, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
-import { mapSheet, filterSheet, check, notLater, fileOf, replaced } from './files.js';
+import { mapSheet, filterSheet, check, notLater, fileOf, replaced, waits, passed } from './files.js';
+import { dayText } from './plate.js';
 import { pickSheet } from './problem.js';
 import { joinsItself } from './plate.js';
 
@@ -109,9 +110,13 @@ const SHEETS = {
   },
   fmenu: ({ file }) => box(fname(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, sub: 'Hold to start' })); },
-  later: ({ file }) => {
+  later: ({ file, at }) => {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
-    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.</p>` : ''}<div class="group g6">${[1, 2, 4, 6, 8, 12].map((h) => btn(`${h} h`, 'laterrun', { arg: h, off: !!why || s.running > 0 })).join('')}</div>`, btn('Back', 'sheet'));
+    const note = `${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.</p>` : ''}`, off = !!why || s.running > 0;
+    if (at) { const d = new Date(at), old = passed(at);
+      return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p>${note}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
+        btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', cls: 'primary', ico: 'clock', off: off || old })); }
+    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${note}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'));
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
   // abrasive filament).  All of it is chosen first and then set at once;

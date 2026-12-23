@@ -356,7 +356,7 @@ await test('faults: which tool it was is not known', 'speed=3&scene=print', asyn
 await test('home: an unknown nozzle stays in sight', 'speed=3&tools=4', async (p) => { await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('Later'); await p.see('Unknown nozzle in the printhead'); await p.look('home-unknown'); await p.tap('Recover nozzle'); await p.see('Which nozzle'); });
 await test('start later: the same answer everywhere', 'speed=2&tools=4', async (p) => {
   const menu = async (f, why) => { await p.press(f); await p.see(why); const off = await p.js(`document.querySelector('.dlg [data-act=later]').disabled`); await p.look('file-menu-' + why.split(' ')[0].toLowerCase()); await p.tap('Close'); eq(off, true, f + ' can be started later'); };
-  await p.tap('Files'); await menu('checker8_clean', 'Required tool unavailable'); await p.js(`dockside.set({sheet:{k:'later',file:'checker8_clean.gcode'}});dockside.acts.laterrun(1)`); await sleep(400); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'sent'); await p.js(`dockside.acts.sheet('')`);
+  await p.tap('Files'); await menu('checker8_clean', 'Required tool unavailable'); await p.js(`dockside.set({sheet:{k:'later',file:'checker8_clean.gcode'}});dockside.acts.laterrun(60)`); await sleep(400); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'sent'); await p.js(`dockside.acts.sheet('')`);
   await p.press('cable_clip_petg'); await p.tap('Start later'); await p.see('mismatches'); await p.look('later-mismatch'); await p.tap('1 h'); await p.see('is scheduled');
   await p.tap('Files'); await menu('cable_clip_4x', 'Another print is scheduled'); await p.tap('cable_clip_4x'); await p.see('Another print is scheduled'); await p.look('file-waits');
 });
@@ -524,7 +524,7 @@ await test('the plate: a delayed print waits for it', 'speed=3', async (p) => {
   const set = () => p.js(`sim.o['gcode_macro PRINT_AFTER'].file`);
   await ear(p); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('4 h'); await p.see('is scheduled'); await p.sim('print'); await p.see('Printing'); eq(await set(), 'm600_test.gcode', 'while it prints'); await cancel(p);
   eq(await set(), '', 'taken back'); await p.see('m600_test is due at'); await p.look('plate-waits'); await p.tap('Close'); await p.see('needs a clear plate'); await p.see('Preheat'); await p.look('plate-waits-home'); await p.tap('Files'); await p.press('cable_clip_4x'); await p.see('Is the plate clear?'); await p.tap('Close'); await p.tap('Home');
-  await p.tap('Plate is clear'); await p.see('m600_test is scheduled'); eq(await set(), 'm600_test.gcode', 'set again'); const min = +/MINUTES=(\d+)/.exec((await ran(p, '/PRINT_AFTER FILE/')).at(-1))[1]; if (min < 235 || min > 240) throw new Error('starts in ' + min);
+  await p.tap('Plate is clear'); await p.see(/m600_test\s+is scheduled/); eq(await set(), 'm600_test.gcode', 'set again'); const min = +/MINUTES=(\d+)/.exec((await ran(p, '/PRINT_AFTER FILE/')).at(-1))[1]; if (min < 235 || min > 240) throw new Error('starts in ' + min);
   // its time went by while the plate was full: nothing starts by itself
   await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('needs a clear plate'); await p.js('dockside.s.plate.wait.at=Date.now()-1000;ran.length=0'); await p.tap('Plate is clear'); await p.see('Start print'); eq(await ran(p, '/PRINT_AFTER|SDCARD/'), [], 'sent'); eq(await p.js('dockside.ui.file'), 'm600_test.gcode', 'its page');
   // and one that nobody wants any more
@@ -954,7 +954,7 @@ await test('42: what macros say begins with echo:', 'speed=6', async (p) => {
 });
 await test('43: a delayed print whose file was replaced', 'speed=3&tools=4', async (p) => {
   const set = () => p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), wait = async (f) => { await p.js(`dockside.acts.go('files')`); await p.tap(f); await p.tap('Start later'); await p.tap('4 h'); await p.see('is scheduled'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.see('needs a clear plate'); };
-  await wait('m600_test, 9 min'); await p.tap('Plate is clear'); await p.see('m600_test is scheduled'); eq(await set(), 'm600_test.gcode', 'the same file'); await p.js(`sim.script('PRINT_AFTER CANCEL=1')`); await p.gone('is scheduled'); await p.tap('Close');
+  await wait('m600_test, 9 min'); await p.tap('Plate is clear'); await p.see(/m600_test\s+is scheduled/); eq(await set(), 'm600_test.gcode', 'the same file'); await p.js(`sim.script('PRINT_AFTER CANCEL=1')`); await p.gone('is scheduled'); await p.tap('Close');
   await wait('m600_test, 9 min'); await replace(p, 'm600_test.gcode', { referenced_tools: [6] }); await sleep(300); await p.tap('Plate is clear'); await p.see('m600_test won’t start automatically'); await p.see('The file has changed since you scheduled it'); await p.look('plate-replaced'); eq([await set(), await p.js('sim.db.plate.wait')], ['', null], 'not set'); await p.tap('Close'); await p.see('Required tool unavailable'); await p.tap('Back');
   await wait('runout_test, 22 min'); await p.js(`sim.call('server.files.delete_file',{path:'gcodes/runout_test.gcode'})`); await p.tap('Plate is clear'); await p.see('The file was deleted'); eq(await set(), '', 'a file that is gone'); await p.tap('Close'); await p.see('no longer available'); await p.tap('Back');
   // the same file, and nobody says what is in it
@@ -1367,9 +1367,9 @@ await test('136: Delete and Start later are for the file they were opened for', 
   await spy(p); const sent = () => calls(p, '/delete_file|PRINT_AFTER FILE/'), there = () => p.js(`dockside.s.files.some(f=>f.path==='cable_clip_4x.gcode')`), F = 'cable_clip_4x.gcode';
   // from its page and from the menu of a long press, replaced while the dialog is open
   for (const [what, open] of [['the page', async () => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); }], ['the menu', async () => { await p.js(`dockside.acts.go('files')`); await p.press('cable_clip_4x'); }]]) for (const [act, says] of [['Delete', 'permanently deletes'], ['Start later', 'Clear the plate before scheduling']]) {
-    await open(); await p.tap(act); await p.see(says); await p.js(`calls.length=0;sim.resend('${F}')`); await p.see('This file has changed'); await p.js(`dockside.acts.yes();dockside.acts.laterrun(1)`).catch(() => {}); await sleep(400); eq([await sent(), await there()], [[], true], `${what}, ${act}`); if (act === 'Delete') await p.look('delete-replaced'); await p.tap('Close'); await sleep(200); }
+    await open(); await p.tap(act); await p.see(says); await p.js(`calls.length=0;sim.resend('${F}')`); await p.see('This file has changed'); await p.js(`dockside.acts.yes();dockside.acts.laterrun(60)`).catch(() => {}); await sleep(400); eq([await sent(), await there()], [[], true], `${what}, ${act}`); if (act === 'Delete') await p.look('delete-replaced'); await p.tap('Close'); await sleep(200); }
   // replaced, and the screen has not heard of it
-  for (const [act, says, go, title] of [['Delete', 'permanently deletes', 'dockside.acts.yes()', 'File wasn’t deleted'], ['Start later', 'Clear the plate before scheduling', 'dockside.acts.laterrun(1)', 'Print wasn’t scheduled']]) {
+  for (const [act, says, go, title] of [['Delete', 'permanently deletes', 'dockside.acts.yes()', 'File wasn’t deleted'], ['Start later', 'Clear the plate before scheduling', 'dockside.acts.laterrun(60)', 'Print wasn’t scheduled']]) {
     await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.tap(act); await p.see(says); await p.js(`(()=>{const n=sim.notify;sim.notify=()=>{};sim.resend('${F}');sim.notify=n;calls.length=0})()`); await p.js(go); await p.see(title); await p.see('The file was replaced'); eq([await sent(), await there()], [[], true], 'unheard ' + act); await p.tap('OK'); await p.js('dockside.set({sheet:null})'); }
   // the list can not be read, and then the file itself, as it was reviewed
   await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Delete'); await p.js(`fail.push(['files.list','Timeout']);calls.length=0`); await p.js('dockside.acts.yes()'); await p.see('Couldn’t check whether the file has changed'); eq(await sent(), [], 'not known'); await p.js('fail.length=0'); await p.tap('OK'); await sleep(300);
@@ -1488,6 +1488,41 @@ await test('145: a stream without a picture is not live', 'speed=4', async (p) =
     // it sends: live, and it says so
     on = true; await p.gone('isn’t sending live video', 16000); await sleep(300); eq(/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`)), true, 'live'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s');
   } finally { for (const r of open) r.destroy(); cam.close(); }
+});
+// --- a delayed start: after a while, or at a time ----------------------------
+// (the page has the time zone and the clock that are given, and the clock runs on from there)
+const clockIs = async (p, zone, local) => { await p.zone(zone); await p.js(`(()=>{const R=window.RealDate||=Date,by=new R('${local}').getTime()-R.now();window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}};dockside.s.prefs.sleep=0;dockside.set({})})()`); await sleep(150); };
+const when = (p) => p.js(`(()=>{const [a,b]=document.querySelector('.when').children;return [a.innerText,b.innerText]})()`), waitSent = async (p) => { const l = (await ran(p, '/PRINT_AFTER FILE/')).at(-1), n = (k) => +(new RegExp(`${k}=(\\d+)`).exec(l)?.[1] || 0); return n('MINUTES') * 60 + n('SECONDS'); };
+const toLater = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.see('Clear the plate before scheduling'); }, steps = async (p, ...list) => { for (const x of list) await p.tap(x); await sleep(100); };
+await test('start later: short waits as well', 'speed=4', async (p) => {
+  await ear(p); await toLater(p); eq(await p.js(`[...document.querySelectorAll('.dlg .group button')].map(b=>b.innerText)`), ['5 min', '15 min', '30 min', '1 h', '2 h', '4 h', '6 h', '8 h', '12 h', 'Set time'], 'offered'); await p.look('later-waits'); await p.tap('Back');
+  for (const [label, secs] of [['5 min', 300], ['30 min', 1800], ['12 h', 43200]]) { await toLater(p); await p.tap(label); await p.see(`Scheduled to start in ${label}`); await p.see('is scheduled'); eq([await waitSent(p), await p.js(`sim.o['gcode_macro PRINT_AFTER'].delay`)], [secs, secs], label); await p.tap('Cancel'); await p.gone('is scheduled'); }
+});
+await test('start later: at a time, today or tomorrow', 'speed=4', async (p) => {
+  await ear(p); await clockIs(p, 'America/New_York', '2026-12-23T21:10:20'); await toLater(p); await p.tap('Set time'); eq(await when(p), ['22:15', 'Today, Wednesday, in 1 h 5 min'], 'at first'); await p.look('later-time');
+  await steps(p, '+1 h', '+1 h', '−5 min', '−1 min'); eq(await when(p), ['00:09', 'Tomorrow, Thursday, in 2 h 59 min'], 'past midnight');
+  // once around, both ways: every time comes once, within 24 hours
+  await steps(p, '−1 h', '−1 h', '−1 h'); eq(await when(p), ['21:09', 'Tomorrow, Thursday, in 23 h 59 min'], 'before now is tomorrow'); await steps(p, '+5 min'); eq(await when(p), ['21:14', 'Today, Wednesday, in 4 min'], 'and more than a day is today');
+  await steps(p, ...Array(10).fill('+1 h')); eq(await when(p), ['07:14', 'Tomorrow, Thursday, in 10 h 4 min'], 'in the morning'); await p.look('later-morning');
+  await p.tap('Start at 07:14'); await p.see('Scheduled for 07:14 tomorrow'); await p.see('is scheduled for 07:14 tomorrow'); const left = 10 * 3600 + 3 * 60 + 40 - await waitSent(p); if (left < 0 || left > 15) throw new Error('off by ' + left); await p.look('home-tomorrow');
+  // (a long name leaves room for the time, and so does a clock with AM and PM)
+  await p.js(`(()=>{const f='a_'+'long_'.repeat(20)+'name.gcode';dockside.s.p['gcode_macro PRINT_AFTER'].file=f;dockside.s.plate.due.file=f;dockside.s.prefs.h24=false;dockside.set({})})()`); await p.see('is scheduled for 7:14 AM tomorrow'); eq(await p.js(`[...document.querySelectorAll('header h1,header .late>span:last-child,header .r b')].map(e=>[e.scrollWidth<=e.clientWidth+1,e.getBoundingClientRect().height<48])`), [[true, true], [true, true], [true, true]], 'what may not be cut'); await p.shot('home-tomorrow-long');
+  await clockIs(p, 'America/New_York', '2026-12-24T00:05:00'); await p.see(/is scheduled for 7:14 AM(?! tomorrow)/);
+});
+await test('start later: a time that passes while it is looked at', 'speed=4', async (p) => {
+  await ear(p); await clockIs(p, 'America/New_York', '2026-12-23T21:10:20'); await toLater(p); await p.tap('Set time'); await steps(p, '−1 h', '−1 min', '−1 min', '−1 min'); eq(await when(p), ['21:12', 'Today, Wednesday, in 2 min'], 'soon');
+  await clockIs(p, 'America/New_York', '2026-12-23T21:12:03'); eq(await when(p), ['21:12', 'That time has passed'], 'over'); await dead(p, 'Schedule'); await p.js(`dockside.acts.laterrun('at')`); await p.see('Choose another time'); eq(await ran(p, '/PRINT_AFTER/'), [], 'nothing sent'); await p.look('later-passed');
+  await steps(p, '+5 min'); eq(await when(p), ['21:17', 'Today, Wednesday, in 5 min'], 'and on'); await p.tap('Back'); await p.see('Clear the plate before scheduling'); await p.tap('Back'); await p.see('Start print');
+  // ... or while the printer is asked what it has
+  await p.tap('Start later'); await p.tap('Set time'); await steps(p, '−1 h', '−1 min'); await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.files.list')await new Promise(r=>setTimeout(r,900));return a(m,q)}})()`); const at = (await when(p))[0]; await p.js(`void dockside.acts.laterrun('at')`); await clockIs(p, 'America/New_York', `2026-12-23T${at}:01`); await p.see('Choose another time'); eq(await ran(p, '/PRINT_AFTER/'), [], 'nothing sent then either');
+});
+await test('start later: the night the clocks change', 'speed=4', async (p) => {
+  await ear(p); await clockIs(p, 'America/New_York', '2026-10-31T22:30:00'); await toLater(p); await p.tap('Set time'); await steps(p, '−5 min'); eq((await when(p))[0], '23:30', 'at first'); const seen = [];
+  for (let i = 0; i < 4; i++) { await steps(p, '+1 h'); seen.push((await when(p))[0]); }
+  eq(seen, ['00:30', '01:30', '01:30', '02:30'], 'an hour comes twice'); eq((await when(p))[1], 'Tomorrow, Sunday, in 5 h 0 min', 'five hours, not four'); await p.tap('Start at 02:30'); await p.see('is scheduled for 02:30 tomorrow'); const left = 5 * 3600 - await waitSent(p); if (left < 0 || left > 15) throw new Error('off by ' + left); await p.tap('Cancel'); await p.gone('is scheduled');
+  await clockIs(p, 'America/New_York', '2027-03-13T23:00:00'); await toLater(p); await p.tap('Set time'); await steps(p, '−5 min', '+1 h', '+1 h'); eq(await when(p), ['03:00', 'Tomorrow, Sunday, in 3 h 0 min'], 'and one does not come'); await steps(p, '−1 h'); eq((await when(p))[0], '01:00', 'also on the way back'); await p.tap('Close');
+  // that day has 23 hours: less than 24 hours from now can be the day after it
+  await clockIs(p, 'America/New_York', '2027-03-13T23:30:00'); await toLater(p); await p.tap('Set time'); await steps(p, '−1 h', '−5 min', '−5 min'); eq(await when(p), ['00:25', 'Monday, in 23 h 55 min'], 'the day after tomorrow'); await steps(p, '−1 h'); eq(await when(p), ['23:25', 'Tomorrow, Sunday, in 22 h 55 min'], 'and tomorrow'); await steps(p, '+1 h'); await p.tap('Start at 00:25'); await p.see('Scheduled for 00:25 on Monday'); await p.see('is scheduled for 00:25 on Monday');
 });
 // --- the display of the printer ----------------------------------------------
 await test('153: the rows of a file hold long names, and a file without materials', '', async (p) => {
@@ -1859,9 +1894,9 @@ const each = async (p, kinds, more = {}) => { for (const k of kinds) { await p.j
 await test('66: on a phone every dialog fits, idle and during a print', 'page&narrow&speed=6', async (p) => {
   await p.size(390, 844, true); await sleep(600);
   await p.tap('Files'); await p.see('on printer'); await p.js(`dockside.acts.lib('done')`); await sleep(500); if (!(await p.js('document.querySelectorAll(".job").length'))) throw new Error('no history'); await fine(p, 'history'); await p.tap('Home');
-  await each(p, ['confirm', 'map', 'lfilter', 'tool', 'pick', 'heat', 'preheat', 'feed', 'stuck', 'fmenu', 'later', 'nzone', 'cold', 'clean', 'notset', 'bin', 'changer', 'about'], { feed: { tool: 3, n: 3 } });
+  await each(p, ['confirm', 'map', 'lfilter', 'tool', 'pick', 'heat', 'preheat', 'feed', 'stuck', 'fmenu', 'later', 'nzone', 'cold', 'clean', 'notset', 'bin', 'changer', 'about'], { feed: { tool: 3, n: 3 } }); await each(p, ['later'], { later: { at: Date.now() + 5e7 } });
   // held sideways: the same dialogs, low and wide
-  await p.size(844, 390, true); await sleep(600); await each(p, ['confirm', 'tool', 'pick', 'heat', 'preheat', 'nzone', 'later', 'changer', 'about'], {}); await p.size(390, 844, true); await sleep(600);
+  await p.size(844, 390, true); await sleep(600); await each(p, ['confirm', 'tool', 'pick', 'heat', 'preheat', 'nzone', 'later', 'changer', 'about'], {}); await each(p, ['later'], { later: { at: Date.now() + 5e7 } }); await p.size(390, 844, true); await sleep(600);
   eq(await p.js(`(()=>{dockside.set({sheet:{k:'feed',tool:3,n:3}});return new Promise((r)=>setTimeout(()=>r(document.querySelector('.over .dlg h2').innerText.startsWith('Manual feed')),400))})()`), true, 'the feed of the tool in the printhead, not a notice'); await p.js('dockside.set({sheet:null})');
   await p.sim('print'); await p.see('Printing'); await each(p, ['adjust', 'm600', 'fmenu', 'tool']);
   // a filament change in the print: its steps, and the spools to choose from

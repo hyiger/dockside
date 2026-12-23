@@ -88,11 +88,26 @@ acts.plateok = async () => {
   if (!ok) return;
   // (taken back while the printer was setting it, or the file was sent again: it has to go from there too)
   if (waiting() !== w) { if (await gcode('PRINT_AFTER CANCEL=1') && !waiting()) toast('The scheduled print was canceled'); return; }
-  setPlate({ wait: null }); toast(`Scheduled for ${clock(new Date(w.at))}`);
+  setPlate({ wait: null }); toast(`Scheduled for ${timeText(w.at)}`);
 };
 // (also at the printer, if it has that print set: one that could not be canceled before, or that is
 // being set at this moment)
 acts.unwait = () => { const w = waiting(); setPlate({ wait: null }); if (w && macro('PRINT_AFTER').file === w.file) gcode('PRINT_AFTER CANCEL=1'); };
+// A time of day for it, as a moment: the printer has no clock and takes a wait, of 24 hours at most.
+// So each time there is comes once, today or tomorrow, and what is stepped is the moment itself: when
+// the clocks change in between, the time shown is still the one at which it starts.
+const DAY = 864e5, SOON = 60000, MIN = 60000;
+export const firstTime = (now = Date.now()) => Math.ceil((now + 36e5) / (5 * MIN)) * 5 * MIN;
+export function stepTime(at, minutes, now = Date.now()) {
+  at += minutes * MIN;
+  if (at < now + SOON) { at += DAY; while (at > now + DAY) at -= MIN; } else if (at > now + DAY) { at -= DAY; while (at < now + SOON) at += MIN; }
+  return at;
+}
+const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
+const daysTo = (at) => Math.max(0, Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY)), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+export const dayText = (at) => ['Today, ', 'Tomorrow, '][daysTo(at)]?.concat(weekday(at)) ?? weekday(at);
+export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysTo(at)] ?? ` on ${weekday(at)}`}`;
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era) {
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
   const { file: had, id: idWas } = macro('PRINT_AFTER');
@@ -100,7 +115,8 @@ export async function later(file, rev, minutes, at = Date.now() + minutes * 6000
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:
   // so it notes again, what was looked at here.)
-  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.ceil(minutes)}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
+  const secs = Math.max(1, Math.round(minutes * 60));
+  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
   if (no === null) { setPlate({ due: { file, at, rev } }); return true; }
   if (!live()) return false;
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
@@ -114,8 +130,9 @@ export async function later(file, rev, minutes, at = Date.now() + minutes * 6000
   return false;
 }
 // The delayed print that the printer has, and when, if this screen set it
-export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : macro('PRINT_AFTER').asking ? `${fname(f)} needs a clear plate` : `${fname(f)} is scheduled${d?.file === f ? ` for ${clock(new Date(d.at))}` : ''}`; };
-export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${clock(new Date(w.at))} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
+// (two lines: a long name is cut, and not the time)
+export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d?.file === f ? ` for ${timeText(d.at)}` : ''}`}</span></span>`; };
+export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${timeText(w.at)} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
 
 // On the page of a print that is over
 export function plateRow() {
