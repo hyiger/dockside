@@ -15,7 +15,9 @@ also as MainsailOS) that runs Klipper and Moonraker. No desktop is needed.
        sudo ~/dockside/pi/install.sh
 
 The screen then **only looks**: no button moves or heats anything, and **its STOP does nothing either**.
-It also forgets what you change in Settings, because it may not write to Moonraker's database.
+Brightness, sleep and the clock can be set all the same: they stay on this screen, in the profile of its
+browser and for this printer's address, also after a restart. What needs the printer, as the filaments
+and the autoload question, can not be changed: a screen that only looks may not write to Moonraker.
 When picture and touch are right:
 
     sudo ~/dockside/pi/install.sh --control
