@@ -1,6 +1,6 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, jobNow, addError, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, sensed, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -143,7 +143,8 @@ acts.forget = (n) => {
   const t = tool(+n), seen = sensed(+n); if (t.empty || occupied()) return;
   set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
     text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${s.spools[+n]?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
-    run: () => forget(+n) } });
+    // (a load that began elsewhere meanwhile needs the material that it has noted)
+    run: () => { const lf = macro('LOAD_FILAMENT'), now = tool(+n); return lf.waiting || lf.check || now.type !== t.type || now.name !== t.name ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
 };
 acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } }); };
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });

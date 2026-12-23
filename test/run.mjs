@@ -1207,6 +1207,8 @@ await test('a load that is aborted leaves the tool empty', 'speed=3', async (p) 
   await p.js(`ran.length=0;window.A=sim._LOAD_FILAMENT_ABORT;sim._LOAD_FILAMENT_ABORT=async()=>{throw new Error('This button is from the prompt of an earlier load')}`); await p.tap('6 Active'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('an earlier load'); await sleep(600); eq([(await has(6))[0], await clears()], ['PLA', []], 'refused');
   // one that comes after somebody else has finished that load: the tool is loaded, and stays so
   await p.js(`sim._LOAD_FILAMENT_ABORT=async function(){this.end();this.o['gcode_macro LOAD_FILAMENT'].waiting=false;this.respond('echo: No load waits: nothing to abort')}`); await p.ready('Abort'); await p.tap('Abort'); await sleep(1500); eq([(await has(6))[0], await clears()], ['PLA', []], 'too late');
+  // ... and that Abort is over with: another load of that tool, begun and aborted elsewhere, clears nothing here
+  await p.js(`sim._LOAD_FILAMENT_ABORT=A;dockside.set({flow:null})`); for (const pause of [0, 3500]) { await sleep(pause); await p.js(`sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Load PLA into tool 6'); await sleep(400); await p.js(`sim.script('_LOAD_FILAMENT_ABORT')`); await sleep(1200); eq([(await has(6))[0], await clears()], ['PLA', []], 'aborted elsewhere, ' + pause); }
 });
 await test('an abort of a load that began elsewhere, in a tool with filament, clears nothing', 'speed=4', async (p) => {
   await ear(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(900);
@@ -1222,6 +1224,9 @@ await test('a tool with no filament in it is marked as empty from its page', 'sp
   // its sensor sees some: it says so, and points to Unload.  One without a sensor that works: just asked
   await p.tap('2 PLA'); eq(await row(), 'Nothing in this tool?', 'with filament'); await p.tap('Nothing in this tool?'); await p.see('still sees filament in this tool'); await p.see('use Unload'); await p.look('tool-forget-seen'); await p.tap('Back');
   await p.js('sim.cal.sensors[2]=false;sim.o.indx_filament_sensors.filament_detected[2]=false'); await sleep(500); await p.tap('2 PLA'); eq(await row(), 'Nothing in this tool?', 'no sensor'); await p.tap('Nothing in this tool?'); await p.see('Nothing moves or heats'); if ((await p.text()).includes('still sees filament')) throw new Error('a sensor that is not calibrated'); await p.js('ran.length=0');
+  // a load of it begins elsewhere while it is asked: its material stays
+  await p.js(`window.yes=dockside.ui.sheet.run;sim.script('LOAD_FILAMENT TOOL=2 FILAMENT=PLA')`); await p.see('Load PLA into tool 2', 20000); await p.js('yes()'); await sleep(500); eq([(await has(2))[0], await ran(p, '/CLEAR_FILAMENT/')], ['PLA', []], 'a load meanwhile');
+  await p.js(`sim.script('_LOAD_FILAMENT_ABORT')`); await sleep(1500); await p.js(`ran.length=0;dockside.set({flow:null,sheet:null});dockside.acts.forget(2)`); await p.see('Mark tool 2 as empty?');
   // a print begins while it is asked
   await p.sim('print'); await p.see('A new print has started'); await p.js('dockside.acts.yes()'); await sleep(300); eq([(await has(2))[0], await ran(p, '/CLEAR_FILAMENT/')], ['PLA', []], 'in a print');
 });

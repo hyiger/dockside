@@ -57,6 +57,7 @@ export function followPrompt() {
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: Date.now() };
   const k = known(s.prompt);
   if (k) {
+    if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
     const kind = ui.flow?.kind === 'change' && k[0] === 'load' ? 'change' : k[0];
     const n = toolOf(kind, k[1]);
     if (!ui.flow || ui.flow.kind !== kind || ui.flow.step !== k[1] || ui.flow.state !== 'ask' || ui.flow.tool !== n)
@@ -127,13 +128,15 @@ export async function forget(n) {
 // A load notes its material in the printer when it begins, and an abort leaves it there.  Nothing
 // was fed by then, so a tool that was empty before is empty again: this one, once the printer says
 // that it did abort (an Abort that came too late says nothing of the kind, and the tool is loaded).
+// It is for that one Abort: { tool, shown } goes when the printer refuses it, a moment after it was
+// done without those words, and when another load asks something.
 let givenUp = null;
 const wasEmpty = (f) => f?.step === 'push' && can('CLEAR_FILAMENT') && !occupied() && (f.kind === 'change' || !!f.from?.find((x) => x.n === f.tool)?.empty || sensed(f.tool) === false);
 
 // What the macros say at the end of a tool
 onLine((text) => {
   const f = ui.flow; let m;
-  if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp === +m[1]) { const n = givenUp; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
+  if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to) setSpool(+m[1], f.to); else if (!f || f.kind === 'load') setSpool(+m[1], null); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null);
   // (another spool is in the tool now: the one that was named here.  A
@@ -166,9 +169,11 @@ acts.prompt = async (g) => {
   s.errors = [];
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
-    givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? ui.flow.tool : null;
+    givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? { tool: ui.flow.tool, shown } : null;
+    const up = givenUp, end = () => { if (givenUp === up) givenUp = null; };
     shown.then = abort ? null : k[2]; shown.sent = Date.now(); ui.flow.note = ''; set({});
     const ok = await gcode(g);
+    if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
       shown.sent = 0; if (mine() && !ok) { ui.flow.note = s.errors.at(-1)?.text || ''; s.errors = []; }
       return set({});
