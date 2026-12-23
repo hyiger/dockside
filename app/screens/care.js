@@ -24,5 +24,10 @@ acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n
 // The macro for the whole of it: home if need be, into the bin, heat and
 // wait, purge, brush, out of the bin, and the tool into its dock.  (The
 // sequence of the cleaner alone heats nothing, and stays in the bin.)
-acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'purge', tool: n, tools: [n], from: [tool(n)] }, `PURGE_FILAMENT TOOL=${n}`); };
+// Not the purge of a tool's page: that one brushes twice while the nozzle is hot, and the plastic
+// only strings.  This is what the printer does before it measures with a nozzle, at the start of a
+// print and before a bed mesh: purge, cool until the filament is soft, wipe along all of the brush,
+// cool further, wipe again, and out of the bin by itself.  It leaves the nozzle warm.
+const CLEAN = (n) => `SCREEN_PICK TOOL=${n}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nM104 S0\nSCREEN_PARK`;
+acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, CLEAN(n)); };
 acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('Waste bin count reset to 0')); };

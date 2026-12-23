@@ -43,10 +43,12 @@ somebody at the printer.
    printer: each of the nine once from this screen, the docks and the bin first.
 5. **The heater test** needs `[indx_heater_selftest]`, which the printer did not have on 2026-12-15.
    Until then the screen says "Not set up on this printer".
-6. **Cleaning the nozzle** (Care, Upkeep) sends `PURGE_FILAMENT TOOL=<n>`, the same as Purge on the
-   card of a tool: it heats, purges, brushes, leaves the bin and puts the tool into its dock. If it
-   fails on the way the screen turns the nozzle heater off and says that the head may be in the bin.
-   It does not move the head then.
+6. **Cleaning the nozzle** (Care, Upkeep) sends `SCREEN_PICK TOOL=<n>`,
+   `INDX_CLEAN_NOZZLE FOR_PROBING=1`, `M104 S0`, `SCREEN_PARK`: the purge and the wipes of a print's
+   start and of the bed mesh, out of the bin, and the tool into its dock. (Until 2026-12-22 it was
+   `PURGE_FILAMENT`, which brushes twice with the nozzle hot and left plastic on it.) If it fails on
+   the way the screen turns the nozzle heater off and says that the head may be in the bin. It does
+   not move the head then. To try with somebody there: the park right after the cleaning.
 
 7. **`M600 TOOL=<n>`.** *Installed, to be tried.* The screen says which tool the filament change is
    meant for, and the macro refuses when that tool is not in the head: in a print it can be the next
