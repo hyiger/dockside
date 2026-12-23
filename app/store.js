@@ -139,7 +139,7 @@ function notify(method, params) {
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
-    loadFiles();
+    fileSent(params?.[0]); loadFiles();
   } else if (method === 'notify_webcams_changed') {
     loadCams();
   } else if (method === 'notify_history_changed') {
@@ -299,7 +299,21 @@ export function loadFiles() {
   if (listing) { more = true; return listing; }
   return listing = (async () => { let ok; do { more = false; ok = await readList(); } while (more); return ok; })().finally(() => { listing = null; });
 }
-const key = (f) => `${f.path}|${f.modified}|${f.size}`;
+// The printer says when a file was sent again, or another one moved to its place.  Its time and its
+// size can be the same all the same, so that is counted, and what was read of it does not count.
+const sent = new Map();
+export const sentAgain = (path) => sent.get(path) || 0;
+function fileSent(o) {
+  const path = o?.item?.path; if (!path || (o.item.root && o.item.root !== 'gcodes') || !/^(create|modify|move)_file$/.test(o.action || '')) return;
+  renewed(path);
+}
+function renewed(path) {
+  sent.set(path, sentAgain(path) + 1); for (const f of s.files || []) if (f.path === path) { f.meta = null; f.failed = false; }
+  // (a delayed print of it was looked at with what it was)
+  const set = Object.fromEntries(['due', 'wait'].filter((k) => s.plate?.[k]?.file === path && s.plate[k].rev !== 'replaced').map((k) => [k, { ...s.plate[k], rev: 'replaced' }]));
+  if (Object.keys(set).length && !lookOnly()) setPlate(set);
+}
+const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
 async function readList() {
   const c = conn; if (!s.listed) { s.listed = null; changed('files'); }
   const list = await soon(api.call('server.files.list', { root: 'gcodes' }), 20000).catch(() => null);
@@ -321,18 +335,25 @@ async function readAll() {
 // Without an answer there is no meta: nothing is known of the file then,
 // and "failed" says that nobody is asking any more.  The list can be a new
 // one when the answer comes, so it goes to the file as it is there.
-const asked = new Map();
-export function readFile(f) {
-  const k = key(f); if (asked.has(k)) return asked.get(k);
-  const put = (o) => { for (const x of new Set([f, ...(s.files || []).filter((y) => key(y) === k)])) Object.assign(x, o); changed('files'); };
-  put({ failed: false });
-  const p = api.call('server.files.metadata', { filename: f.path }).then(tidy).then((meta) => put({ meta }), () => put({ failed: !f.meta })).finally(() => asked.delete(k));
-  asked.set(k, p); return p;
+// (anew: asked whatever is known already, for a print that is about to start.  Of several answers
+// for one file the one to the last question counts, however late the others come)
+const asked = new Map(), last = new Map();
+export function readFile(f, anew = false) {
+  const k = key(f); if (!anew && asked.has(k)) return asked.get(k);
+  const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
+  const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
+  if (!anew) put({ failed: false });
+  const p = api.call('server.files.metadata', { filename: f.path }).then(tidy).then((meta) => {
+    // (another content under the same time and size, and nobody said so)
+    if (f.meta && JSON.stringify(f.meta.uses) !== JSON.stringify(meta.uses) && last.get(f.path) === turnOf && key(f) === k) { renewed(f.path); for (const x of new Set([f, ...(s.files || [])])) if (x.path === f.path) x.meta = meta; return changed('files'); }
+    put({ meta, failed: false });
+  }, () => put(anew ? { meta: null, failed: true } : { failed: !f.meta })).finally(() => { if (asked.get(k) === p) asked.delete(k); });
+  if (!anew) asked.set(k, p); return p;
 }
 // A file as it is on the printer now: undefined if it is gone, null if the
 // printer does not say
 export async function fileNow(path) {
-  const at = () => s.files.find((x) => x.path === path), read = async () => { if (!(await loadFiles())) return null; const f = at(); if (f && !f.meta) await readFile(f); return s.listed ? at() : null; };
+  const at = () => s.files.find((x) => x.path === path), read = async () => { if (!(await loadFiles())) return null; const f = at(); if (f) await readFile(f, true); return s.listed ? at() : null; };
   s.running++; changed('run');
   try { return await soon(read(), 25000); } catch { return null; } finally { s.running--; changed('run'); }
 }

@@ -2,6 +2,7 @@
 import { s, gcode } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, printing, occupied, head, toast, fault, recover, radio, radios, tabIs, tablist } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
+import { stale } from './sheets.js';
 
 // Nothing here knows a way past the docks and the waste bin.  Where the
 // head is when a button is pressed is not known to this screen (a load
@@ -60,7 +61,7 @@ function air() {
   const v = (key) => Math.round((s.p[key]?.speed || 0) * 100);
   return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off' })}${slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.</p>`;
 }
-acts['slide-fan'] = (v) => gcode(`M106 S${Math.round(v * 2.55)}`);
+acts['slide-fan'] = (v) => (stale() ? false : gcode(`M106 S${Math.round(v * 2.55)}`));
 acts['slide-chamber'] = (v) => gcode(`SET_FAN_SPEED FAN=chamber_fans SPEED=${v / 100}`);
 acts['slide-filter'] = (v) => gcode(`SET_FAN_SPEED FAN=filtration_fan SPEED=${v / 100}`);
 acts['slide-light'] = (v) => gcode(`SET_LED LED=chamber_light WHITE=${v / 100}`);

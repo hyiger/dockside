@@ -20,11 +20,12 @@ const k = scale;
 const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const usable = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
-const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset.arg ?? '', extra); };
+const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset.arg ?? '', extra ?? (el.dataset.tag === undefined ? undefined : { tag: el.dataset.tag })); };
 // What a finger or a key holds is the button it came down on, for as long
 // as it can be pressed: not another one that took its place, and not one
-// that a question has covered.
-const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
+// that a question has covered.  data-tag is what stands behind the button (what a file needs and
+// what is loaded, for a start): when that changes, so has what the finger said yes to.
+const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
@@ -32,12 +33,15 @@ export function settle() {
   // (first, before anything is measured: what a screen that only looks can not do)
   for (const el of document.querySelectorAll('#screen [data-act], #screen [data-slide], #screen [data-long]')) if (looks(el) && !el.disabled && !el.dataset.off) { el.dataset.look = '1'; el.setAttribute('aria-disabled', 'true'); }
   const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
-  if (g?.el && !there(g.el, g.id)) { drop(); spent = true; }
+  if (g?.el && !there(g.el, g.id)) {
+    if (g.kind === 'hold' && g.tag !== undefined && g.el.isConnected && g.el.dataset.tag !== undefined && g.el.dataset.tag !== g.tag) setTimeout(() => toast('This changed while you were holding. Check it, then hold again.'), 0);
+    drop(); spent = true;
+  }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
 }
 function hold(el, more) {
   const was = id(el); el.dataset.held = '1';
-  g = { kind: 'hold', el, id: was, ...more, timer: setTimeout(() => { drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
+  g = { kind: 'hold', el, id: was, tag: el.dataset.tag, ...more, timer: setTimeout(() => { drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
 }
 
 function drop() {
