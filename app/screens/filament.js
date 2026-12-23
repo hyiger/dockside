@@ -48,8 +48,8 @@ export function putBack(dead) {
   if (dead) behind = null;
   else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) {
     Object.assign(ui, behind); behind = null;
-    if (ui.fil?.saving?.kept) Object.assign(ui, { fil: null, hue: null, cat: null });   // (saved while it waited)
-    else if (ui.fil?.saving?.refused) ui.fil = { ...ui.fil, saving: false, refused: true };
+    if (ui.fil?.saving?.kept) Object.assign(ui, { fil: null, hue: null, cat: null });   // (saved or deleted while it waited)
+    else if (ui.fil?.saving?.refused) ui.fil = { ...ui.fil, saving: false, refused: ui.fil.saving.refused };
   }
 }
 // (arg: the tool, and the material that was tapped in the offer)

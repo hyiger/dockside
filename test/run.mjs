@@ -1451,6 +1451,12 @@ await test('141: a filament that could not be saved changes nothing', 'speed=4',
   }
   // one that is deleted
   await p.js(`dockside.acts.go('settings')`); await p.tap('Filaments'); await p.tap('Custom Changed Name'); await p.js(`fail.push(['delete_item','Disk full']);dockside.acts.fildel()`); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Changes not saved'); eq((await names()).at(-1), 'Changed Name', 'still there'); await p.tap('OK'); await p.js('fail.length=0;dockside.acts.fildel()'); await p.see('This removes the filament'); await p.js('dockside.acts.yes()'); await p.see('Filament deleted'); eq((await names())[0], null, 'deleted');
+  // a deletion that takes long: what it deletes is not changed or saved meanwhile, in its editor or from the list
+  await p.js(`(()=>{const c=sim.call;window.bin=[];sim.call=(m,q)=>m==='server.database.delete_item'&&/^filaments/.test(q.key)?new Promise((ok,no)=>bin.push({ok:()=>ok(c.call(sim,m,q)),no:()=>no({message:'Disk full'})})):c.call(sim,m,q)})()`);
+  const del = async () => { await p.js('dockside.acts.fildel()'); await p.see('This removes the filament'); await p.js('void dockside.acts.yes()'); await sleep(200); };
+  await p.tap('Custom Second One'); await del(); await p.js(`dockside.acts.filname();dockside.acts.filcolor();dockside.acts.catopen();dockside.acts.fildel();void dockside.acts.filsave()`); await sleep(200); eq(await p.js('[!!dockside.ui.keys,!!dockside.ui.hue,!!dockside.ui.cat,!!dockside.ui.sheet,!!dockside.ui.fil?.saving]'), [false, false, false, false, true], 'locked while it is deleted');
+  await p.js('dockside.acts.filback()'); await p.tap('Custom Second One'); await p.see('Still saving'); eq(await p.js('!!dockside.ui.fil'), false, 'not opened from the list either'); await p.js('bin[0].no()'); await p.see('Changes not saved'); await p.tap('OK'); eq(await p.js(`dockside.s.own.list.some(x=>x.name==='Second One')`), true, 'refused: still there');
+  await sleep(1500); await p.tap('Custom Second One'); await del(); await p.js('bin[1].no()'); await p.see('Changes not saved'); await p.tap('OK'); await p.see('This filament wasn’t deleted'); await del(); await p.js('bin[2].ok()'); await p.see('Filament deleted'); eq([await p.js('!!dockside.ui.fil'), await p.js(`dockside.s.own.list.some(x=>x.name==='Second One')`)], [false, false], 'deleted at the last try');
 });
 await test('48: many notices about the files, one reading', '', async (p) => {
   await p.tap('Files'); await p.see('fan_duct'); await sleep(300);
