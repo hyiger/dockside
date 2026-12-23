@@ -344,8 +344,10 @@ export function readFile(f, anew = false) {
   const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
   if (!anew) put({ failed: false });
   const p = api.call('server.files.metadata', { filename: f.path }).then(tidy).then((meta) => {
-    // (another content under the same time and size, and nobody said so)
-    if (f.meta && JSON.stringify(f.meta.uses) !== JSON.stringify(meta.uses) && last.get(f.path) === turnOf && key(f) === k) { renewed(f.path); for (const x of new Set([f, ...(s.files || [])])) if (x.path === f.path) x.meta = meta; return changed('files'); }
+    // (another content under the same time and size, and nobody said so.  Only of the version that was
+    // asked about: the list can have a newer one by now, which this answer says nothing of)
+    const now = (s.files || []).filter((x) => key(x) === k);
+    if (now.length && f.meta && JSON.stringify(f.meta.uses) !== JSON.stringify(meta.uses) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; return changed('files'); }
     put({ meta, failed: false });
   }, () => put(anew ? { meta: null, failed: true } : { failed: !f.meta })).finally(() => { if (asked.get(k) === p) asked.delete(k); });
   if (!anew) asked.set(k, p); return p;
