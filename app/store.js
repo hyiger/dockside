@@ -462,10 +462,13 @@ async function loadSpools() {
 // write after the other, so that two from here keep their order.
 // { spool, still, untold, key, at, before }.  still: for how long it holds: a choice of a moment (an
 // unload in M600) is asked again before every try, and dropped once it is over.  untold: kept over a
-// lost connection before the printer was told of it.  key and at: its own.  before: the keys it ends
+// lost connection before the printer was told of it.  key and at: its own.  before: the keys it ends:
+// those that this screen knew then, and those that it finds at the write, as another screen can have
+// named one that was not read here yet.  (early: a forgetting takes only what it finds while that must
+// be older than itself, see unnamed)
 const unkept = new Map();
 const holds = (x) => !x.still || x.still(), drop = (n, x) => { if (unkept.get(n) === x) unkept.delete(n); };
-const choice = (n, spool, still) => { const k = know(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, before: [...k.keys] }; };
+const choice = (n, spool, still) => { const k = know(n), since = spool ? null : still?.early ? still : unnamed(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, before: new Set(since ? since.keys : k.keys), early: since?.early }; };
 let spoolLine = Promise.resolve();
 // (every list that is shown or written: a pending choice that no longer holds goes first)
 const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x.spool; return list; };
@@ -479,7 +482,16 @@ export const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x 
 export function seeNames() {
   (s.p.filaments?.slots || []).forEach((_, n) => { const x = nameThere(n), was = lastName[n]; lastName[n] = x; if (x && was !== undefined && was !== x) given[n] = (given[n] || 0) + 1; });
 }
-export const unnamed = (n, runs = () => true) => { seeNames(); const at = given[n] || 0; return () => { seeNames(); return nameThere(n) === null ? runs() : (given[n] || 0) === at; }; };
+// (early: what the database has for the tool is from before this.  A new spool is only named when its
+// load or change is over, and the line that says so comes to every screen before the name can be read.
+// keys: what this screen knew when it began)
+const ends = [];
+onLine((text) => { const m = /^(?:Tool (\d+) is loaded\.|Filament change of tool (\d+) done)/.exec(text), n = +(m?.[1] ?? m?.[2]); if (m) ends[n] = (ends[n] || 0) + 1; });
+export const unnamed = (n, runs = () => true) => {
+  seeNames(); const at = given[n] || 0, end = ends[n] || 0;
+  const still = () => { seeNames(); return nameThere(n) === null ? runs() : (given[n] || 0) === at; };
+  return Object.assign(still, { keys: [...know(n).keys], early: () => (ends[n] || 0) === end && still() });
+};
 export function setSpool(tool, spool, still) {
   const x = choice(tool, spool, still);
   unkept.set(tool, x); s.spools = spoolList(s.spools); changed('spools');
@@ -511,6 +523,12 @@ const put = (key, value) => api.call('server.database.post_item', { namespace: '
 const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, (e) => e.code === 404 || /not found/.test(e.message));
 // Its own key first, and then away with what it comes after: whoever reads in between sees the new one
 async function write(n, x) {
+  const early = () => !x.early || x.early();
+  if (early()) {
+    const r = await storedSpools();
+    if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); }
+    else if (x.early && early()) return false;   // (what is to be forgotten is not known yet)
+  }
   const k = know(n);
   if (x.key) { k.keys.add(x.key); k.at = Math.max(k.at, x.at); if (!(await put(x.key, { at: x.at, spool: x.spool }))) return false; }
   for (const key of x.before) { if (!(await (key === String(n) ? put(key, { none: true }) : away(key)))) return false; know(n).keys.delete(key); }
