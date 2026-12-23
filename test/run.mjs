@@ -381,7 +381,8 @@ await test('STOP with a key: held is one, twice is two', 'speed=2&scene=print', 
 await test('dialogs with the keyboard', 'speed=3', async (p) => {
   await p.focus('.k[data-arg="3"]'); await p.key('Enter'); eq(await p.at(), 'Tool 3 In printhead', 'the title'); eq(await p.js(`[document.querySelector('[role=dialog]').getAttribute('aria-labelledby'),!!document.querySelector('main').inert,document.querySelector('.stop').matches('[inert] *')]`), ['dlg-title', true, false], 'dialog');
   const seen = []; for (let i = 0; i < 30; i++) { await p.key('Tab'); seen.push(await p.js(`document.activeElement.closest('main')?'main':document.activeElement.closest('.dlg')?'dialog':document.activeElement.className.includes('stop')?'stop':''`)); } eq([seen.includes('main'), seen.includes('dialog'), seen.includes('stop')], [false, true, true], 'where Tab goes');
-  await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg,document.activeElement.className.includes("k ")]'), [null, '3', true], 'back');
+  // (from inside the dialog, wherever that many Tabs have led)
+  await p.focus('.dlg [data-act=nzone]'); await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg,document.activeElement.className.includes("k ")]'), [null, '3', true], 'back');
   // one dialog after another: Enter held down does not answer the second
   await p.tap('Files'); await p.press('runout_test'); await p.focus('.dlg [data-act=del]'); await p.key('Enter', { repeat: 4 }); await p.see('permanently deletes the file'); eq(await p.js(`dockside.s.files.some(f=>f.path==='runout_test.gcode')`), true, 'still there'); await p.key('Escape');
   // a question that has to be answered stays, and STOP keeps the focus
