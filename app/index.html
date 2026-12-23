@@ -18,40 +18,40 @@ const again = () => {
 const arrived = () => { if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=90dbb6cbc5" onerror="again()">
+<link rel="stylesheet" href="style.css?v=1021feae3a" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=90dbb6cbc5",
-  "./catalogue.js": "./catalogue.js?v=90dbb6cbc5",
-  "./gestures.js": "./gestures.js?v=90dbb6cbc5",
-  "./library.js": "./library.js?v=90dbb6cbc5",
-  "./morph.js": "./morph.js?v=90dbb6cbc5",
-  "./screens/bed.js": "./screens/bed.js?v=90dbb6cbc5",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=90dbb6cbc5",
-  "./screens/cam.js": "./screens/cam.js?v=90dbb6cbc5",
-  "./screens/care.js": "./screens/care.js?v=90dbb6cbc5",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=90dbb6cbc5",
-  "./screens/charts.js": "./screens/charts.js?v=90dbb6cbc5",
-  "./screens/control.js": "./screens/control.js?v=90dbb6cbc5",
-  "./screens/fdb.js": "./screens/fdb.js?v=90dbb6cbc5",
-  "./screens/filament.js": "./screens/filament.js?v=90dbb6cbc5",
-  "./screens/files.js": "./screens/files.js?v=90dbb6cbc5",
-  "./screens/fils.js": "./screens/fils.js?v=90dbb6cbc5",
-  "./screens/flow.js": "./screens/flow.js?v=90dbb6cbc5",
-  "./screens/home.js": "./screens/home.js?v=90dbb6cbc5",
-  "./screens/keys.js": "./screens/keys.js?v=90dbb6cbc5",
-  "./screens/plate.js": "./screens/plate.js?v=90dbb6cbc5",
-  "./screens/problem.js": "./screens/problem.js?v=90dbb6cbc5",
-  "./screens/readings.js": "./screens/readings.js?v=90dbb6cbc5",
-  "./screens/settings.js": "./screens/settings.js?v=90dbb6cbc5",
-  "./screens/setup.js": "./screens/setup.js?v=90dbb6cbc5",
-  "./screens/sheets.js": "./screens/sheets.js?v=90dbb6cbc5",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=90dbb6cbc5",
-  "./sim/data.js": "./sim/data.js?v=90dbb6cbc5",
-  "./sim/printer.js": "./sim/printer.js?v=90dbb6cbc5",
-  "./sim/setup.js": "./sim/setup.js?v=90dbb6cbc5",
-  "./store.js": "./store.js?v=90dbb6cbc5",
-  "./ui.js": "./ui.js?v=90dbb6cbc5"
+  "./api/moonraker.js": "./api/moonraker.js?v=1021feae3a",
+  "./catalogue.js": "./catalogue.js?v=1021feae3a",
+  "./gestures.js": "./gestures.js?v=1021feae3a",
+  "./library.js": "./library.js?v=1021feae3a",
+  "./morph.js": "./morph.js?v=1021feae3a",
+  "./screens/bed.js": "./screens/bed.js?v=1021feae3a",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=1021feae3a",
+  "./screens/cam.js": "./screens/cam.js?v=1021feae3a",
+  "./screens/care.js": "./screens/care.js?v=1021feae3a",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=1021feae3a",
+  "./screens/charts.js": "./screens/charts.js?v=1021feae3a",
+  "./screens/control.js": "./screens/control.js?v=1021feae3a",
+  "./screens/fdb.js": "./screens/fdb.js?v=1021feae3a",
+  "./screens/filament.js": "./screens/filament.js?v=1021feae3a",
+  "./screens/files.js": "./screens/files.js?v=1021feae3a",
+  "./screens/fils.js": "./screens/fils.js?v=1021feae3a",
+  "./screens/flow.js": "./screens/flow.js?v=1021feae3a",
+  "./screens/home.js": "./screens/home.js?v=1021feae3a",
+  "./screens/keys.js": "./screens/keys.js?v=1021feae3a",
+  "./screens/plate.js": "./screens/plate.js?v=1021feae3a",
+  "./screens/problem.js": "./screens/problem.js?v=1021feae3a",
+  "./screens/readings.js": "./screens/readings.js?v=1021feae3a",
+  "./screens/settings.js": "./screens/settings.js?v=1021feae3a",
+  "./screens/setup.js": "./screens/setup.js?v=1021feae3a",
+  "./screens/sheets.js": "./screens/sheets.js?v=1021feae3a",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=1021feae3a",
+  "./sim/data.js": "./sim/data.js?v=1021feae3a",
+  "./sim/printer.js": "./sim/printer.js?v=1021feae3a",
+  "./sim/setup.js": "./sim/setup.js?v=1021feae3a",
+  "./store.js": "./store.js?v=1021feae3a",
+  "./ui.js": "./ui.js?v=1021feae3a"
  }
 }</script>
 </head>
@@ -80,6 +80,14 @@ const q = new URLSearchParams(location.search), box = document.getElementById('f
 // (?narrow: the simulated printer shown as a real one's page is, to try that on a phone)
 const live = !q.has('kiosk') && (!!q.get('printer') || q.has('narrow'));
 if (q.has('kiosk')) document.body.classList.add('kiosk'); else if (live) document.body.classList.add('live');
+// The printer's own display is touched, and anything there that counts as a mouse (the input of a
+// remote control at the HDMI port does) would leave an arrow in the middle of it.  A mouse that is
+// really moved has one, until the next touch: the page's own, as pi/kiosk.py leaves the browser none.
+if (q.get('light') === '1') {
+  const c = document.documentElement.classList; let at = ''; c.add('touch');
+  addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; const was = at; at = e.screenX + ' ' + e.screenY; if (was && was !== at) { c.remove('touch'); c.add('mouse'); } }, true);
+  addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { at = ''; c.remove('mouse'); c.add('touch'); } }, true);
+}
 const room = (w, h) => { const a = Math.min(1, w / 1280, h / 720); return (w - 1280 * a) / 2 > 64 || h - 720 * a > 52 ? a : Math.min(a, Math.max((h - 52) / 720, (w - 132) / 1280)); };
 const fit = () => {
   const { clientWidth: w, clientHeight: h } = document.documentElement, full = document.fullscreenElement === box;
@@ -107,6 +115,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=90dbb6cbc5" onerror="again()"></script>
+<script type="module" src="app.js?v=1021feae3a" onerror="again()"></script>
 </body>
 </html>

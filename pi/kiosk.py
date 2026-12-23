@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import threading
@@ -199,6 +200,36 @@ def browser(conf, profile):
             address(conf)]
 
 
+def cache():
+    return os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
+
+
+def no_pointer(folder):
+    """A cursor theme whose arrow is one clear dot.
+
+    As soon as anything counts as a mouse, and the input of a remote control
+    at the HDMI port does, there is an arrow in the middle of the screen: that
+    of cage, and then that of the browser before it has a page.  It stays
+    there, as a touch does not move it.  A mouse that is really moved gets its
+    arrow from the page (app/index.html).  Returns what to put into
+    XCURSOR_PATH; without the files the arrow is there as before.
+    """
+    size, image = 24, 0xfffd0002
+    data = struct.pack('<4s3I', b'Xcur', 16, 0x10000, 1)
+    data += struct.pack('<3I', image, size, 28)
+    data += struct.pack('<9I', 36, image, size, 1, 1, 1, 0, 0, 0)
+    data += struct.pack('<I', 0)
+    where = os.path.join(folder, 'default', 'cursors')
+    try:
+        os.makedirs(where, exist_ok=True)
+        for name in ('default', 'left_ptr'):
+            with open(os.path.join(where, name), 'wb') as f:
+                f.write(data)
+    except OSError as e:
+        log('The mouse pointer can not be hidden: %s' % e)
+    return folder
+
+
 def inside(conf):
     """In the compositor: turn the picture, then become the browser.
 
@@ -213,9 +244,7 @@ def inside(conf):
         turn = 'normal' if conf['turn'] == '0' else conf['turn']
         subprocess.run(['wlr-randr', '--output', name, '--transform', turn],
                        check=True)
-    profile = os.path.join(
-        os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'),
-        'dockside')
+    profile = os.path.join(cache(), 'dockside')
     os.makedirs(profile, exist_ok=True)
     # Left behind when the power was cut; with it the browser does not start
     # once the host has another name
@@ -273,7 +302,9 @@ def main():
         else 'looking only'))
     cage = subprocess.Popen(
         ['cage', '-d', '--', sys.executable, os.path.abspath(__file__),
-         '--config', args.config, '--inside'])
+         '--config', args.config, '--inside'],
+        env={**os.environ, 'XCURSOR_PATH': no_pointer(
+            os.path.join(cache(), 'dockside-pointer'))})
     stopped = threading.Event()
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *a: stopped.set())

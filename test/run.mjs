@@ -1489,6 +1489,28 @@ await test('145: a stream without a picture is not live', 'speed=4', async (p) =
     on = true; await p.gone('isn’t sending live video', 16000); await sleep(300); eq(/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`)), true, 'live'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s');
   } finally { for (const r of open) r.destroy(); cam.close(); }
 });
+// --- the display of the printer ----------------------------------------------
+await test('153: the rows of a file hold long names, and a file without materials', '', async (p) => {
+  const fits = async (what) => { const a = (await p.audit()).filter((x) => !/^cut: (part_|Panorama|Professional)/.test(x)); eq(a, [], what); };   // (a headline that ends in "..." is meant)
+  const file = async (uses, more = '') => { await p.js(`(()=>{const f=dockside.s.files.find(x=>/m600_test/.test(x.path));f.meta={...f.meta,uses:${JSON.stringify(uses.map(([tool, type = '', weight = .3]) => ({ tool, type, color: null, weight })))}};${more}dockside.set({view:'files',file:f.path})})()`); await sleep(400); };
+  const name = (n, x, left = 1000) => p.js(`dockside.setSpool(${n},{type:'PLA',vendor:'Example Polymers',name:'${x}',color:'#1030e0',left:${left}})`);
+  await name(0, 'Panorama PLA Matte Sapphire Blue'); await p.js(`dockside.s.plate={...dockside.s.plate,clear:false}`);
+  await file([[0], [1]]); await p.see('Any material'); await p.see('1000 g left'); await fits('two tools'); await p.look('rows-long');
+  // the plate has to be cleared first: a delayed start is there and says so, like the start
+  eq(await p.js(`[...document.querySelectorAll('.acts button')].map(b=>[b.dataset.act,b.disabled])`), [['plateok', false], ['later', true], ['start', true]], 'the buttons'); eq(await p.js(`document.querySelector('.acts [data-act=later]').innerText.replace(/\\s+/g,' ')`), 'Start later Is the plate clear?', 'the reason');
+  await p.tap('Plate is clear'); await sleep(300); eq(await p.js(`[...document.querySelectorAll('.acts button')].map(b=>[b.dataset.act,b.disabled])`), [['later', false], ['start', false]], 'and after that');
+  // more rows than there is room for: they are scrolled, and not pressed together
+  for (const n of [0, 1, 2, 3, 4, 5, 7]) await name(n, n % 2 ? 'Professional PLA Translucent Forest Green' : 'Panorama PLA Matte Sapphire Blue', n === 5 ? 1 : 1000);
+  await file([0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n, n === 2 ? 'PETG-ESD' : '', 123.4])); await fits('eight tools'); eq(await p.js(`(()=>{const u=document.querySelector('.needs ul');return u.scrollHeight>u.clientHeight+100})()`), true, 'scrolled'); await p.look('rows-eight');
+  // a file name of one long word: the way back keeps its size, and the dialogs hold it
+  await file([[0]], `f.path='part_'+'long_'.repeat(20)+'m600_test.gcode';`); await fits('a long file name'); eq(await p.js(`Math.round(document.querySelector('.back').getBoundingClientRect().width)`), 72, 'the way back');
+  await p.tap('Start later'); await p.see('Clear the plate before scheduling'); await fits('its delayed start'); await p.shot('later-long'); await p.js('dockside.set({sheet:null})');
+});
+await test('153: the display has no arrow until a mouse is moved', 'light=1', async (p) => {
+  const is = () => p.js(`(c=>[c.contains('touch'),c.contains('mouse'),getComputedStyle(document.querySelector('nav button')).cursor.slice(0,4)])(document.documentElement.classList)`), at = (x, type = 'mouse', kind = 'pointermove') => p.js(`document.body.dispatchEvent(new PointerEvent('${kind}',{pointerType:'${type}',screenX:${x},screenY:9,bubbles:true}))`);
+  eq(await is(), [true, false, 'none'], 'none'); await at(600); await at(600); eq(await is(), [true, false, 'none'], 'one that is there and stays where it is'); await at(620); eq(await is(), [false, true, 'url('], 'moved'); await at(300, 'touch', 'pointerdown'); eq(await is(), [true, false, 'none'], 'a finger'); await at(300, 'touch'); await at(310, 'touch'); eq((await is())[0], true, 'that moves'); await at(620); eq((await is())[0], true, 'and the mouse where it was');
+});
+await test('153: in a browser the arrow is left alone', '', async (p) => { eq(await p.js(`[document.documentElement.className.includes('touch'),getComputedStyle(document.querySelector('nav button')).cursor]`), [false, 'pointer'], 'as it was'); });
 await test('146: a light that did not go on is tried again', 'speed=4&light=1', async (p) => {
   await p.js(`window.lit=[];window.bad=true;window.fetch=async(u,o)=>{const l=JSON.parse(o.body).level;lit.push(l);return window.bad==='500'?{ok:false,json:async()=>({light:true})}:{ok:true,json:async()=>({light:!(window.bad&&l>0)})}}`);
   await p.tap('Settings'); await p.tap('Sleep now'); await sleep(1500); await p.js('lit.length=0;dockside.acts.wake()'); await sleep(3400); const n = await p.js('lit'); eq([n.length >= 3, n.every((l) => l === 100)], [true, true], `tried again: ${n}`);
@@ -1758,6 +1780,10 @@ const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText|
   for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
 const fine = async (p, what) => { await sleep(350); await p.shot('narrow-' + what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+await test('153: a phone has the three buttons of a file as well', 'page&narrow', async (p) => {
+  await p.size(390, 844); await sleep(400); await p.js(`dockside.setSpool(0,{type:'PLA',name:'Panorama PLA Matte Sapphire Blue',color:'#1030e0',left:1000});dockside.s.plate={...dockside.s.plate,clear:false};const f=dockside.s.files.find(x=>/m600_test/.test(x.path));f.meta={...f.meta,uses:[{tool:0,type:'',color:null,weight:.3}]};dockside.set({view:'files',file:f.path})`); await sleep(400);
+  eq(await p.js(`(()=>{const [a,b,c]=[...document.querySelectorAll('.acts button')].map(x=>x.getBoundingClientRect());return [a.width>300,a.bottom<=b.top,Math.round(b.top)===Math.round(c.top),c.right<=390]})()`), [true, true, true, true], 'one, and two below it'); eq(await thin(p), [], 'all of it fits'); await p.shot('rows-phone');
+});
 await test('66: on a phone, Home, a print, the files and what opens over them are one column, with STOP at hand', 'page&narrow&speed=4', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq(await shape(p), ['narrow', true, 0], 'narrow, STOP in the window'); await fine(p, 'home');
   await p.js('scrollTo(0,400)'); await sleep(200); eq((await shape(p))[1], true, 'STOP stays where it is when the page is scrolled'); await p.js('scrollTo(0,0)');

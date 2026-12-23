@@ -184,7 +184,8 @@ Placeholder:
   the spool. If that is too little the page says so, and the button is "Print anyway". A tool that
   goes on when the first is empty is shown apart and counts. "Amount unknown" is no shortage.
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
-  somebody has to press "Plate is clear" before a file can be started here, now or later. If a
+  somebody has to press "Plate is clear" before a file can be started here, now or later: until then
+  "Start later" and "Start print" are there and off, and say why. If a
   delayed print is due after another one, the screen takes it back from the printer and sets it
   again once the plate is clear. If its time is over by then, or the file was replaced, its page opens
   and nothing starts by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
