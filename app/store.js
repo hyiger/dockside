@@ -426,38 +426,50 @@ export async function readProfiles() {
 
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
-// Which spool is in which tool.  Each tool has a record of its own ("tool_spools.<n>": Moonraker sets
-// one field of a record in one step), so a screen that names one tool's spool can not write over what
-// another screen says of another tool, whatever comes first.  "Nobody knows" is { none: true }: under
-// all of it lies the one list for all tools ("spools") that this screen kept until 2026-12-23.  That is
-// read as it was and not written any more.
+// Which spool is in which tool.  Every naming has a key of its own ("tool_spools.<tool>_<when>":
+// { at, spool }), and what is forgotten is deleted by the keys that were known when that was decided.
+// Moonraker sets or deletes one field of a record in one step, so whatever comes late to it, and from
+// whichever screen: a forgetting can not take away what was named since, and nothing that is said of
+// one tool touches another.  Of two that are there the later one counts.
+// Under all of it lies the one list for all tools ("spools") that this screen kept until 2026-12-23: it
+// is read as it was and not written any more.  "tool_spools.<tool>": { none: true } says that it does
+// not count for that tool.
 async function storedSpools() {
   const [each, all] = await Promise.all([stored('tool_spools'), stored('spools')]); if (!each.read || !all.read) return { read: false };
-  const value = Array.isArray(all.value) ? [...all.value] : [];
-  for (const [n, x] of Object.entries(each.value && typeof each.value === 'object' ? each.value : {})) value[+n] = x && !x.none ? x : null;
-  return { read: true, value };
+  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [];
+  const list = Object.entries(each.value && typeof each.value === 'object' ? each.value : {});
+  for (const [k] of list) if (/^\d+$/.test(k)) { value[+k] = null; keys[+k] = []; }
+  for (const [k, x] of list) {
+    const n = +(/^(\d+)_/.exec(k)?.[1] ?? NaN); if (!(n >= 0) || !x?.spool) continue;
+    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; }
+  }
+  return { read: true, value, keys, at };
 }
+// The keys that a tool has as far as this screen knows, and the time of the last one
+const toolKeys = [], know = (n) => (toolKeys[n] ||= { keys: new Set(), at: 0 });
+// (a choice that is not saved yet can be there already, and what it comes after too)
+const learn = (r) => { for (let n = 0; n < Math.max(toolKeys.length, r.keys.length); n++) { const k = know(n); k.keys = new Set([...(r.keys[n] || []), ...(unkept.has(n) ? k.keys : [])]); k.at = Math.max(k.at, +r.at[n] || 0); } };
 let spoolsOf = -1;   // the connection in which the kept spools were read
 export const spoolsRead = () => spoolsOf === s.era;
 async function loadSpools() {
   const t = turn, r = await storedSpools(); if (t !== turn) return;
   // (a choice of this screen that is not saved yet stays on top, and goes out now)
-  if (r.read) spoolsOf = s.era;
+  if (r.read) { spoolsOf = s.era; learn(r); }
   s.spools = spoolList(r.read ? r.value : s.spools);
   if (!r.read) setTimeout(() => t === turn && readSpools(), 3000);
   if (unkept.size) setTimeout(saveSpools, 0);
 }
 // What was said here and is not kept yet stays on top of what is read; one
 // write after the other, so that two from here keep their order.
+// { spool, still, untold, key, at, before }.  still: for how long it holds: a choice of a moment (an
+// unload in M600) is asked again before every try, and dropped once it is over.  untold: kept over a
+// lost connection before the printer was told of it.  key and at: its own.  before: the keys it ends
 const unkept = new Map();
-// ... and for how long it holds ("still"): a choice of a moment (an unload
-// in M600) is asked again before every try, and dropped once it is over
-const lapse = new Map(), holds = (n) => !lapse.has(n) || lapse.get(n)();
-// (untold: kept over a lost connection before the printer was told of it)
-const untold = new Set(), drop = (n, x) => { if (unkept.get(n) === x) { unkept.delete(n); lapse.delete(n); untold.delete(n); } };
+const holds = (x) => !x.still || x.still(), drop = (n, x) => { if (unkept.get(n) === x) unkept.delete(n); };
+const choice = (n, spool, still) => { const k = know(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, before: [...k.keys] }; };
 let spoolLine = Promise.resolve();
 // (every list that is shown or written: a pending choice that no longer holds goes first)
-const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x; return list; };
+const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x.spool; return list; };
 // What a tool had is forgotten when a load, an unload or a change says so, and that holds until somebody
 // names what is in it now: however long that takes, whichever screen it is, and also when the database
 // takes nothing until the load is over.  The printer tells: it forgets the name of a tool at every load
@@ -470,32 +482,41 @@ export function seeNames() {
 }
 export const unnamed = (n, runs = () => true) => { seeNames(); const at = given[n] || 0; return () => { seeNames(); return nameThere(n) === null ? runs() : (given[n] || 0) === at; }; };
 export function setSpool(tool, spool, still) {
-  unkept.set(tool, spool); if (still) lapse.set(tool, still); else lapse.delete(tool); s.spools = spoolList(s.spools); changed('spools');
-  if (lookOnly()) { unkept.delete(tool); lapse.delete(tool); return Promise.resolve(); }   // (on this screen only: it sends nothing)
+  const x = choice(tool, spool, still);
+  unkept.set(tool, x); s.spools = spoolList(s.spools); changed('spools');
+  if (lookOnly()) { drop(tool, x); return Promise.resolve(); }   // (on this screen only: it sends nothing)
   const t = turn;
   return (spoolLine = spoolLine.then(async () => {
+    if (unkept.get(tool) !== x) return void (holds(x) || readSpools());   // (something newer was said of this tool, and has its own turn)
     // (still: what was to be written is of a moment that can be over when its turn comes.  Then it is
     // not written, and what is kept counts)
-    if (!holds(tool) && unkept.get(tool) === spool) { drop(tool, spool); return readSpools(); }
-    if (unkept.get(tool) !== spool) return;   // (something newer was said of this tool, and has its own turn)
+    if (!holds(x)) { drop(tool, x); return readSpools(); }
     // (a connection that went meanwhile: the choice stays, and loadSpools sends it when it is back)
-    if (t !== turn) return void untold.add(tool);
-    const ok = await post(tool, spool);
+    if (t !== turn) return void (x.untold = true);
+    const ok = await write(tool, x);
     // (the printer after the record: another screen that sees the printer's change finds the record)
-    if (t !== turn) return void untold.add(tool);
+    if (t !== turn) return void (x.untold = true);
     // (the answer can come after its moment: another screen may have named what was loaded since, and
     // the printer must not forget that)
-    if (unkept.get(tool) !== spool) return;
-    if (!holds(tool)) { drop(tool, spool); return readSpools(); }
+    if (unkept.get(tool) !== x) return;
+    if (!holds(x)) { drop(tool, x); return readSpools(); }
     toPrinter(tool, spool);
     if (!ok) return unsaved();
-    drop(tool, spool); if (!unkept.size) failing = false;
+    drop(tool, x); if (!unkept.size) failing = false;
   }));
 }
 // Choices that are not saved yet: said once, kept, and tried again until
 // they are (also after a lost connection: loadSpools and readSpools)
 let failing = false, retry = 0;
-const post = (n, x) => api.call('server.database.post_item', { namespace: 'dockside', key: `tool_spools.${n}`, value: x || { none: true } }).then(() => true, () => false);
+const put = (key, value) => api.call('server.database.post_item', { namespace: 'dockside', key: `tool_spools.${key}`, value }).then(() => true, () => false);
+const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, (e) => e.code === 404 || /not found/.test(e.message));
+// Its own key first, and then away with what it comes after: whoever reads in between sees the new one
+async function write(n, x) {
+  const k = know(n);
+  if (x.key) { k.keys.add(x.key); k.at = Math.max(k.at, x.at); if (!(await put(x.key, { at: x.at, spool: x.spool }))) return false; }
+  for (const key of x.before) { if (!(await (key === String(n) ? put(key, { none: true }) : away(key)))) return false; know(n).keys.delete(key); }
+  return true;
+}
 function unsaved() {
   if (!failing) addError('Couldn’t save the filament choice in the printer’s database. Dockside keeps it and tries again.', 'Filament not saved');
   failing = true; clearTimeout(retry); retry = setTimeout(saveSpools, 5000);
@@ -503,16 +524,16 @@ function unsaved() {
 function saveSpools() {
   clearTimeout(retry); const t = turn;
   return (spoolLine = spoolLine.then(async () => {
-    for (const [n, x] of [...unkept]) if (!holds(n)) drop(n, x);
+    for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x);
     if (!unkept.size) { failing = false; return; }
     if (t !== turn || lookOnly()) return;   // (loadSpools tries when the connection is back)
     if (!live()) { retry = setTimeout(saveSpools, 1000); return; }   // (nothing goes out before the state is known)
     for (const [n, x] of [...unkept]) {
-      if (!holds(n)) { drop(n, x); continue; }
-      const ok = await post(n, x); if (t !== turn) return;
+      if (!holds(x)) { drop(n, x); continue; }
+      const ok = await write(n, x); if (t !== turn) return;
       if (unkept.get(n) !== x) continue;
-      if (!holds(n)) { drop(n, x); continue; }
-      if (untold.delete(n)) toPrinter(n, x);
+      if (!holds(x)) { drop(n, x); continue; }
+      if (x.untold) { x.untold = false; toPrinter(n, x.spool); }
       if (!ok) return unsaved();
       drop(n, x);
     }
@@ -548,13 +569,13 @@ export function renameSpools(one) {
   const t = turn, edit = (sp) => sp?.id === one.id && (sp.name !== one.name || sp.vendor !== one.vendor || sp.color !== one.color), as = (sp) => ({ ...sp, name: one.name, vendor: one.vendor, color: one.color });
   // A choice that is not saved yet takes the edit too: it is what goes on top of every list, and what a retry writes
   // (and the printer has to hear of it: untold, until it is said here or by the save)
-  const pending = []; for (const [n, x] of [...unkept]) if (edit(x)) { unkept.set(n, as(x)); untold.add(n); pending.push(n); }
+  const pending = []; for (const [n, x] of [...unkept]) if (edit(x.spool)) { unkept.set(n, { ...x, spool: as(x.spool), untold: true }); pending.push(n); }
   // (a save of its own: the one that is under way, if any, was of the choice before the edit)
   if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); clearTimeout(retry); retry = setTimeout(saveSpools, 1000); }
   return (spoolLine = spoolLine.then(async () => {
-    const r = await storedSpools(); if (t !== turn || !r.read) return;
+    const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r);
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { r.value[n] = as(sp); if (await post(n, r.value[n])) toPrinter(n, r.value[n]); if (t !== turn) return; }
+    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x)) toPrinter(n, x.spool); if (t !== turn) return; }
     s.spools = spoolList(r.value); changed('spools');
   }));
 }
@@ -562,7 +583,7 @@ export function renameSpools(one) {
 // changes nothing here.
 export async function readSpools() {
   const t = turn, r = await storedSpools();
-  if (t === turn && r.read) { spoolsOf = s.era; s.spools = spoolList(r.value); changed('spools'); }
+  if (t === turn && r.read) { spoolsOf = s.era; learn(r); s.spools = spoolList(r.value); changed('spools'); }
 }
 // Filament DB: the owner's filaments and spools, kept with its own app on a
 // computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,
