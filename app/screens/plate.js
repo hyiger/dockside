@@ -104,8 +104,10 @@ export function stepTime(at, minutes, now = Date.now()) {
   return at;
 }
 const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-export const isToday = (at) => midnight(new Date(at)) <= midnight(new Date());
-export const timeText = (at) => `${clock(new Date(at))}${isToday(at) ? '' : ' tomorrow'}`;
+// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
+const daysTo = (at) => Math.max(0, Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY)), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+export const dayText = (at) => ['Today, ', 'Tomorrow, '][daysTo(at)]?.concat(weekday(at)) ?? weekday(at);
+export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysTo(at)] ?? ` on ${weekday(at)}`}`;
 export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era) {
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
   const { file: had, id: idWas } = macro('PRINT_AFTER');

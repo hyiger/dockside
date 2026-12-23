@@ -8,7 +8,7 @@ import { fdbOn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf, replaced, waits, passed } from './files.js';
-import { isToday } from './plate.js';
+import { dayText } from './plate.js';
 import { pickSheet } from './problem.js';
 import { joinsItself } from './plate.js';
 
@@ -114,7 +114,7 @@ const SHEETS = {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
     const note = `${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.</p>` : ''}`, off = !!why || s.running > 0;
     if (at) { const d = new Date(at), old = passed(at);
-      return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${isToday(at) ? 'Today' : 'Tomorrow'}, ${d.toLocaleDateString('en-US', { weekday: 'long' })}, in ${hm((at - Date.now()) / 1000)}`}</span></p>${note}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
+      return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p>${note}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
         btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', cls: 'primary', ico: 'clock', off: off || old })); }
     return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${note}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'));
   },
