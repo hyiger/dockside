@@ -46,7 +46,11 @@ const BEHIND = ['view', 'keys', 'fil', 'fils', 'hue', 'cat', 'viewer'];
 let behind = null;
 export function putBack(dead) {
   if (dead) behind = null;
-  else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) { Object.assign(ui, behind); behind = null; }
+  else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) {
+    Object.assign(ui, behind); behind = null;
+    if (ui.fil?.saving?.kept) Object.assign(ui, { fil: null, hue: null, cat: null });   // (saved while it waited)
+    else if (ui.fil?.saving?.refused) ui.fil = { ...ui.fil, saving: false, refused: true };
+  }
 }
 // (arg: the tool, and the material that was tapped in the offer)
 acts.autopick = (arg) => { const [n, want] = String(arg).split(','); if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: want || firstType(), to: null, keep: false, nozzle: null } }); };

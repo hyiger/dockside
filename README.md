@@ -263,8 +263,9 @@ Placeholder:
   later belong to the print or the version of the file they were opened for. A file that the printer
   says was sent again is read again, also when its time and size stayed the same, and every start and
   schedule reads it anew.
-- **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, one
-  record for each tool (`tool_spools.<n>`), so two screens can name two tools at once. A load is named
+- **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
+  a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
+  forgetting an old spool deletes that one and never one that was named since. A load is named
   only by the screen where the filament was chosen; the others read it. When a load begins, what was
   known of that tool's spool is over. Several tools loaded with one choice get the filament and no
   spool of Filament DB: which one is where, nobody has said. While Filament DB does not answer, what it

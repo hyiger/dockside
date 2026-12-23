@@ -156,7 +156,7 @@ export async function forget(n) {
   const still = unnamed(n, () => tool(n).empty);
   if (!(await gcode(`CLEAR_FILAMENT TOOL=${n}`))) return false;
   for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
-  setSpool(n, null, still);
+  past.set(n, { always: true, still }); forgetOver();
   return true;
 }
 // A load notes its material in the printer when it begins, and an abort leaves it there.  Nothing
@@ -173,7 +173,7 @@ onLine((text) => {
   if (load && /^(Tool \d+ is loaded\.|Load aborted)/.test(text)) load.done = true;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') names(+m[1], rollOf(f)); else setTimeout(readSpools, 1000); }
-  else if ((m = /^Tool (\d+) is unloaded/.exec(text))) setSpool(+m[1], null, unnamed(+m[1]));
+  else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away
   // the answer given at another screen: it reads what is kept.  That the
