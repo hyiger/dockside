@@ -19,7 +19,7 @@
 // canceled, set again or given up.
 import { s, gcode, refusal, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, lookOnly, quote } from '../store.js';
 import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast } from '../ui.js';
-import { notAgain, revOf } from './files.js';
+import { notAgain, revOf, passed, PAST } from './files.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
@@ -48,8 +48,8 @@ export const keeps = () => canMap() && (s.p.indx_tool_mapping?.kept !== undefine
 export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').trim(); return canMap() && g != null && (!g || /\bINDX_SPOOL_JOIN\b/i.test(g)); };
 let putBack = 0;
 function beforeDue(file) {
-  const d = s.plate.due;
-  if (!mapped() || s.p.indx_tool_mapping?.kept || occupied() || lookOnly() || d?.file !== file || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
+  const d = itsDue(file, macro('PRINT_AFTER').id);
+  if (!mapped() || s.p.indx_tool_mapping?.kept || occupied() || lookOnly() || !d || d.at - Date.now() > 45000 || Date.now() - putBack < 5000) return;
   putBack = Date.now(); gcode(AS_SLICED);
 }
 
@@ -78,6 +78,15 @@ export function watchPlate() {
 }
 export const cancelOf = (id) => `PRINT_AFTER CANCEL=1${id == null ? '' : ` ID=${id}`}`;   // (that one: the printer refuses when another one waits by now)
 const itsDue = (file, id) => { const d = s.plate?.due; return d?.file === file && (d.id == null || id == null || d.id === id) ? d : null; }, isSet = (file, id) => { const m = macro('PRINT_AFTER'); return m.file === file && m.id === id; };
+// What is noted of a delayed print goes with it, and nothing that is noted of another one: the answer of
+// the printer can come late, and another screen can have set the next one by then.  d: what was noted of
+// it (a printer that does not count them, or a note without the number: that same file, version and time)
+const forget = (file, id, d) => { const it = (x) => !x || (x.id == null || id == null ? sameWait(x, d) : x.file === file && x.id === id); return it(s.plate?.due) ? setPlate({ due: null }, it) : Promise.resolve(true); };
+const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
+export async function cancelLater(id) {
+  const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
+  if (await gcode(cancelOf(id))) forget(file, id, d);
+}
 // What the printer has set now: { file, id }, or null when it does not say
 const armed = () => statusNow({ 'gcode_macro PRINT_AFTER': ['file', 'id'] }).then((r) => { const m = r?.['gcode_macro PRINT_AFTER']; return typeof m?.file === 'string' ? m : null; }, () => null);
 // (another screen can have said since that the plate is clear, and have set it for that reason.  While
@@ -90,7 +99,7 @@ async function takeBack(file, id) {
   const d = itsDue(file, id); if (!(await gcode(cancelOf(id)))) return;
   // (another screen can have taken it back at the same moment, and somebody can have given it up there)
   if (await syncPlate() && (waiting()?.file === file || (d && !itsDue(file, id)))) return;
-  setPlate({ wait: { file, at: d?.at ?? null, rev: d?.rev ?? null, ...(id == null ? {} : { id }) }, due: null });
+  setPlate({ wait: { file, at: d?.at ?? null, rev: d?.rev ?? null, ...(id == null ? {} : { id }) } }); forget(file, id, d);
 }
 // The file that it is set for was replaced since somebody looked at it.  Nobody has seen what is in the
 // new one, so it is canceled, and set again only after another look.  dropping: which one it is about,
@@ -102,9 +111,9 @@ async function dropLate(file, id, key, tries = 0) {
   // (another screen can have looked at the new file and set it again)
   const read = await syncPlate(); if (s.era !== e) { dropping = ''; return; }
   if (!isSet(file, id) || occupied() || (read && !outdated(s.plate.due, file, id))) { dropping = ''; return set({}); }
-  const no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
+  const d = itsDue(file, id), no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
   if (now && (now.file !== file || now.id !== id)) {
-    dropping = ''; if (itsDue(file, id)) setPlate({ due: null });
+    dropping = ''; forget(file, id, d);
     return addError(`${name} was replaced after it was scheduled, so the scheduled print was canceled. Review the new file, then schedule it again.`, 'Scheduled print canceled');
   }
   // (tried again soon, and then now and then: the printer reports each refusal by itself)
@@ -130,7 +139,7 @@ async function setAgain(e, seen) {
   const kept = saidClear(); if (!w) return elsewhere(null);
   // Its time is over: somebody starts it, or not.  And so it is when the
   // file is not any more what was looked at when it was set.
-  const open = (sheet = null) => { setPlate({ wait: null }); set({ view: 'files', file: w.file, sheet }); };
+  const open = (sheet = null) => { unwaited(w); set({ view: 'files', file: w.file, sheet }); };
   if (!due(w)) return open();
   const sent = sentAgain(w.file), why = await notAgain(w);
   if (s.era !== e) return;
@@ -140,14 +149,15 @@ async function setAgain(e, seen) {
   // (the other screens have to find the clear plate when they see that it is set, or they take it back)
   await Promise.race([kept, new Promise((f) => setTimeout(f, 5000))]);
   if (!(await syncPlate()) || s.era !== e || !sameWait(waiting(), w)) return s.era === e && !waiting() ? elsewhere(null) : undefined;
+  if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const d = await later(w.file, w.rev, (w.at - Date.now()) / 60000, w.at, e, sent);
+  const d = await later(w.file, w.rev, null, w.at, e, sent);
   if (!d) return;
   // (taken back while the printer was setting it, or the file was sent again: it has to go from there
   // too.  Not when another screen has set the same one at the same moment: one of the two is left)
   await syncPlate(); const other = s.plate.due, both = !waiting() && d.id != null && other?.file === d.file && other.at === d.at && other.id != null && other.id !== w.id;
   if (!sameWait(waiting(), w) && !both) { if (await gcode(cancelOf(d.id)) && !waiting()) toast('The scheduled print was canceled'); return; }
-  setPlate({ due: d, wait: null }); toast(`Scheduled for ${timeText(w.at)}`);
+  setPlate({ due: d }); unwaited(w); toast(`Scheduled for ${timeText(w.at)}`);
 }
 // (also at the printer, if it has that same print set for that same time: one that could not be canceled
 // before, or that is being set at this moment, here or at another screen.  Not a different one)
@@ -155,7 +165,7 @@ acts.unwait = async () => {
   const w = waiting(), e = s.era; if (!w) return;
   const read = await syncPlate(), now = waiting(); if (s.era !== e) return;
   if (read && now && !sameWait(now, w)) return elsewhere(now);
-  if (now) setPlate({ wait: null });
+  if (now) unwaited(now);
   const { file, id } = macro('PRINT_AFTER'), d = s.plate?.due;
   if (file === w.file && (now || !read || (itsDue(file, id) === d && d?.at === w.at))) gcode(cancelOf(id)); else if (!now) elsewhere(null);
 };
@@ -174,20 +184,24 @@ const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).get
 const daysTo = (at) => Math.max(0, Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY)), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
 export const dayText = (at) => ['Today, ', 'Tomorrow, '][daysTo(at)]?.concat(weekday(at)) ?? weekday(at);
 export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysTo(at)] ?? ` on ${weekday(at)}`}`;
+// After so many minutes, or at that moment (at).
 // { file, at, rev, id }: what the printer has set now, to be noted (due).  Or false
-export async function later(file, rev, minutes, at = Date.now() + minutes * 60000, e = s.era, sent = sentAgain(file)) {
+export async function later(file, rev, minutes, at, e = s.era, sent = sentAgain(file)) {
   // (what is noted of one before goes first: it is about another version of the file, maybe)
-  if (s.plate?.due) await Promise.race([setPlate({ due: null }), new Promise((f) => setTimeout(f, 5000))]);
+  const old = s.plate?.due; if (old) await Promise.race([forget(old.file, old.id, old), new Promise((f) => setTimeout(f, 5000))]);
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
   const { file: had, id: idWas } = macro('PRINT_AFTER');
+  // (each question before this one takes its time: how long it is until then counts from here)
+  if (at && passed(at)) { toast(PAST); return false; }
+  const until = at || Date.now() + minutes * 60000;
   // (the mapping second: if a print runs the printer refuses the first
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:
   // so it notes again, what was looked at here.)
-  const secs = Math.max(1, Math.round(minutes * 60));
+  const secs = Math.max(1, Math.round((until - Date.now()) / 1000));
   const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
   // (sent again while the printer was setting it: what it has set is not what was looked at)
-  if (no === null) { const m = await armed(); return { file, at, rev: sentAgain(file) === sent ? rev : 'replaced', ...(m?.file === file && m.id != null ? { id: m.id } : {}) }; }
+  if (no === null) { const m = await armed(); return { file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(m?.file === file && m.id != null ? { id: m.id } : {}) }; }
   if (!live()) return false;
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
   // somebody else.  What the printer has now says which line it was.
@@ -201,7 +215,7 @@ export async function later(file, rev, minutes, at = Date.now() + minutes * 6000
 }
 // The delayed print that the printer has, and when, if this screen set it
 // (two lines: a long name is cut, and not the time)
-export const lateText = () => { const f = macro('PRINT_AFTER').file, d = s.plate?.due; return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span${outdated(d, f, macro('PRINT_AFTER').id) ? ' class="w">was replaced and may still start' : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d?.file === f ? ` for ${timeText(d.at)}` : ''}`}`}</span></span>`; };
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span${outdated(d, f, id) ? ' class="w">was replaced and may still start' : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></span>`; };
 export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${timeText(w.at)} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
 
 // On the page of a print that is over

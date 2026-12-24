@@ -773,6 +773,11 @@ const marked = () => { try { return !!api.host && !!localStorage.getItem(full())
 // canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
 // about to act on it reads it anew first (syncPlate).
 const toKeep = new Map();   // what was set here and the printer has not kept yet, by field
+// Some of it is said of one thing that the record holds ("that delayed print is gone").  When another
+// screen has put another one there since, it is not written: so the field is read before every try, as
+// the answer of the printer, or the writing, can have taken long.  By field: whether it is that one
+const onlyFor = new Map();
+const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
 let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
 async function loadPlate(old) {
   const got = await stored('plate'); if (old()) return;
@@ -788,7 +793,8 @@ async function loadPlate(old) {
 // plate wins: another screen may know more)
 function takePlate(value, first = false) {
   const kept = { clear: true, ...value };
-  if (first && kept.clear === false && toKeep.get('clear') === true) for (const k of ['clear', 'job', 'mark']) toKeep.delete(k);
+  if (first && kept.clear === false && toKeep.get('clear') === true) for (const k of ['clear', 'job', 'mark']) letGo(k);
+  for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
   // (noted here as full and not kept yet: unless somebody has said since that it is clear)
   if (marked() && s.plate.clear !== false && toKeep.get('clear') !== true) return void setPlate({ clear: false, job: null });
@@ -810,26 +816,32 @@ export function savePlate() {
   return mine.done = (async () => {
     while (toKeep.size) {
       const [k, v] = [...toKeep].sort((a, b) => turnOf(a) - turnOf(b))[0];
-      const ok = await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `plate.${k}`, value: v }), 10000).then(() => true, () => false);
+      const only = onlyFor.get(k), now = only ? await stored(`plate.${k}`) : null;
+      if (mine.t !== turn) return end(false);
+      if (now && (onlyFor.get(k) !== only || !toKeep.has(k))) continue;   // (something else was said here meanwhile)
+      if (now?.read && v === null && now.value === null) { letGo(k); continue; }
+      if (now?.read && !only(now.value)) { letGo(k); s.plate = { ...s.plate, [k]: now.value }; plateEdits++; changed('ui'); continue; }
+      const ok = (!now || now.read) && await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `plate.${k}`, value: v }), 10000).then(() => true, () => false);
       if (mine.t !== turn) return end(false);   // (a new connection reads first, and then keeps what is here)
       if (!ok) {
         if (toKeep.get('clear') === false) mark(true);
         setTimeout(() => mine.t === turn && savePlate(), 3000);
         return end(false);
       }
-      if (toKeep.get(k) === v) { toKeep.delete(k); if (k === 'clear') mark(false); }
+      if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
     }
     return end(true);
   })();
 }
-export function setPlate(o) {
+// (only: see onlyFor)
+export function setPlate(o, only = null) {
   const { unread, ...was } = s.plate || {};
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !('clear' in o) ? { unread } : {}) };
   plateEdits++; changed('ui');
   // (a screen that only looks keeps nothing: what the others say counts when it is read again)
   if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
-  for (const [k, v] of Object.entries(o)) toKeep.set(k, v ?? null);
+  for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }
 // What is set on the Settings page, in the same place

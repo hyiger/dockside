@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, setPlate } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelOf, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
 import { cams } from './cam.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, toast } from '../ui.js';
@@ -89,7 +89,7 @@ export function afterPrint() {
   before = st;
 }
 // (the one that is shown, and none that was set since)
-acts.unlater = async (id) => { if (await gcode(cancelOf(id === '' ? null : id)) && s.plate?.due) setPlate({ due: null }); };
+acts.unlater = (id) => cancelLater(id === '' ? null : +id);
 acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
