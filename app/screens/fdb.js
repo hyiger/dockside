@@ -12,8 +12,10 @@ import { openKeys } from './keys.js';
 
 export const fdbOn = () => !!s.fdb?.enabled;
 // One roll can only be in one tool.  The other tool that has it, as far as is known (except: those that
-// are being loaded), or -1.  What a tool that is empty had in it does not count
-export const rollIn = (id, except = []) => (id ? tools().find((t) => !t.empty && !except.includes(t.n) && (s.spools[t.n] ? t.db?.spool : s.p.filaments?.slots?.[t.n]?.spool_id) === id)?.n ?? -1 : -1);
+// are being loaded), or -1.  What a tool that is empty had in it does not count.  Where the printer and
+// this screen's own record name different rolls for a tool, both count until they agree: either can be
+// the one that is in it
+export const rollIn = (id, except = []) => (id ? tools().find((t) => !t.empty && !except.includes(t.n) && [t.db?.spool, s.p.filaments?.slots?.[t.n]?.spool_id].includes(id))?.n ?? -1 : -1);
 // Its spools as the list to choose from has them: one entry for each spool.
 // "db" is which filament and spool of Filament DB it is.
 export const fromDb = () => (s.fdb?.items || []).flatMap((f) => (f.spools || []).map((sp) => ({

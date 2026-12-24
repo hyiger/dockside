@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, onLine, jobNow, jobSince, statusNow, coolAfter, renew, whole, addError, since, STOPPED, most, notHot, readProfiles } from '../store.js';
+import { s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, addError, since, STOPPED, most, notHot, readProfiles } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, occupied, back, ink, toast, profileOf, radio, radios, pressed } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -184,11 +184,16 @@ acts.dockagain = () => dock(ui.cal.at, ui.cal.queue);
 // What the filament in tool n wants, from the printer and no guess: with the
 // tool in the head it says so.  Without a profile somebody has to choose.
 // { temp }, { note } why not, or null: not this tool
+// (an answer that was on its way when the printer told of another tool or material is about the one
+// before: it is asked again.  The tool is that of the changer as well, and both are of one answer)
+const ABOUT = ['active_tool', 'name', 'has_parameters', 'nozzle'];
 async function heatOf(n) {
-  for (let chosen = null, name; ;) {
-    const f = await statusNow({ filaments: ['active_tool', 'name', 'has_parameters', 'nozzle'] }).then((r) => r.filaments, () => null);
-    if (!f) return { note: `Couldn’t read the temperature settings for T${n}. Try measuring it again.` };
-    if (f.active_tool !== n) return { note: `${f.active_tool >= 0 ? `The printhead holds T${f.active_tool}. Expected T${n}` : `The printhead isn’t holding T${n}`}. No measurement was taken.` };
+  for (let chosen = null, name, old = 0; ;) {
+    const turned = toldSince('indx_toolchanger tool', ...ABOUT.map((x) => `filaments ${x}`)), r = await statusNow({ filaments: ABOUT, indx_toolchanger: ['tool'] }).catch(() => null), f = r?.filaments;
+    if (f && turned() && old++ < 5) continue;
+    if (!f || turned()) return { note: `Couldn’t read the temperature settings for T${n}. Try measuring it again.` };
+    const other = [f.active_tool, r.indx_toolchanger?.tool].find((x) => x !== undefined && x !== n);
+    if (other !== undefined) return { note: `${other >= 0 ? `The printhead holds T${other}. Expected T${n}` : `The printhead isn’t holding T${n}`}. No measurement was taken.` };
     if (f.has_parameters && f.nozzle > 0) { const no = notHot('nozzle', f.nozzle, 'preset'); return no ? { note: `T${n} can’t be measured. ${no}` } : { temp: f.nozzle }; }
     if (chosen && f.name === name) return { temp: chosen };
     name = f.name; if (!ui.cal) return null;
@@ -199,7 +204,9 @@ async function heatOf(n) {
 acts.caltemp = (v) => ui.cal?.state === 'temp' && !notHot('nozzle', +v) && up({ temp: +v });
 acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied() && !notHot('nozzle', c.temp)) c.answer(c.temp); };
 acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null); };
-// Pressure advance: a command for each tool, so that it can end between
+// Pressure advance: a command for each tool, so that it can end between.  It measures whatever tool is
+// in the head when its turn comes: so the tool is said once more in the same script, which nothing gets
+// in between of (it is there already, and nothing moves)
 async function pressure() {
   const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
@@ -207,7 +214,7 @@ async function pressure() {
     if (gone()) return interrupted(before); if (begun()) return taken();
     const n = queue[0]; queue = queue.slice(1); up({ at: n, queue });
     const nozzle = s.p.extruder?.target, out = (v) => up({ results: { ...ui.cal.results, [n]: v } }); let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
-    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`INDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
+    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
     if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
     // The command is done before its result is in the status: so it is asked
     const r = (await statusNow({ indx_pressure_advance: ['results', 'failures'] }).catch(() => null))?.indx_pressure_advance;

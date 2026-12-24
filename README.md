@@ -269,6 +269,14 @@ Placeholder:
   asked for, and what somebody chose here meanwhile stays. Each setting is saved by itself. A question
   without an answer is given up after a time and asked again. When the configuration can not be read,
   the limits of the heaters are not known, and nothing is heated until they are.
+- **A question that is open is about the printer of then.** A step of a load, a change or a cold pull that
+  moves, heats or feeds is not sent once a print runs, and the way out stays (where the printer gives
+  none, the screen has "End load" or "End cold pull", which leave that print alone). A stuck nozzle is
+  only put into its dock while the head still has that nozzle, and no print has begun since. The spool
+  that was chosen for a load goes to the tools of that load, and to nothing that was loaded from
+  elsewhere. Pressure advance looks at tool and material once more, and says the tool again with the
+  command that measures it. A roll of Filament DB is in use when either the printer or this screen has
+  it in another tool.
 - **A delayed print is looked at once more right before it is sent**: the file, the tools, the plate as
   it was when somebody said it is clear, and whether another screen has set one meanwhile. What the
   file asks for is kept with it, and compared again after a lost connection and on a screen that was
