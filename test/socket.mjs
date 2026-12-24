@@ -207,6 +207,19 @@ await test('158: both screens say at once that the plate is clear', 'control=1',
 await test('158: a job that another screen has set again for another time is shown before it is confirmed', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   await waits158(p, q, s); const sent = cmds(s); s.sim.db.plate.wait = { ...s.sim.db.plate.wait, at: s.sim.db.plate.wait.at + 36e5 }; await p.tap('Plate is clear'); await p.see('was changed on another screen'); await sleep(300); eq([timer(s).file, sent.filter((x) => /FILE/.test(x)), await p.js('dockside.s.plate.wait.at') === s.sim.db.plate.wait.at], ['', [], true], 'not set, and shown as it is now');
 }));
+await test('158: a cancellation that is answered late leaves what another screen has set since', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  // (the printer has canceled it, and the first screen hears of that only when the other one has set the next)
+  const call = s.sim.call; let free = null; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (free === 0 && /CANCEL=1/.test(a?.script)) await new Promise((f) => { free = f; }); return r; };
+  for (const how of ['by hand', 'as the file was replaced']) {
+    await inHour(p); await q.see('is scheduled'); await sleep(2500); const was = timer(s).id; free = 0;
+    if (how === 'by hand') await p.tap('Cancel'); else { await q.js(`dockside.acts.unlater=()=>{}`); s.sim.edit(CLIP, { referenced_tools: [7] }); }
+    for (let i = 0; i < 60 && typeof free !== 'function'; i++) await sleep(100); eq(timer(s).file, '', `${how}: canceled`); const go = free; free = null;
+    await q.js(`dockside.s.errors=[];dockside.set({sheet:null})`); await inHour(q); await sleep(500); const next = s.sim.db.plate.due; eq([next.id === timer(s).id, next.id > was], [true, true], `${how}: the next one is noted`);
+    go(); await sleep(1500); eq([timer(s).file, s.sim.db.plate.due], [CLIP, next], `${how}: and stays noted`); eq(await p.js('dockside.s.plate.due'), next, `${how}: here too`); await p.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await p.see(/for \d+:\d\d/);
+    // so a file that is replaced now is noticed
+    s.sim.edit(CLIP, { referenced_tools: [how === 'by hand' ? 6 : 5] }); await p.see('was canceled'); eq(timer(s).file, '', `${how}: noticed`); for (const w of [p, q]) await w.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await sleep(500);
+  }
+}));
 await test('157: whoever sees that the file was replaced cancels that print, and no other one', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   // set at one screen that is gone by then
   const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); await inHour(r); await sleep(300); } finally { await r.close(); }

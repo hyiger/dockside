@@ -279,7 +279,7 @@ acts.later = (p) => set({ sheet: { k: 'later', ...about(p) } });
 // (at a time of day instead of after a while: the same dialog, with that moment in it)
 acts.latertime = () => { const o = ui.sheet; if (o?.k === 'later') set({ sheet: { ...o, at: o.at ? null : firstTime() } }); };
 acts.laterstep = (m) => { const o = ui.sheet; if (o?.k === 'later' && o.at) set({ sheet: { ...o, at: stepTime(o.at, +m) } }); };
-const PAST = 'That time has passed. Choose another time.';
+export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
@@ -293,6 +293,7 @@ acts.laterrun = async (m) => {
   if (at && passed(at)) return toast(PAST);
   // (what another screen has scheduled, or said of the plate, since this page was read)
   const sent = sentAgain(f); await syncPlate(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; const no = notLater(fileOf(f)); if (no) return set({ sheet: null }), toast(no);
-  set({ sheet: null, view: 'home', file: null }); const d = await later(f, rev, at ? (at - Date.now()) / 60000 : +m, at, e, sent);
+  if (at && passed(at)) return toast(PAST);
+  set({ sheet: null, view: 'home', file: null }); const d = await later(f, rev, +m, at, e, sent);
   if (d) { setPlate({ due: d }); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };

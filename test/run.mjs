@@ -1683,6 +1683,18 @@ await test('157: a printer that does not count its delayed prints', 'speed=4', a
   await sched157(p); await p.js(`sim.edit('cable_clip_4x.gcode',{referenced_tools:[7]})`); await p.see('was canceled'); eq(await armed157(p), '', 'canceled'); await p.tap('OK');
   await sched157(p); await sleep(1500); eq(await armed157(p), 'cable_clip_4x.gcode', 'the new file stays set');
 });
+// (Codex on 180: what is asked right before it is set takes its time too, and the moment that was chosen can pass)
+await test('157: a time that passes while Dockside still asks schedules nothing', 'speed=4', async (p) => {
+  const at = async (ms) => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Start later'); await sleep(300); await p.js(`dockside.set({sheet:{...dockside.ui.sheet,at:Date.now()+${ms}}});ran.length=0;void dockside.acts.laterrun('at')`); }, sets = () => ran(p, '/PRINT_AFTER FILE/');
+  await ear(p); await p.js(`window.own=sim.call;window.slow={};sim.call=async function(m,a){const x=slow[m+' '+(a?.key??'')];if(x)await new Promise(r=>setTimeout(r,x));return own.call(sim,m,a)}`);
+  // the record of the plate comes late
+  await p.js(`slow['server.database.get_item plate']=3000`); await at(6500); await p.see('That time has passed', 9000); await sleep(400); eq([await armed157(p), await sets()], ['', []], 'nothing is set'); await p.js('slow={};dockside.set({sheet:null})');
+  // ... or the note of one before, that the printer has not any more, is slow to go
+  await sched157(p); await p.js(`sim.o['gcode_macro PRINT_AFTER'].file=''`); await p.gone('is scheduled'); eq(await p.js('dockside.s.plate.due.file'), 'cable_clip_4x.gcode', 'noted still'); await p.js(`slow['server.database.post_item plate.due']=3000`); await at(6500); await p.see('That time has passed', 9000); await p.js('slow={}'); await sleep(400);
+  eq([await armed157(p), await sets(), await p.js('sim.db.plate.due??null')], ['', [], null], 'nothing is set, and nothing is noted'); await p.see('Print a file');
+  // time enough: the wait counts from the moment of sending
+  await p.js(`slow['server.database.get_item plate']=2000`); await at(20000); await p.see('Scheduled for', 9000); const [one] = await sets(), secs = +/SECONDS=(\d+)/.exec(one)?.[1]; eq([/MINUTES=0 /.test(one), secs >= 16 && secs <= 18], [true, true], `it counts from there: ${one}`);
+});
 // --- 165: a choice that is tried again does not go over a newer one ------------
 await test('165: a spool that is saved late does not replace the one that another screen named since', 'speed=4', async (p) => {
   const names = (n) => p.js(`[sim.spoolsKept[${n}]?.name,sim.o.filaments.slots[${n}]?.name,dockside.s.spools[${n}]?.name]`);
