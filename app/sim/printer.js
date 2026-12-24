@@ -90,6 +90,7 @@ export class SimPrinter {
       pause_resume: { is_paused: false },
       extruder: { temperature: this.o?.extruder.temperature ?? 26.9, target: 0, power: 0, can_extrude: false },
       heater_bed: { temperature: this.o?.heater_bed.temperature ?? 41.2, target: 0, power: 0 },
+      stepper_enable: { steppers: { stepper_x: false, stepper_y: false, stepper_z: false } },
       toolhead: { homed_axes: '', axis_minimum: [-1, -34.5, -5, 0], axis_maximum: [262, 206.5, 270, 0] },
       gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0], position: [125, 105, 50, 0] },
       motion_report: { live_position: [125, 105, 50, 0], live_velocity: 0 },
@@ -293,7 +294,7 @@ export class SimPrinter {
   async pick(t, quiet) {
     const tc = this.o.indx_toolchanger;
     if (tc.state === 'unknown_nozzle') throw new Error('The head holds a nozzle and it is not known which tool it is: INDX_PARK_NOZZLE DOCK=<n> or INDX_SET_TOOL TOOL=<n>');
-    if (this.o.toolhead.homed_axes === '') { this.msg('Homing'); await this.wait(1.2); this.o.toolhead.homed_axes = 'xy'; if (!quiet) this.msg(); }
+    if (this.o.toolhead.homed_axes === '') { this.msg('Homing'); this.xy(true); await this.wait(1.2); this.o.toolhead.homed_axes = 'xy'; if (!quiet) this.msg(); }
     if (tc.tool === t) return;
     tc.busy = true; await this.wait(.9);
     if (tc.tool >= 0) { tc.targets[tc.tool] = 0; this.hold(-1); await this.wait(.5); }
@@ -348,7 +349,10 @@ export class SimPrinter {
   }
   async _RELEASE_NOZZLE_RUN(a) { this.end(); this.o.extruder.target = 0; await this.INDX_PARK_NOZZLE(a); }
   async P0() { this.msg('Parking'); await this.dock(); }
-  async G28(a) { this.msg('Homing'); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true); await this.wait(2.5); this.o.toolhead.homed_axes = 'X' in a ? 'xy' : 'xyz'; this.msg(); }
+  xy(on) { const e = this.o.stepper_enable; e.steppers = { ...e.steppers, stepper_x: on, stepper_y: on }; }
+  async SET_STEPPER_ENABLE(a) { const e = this.o.stepper_enable; e.steppers = { ...e.steppers, [a.STEPPER]: a.ENABLE !== '0' }; }
+  async G28(a) { this.msg('Homing'); this.xy(true); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true); await this.wait(2.5); this.o.toolhead.homed_axes = 'X' in a ? 'xy' : 'xyz'; this.msg(); }
+  async M400() {}
   async G91() { this.rel = true; } async G90() { this.rel = false; }
   async G1(a) {
     if (!this.o.toolhead.homed_axes) throw new Error('Must home axis first');
@@ -358,7 +362,7 @@ export class SimPrinter {
     await this.wait(.08); this.o.gcode_move.gcode_position = g;
   }
   async M109(a) { await this.heat(+a.S); }
-  async M84() { this.o.toolhead.homed_axes = ''; }
+  async M84() { this.o.toolhead.homed_axes = ''; this.xy(false); }
   async M104(a) { const tc = this.o.indx_toolchanger; this.o.extruder.target = +a.S; if (tc.tool >= 0) tc.targets[tc.tool] = +a.S; }
   async SET_INDX_TOOL_TEMPERATURE(a) { this.o.indx_toolchanger.targets[+a.TOOL] = +a.TARGET; if (this.o.indx_toolchanger.tool === +a.TOOL) this.o.extruder.target = +a.TARGET; }
   async M140(a) { this.o.heater_bed.target = +a.S; }
@@ -537,8 +541,9 @@ export class SimPrinter {
     const f = FILES.find((x) => x.path === a.FILENAME); if (!f) throw new Error('Unable to open file');
     this.begin(f, 0);
   }
+  usedBy(f) { const tm = this.o.indx_tool_mapping; return (f.meta.filament_weights || [1]).map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools).map((i) => (tm.enabled ? tm.gcode_to_tool[i] : i)); }
   begin(f, at) {
-    const tm = this.o.indx_tool_mapping, used = (f.meta.filament_weights || [1]).map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0 && i < this.tools).map((i) => (tm.enabled ? tm.gcode_to_tool[i] : i));
+    const used = this.usedBy(f);
     this.job = { f, used, at: at * f.meta.estimated_time, next: 6, warm: at > 0, layers: f.meta.layer_count || Math.round(f.meta.object_height / f.meta.layer_height) };
     this.o.print_stats.job_count++;
     Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: this.job.at + 95, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
@@ -551,7 +556,10 @@ export class SimPrinter {
   }
   async EXCLUDE_OBJECT(a) { const e = this.o.exclude_object; if (!e.excluded_objects.includes(a.NAME)) e.excluded_objects = [...e.excluded_objects, a.NAME]; }
   async AUTOLOAD(a) { this.o['gcode_macro AUTOLOAD'].enabled = a.ENABLE === '1'; this.respond(echo(`Autoload is ${a.ENABLE === '1' ? 'on' : 'off'}`)); }
-  async M863(a) {
+  // (the printer looks at the mapping with each tool change: what comes in one script with the start is in
+  // time for the first line of the file)
+  async M863(a) { await this.map(a); if (this.job && !this.job.at) { this.job.used = this.usedBy(this.job.f); this.hold(this.job.used[0]); } }
+  async map(a) {
     const m = this.o.indx_tool_mapping; if ('R' in a) return void Object.assign(m, { enabled: false, gcode_to_tool: m.gcode_to_tool.map((_, i) => i) });
     if ('E' in a) return void (m.enabled = a.E === '1'); const g = [...m.gcode_to_tool], o = g.indexOf(+a.P); if (+a.L >= this.tools || +a.P >= this.tools) throw new Error('Invalid mapping'); if (o >= 0) g[o] = -1; g[+a.L] = +a.P; m.gcode_to_tool = g;
   }

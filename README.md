@@ -196,11 +196,13 @@ Placeholder:
 - **What is for a printer at rest is refused by the printer in a print.** A print that somebody else
   sends can begin in the moment of a tap. So what heats, moves, starts or closes something without a
   print goes behind `_SCREEN_CHECK` of the port in one script (`atRest` in `ui.js`), and the printer
-  runs none of it when a print is there. What turns heat off asks first instead (`coolDown`).
+  runs none of it when a print is there. What turns heat off asks first instead (`coolDown`), and only goes
+  behind that check when there is no answer.
 - **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
-  gives way to a print. After a dock is given up, the printhead has to be pulled out of it by hand before
-  anything can home. While the printer's own setup has left the dock screws tight, no tool is fetched.
+  gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
+  anything can home; which dock that is, this browser notes, as the printer forgets it when it restarts
+  (`putIn` in `store.js`). While the printer's own setup has left the dock screws tight, no tool is fetched.
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later: until then
   "Start later" and "Start print" are there and off, and say why. If a

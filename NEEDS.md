@@ -180,6 +180,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    *And:* `M84`, `TURN_OFF_HEATERS`, `SDCARD_RESET_FILE`, `M140`, `M863` and `M864` are taken in a print from
    whoever sends them. The screen puts `_SCREEN_CHECK` in front of them, or asks first, so its own do no
    harm; another client's still do. A refusal in the port, as `CLEAR_PAUSE` has one, would close that.
+   *And:* that the head was put into a dock by hand and the motors are off, in the status until X and Y are
+   homed again, also over a restart. Only a screen that was open then knows it now, and a home from inside
+   of a dock is refused by nobody.
    And `SCREEN_MOVE` with a place to go to (`TO_X= TO_Y=`) for the map: the screen sends how far it is
    from where the head was last seen, and only while nothing moves.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That

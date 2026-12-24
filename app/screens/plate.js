@@ -23,7 +23,7 @@
 // canceled, set again or given up.
 import { s, gcode, refusal, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session } from '../store.js';
 import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast, atWork, seen } from '../ui.js';
-import { notAgain, unlike, unfitNow, revOf, passed, PAST } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, revOf, passed, PAST } from './files.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
@@ -94,7 +94,7 @@ export function watchPlate() {
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
   if (!s.plate.unread) named();
   if (cutOff) cutBack(file, id);
-  if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following) follow(timer || 'wait'); timer = ''; }
+  if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
   if (!file) return;
@@ -269,7 +269,7 @@ async function setAgain(e, seen, said) {
   if (!(await syncPlate()) || s.era !== e || !still()) return s.era === e && !waiting() ? elsewhere(null) : undefined;
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const halt = () => { if (printed()) return full(), true; const no = unlike(w, undefined, sent); return !!no && (open({ k: 'notset', file: w.file, why: no }), true); };
+  const halt = () => { if (printed()) return full(), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
   if (halt()) return;
   const old = s.plate.due, d = await later(w, { at: w.at, e, sent, halt });
   if (!d) return void syncPlate();

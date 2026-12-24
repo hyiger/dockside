@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, nameThere, quote } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, nameThere, quote } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
@@ -214,18 +214,23 @@ export function notLater(f) {
 const namesDiffer = (f) => (f?.meta ? check(f) : []).some((u) => u.t && !u.t.empty && u.type && u.type.toUpperCase() !== u.t.type.toUpperCase() && sameAs(u.type, u.t.type));
 async function askAll(p) {
   const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && namesDiffer(fileOf(p)) && readProfiles()]), st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger']);
-  const why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
+  const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
-      : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.' : '';
+      : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
+        : !s.profiles && can('LIST_FILAMENTS') && namesDiffer(f) ? 'Couldn’t check whether the printer treats these materials alike. Try again.' : '';
   return { now, plate, why };
 }
 const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. Try again.';
 // Why a delayed print that waited for the plate is not set again (no).  It was
 // looked at before, and the file and the tools can be other ones since.
 // blind: that could not be found out
+// (Filament DB was not read yet or does not answer: what is on its spool is not known now, and that is no
+// fault of the print.  Is it off, then nothing more will be known)
+export const unsure = (no) => { const n = s.fdb?.none || s.fdb?.enabled === false ? null : /^T(\d+): remaining filament unknown$/.exec(no)?.[1]; return n ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
 export async function notAgain(w) {
   const sent = sentAgain(w.file), { now, plate, why } = await askAll(w.file);
-  return why || !plate ? { blind: why || NOPLATE } : { no: unlike(w, now, sent) };
+  if (why || !plate) return { blind: why || NOPLATE };
+  const no = unlike(w, now, sent), blind = unsure(no); return blind ? { blind } : { no };
 }
 // What does not fit a file that prints as it is sliced, for each tool.  What somebody has seen of that
 // and scheduled all the same is noted with the delayed print (seen)
@@ -321,7 +326,8 @@ const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f 
 export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it
 // does not go on, and a new start needs a new press
-const stopped = (e) => { if (s.era === e) return false; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
+// (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again)
+const stopped = (e, sent) => { if (s.era === e) return false; if (sent) return addError('The connection was lost or the printer stopped while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
 acts.start = async (p, { tag } = {}) => {
   const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
@@ -335,7 +341,7 @@ acts.start = async (p, { tag } = {}) => {
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
   if (no() || other()) return;
   const m = mapOf(fileOf(p)), own = changedMap(m) || Object.keys(m.join).length > 0; set({ view: 'home', file: null, map: null });
-  if (!canMap()) return void await rpc('printer.print.start', { filename: p });
+  if (!canMap()) { if (!(await rpc('printer.print.start', { filename: p }))) stopped(e, true); return; }
   // The tools and the start go out as one script: the printer runs nothing of anybody else before that
   // is done.  In two steps, what another screen sets in between would be what is printed with
   // (and the printer looks first whether it is free: a print that began in this moment keeps its tools)
@@ -344,7 +350,7 @@ acts.start = async (p, { tag } = {}) => {
     if (st && s.era === e && !asMapped(m) && !s.p.indx_filament_sensors?.runout_tool) addError('The tool assignments were changed on another screen while the print was starting. Check which tools it uses, or cancel it.', 'Check the print');
     return;
   }
-  if (stopped(e) || !own) return;
+  if (stopped(e, true) || !own) return;
   // When it does not start, its tools must not stay for the next one.  (What somebody else has set since does)
   const read = await renew(['indx_tool_mapping']); if (s.era !== e || !live() || occupied()) return;
   // (one message is shown at a time: this one says why it did not start, too)

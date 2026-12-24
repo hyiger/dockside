@@ -59,7 +59,7 @@ function chart(k, label, says) {
 }
 export function heatPage(dead) {
   const row = (k, label, object, o) => {
-    const there = has(object), [says, cls] = there ? trend(k, dead) : ['Not reported by this printer', ''];
+    const there = has(object), [says, cls] = there && k === 'nozzle' && held() < 0 && !dead ? ['No tool in the printhead', ''] : there ? trend(k, dead) : ['Not reported by this printer', ''];
     return `<section class="card hrow ${dead ? 'old' : ''}"><div><h2>${label}</h2><b>${there ? deg(o?.temperature) : '--'}</b>${o?.target > 0 ? `<em>Target ${deg(o.target)}</em>` : there && o?.target === 0 ? '<em>Heater off</em>' : ''}<span class="${cls}">${cls ? icon('warn', 22) : ''}${says}</span></div>${there ? chart(k, label, says) : ''}</section>`;
   };
   const n = held();

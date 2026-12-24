@@ -42,7 +42,7 @@ export const s = {
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
   'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
-  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
+  'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
@@ -525,8 +525,9 @@ lineListeners.push((text) => {
   for (const l of text.split('\n')) { const m = /^(\S+)\s+nozzle\s+(\d+)\s+bed\s+(\d+)/.exec(l.trim()); if (m) list[m[1]] = { nozzle: +m[2], bed: +m[3], custom: /\(custom\)/.test(l) }; }
   if (Object.keys(list).length) { s.profiles = { list }; listed++; changed('profiles'); }
 });
-export async function readProfiles() {
-  if (s.profilesNote === 'reading') return;
+let profilesAsked = null;   // (whoever asks while they are being read waits for that one)
+export const readProfiles = () => (s.profilesNote === 'reading' && profilesAsked ? profilesAsked : profilesAsked = askProfiles());
+async function askProfiles() {
   s.profilesNote = 'reading'; changed('profiles');
   const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'the printer doesn’t support LIST_FILAMENTS' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
   if (t !== turn) return;
@@ -840,6 +841,12 @@ export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise
 const full = () => `dockside.plate.full ${api.host}`;
 const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
 const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
+// The dock that the head was put into by hand, until a home or somebody has brought it out.  The printer
+// forgets it when it restarts and the page when it is loaded anew: so it is noted in this browser too
+let dockIn;   // (undefined: not read yet.  null: none)
+const putKey = () => `dockside.dock.in ${api.host}`;
+export const putIn = () => { if (dockIn === undefined) { dockIn = null; try { const v = api.host ? localStorage.getItem(putKey()) : null; if (v !== null) dockIn = +v; } catch { /* no place for it */ } } return dockIn; };
+export const notePut = (n) => { if (putIn() === n) return; dockIn = n; try { if (api.host) n === null ? localStorage.removeItem(putKey()) : localStorage.setItem(putKey(), n); } catch { /* no place for it */ } };
 // Every field of it is written by itself ("plate.wait"): Moonraker sets one field of a record in one
 // step, so what this screen says of the plate can not put back a delayed print that another screen has
 // canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
@@ -851,19 +858,19 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
 let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
-async function loadPlate(old) {
+async function loadPlate(old, first = true) {
   const got = await stored('plate'); if (old()) return;
-  if (got.read) return takePlate(got.value, true);
+  if (got.read) return takePlate(got.value, first);
   s.plate = { ...(s.plate || { clear: false, job: null }), unread: true };
   const again = () => setTimeout(async () => {
     if (old()) return; const g = await stored('plate'); if (old()) return;
-    if (g.read) { takePlate(g.value, true); changed('ui'); } else again();
+    if (g.read) { takePlate(g.value, first); changed('ui'); } else again();
   }, 3000);
   again();
 }
 // It was asked for now, right before a start, and there was no answer: what is known of it does not hold
 // until there is one, or until somebody says that the plate is clear
-export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn).then(() => changed('ui')); }
+export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
 // plate wins: another screen may know more)
 function takePlate(value, first = false) {

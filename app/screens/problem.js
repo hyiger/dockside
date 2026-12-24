@@ -120,7 +120,7 @@ acts.nozoff = () => gcode('M104 S0');
 const question = () => `${session()} ${fault() || ''} ${ui.sheet?.k === 'pick' ? job() : ''}`;
 acts.guess = (n) => set({ guess: +n, guessOf: question() });
 export const freshGuess = () => { if (ui.guess != null && ui.guessOf !== question()) ui.guess = null; };
-acts.parkin = () => { const n = ui.guess; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
+acts.parkin = () => { const n = ui.guess; if (!occupied() && heldUp()) return; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
 // (from the question about a lost nozzle, or from the one about a paused print without a tool)
 acts.repick = (n) => {
   const lost = fault() && ui.hushed !== fault(), o = ui.sheet;

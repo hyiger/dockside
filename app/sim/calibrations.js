@@ -60,14 +60,16 @@ Object.assign(SimPrinter.prototype, {
   async INDX_DOCK_CALIBRATE(a) {
     const tc = this.o.indx_toolchanger, d = +a.DOCK; if (this.occupied) throw new Error('Not available while printing');
     this.msg('Homing'); await this.wait(1.5); if (tc.tool >= 0) { this.msg('Parking'); await this.pick(-1, true); } this.msg(`Going to dock ${d}`); await this.wait(1.5);
-    this.msg(); tc.calibrating = d; tc.head_open = true; this.o.toolhead.homed_axes = '';
+    this.msg(); tc.calibrating = d; tc.head_open = true; this.o.toolhead.homed_axes = ''; this.xy(false);
     this.respond(say(`The X and Y motors are off. Push the head into dock ${d} by hand until it stops, then use INDX_DOCK_ACCEPT (or INDX_DOCK_ABORT to give up).`));
   },
   async INDX_DOCK_ACCEPT() {
     const tc = this.o.indx_toolchanger, d = tc.calibrating; if (d === null) throw new Error('No dock is being calibrated (INDX_DOCK_CALIBRATE)');
-    this.msg(`Measuring dock ${d}`); await this.wait(3.5); this.msg(); tc.calibrating = null; tc.head_open = false;
+    this.msg(`Measuring dock ${d}`); await this.wait(3.5); this.msg(); tc.calibrating = null; tc.head_open = false; this.xy(true);
+    if (this.missed) { this.missed = false; throw new Error(`The head did not come to a stop in dock ${d}. Start over with INDX_DOCK_CALIBRATE.`); }
+    this.o.toolhead.homed_axes = 'xy';
     if (this.nudge) { this.nudge = false; throw new Error(`Dock ${d} was found at x=${(DOCKS[d][0] + 2.41).toFixed(3)} y=${(DOCKS[d][1] - 1.12).toFixed(3)}, more than 1.0mm away from where it is expected (x=${[2, 37, 72, 107, 154, 189, 224, 259][d]}.000 y=-29.000). Nothing was stored - check the dock, and that the right one was used.`); }
-    const p = DOCKS[d].map((v) => near(v, .05)); tc.docks = tc.docks.map((x, i) => (i === d ? p : x)); this.cal.docks = tc.docks; this.o.toolhead.homed_axes = 'xy';
+    const p = DOCKS[d].map((v) => near(v, .05)); tc.docks = tc.docks.map((x, i) => (i === d ? p : x)); this.cal.docks = tc.docks;
     this.pend('indx_toolchanger', `dock${d}_position`, p.join(', ')); this.respond(say(`Dock ${d}: x=${p[0].toFixed(3)} y=${p[1].toFixed(3)}${SAVE}`));
   },
   async INDX_DOCK_ABORT() { this.o.indx_toolchanger.calibrating = null; this.o.indx_toolchanger.head_open = false; this.respond(say('Dock calibration given up. X and Y have to be homed again.')); },

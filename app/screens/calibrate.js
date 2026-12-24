@@ -4,8 +4,8 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, byHand, heldUp, coolDown } from '../ui.js';
+import { s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, notePut } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, byHand, heldUp, coolDown, atRest, atWork } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
 
@@ -99,7 +99,8 @@ const tooHot = (c) => {
   return hot.length ? `${hot.map(({ n, v }) => `T${n} needs ${v} °C`).join(', ')}, and this printer allows ${most('nozzle')} °C at most. Deselect ${hot.length > 1 ? 'these tools' : 'this tool'} to measure the others.` : '';
 };
 acts.uncal = () => { if (ui.cal && !busy()) set({ cal: null }); };
-export const busy = () => ['run', 'hand', 'next', 'temp', 'aside'].includes(ui.cal?.state);
+// (a print has the screen, also when the head has not been moved away from its dock)
+export const busy = () => ['run', 'hand', 'next', 'temp'].includes(ui.cal?.state) || (ui.cal?.state === 'aside' && !occupied());
 const up = (o) => ui.cal && set({ cal: { ...ui.cal, ...o } });
 acts.calpick = (n) => { const p = new Set(ui.cal.pick); p.has(+n) ? p.delete(+n) : p.add(+n); up({ pick: [...p].sort((a, b) => a - b) }); };
 acts.calall = () => up({ pick: ui.cal.k === 'pa' ? tools().filter((t) => !t.empty).map((t) => t.n) : docks().map((_, i) => i) });
@@ -159,11 +160,13 @@ acts.calrun = async (a) => {
 // loaded again or lost the printer, or another screen.
 let ended = null;   // { n, till }: answered here, and the printer has not said so yet
 export function followDock() {
-  const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && busy();
+  const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && (busy() || c.state === 'aside');
   if (c?.state === 'temp' && occupied()) c.answer(null);   // (a temperature that is asked for: not for a print.  See pressure)
   // (a dock of the printer's own setup: its question is the one to answer, with what it does
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
+  if (n !== null) { if (!tc.busy) notePut(n); } else if (!lostHome()) notePut(null);
+  if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever)
   if (n === null || (ended && Date.now() > ended.till)) ended = null;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
@@ -171,13 +174,18 @@ export function followDock() {
     if (mine && c.at === n && c.state === state) { c.seen = true; return; }
     Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: { ...(mine ? c : { ...fresh('docks'), pick: [] }), state, at: n, note: tc.busy ? 'in' : '', queue: mine && c.at === n ? c.queue : [], seen: true } });
   } else if (mine && c.seen && !['next', 'aside'].includes(c.state)) ui.cal = aside({ ...fresh('docks'), at: c.at, results: c.results, state: Object.keys(c.results).length ? 'result' : 'intro' });   // answered elsewhere
+  // (the page was loaded anew since, or Klipper has restarted)
+  else if (!mine && putIn() !== null && !occupied() && !ui.flow) Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: aside(fresh('docks')) });
 }
-// A dock that was given up, or could not be measured: the motors are off, the home position is gone and the
-// head can stand in the dock.  What comes next would home from there.  So somebody moves it out first, and
-// says so.  (then: the state that comes after that.  Measured: the printer has homed it, and nothing is due)
+// A dock that was given up, or could not be measured: the home position is gone, and the head can stand in
+// the dock.  What comes next would home from there.  So somebody moves it away first, and says so.  (then: the
+// state that comes after that.  Once X and Y are homed nothing is due, whoever has done that)
 const lostHome = () => !['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
-const aside = (c) => (lostHome() ? { ...c, state: 'aside', then: c.state } : c);
-acts.dockaside = () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); up({ state: c.then, then: null }); };
+const aside = (c) => (lostHome() && putIn() !== null ? { ...c, at: putIn(), state: 'aside', then: c.state } : c);
+acts.dockaside = () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); if (atWork() || motorsOn()) return set({}); notePut(null); up({ state: c.then, then: null }); };
+// (a dock that could not be measured leaves them on, and then nobody can move the head)
+const motorsOn = () => ['stepper_x', 'stepper_y'].some((k) => s.p.stepper_enable?.steppers?.[k]);
+acts.dockfree = () => (occupied() ? toast('Print in progress') : gcode(atRest('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0')));
 async function dock(n, queue) {
   if (occupied()) return toast('Print in progress');
   ended = null; up({ state: 'run', at: n, queue, note: '' });
@@ -196,7 +204,7 @@ acts.dockin = async (a) => {
   if (!read || !jobKnown(read) || (tc.calibrating !== undefined && read.indx_toolchanger?.calibrating === undefined)) return toast('Couldn’t check which dock the printer is waiting for. Nothing was sent. Try again.');
   up({ state: 'run', note: 'in' });
   const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (!ui.cal) return;
-  if (!ok) { const note = failure(); await renew(['toolhead']); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); return; }
+  if (!ok) { const note = failure(); await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && motorsOn()) acts.dockfree(); return; }
   up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
 acts.dockabort = async () => { const n = ui.cal.at; if (await gcode('INDX_DOCK_ABORT')) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead']); if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) }); };
@@ -331,8 +339,9 @@ export function calibrate() {
     say = `<h2>Push the printhead into dock ${c.at}</h2><p>The X and Y motors are off. Push the printhead straight into the dock by hand until it stops.</p><p class="w err">${icon('warn', 30)}<span>Let go and move your hands clear. The printhead moves when you press and hold Measure dock.</span></p>`;
     foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session()), cls: 'primary', hold: true, off, sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'aside') {
-    say = `<h2>Move the printhead out of dock ${c.at}</h2>${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>` : ''}<p>The X and Y motors are off. Pull the printhead straight out of the dock by hand, then move it to the middle of the bed.</p><p>Don’t home the printer while the printhead is in a dock.</p>`;
-    foot = btn('It’s in the middle', 'dockaside', { cls: 'primary', tag: seen(c.at), off });
+    const moves = atWork(), on = motorsOn();
+    say = `<h2>Move the printhead away from dock ${c.at}</h2>${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>` : ''}${moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
+    foot = on ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: off || moves }) : btn('It’s in the middle', 'dockaside', { cls: 'primary', tag: seen(c.at), off: off || moves });
   } else if (st === 'next') {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off, sub: occupied() ? 'Print in progress' : 'Hold' });
@@ -345,7 +354,9 @@ export function calibrate() {
     foot = btn('Repeat', 'calredo', { off }) + (unsaved().length ? btn('Save now', 'calsave', { off }) : '') + btn('Done', 'uncal', { cls: 'primary' });
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
-  if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2><p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p><p>${['intro', 'failed'].includes(st) ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
+  const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
+  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(c.note)}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
+  else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
    <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
 }

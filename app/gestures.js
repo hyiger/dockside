@@ -175,8 +175,9 @@ export function listen(root, fresh) {
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
   // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being
   // pressed.  A key and a screen reader tap without a finger)
-  const other = (el) => { const d = down; down = null; return !!d && !!el && !(d.till < Date.now()) && !['estop', 'rehalt'].includes(el.dataset.act) && d.id !== id(el); };
-  root.addEventListener('click', (e) => { if (spent) { spent = false; down = null; return; } const el = usable(e); if (other(el)) return toast(JUST); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
+  // (beside: it was let go next to its button, on what that lies on, as to call the tap off)
+  const other = (el) => { const d = down; down = null; return !d || !el || d.till < Date.now() || ['estop', 'rehalt'].includes(el.dataset.act) || d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed'; };
+  root.addEventListener('click', (e) => { if (spent) { spent = false; down = null; return; } const el = usable(e); const o = other(el); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
   // Two fingers belong to this page, not to the browser
   root.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });

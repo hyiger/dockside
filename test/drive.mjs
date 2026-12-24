@@ -104,6 +104,7 @@ async function start(own, close, query, base, ms) {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o, text: undefined }); await sleep(120);
     },
     // another window, with a finger or with a mouse
+    async mouse([x, y], [x2, y2], ms = 80) { const at = (type, x, y, o) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o }); await at('mousePressed', x, y, { buttons: 1 }); await sleep(ms); await at('mouseMoved', x2, y2, { buttons: 1 }); await at('mouseReleased', x2, y2); await sleep(120); },   // pressed here, let go there
     zone: (timezoneId) => send('Emulation.setTimezoneOverride', { timezoneId }),   // the time zone of the display
     async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
     focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),

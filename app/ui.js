@@ -10,7 +10,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause',
+const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -184,9 +184,10 @@ export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p
 export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
 // What turns heat off is not to be refused by anything but a print: so that is asked for, and nothing else
 export async function coolDown(script) {
-  const gone = since(), { runs, why } = await jobNow();
+  const gone = since(), { runs } = await jobNow();
   if (gone()) return addError(`${STOPPED}Check the heaters.`, 'Heaters weren’t turned off'), false;
-  if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Heaters weren’t turned off'), false;
+  // (not known: then the printer looks itself.  It may refuse for something else than a print, and says for what)
+  if (runs === null) return gcode(atRest(script));
   return runs ? (toast('Print in progress'), false) : gcode(script);
 }
 // What the printer's own setup has left for somebody to do by hand, as long as it is not done: the head can
