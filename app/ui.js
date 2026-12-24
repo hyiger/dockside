@@ -1,5 +1,7 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, can, gcode, jobNow, since, STOPPED, addError } from './store.js';
+import { s, changed, lookOnly, senses, reads, heatOff, STOPPED, addError, session, putIn, notePut, dockRead } from './store.js';
+import { byHandFirst } from './rules.js';
+export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
@@ -10,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree',
+const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -178,29 +180,51 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
 // and until the last move of them is over)
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
-// A print can begin in the moment in which something is sent that is for a printer at rest, and this screen
-// hears of it only afterwards.  The printer looks itself: the first line of these is refused then, and the
-// rest of a script does not run.  (screen.cfg of the port; one without it takes the script as it is)
-export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
-// What turns heat off is not to be refused by anything but a print: so that is asked for, and nothing else
+// Heat goes off, unless a print has it (heatOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
-  const gone = since(), { runs, why } = await jobNow();
-  if (gone()) return addError(`${STOPPED}Check the heaters.`, 'Heaters weren’t turned off'), false;
-  // (not known: then the printer looks itself.  It may refuse for something else than a print, and says for what)
-  if (runs === null && !can('_SCREEN_CHECK')) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Heaters weren’t turned off'), false;
-  if (runs === null) return gcode(atRest(script));
-  return runs ? (toast('Print in progress'), false) : gcode(script);
+  const no = await heatOff(script); if (!no) return true;
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the heaters.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
+  return false;
 }
-// What the printer's own setup has left for somebody to do by hand, as long as it is not done: the head can
-// stand in a dock with the motors off (then nothing moves), or the screws of the docks are tight (then no
-// tool is fetched or put away).  The printer notes both, and asks for them when its setup goes on.  '' or why
+// What somebody has to do by hand before the head is moved from here, or a print is started, now or later.
+// Which of it holds is a rule (byHandFirst in rules.js); here are its facts and its words.
+//   The printer's own setup notes two of them and asks for them when it goes on: the head can stand in a dock
+// with the motors off, or the screws of the docks are tight.  A dock that was calibrated from here and given
+// up is in the record of all screens (putIn), since the printer forgets that one
 const homed = () => ['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
 const left = () => { const cal = s.p['gcode_macro CALIBRATE_PRINTER'], v = s.p.save_variables?.variables || {}; return Array.isArray(cal?.order) && cal.order.length ? v : {}; };
-export const inDock = () => !!left().calibrate_aside && !homed();
-export const byHand = (tools = true) => (inDock() ? 'Printhead may be in a dock' : tools && left().calibrate_screws ? 'Dock screws are tight' : '');
-export const BY_HAND = { 'Printhead may be in a dock': 'The printhead may be in a dock. Tap Resume setup on the Home page first.', 'Dock screws are tight': 'The dock screws are still tight. Tap Resume setup on the Home page first.' };
+export const lostHome = () => !homed();
+export const inDock = () => !!left().calibrate_aside && lostHome();
+// (Klipper says that X and Y are homed as soon as a home begins, and takes it back when that fails.  So it
+// counts when it stays: with the printer at rest, or for longer than a home takes)
+let homedAt = 0, homedIn = '';
+export function homeDone() {
+  if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
+  if (lostHome()) { homedAt = 0; return false; }
+  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
+  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
+}
+const HAND = {
+  measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
+  dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
+  setup: () => ['Printhead may be in a dock', 'The printhead may be in a dock. Tap Resume setup on the Home page first.'],
+  screws: () => ['Dock screws are tight', 'The dock screws are still tight. Tap Resume setup on the Home page first.'],
+  record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
+};
+// Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
+// it was said at this screen since it was connected), or a dock that a question of the printer hides
+let looked = '';
+export const headAsks = () => { const h = handFirst(false); return ['dock', 'record'].includes(h?.k) ? h : null; };
+acts.headclear = () => { const h = headAsks(); if (h && !atWork()) { looked = session(); if (h.k === 'dock') notePut(null); } set({ sheet: null }); };
+acts.headask = () => set({ sheet: { k: 'head' } });
+// tools: is one to be fetched or put away?  null, or { k, label, text }
+export function handFirst(tools = true) {
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, homed: homeDone(), aside: !!left().calibrate_aside, screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+  if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
+}
+export const byHand = (tools = true) => handFirst(tools)?.label || '';
 // (true: said, and nothing is sent)
-export const heldUp = (tools = true) => { const why = byHand(tools); if (why) toast(BY_HAND[why]); return !!why; };
+export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record') acts.headask(); else toast(h.text); return true; };
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

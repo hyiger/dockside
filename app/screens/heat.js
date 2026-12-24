@@ -6,6 +6,7 @@
 // and the lines have a gap: what came before is not joined to what comes after.
 import { s, live, onChange } from '../store.js';
 import { deg, esc, held, icon, fault, faultText } from '../ui.js';
+import { sameHeat } from '../rules.js';
 
 const EVERY = 3000, SPAN = 600000;
 export const trail = [];   // { t, n (tool), nozzle, bed, chamber } with [now, target], or { t, gap }
@@ -35,14 +36,24 @@ function runs(k) {
   return all;
 }
 // What it does now, in words: over the last half minute
-const AGO = 30000;
+const AGO = 30000, LIVE = { nozzle: () => s.p.extruder, bed: () => s.p.heater_bed, chamber: () => s.p[CHAMBER] };
 function trend(k, dead) {
-  const last = trail.at(-1), run = last && !last.gap && last[k] ? runs(k).at(-1) : null; if (dead) return ['Not updating', 'w'];
-  if (!run || run.at(-1).t - run[0].t < 9000) return ['Collecting readings', ''];
+  // (only what was read with the tool and the target of now: a tool that was changed, or another target, is
+  // known at once, and the first sample of it comes up to three seconds later)
+  const last = trail.at(-1), all = last && !last.gap && last[k] ? runs(k).at(-1) : null; if (dead) return ['Not updating', 'w'];
+  const now = { n: k === 'nozzle' ? held() : 0, target: LIVE[k]?.()?.target ?? null }, fits = (x) => sameHeat({ n: k === 'nozzle' ? x.n : 0, target: x[k][1] }, now);
+  let i = all?.length || 0; while (i && fits(all[i - 1])) i--; const run = all?.slice(i);
+  if (!run?.length || run.at(-1).t - run[0].t < 9000) return ['Collecting readings', ''];
   const end = run.at(-1), from = run.find((x) => end.t - x.t <= AGO), secs = Math.round((end.t - from.t) / 1000), d = end[k][0] - from[k][0], to = end[k][1], off = to > 0 ? to - end[k][0] : 0, by = `${Math.abs(Math.round(d))}° in ${secs} s`;
   const goes = d > 1 ? `Rising: ${by}` : d < -1 ? `Falling: ${by}` : 'Steady';
   if (to > 0 && off > 5 && d <= 1) return [`${goes}, ${Math.round(off)}° below target`, 'w'];
   return [goes + (to > 0 && Math.abs(off) <= 5 && Math.abs(d) <= 1 ? ' at target' : ''), ''];
+}
+// How warm it was, for somebody who does not see the picture.  The nozzles of several tools are told apart
+const range = (l, k) => { const v = l.map((x) => x[k][0]); return `between ${Math.round(Math.min(...v))} and ${Math.round(Math.max(...v))} degrees`; };
+function ranges(k, all) {
+  const l = all.flat(), ns = k === 'nozzle' ? [...new Set(l.map((x) => x.n))] : []; if (!ns.length || (ns.length === 1 && ns[0] === held())) return range(l, k);
+  return ns.map((n) => `T${n} ${range(l.filter((x) => x.n === n), k)}`).join(', ');
 }
 const STEPS = [5, 10, 20, 50, 100];
 function chart(k, label, says) {
@@ -55,7 +66,7 @@ function chart(k, label, says) {
   // (the target is a line of its own wherever there is one: it jumps, and does not slide)
   const goal = all.map((r) => r.map((x, i) => (x[k][1] > 0 ? `${i && r[i - 1][k][1] > 0 ? 'H' + X(x.t) + 'V' : 'M' + X(x.t) + ' '}${Y(x[k][1])}` : i && r[i - 1][k][1] > 0 ? 'H' + X(x.t) : '')).join('')).join('');
   let was; const marks = k !== 'nozzle' ? [] : trail.filter((x) => { if (x.gap) return false; const c = was !== undefined && x.n !== was && x.n >= 0; was = x.n; return c; });
-  return `<div class="hchart" role="img" aria-label="${esc(`${label}, last 10 minutes: between ${Math.round(Math.min(...all.flat().map((x) => x[k][0])))} and ${Math.round(Math.max(...all.flat().map((x) => x[k][0])))} degrees. ${says}.${marks.length ? ` Tool changes: ${marks.map((x) => `T${x.n}`).join(', ')}.` : ''}`)}"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="${ticks.map((d) => `M0 ${Y(d)}H1000`).join('')}"/>${marks.length ? `<path class="chg" d="${marks.map((x) => `M${X(x.t)} 0V100`).join('')}"/>` : ''}${goal ? `<path class="goal" d="${goal}"/>` : ''}<path class="ln" d="${all.map((r) => line(r, 0)).join('')}"/></svg>${ticks.map((d) => `<i style="top:${Y(d)}%">${d}°</i>`).join('')}${marks.filter((x, i) => !marks[i + 1] || marks[i + 1].t - x.t > SPAN / 16).map((x) => `<u style="left:${X(x.t) / 10}%">T${x.n}</u>`).join('')}</div>`;
+  return `<div class="hchart" role="img" aria-label="${esc(`${label}, last 10 minutes: ${ranges(k, all)}. ${says}.${marks.length ? ` Tool changes: ${marks.map((x) => `T${x.n}`).join(', ')}.` : ''}`)}"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="${ticks.map((d) => `M0 ${Y(d)}H1000`).join('')}"/>${marks.length ? `<path class="chg" d="${marks.map((x) => `M${X(x.t)} 0V100`).join('')}"/>` : ''}${goal ? `<path class="goal" d="${goal}"/>` : ''}<path class="ln" d="${all.map((r) => line(r, 0)).join('')}"/></svg>${ticks.map((d) => `<i style="top:${Y(d)}%">${d}°</i>`).join('')}${marks.filter((x, i) => !marks[i + 1] || marks[i + 1].t - x.t > SPAN / 16).map((x) => `<u style="left:${X(x.t) / 10}%">T${x.n}</u>`).join('')}</div>`;
 }
 export function heatPage(dead) {
   const row = (k, label, object, o) => {

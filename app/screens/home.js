@@ -1,8 +1,8 @@
 // Home: the printer when it does not print, and the print when it does
 import { backs } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, plateClear, plateTag, mapped, over, AS_SLICED } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, plateClear, plateTag, mapped, over, mark, canTidy, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
@@ -94,11 +94,20 @@ acts.endpause = () => set({ sheet: { k: 'confirm', title: 'End this pause?', tex
 acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', find: '', only: null, libAt: null, back: null, selecting: false, sel: new Set(), cal: null });
 // When a print is over the next one starts with its own tools.  (The end
 // of the print should do it too: this screen may be off then.)
-let before = '';
+//   What is put back is what that print had: not while the printer still ends it, nor when another one has
+// begun since, or somebody has set other tools.  So it is asked anew, and the printer looks once more itself.
+// One that can not look is left as it is: every start from here sets its own tools.
+let before = '', tidying = 0;
+const tools$ = () => { const m = s.p.indx_tool_mapping || {}; return JSON.stringify([m.enabled, m.gcode_to_tool, m.joins, mark(), s.p.print_stats?.filename]); };
 export function afterPrint() {
   const st = s.p.print_stats?.state;
-  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly()) gcode(AS_SLICED);
+  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && canTidy()) tidy(++tidying);
   before = st;
+}
+async function tidy(n) {
+  const e = s.era, was = tools$(), off = () => n !== tidying || s.era !== e || occupied() || tools$() !== was;
+  while (atWork()) { await new Promise((r) => setTimeout(r, 500)); if (off()) return; }
+  if (await renew(['print_stats', 'indx_toolchanger', 'indx_tool_mapping']) && !off()) tidyUp();
 }
 // (the one that is shown, and none that was set since)
 acts.unlater = (id) => cancelLater(id === '' ? null : +id);

@@ -112,7 +112,9 @@ export function trouble() {
     return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + again, { cls: n ? '' : 'wide' });
   }
   const e = s.errors.at(-1);
-  if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
+  // (a calibration says itself what went wrong.  Not where it waits for the head to be moved out of a dock:
+  // a print that may start by itself, or motors that did not go off, matter there)
+  if (e && !s.prompt && (!busy() || ui.cal?.state === 'aside')) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
 }
 acts.nozoff = () => gcode('M104 S0');

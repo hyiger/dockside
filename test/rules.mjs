@@ -1,0 +1,66 @@
+// The safety rules (app/rules.js), case by case: no browser, no printer.
+//   node test/rules.mjs
+import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, rollIs, boardSays, sameHeat } from '../app/rules.js';
+
+let bad = 0, n = 0;
+const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
+const NOT_KNOWN = [undefined, null];
+
+// --- the motors: "off" is only what the printer says of both axes
+for (const [said, want] of [
+  [{ stepper_x: false, stepper_y: false }, 'off'], [{ stepper_x: true, stepper_y: false }, 'on'], [{ stepper_x: false, stepper_y: true }, 'on'], [{ stepper_x: true, stepper_y: true }, 'on'],
+  [{ stepper_x: false, stepper_y: false, stepper_x1: true }, 'on'], [{ stepper_x: false, stepper_x1: false, stepper_y: false, stepper_y1: false }, 'off'], [{ stepper_x: false, stepper_y: false, stepper_z: true, extruder: true }, 'off'],
+  [{ stepper_x: false }, 'unknown'], [{ stepper_y: false }, 'unknown'], [{ stepper_x: true }, 'on'], [{ stepper_x: null, stepper_y: false }, 'unknown'], [{ stepper_x: 0, stepper_y: 0 }, 'unknown'], [{ stepper_z: false }, 'unknown'], [{}, 'unknown'], [undefined, 'unknown'], [null, 'unknown'],
+]) is(`motors ${JSON.stringify(said)}`, motors(said), want);
+
+// --- a hand at a dock: each fact alone takes the "yes" away, wrong as well as not known
+const FINE = { live: true, printing: false, waiting: 2, busy: false, working: false, motors: 'off' };
+is('hand: all is well', handStep(2, FINE), '');
+for (const [k, v, want] of [['live', false, 'contact'], ['live', undefined, 'contact'], ['printing', true, 'print'], ['printing', undefined, 'job'], ['printing', null, 'job'], ['waiting', null, 'other'], ['waiting', undefined, 'other'], ['waiting', 3, 'other'], ['waiting', 0, 'other'],
+  ['busy', true, 'moving'], ['busy', undefined, 'moving'], ['working', true, 'moving'], ['working', undefined, 'moving'], ['motors', 'on', 'on'], ['motors', 'unknown', 'motors'], ['motors', undefined, 'motors']]) is(`hand: ${k} ${v}`, handStep(2, { ...FINE, [k]: v }), want);
+is('hand: dock 0 is one', handStep(0, { ...FINE, waiting: 0 }), '');
+// every combination: "yes" for that one only
+let yes = 0; for (const live of [true, false]) for (const printing of [true, false, undefined]) for (const waiting of [2, 3, null]) for (const busy of [true, false, undefined]) for (const working of [true, false]) for (const m of ['on', 'off', 'unknown']) if (handStep(2, { live, printing, waiting, busy, working, motors: m }) === '') yes++;
+is('hand: one combination of 324', yes, 1);
+
+// --- what a hand has to do first
+const FREE = { waiting: null, dock: null, homed: false, aside: false, screws: false, tools: true, read: true };
+is('first: nothing', byHandFirst(FREE), '');
+for (const [o, want] of [
+  [{ waiting: 0 }, 'measuring'], [{ waiting: 5, homed: true }, 'measuring'], [{ dock: 0 }, 'dock'], [{ dock: 7 }, 'dock'], [{ dock: 7, homed: true }, ''], [{ dock: 7, homed: undefined }, 'dock'],
+  [{ aside: true }, 'setup'], [{ aside: true, homed: true }, ''], [{ screws: true }, 'screws'], [{ screws: true, homed: true }, 'screws'], [{ screws: true, tools: false }, ''], [{ dock: 1, aside: true, screws: true }, 'dock'],
+  [{ read: false }, 'record'], [{ read: false, homed: true }, ''], [{ read: false, dock: 3 }, 'dock'], [{ waiting: 1, dock: 1, read: false }, 'measuring'],
+]) is(`first: ${JSON.stringify(o)}`, byHandFirst({ ...FREE, ...o }), want);
+
+// --- a dock that was given up, for a print that is due
+const UP = { waiting: null, dock: 2, homed: false, working: false, printing: false };
+is('given up', givenUp(UP), true); is('given up: dock 0', givenUp({ ...UP, dock: 0 }), true);
+for (const o of [{ dock: null }, { waiting: 2 }, { homed: true }, { homed: undefined }, { working: true }, { working: undefined }, { printing: true }, { printing: undefined }]) is(`not given up: ${JSON.stringify(o)}`, givenUp({ ...UP, ...o }), false);
+
+// --- offsets that are not measured
+for (const p of ['error', 'warn', 'off', 'none', 'reading', 'failed', undefined, null, 'something new']) is(`measured offsets, ${p}`, offsetsHold(false, p), '');
+for (const [p, want] of [['error', 'stale'], ['warn', ''], ['off', ''], ['none', ''], ['reading', 'reading'], ['failed', 'failed'], [undefined, 'reading'], [null, 'reading'], ['something new', 'reading']]) is(`offsets not measured, ${p}`, offsetsHold(true, p), want);
+
+// --- a tool that took over
+const FOUR = [0, 1, 2, 3];
+for (const [what, o, want] of [
+  ['nothing happened', { set: FOUR, now: FOUR, joins: [], count: 0 }, true], ['nothing happened, and it is another one', { set: FOUR, now: [1, 0, 2, 3], joins: [[0, 1]], count: 0 }, false],
+  ['T1 for T0', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: 1 }, true], ['T1 for T0, and none is null', { set: FOUR, now: [1, null, 2, 3], joins: [[0, 1]], count: 1 }, true], ['T0 for T1', { set: FOUR, now: [-1, 0, 2, 3], joins: [[1, 0]], count: 1 }, true],
+  ['the other way round', { set: FOUR, now: [1, 0, 2, 3], joins: [[0, 1]], count: 1 }, false], ['no such join', { set: FOUR, now: [1, -1, 2, 3], joins: [[2, 3]], count: 1 }, false], ['no joins', { set: FOUR, now: [1, -1, 2, 3], joins: [], count: 1 }, false],
+  ['of a mapping', { set: [2, 1, 0, 3], now: [3, 1, 0, -1], joins: [[2, 3]], count: 1 }, true], ['one after the other', { set: FOUR, now: [2, -1, -1, 3], joins: [[0, 1], [1, 2]], count: 2 }, true], ['two tools, in any order', { set: FOUR, now: [2, 3, -1, -1], joins: [[0, 2], [1, 3]], count: 2 }, true],
+  ['one of two', { set: FOUR, now: [0, 3, 2, -1], joins: [[0, 2], [1, 3]], count: 1 }, true], ['more were counted than there are', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: 2 }, false],
+  ['and somebody changed it, too', { set: FOUR, now: [1, -1, 3, 2], joins: [[0, 1]], count: 1 }, false], ['reset', { set: [1, 0, 2, 3], now: FOUR, joins: [[1, 2]], count: 1 }, false],
+  ['not counted', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: undefined }, false], ['counted back', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: -1 }, false], ['not told', { set: FOUR, now: undefined, joins: [[0, 1]], count: 1 }, false], ['cut short', { set: FOUR, now: [1, -1], joins: [[0, 1]], count: 1 }, false], ['joins not told', { set: FOUR, now: [1, -1, 2, 3], joins: undefined, count: 1 }, false],
+]) is(`took over: ${what}`, tookOver(o), want);
+is('took over: eight tools, all of them', tookOver({ set: [0, 1, 2, 3, 4, 5, 6, 7], now: [7, -1, -1, -1, -1, -1, -1, -1], joins: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]], count: 7 }), true);
+
+// --- whose roll it is
+for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'taken'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);
+
+// --- of when a reading is
+for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only', 'start'], [undefined, 'now']]) is(`board ${st}`, boardSays(st), want);
+for (const [x, o, want] of [[{ n: 3, target: 210 }, { n: 3, target: 210 }, true], [{ n: 3, target: 210 }, { n: 5, target: 210 }, false], [{ n: 3, target: 210 }, { n: 3, target: 235 }, false], [{ n: 3, target: 0 }, { n: 3, target: 210 }, false], [{ n: 3, target: null }, { n: 3, target: undefined }, true], [{ n: -1, target: 0 }, { n: -1, target: 0 }, true]]) is(`heat ${JSON.stringify([x, o])}`, sameHeat(x, o), want);
+
+for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
+process.exit(bad ? 1 : 0);

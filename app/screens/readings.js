@@ -7,6 +7,7 @@
 import { s } from '../store.js';
 import { ui, set, acts, icon, esc, deg, tools, held, back, cols, fault, ink, clock, tabIs, tablist } from '../ui.js';
 import { heatPage } from './heat.js';
+import { boardSays, BOARD } from '../rules.js';
 
 export const haveReadings = () => Object.keys(s.p).length > 0;
 // The fault that it was opened from: another one ends it
@@ -22,8 +23,12 @@ const read = (object, v, say) => (!has(object) ? NONE : v == null ? NOW : say(v)
 const row = (label, [text, cls = '']) => `<div class="rd"><span>${label}</span><b class="${cls}">${cls === 'w' ? icon('warn', 24) : cls === 'good' ? icon('check', 24) : ''}${esc(text)}</b></div>`;
 
 const DOCK = { has_filament: ['Filament detected', 'good'], no_filament: ['Empty', ''], not_calibrated: ['Uncalibrated', 'w'], disconnected: ['Disconnected', 'w'] };
+// (what one board has read of all of them: it can have stopped answering, or have been read only when Klipper
+// started.  What is there then is of another time, and is said as that)
+const WAS = { has_filament: 'filament', no_filament: 'empty' };
 function dock(t) {
-  const f = has('indx_filament_sensors') && s.p.indx_filament_sensors, st = f?.sensors?.[t.n];
+  const f = has('indx_filament_sensors') && s.p.indx_filament_sensors, st = f?.sensors?.[t.n], of = f ? boardSays(f.state) : 'now';
+  if (of !== 'now' && WAS[st]) return `<div class="dk"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong class="no">Not updating</strong><small>${of === 'last' ? 'Last' : 'At start'}: ${WAS[st]}</small></span></div>`;
   const [text, cls] = !f ? ['Not reported', 'no'] : DOCK[st] || (st == null ? ['No reading', 'no'] : [st, 'w']);
   // what is written down for the tool, where the sensor says otherwise
   // (a mismatch is a warning; that the tool is in the printhead is not)
@@ -39,7 +44,7 @@ export function readings(dead) {
   const h2 = (t) => `<h2>${t}${dead ? '<em>last known</em>' : ''}</h2>`;
   return `<header>${back('unread')}<h1>Printer readings</h1><span class="sub">${dead ? '' : 'Live'}</span><div class="r">${!dead && fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : ''}<div class="tabs lib" ${tablist('Printer readings')}>${[['', 'Sensors'], ['heat', 'Temperatures']].map(([k, l]) => `<button class="${(ui.readings.tab || '') === k ? 'on' : ''}" ${tabIs((ui.readings.tab || '') === k)} data-act="rtab" data-arg="${k}">${l}</button>`).join('')}</div></div></header>
    ${dead ? `<p class="stale">${icon('warn', 30)}<span>${s.link !== 'up' ? 'No connection' : s.klippy === 'ready' ? 'Waiting for printer status' : 'Printer stopped'}. Readings are from ${s.at ? `${clock(new Date(s.at))}:${String(new Date(s.at).getSeconds()).padStart(2, '0')}` : 'before'} and may be out of date.</span></p>` : ''}
-   ${ui.readings.tab === 'heat' ? heatPage(dead) : `<div class="see ${dead ? 'old' : ''}"><div class="card">${h2('Filament sensors')}<div class="dks c${cols(list.length)}">${list.map(dock).join('')}</div>
+   ${ui.readings.tab === 'heat' ? heatPage(dead) : `<div class="see ${dead ? 'old' : ''}"><div class="card">${h2('Filament sensors')}${!dead && has('indx_filament_sensors') && BOARD[boardSays(s.p.indx_filament_sensors.state)] ? `<p class="w err">${icon('warn', 26)}<span>${BOARD[boardSays(s.p.indx_filament_sensors.state)]}</span></p>` : ''}<div class="dks c${cols(list.length)}">${list.map(dock).join('')}</div>
      ${h2('Printhead and door')}
      ${row('Nozzle in printhead', read('indx_head', h.nozzle_present, (v) => (v === 'present' ? ['Yes', ''] : v === 'absent' ? ['No', n >= 0 ? 'w' : ''] : ['Unknown', 'w'])))}
      ${row('Active tool', read('indx_toolchanger', tc.tool, (v) => (tc.state === 'unknown_nozzle' ? ['Unknown', 'w'] : [v >= 0 ? `T${v}` : 'None', ''])))}

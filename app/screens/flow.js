@@ -4,7 +4,8 @@
 import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp } from '../ui.js';
+import { rollIs } from '../rules.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst } from '../ui.js';
 import { goesOn } from './setup.js';
 
 const STEPS = {
@@ -165,14 +166,32 @@ const names = (n, to) => { past.delete(n); setSpool(n, to); };
 // anyway).  Then this tool keeps which filament it is, and not the roll, and somebody is told.
 const begins = [];   // by tool: how many loads and changes have begun
 const begun = (n, x) => { begins[n] = (begins[n] || 0) + 1; past.set(n, x); };
-async function nameIn(n, { to, tools = [n] }) {
+async function nameIn(n, { to, tools = [n] }, again = false) {
   if (!to?.db?.spool || tools.length > 1) return names(n, rollOf({ to, tools }, n));
   const was = begins[n]; past.delete(n);
-  await Promise.race([readSpools(), new Promise((r) => setTimeout(r, 3000))]);
+  // (an answer that does not come, or not in time, says nothing of where the roll is: then nobody knows)
+  const read = await Promise.race([readSpools(), new Promise((r) => setTimeout(() => r(false), 3000))]);
   if (begins[n] !== was) return;   // (another load of it has begun: this one is over)
-  const at = rollIn(to.db.spool, [n]); names(n, rollOf({ to, tools }, n));
-  if (at >= 0) addError(`The spool you chose for T${n} (${[to.name, to.label].filter(Boolean).join(', ')}) has been assigned to T${at} meanwhile. T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. Check which tool has the spool.`, `Check the spool in T${n}`);
+  const id = to.db.spool, others = () => tools$().filter((x) => x !== n && rollAt(x, id)), is = rollIs({ read, others: others() }), what = [to.name, to.label].filter(Boolean).join(', ');
+  if (is !== 'free') {
+    if (!again || is === 'taken') { if (!again) names(n, noRoll(to)); doubtRoll(n, what, is === 'taken' ? others()[0] : null); }
+    return is === 'unknown' ? chase(n, to, was) : undefined;
+  }
+  await setSpool(n, to);
+  // (another screen can have said the same of another tool in this very moment, and found nothing either.  So
+  // it is looked at once more when it is kept: both see it then, and neither keeps the roll)
+  if (begins[n] !== was || !(await readSpools()) || begins[n] !== was || !rollAt(n, id)) return;
+  if (others().length) { const at = others()[0]; setSpool(n, noRoll(to)); doubtRoll(n, what, at); }
 }
+// Where the roll is was not known: found out as soon as the record can be read again, as long as the tool
+// still has what it was given then
+async function chase(n, to, was) {
+  const same = () => begins[n] === was && !tool(n).empty && !tool(n).db?.spool && tool(n).db?.filament === to.db.filament;
+  for (let wait = 3000; ; wait = Math.min(2 * wait, 30000)) { await new Promise((r) => setTimeout(r, wait)); if (!same()) return; if (await readSpools()) return same() ? nameIn(n, { to }, true) : undefined; }
+}
+const tools$ = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, i) => i);
+const rollAt = (n, id) => !tool(n).empty && [tool(n).db?.spool, s.p.filaments?.slots?.[n]?.spool_id].includes(id);
+const doubtRoll = (n, what, at) => addError(`${at != null ? `The spool you chose for T${n} (${what}) has been assigned to T${at} meanwhile.` : `Dockside couldn’t check whether another tool has the spool you chose for T${n} (${what}).`} T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. ${at != null ? 'Check which tool has the spool.' : 'Dockside keeps trying.'}`, `Check the spool in T${n}`);
 let lastLoad, lastSlots, load = false, era;   // load: this screen has seen one begin
 function watchLoad(first) {
   const lf = macro('LOAD_FILAMENT'), n = lf.waiting ? lf.tool : -1, was = lastLoad; lastLoad = n;
@@ -188,7 +207,8 @@ function watchLoad(first) {
 // Several tools that were loaded with one choice have the same filament, and not the same roll:
 // which roll is in which tool nobody has said, so neither is what is left on it.
 // (nor of one that has got into another tool since it was chosen)
-export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => { if (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0)) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
+const noRoll = (to) => { const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
+export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0) ? to : noRoll(to));
 export function watchSpool() {
   seeNames(); const first = era !== s.era; era = s.era;
   watchLoad(first); watchChange(first); forgetOver();
@@ -270,6 +290,9 @@ const barred = (p, g) => { const cmd = word(g); return !IDLE(cmd) ? '' : occupie
 acts.prompt = async (g) => {
   const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
+  // (an answer after which the head moves, or fetches a tool: not from within a dock)
+  const starts = /^(_AUTOLOAD_LOAD|_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/.test(word(g).toUpperCase()), first = starts || goesOn(word(g)) ? handFirst(starts) : null;
+  if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (starts && first) { set({}); return toast(first.text); }
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];

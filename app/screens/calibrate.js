@@ -4,8 +4,9 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, notePut } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, byHand, heldUp, coolDown, atRest, atWork } from '../ui.js';
+import { syncPlate, lookOnly, live, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, notePut } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, lostHome, homeDone, coolDown, atRest, atWork } from '../ui.js';
+import { motors, handStep, boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
 
@@ -27,7 +28,8 @@ const CAL = {
       const all = tools().map((t) => a[t.n]), count = (...k) => all.filter((x) => k.includes(x)).length;
       const unset = count('not_calibrated'), off = count('disconnected'), none = all.length - unset - off - count('has_filament', 'no_filament');
       const bad = [unset && `${unset} uncalibrated`, off && `${off} disconnected`, none && `${none} without readings`].filter(Boolean);
-      return bad.length ? [bad.join(', '), 'w'] : ['All sensors calibrated', 'good'];
+      const of = boardSays(s.p.indx_filament_sensors.state); if (of !== 'now') bad.unshift(of === 'last' ? 'no answer from the sensor board' : 'read only when Klipper started');
+      return bad.length ? [bad.join(', ').replace(/^./, (x) => x.toUpperCase()), 'w'] : ['All sensors calibrated', 'good'];
     },
     what: 'Calibrate the sensors using the current filament state. The printer won’t move or heat up.',
     need: ['Load all tools or leave all tools empty', 'The diagram on the left shows the current sensor readings'] },
@@ -169,7 +171,9 @@ export function followDock() {
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
   if (n !== null && !tc.busy && ended?.n !== n) notePut(n);
   if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever, or somebody said it at another screen)
-  if (c?.state === 'aside' && !asking) asking = setTimeout(() => { asking = 0; if (ui.cal?.state === 'aside') syncPlate(); }, 3000);
+  // (asked again as long as somebody waits for it: has another screen said that the head is out, and are the
+  // motors off?)
+  if ((c?.state === 'aside' || (c?.state === 'hand' && xy() === 'unknown')) && !asking) asking = setTimeout(() => { asking = 0; const st = ui.cal?.state; if (st === 'aside') syncPlate(); if (['aside', 'hand'].includes(st) && xy() === 'unknown' && !s.running) renew(['stepper_enable']); }, 3000);
   if (n === null || (ended && Date.now() > ended.till)) ended = null;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
@@ -180,26 +184,20 @@ export function followDock() {
   // (the page was loaded anew since, or Klipper has restarted)
   else if (!mine && putIn() !== null && lostHome() && !occupied() && !lookOnly() && !ui.flow) Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: aside(fresh('docks')) });
 }
+let asking = 0;
+// The motors of X and Y, 'on', 'off' or 'unknown', and why nobody may push the head into dock n now, or measure
+// it there ('': go on).  sent: a command of this screen is under way (its own question is one, for a moment)
+const xy = () => motors(s.p.stepper_enable?.steppers);
+const hand = (n, sent = false) => handStep(n, { live: live(), printing: s.p.print_stats?.state ? occupied() : null, waiting: s.p.indx_toolchanger?.calibrating, busy: s.p.indx_toolchanger?.busy, working: s.p.idle_timeout?.state === 'Printing' || (sent && s.running > 0), motors: xy() });
 // A dock that was given up, or could not be measured: the home position is gone, and the head can stand in
 // the dock.  What comes next would home from there.  So somebody moves it away first, and says so.  (then: the
 // state that comes after that.  Once X and Y are homed nothing is due, whoever has done that)
-const lostHome = () => !['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
-// (Klipper says that X and Y are homed as soon as a home begins, and takes it back when that fails.  So it
-// counts when it stays: with the printer at rest, or for longer than a home takes)
-let homedAt = 0, homedIn = '', asking = 0;
-function homeDone() {
-  if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
-  if (lostHome()) { homedAt = 0; return false; }
-  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
-  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
-}
 const aside = (c) => (lostHome() && putIn() !== null ? { ...c, at: putIn(), state: 'aside', then: c.state } : c);
-acts.dockaside = () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); if (atWork() || motorsOn()) return set({}); notePut(null); up({ state: c.then, then: null }); };
-// (a dock that could not be measured leaves them on, and then nobody can move the head)
-const motorsOn = () => ['stepper_x', 'stepper_y'].some((k) => s.p.stepper_enable?.steppers?.[k]);
+acts.dockaside = () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); if (atWork() || xy() === 'on') return set({}); notePut(null); up({ state: c.then, then: null }); };
+// (a dock that could not be measured leaves the motors on, and then nobody can move the head)
 acts.dockfree = () => (occupied() ? toast('Print in progress') : gcode(atRest('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0')));
 async function dock(n, queue) {
-  if (occupied()) return toast('Print in progress');
+  if (occupied()) return toast('Print in progress'); if (heldUp(false)) return;   // (it homes first)
   ended = null; up({ state: 'run', at: n, queue, note: '' });
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
   if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
@@ -207,16 +205,22 @@ async function dock(n, queue) {
 // (the printer measures whichever dock waits when this comes, and it has no number to go with it.  Another
 // screen can have ended that one and begun the next: so it is asked right before, and what it says has to
 // be the dock where somebody has put the head)
+const NO_HAND = {
+  contact: 'The printer isn’t responding. Nothing was sent.', print: 'Print in progress', job: 'Couldn’t check whether a print is active. Nothing was sent. Try again.', other: 'The dock calibration changed. Nothing was sent. Check which dock is shown before you hold again.',
+  moving: 'The printer is moving. Nothing was sent. Keep your hands out until it stops.', on: 'The X and Y motors are on. Nothing was sent. Don’t push the printhead.', motors: 'Couldn’t read whether the X and Y motors are off. Nothing was sent. Try again.',
+};
 acts.dockin = async (a) => {
   const n = +a, of = session(), here = () => ui.cal?.k === 'docks' && ui.cal.state === 'hand' && ui.cal.at === n && session() === of;
   if (occupied()) return toast('Print in progress'); if (!here()) return set({});
-  const read = await renew(['indx_toolchanger', 'print_stats']), tc = s.p.indx_toolchanger || {};
+  const read = await renew(['indx_toolchanger', 'print_stats', 'stepper_enable', 'idle_timeout']), tc = s.p.indx_toolchanger || {};
   if (occupied()) return toast('Print in progress');
   if (!here() || (read && ((tc.calibrating !== undefined && tc.calibrating !== n) || tc.busy))) { set({}); return toast('The dock calibration changed. Nothing was sent. Check which dock is shown before you hold again.'); }
   if (!read || !jobKnown(read) || (tc.calibrating !== undefined && read.indx_toolchanger?.calibrating === undefined)) return toast('Couldn’t check which dock the printer is waiting for. Nothing was sent. Try again.');
+  // (and nothing holds the head, or moves: that is asked last of all)
+  const why = read.stepper_enable?.steppers ? hand(n, true) : 'motors'; if (why) { set({}); return toast(NO_HAND[why] || NO_HAND.job); }
   up({ state: 'run', note: 'in' });
   const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (ok) notePut(null); if (!ui.cal) return;   // (measured: the printer has driven out of the dock)
-  if (!ok) { const note = failure(); await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && motorsOn()) acts.dockfree(); return; }
+  if (!ok) { const note = failure(); await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && xy() !== 'off') acts.dockfree(); return; }
   up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
 acts.dockabort = async () => { const n = ui.cal.at; if (await gcode('INDX_DOCK_ABORT')) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead']); if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) }); };
@@ -297,7 +301,8 @@ function meshRows(c) {
   return r;
 }
 const PIC = {
-  sensors: () => `<div class="sens">${tools().map((t) => { const st = s.p.indx_filament_sensors?.sensors?.[t.n]; return `<div><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span class="${st === 'not_calibrated' ? 'w' : st === 'has_filament' ? 'good' : ''}">${{ has_filament: 'Filament detected', no_filament: 'Empty', not_calibrated: 'Uncalibrated', disconnected: 'Disconnected' }[st] || '--'}</span></div>`; }).join('')}</div>`,
+  // (what is not read now is of another time: see boardSays)
+  sensors: () => { const f = s.p.indx_filament_sensors, of = boardSays(f?.state); return `${BOARD[of] ? `<p class="w err">${icon('warn', 26)}<span>${BOARD[of]}</span></p>` : ''}<div class="sens">${tools().map((t) => { const st = f?.sensors?.[t.n], was = of !== 'now' && { has_filament: 'filament', no_filament: 'empty' }[st]; return `<div><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span class="${st === 'not_calibrated' || was ? 'w' : st === 'has_filament' ? 'good' : ''}">${was ? `${of === 'last' ? 'Last' : 'At start'}: ${was}` : { has_filament: 'Filament detected', no_filament: 'Empty', not_calibrated: 'Uncalibrated', disconnected: 'Disconnected' }[st] || '--'}</span></div>`; }).join('')}</div>`; },
   homing: (c) => `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="50" y="50" width="320" height="320" rx="14" fill="none" stroke="#3a5a66" stroke-width="14"/><g stroke="#26424d" stroke-width="2"><path d="M130 57v306M210 57v306M290 57v306M57 130h306M57 210h306M57 290h306"/></g><g transform="translate(${c.state === 'run' ? 108 : 210} ${c.state === 'run' ? 108 : 210})"><rect x="-36" y="-36" width="72" height="72" rx="12" fill="#5d818e"/><circle r="13" fill="#0f1d23"/></g><circle cx="64" cy="64" r="16" fill="${s.p.corexy_home_refine?.calibrated ? '#7fd6a0' : '#ffb257'}"/></svg>`,
   docks: (c) => (c.at != null && c.state !== 'result' && c.state !== 'intro' ? dockArt(c.at, c.state === 'run' && c.note === 'in', c.state === 'aside') : `<div class="dockl">${docks().map((d, i) => { const on = c.pick.includes(i), p = c.state === 'intro'; return `<button data-act="calpick" data-arg="${i}" class="${p && on ? 'on' : ''}" ${p ? pressed(on) : 'disabled'}><b>${i}</b><span class="${d ? '' : 'w'}">${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'Not measured'}</span>${p && on ? icon('check', 30) : c.results[i] ? `<em class="good">${icon('check', 30)}</em>` : ''}</button>`; }).join('')}</div>`),
   heaters: (c) => { const t = s.p.indx_heater_selftest || {}, ran = c.state === 'result' || c.state === 'failed'; return `<div class="hls">${heatLine('Nozzle', c.hist.map((h) => [h[0], h[1]]), 290, deg(s.p.extruder?.temperature), ran || c.state === 'intro' ? t.nozzle : t.nozzle === 'passed' ? 'passed' : '')}${heatLine('Bed', c.hist.map((h) => [h[0], h[2]]), 110, deg(s.p.heater_bed?.temperature), ran || c.state === 'intro' ? t.bed : t.bed === 'passed' ? 'passed' : '')}</div>`; },
@@ -330,12 +335,12 @@ function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_st
 export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
-  const hand = st === 'intro' && c.k !== 'sensors' ? byHand(fetches(c.k)) : '';
-  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!hand, sub: 'Hold to start', ...o });
+  const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k)) : null;
+  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || (!!first && first.k !== 'record'), sub: 'Hold to start', ...o });
   let say = '', foot = '';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
-    say = `<p class="lead2">${d.what}</p><ul class="need">${d.need.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${hand ? `<p class="w err">${icon('warn', 30)}<span>${esc(hand)}. Resume setup on the Home page first.</span></p>` : ''}`;
+    say = `<p class="lead2">${d.what}</p><ul class="need">${d.need.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${first && first.k !== 'record' ? `<p class="w err">${icon('warn', 30)}<span>${esc(first.text)}</span></p>` : ''}`;
     foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: 'primary', off })
       : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : 'primary' }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
       : c.k === 'docks' ? btn('All docks', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks')
@@ -348,12 +353,18 @@ export function calibrate() {
     say = `<h2>Set the nozzle temperature for T${c.at}</h2><p>No temperature preset for ${esc(c.name && c.name !== '---' ? c.name : 'this filament')}. Use the filament manufacturer’s recommended nozzle temperature.</p><div class="heats" ${radios(`Nozzle temperature for T${c.at}`)}>${HEATS.map((v) => `<button class="chip ${c.temp === v ? 'on' : ''}" ${radio(c.temp === v)} data-act="caltemp" data-arg="${v}" ${notHot('nozzle', v) ? 'disabled' : ''}>${v}°</button>`).join('')}</div>`;
     foot = btn(`Skip T${c.at}`, 'calskip') + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, tag: seen(c.at, c.name, c.temp), off: !c.temp || off, sub: c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
-    say = `<h2>Push the printhead into dock ${c.at}</h2><p>The X and Y motors are off. Push the printhead straight into the dock by hand until it stops.</p><p class="w err">${icon('warn', 30)}<span>Let go and move your hands clear. The printhead moves when you press and hold Measure dock.</span></p>`;
-    foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session()), cls: 'primary', hold: true, off, sub: occupied() ? 'Print in progress' : 'Hold' });
+    // (asked for as long as it is so, and for no moment longer: see hand)
+    const why = hand(c.at), out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
+    say = !why ? `<h2>Push the printhead into dock ${c.at}</h2><p>The X and Y motors are off. Push the printhead straight into the dock by hand until it stops.</p><p class="w err">${icon('warn', 30)}<span>Let go and move your hands clear. The printhead moves when you press and hold Measure dock.</span></p>`
+      : why === 'on' ? `<h2>Don’t push the printhead</h2><p class="w err">${icon('warn', 30)}<span>The X and Y motors are on, so the printhead can’t be moved by hand.</span></p><p>To measure dock ${c.at}, tap Cancel calibration, turn the motors off when asked, and start again.</p>`
+        : why === 'motors' ? `<h2>Don’t push the printhead yet</h2><p class="w err">${icon('warn', 30)}<span>Couldn’t read whether the X and Y motors are off.</span></p><p>Dockside keeps asking the printer. You can also cancel the calibration.</p>`
+          : why === 'moving' ? `<h2>The printer is moving</h2>${out}<p>You can push the printhead into dock ${c.at} after it stops.</p>`
+            : `<h2>Checking dock ${c.at}</h2>${out}<p>${why === 'job' ? 'Couldn’t check whether a print is active.' : 'Waiting for the printer.'}</p>`;
+    foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session(), why), cls: why ? '' : 'primary', hold: true, off: off || !!why, sub: occupied() ? 'Print in progress' : why === 'on' ? 'Motors are on' : why ? 'Not available yet' : 'Hold' });
   } else if (st === 'aside') {
-    const moves = atWork(), on = motorsOn();
-    say = `<h2>Move the printhead away from dock ${c.at}</h2>${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>` : ''}${moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
-    foot = on ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: off || moves }) : btn('It’s in the middle', 'dockaside', { cls: 'primary', tag: seen(c.at), off: off || moves });
+    const moves = atWork(), m = xy(), on = m === 'on', ask = m === 'unknown', free = btn('Turn motors off', 'dockfree', { cls: ask ? '' : 'primary', off: off || moves }), out = btn('It’s in the middle', 'dockaside', { cls: 'primary', tag: seen(c.at), off: off || moves });
+    say = `<h2>Move the printhead away from dock ${c.at}</h2>${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>` : ''}${moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : ask ? '<p>Couldn’t read whether the X and Y motors are off. Turn them off before you touch the printhead. If it’s in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
+    foot = on ? free : ask ? free + out : out;
   } else if (st === 'next') {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off, sub: occupied() ? 'Print in progress' : 'Hold' });
