@@ -30,6 +30,7 @@ export const s = {
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
   runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
+  stalePolicy: null,    // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off' (null: not known)
   limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
   limitsLate: false,    // ... and that the printer has not answered for it so far
   idle: null,           // after so many seconds without use the heaters go off
@@ -41,7 +42,7 @@ export const s = {
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
   'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
-  'extruder', 'heater_bed', 'toolhead', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
+  'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
@@ -57,7 +58,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
+  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -74,7 +75,11 @@ let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false;   // (its configuration can be another one now)
+  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false; s.stalePolicy = null;   // (its configuration can be another one now)
+  // (and another screen can have said something else of the plate: what was read before is not known to
+  // hold any more, until it is read again or somebody says so here)
+  if (s.plate) s.plate = { ...s.plate, unread: true };
+  if (s.fdb && !s.fdb.none) s.fdb = { ...s.fdb, unread: true };   // (so are the grams of its spools)
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -105,7 +110,10 @@ async function printerState(old) {
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
-  if (!now) throw new Error('The printer didn’t report its status');
+  // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
+  // printer has none": no sensors, no docks and no nozzles would all be fine)
+  const lacks = Object.keys(want).filter((o) => !now?.[o]);
+  if (lacks.length) throw new Error(now && lacks.length < Object.keys(want).length ? `The printer didn’t report all of its status (${lacks[0]})` : 'The printer didn’t report its status');
   s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
   // The rest is asked for all at once, and each part waits for its own answer only: one that does not
   // come holds up nothing else, and is asked for again.  (null: the printer refused to say.  has: what
@@ -125,7 +133,7 @@ async function printerState(old) {
   if (!have.has('configfile')) readConfig({});
   else part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r.status.configfile.settings), () => { s.limitsLate = true; }, (r) => !!r?.status?.configfile?.settings);
   const shown = () => !old() && changed('klippy');
-  loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadPlate(old).then(shown);
+  loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadSys(); loadPlate(old).then(shown);
   loadFiles(); loadHistory(); loadCams();
 }
 function readConfig(cfg) {
@@ -133,6 +141,7 @@ function readConfig(cfg) {
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
+  s.stalePolicy = cfg.indx_nozzles ? String(cfg.indx_nozzles.stale_offsets ?? 'warn').toLowerCase() : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
 }
 // The most that a heater may get, as the printer is configured.  If it did not say: what these heaters
@@ -236,7 +245,9 @@ export function promptLine(text) {
 let heard = null;
 function replay(store, now) {
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
-  const then = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)).filter(single);
+  // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
+  // from before that has nobody left who asks it)
+  const said = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
   let n = Math.min(then.length, now.length); while (n && now.slice(0, n).some((x, i) => x !== then[then.length - n + i])) n--;
   // (what the printer refuses at this moment has nothing to do with a question of before)
   const { errors } = s; s.errors = []; s.prompt = null; building = null;
@@ -335,18 +346,26 @@ export async function renew(names) {
   } catch { return false; }
   finally { s.running--; changed('run'); }
 }
-// Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool)
-export const senses = (fs, n) => fs.enabled?.[n] !== false && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
-// An answer can be cut short: a list with fewer tools than it had, or a sensor that works and says
+// Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool, and "state" of
+// the board that reads them all.  startup_only: it was read when Klipper started, and never again)
+export const senses = (fs, n) => fs.enabled?.[n] !== false && fs.state !== 'startup_only' && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
+// ... and is what it says of now?  The board can have stopped answering, and a sensor can be not read yet:
+// what is in the list is from before then, or nothing
+export const reads = (fs, n) => fs.state !== 'no_answer' && !['unknown', 'uninitialized'].includes(fs.sensors?.[n]);
+// The lists that have one entry for each tool: how long they have to be is what the changer says, and not
+// how long they were before, as the first answer can have been cut short too
+const EACH = { filaments: ['loaded', 'slots'], indx_nozzles: ['nozzles', 'told', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks', 'targets'], indx_tool_mapping: ['gcode_to_tool'] };
+const short = (k, f, x, n) => !!n && ((EACH[k]?.includes(f) && Array.isArray(x)) || (Array.isArray(s.p[k]?.[f]) && s.p[k][f].length === n)) && !(x?.length >= n);
+// An answer can be cut short: a list with fewer tools than there are, or a sensor that works and says
 // nothing.  That is no answer about the tools that are missing, so the whole field is left out of it
 function told(k, v) {
-  const was = s.p[k] || {}, n = s.p.indx_toolchanger?.tool_count, st = Object.fromEntries(Object.entries(v || {}).filter(([f, x]) => !(n && Array.isArray(was[f]) && was[f].length === n && !(x?.length >= n))));
+  const was = s.p[k] || {}, n = (k === 'indx_toolchanger' ? v?.tool_count : null) ?? s.p.indx_toolchanger?.tool_count, st = Object.fromEntries(Object.entries(v || {}).filter(([f, x]) => !short(k, f, x, n)));
   const saw = was.filament_detected, sees = st.filament_detected;
   if (k === 'indx_filament_sensors' && Array.isArray(saw) && sees && saw.some((x, i) => typeof x === 'boolean' && typeof sees[i] !== 'boolean' && senses({ ...was, ...st }, i))) delete st.filament_detected;
   return st;
 }
 // Did it say all of it?  What is missing would still be what was known before
-const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], print_stats: ['state'], heater_bed: ['temperature'] };
+const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'] };
 export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && TELLS[n].every((f) => s.p[n][f] === undefined || st[n][f] !== undefined)));
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
@@ -454,15 +473,17 @@ export const relayOf = (u) => { const m = /^(https?):\/\/([^/?#]+)((?:\/[^?#]*?)
 const inTurn = () => { let asks = 0, taken = 0; return () => { const c = conn, n = ++asks; return (ok) => { if (c !== conn || n < taken || (!ok && n < asks)) return false; taken = n; return true; }; }; };
 const camTurn = inTurn(), pastTurn = inTurn();
 export async function loadCams() {
-  let list = [], ok = true; const mine = camTurn();
+  let list = [], ok = true, none = false; const mine = camTurn(), c = conn;
   try {
     list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => {
       const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
       return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
     });
   }
-  catch { ok = false; /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
-  if (mine(ok)) { s.cams = list; changed('cams'); }
+  catch (e) { ok = false; none = /not found/i.test(e.message); /* (a Moonraker without cameras.  A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
+  if (!mine(ok)) return;
+  // (no answer is not "none": those that there were stay, and it is asked again)
+  if (ok || none) { s.cams = list; changed('cams'); } else setTimeout(() => c === conn && loadCams(), 3000);
 }
 export async function loadHistory() {
   const mine = pastTurn(); let got;
@@ -486,7 +507,10 @@ function tidy(raw) {
   // filament at all.  An answer without any of it ({}, or only the size and
   // the time) says nothing, and no tool is made up for it.
   if (!used.length) { if (!(meta.filament_weight_total > 0 || meta.filament_total > 0 || types.some(Boolean))) throw new Error('The file details don’t say which tools it uses'); used = [0]; }
-  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? undefined })) };
+  // (one tool, as the file says itself, and no weight for it: all that the file needs is for that one.
+  // For several of them nobody knows how it is shared out)
+  used = [...new Set(used)]; const all = used.length === 1 && (named.length || types.filter(Boolean).length < 2) && weights[used[0]] == null && !weights.some((w) => w > 0) && meta.filament_weight_total > 0 ? meta.filament_weight_total : undefined;
+  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? all })) };
 }
 
 // The temperatures of every material as the printer has them: its own ones,
@@ -501,8 +525,9 @@ lineListeners.push((text) => {
   for (const l of text.split('\n')) { const m = /^(\S+)\s+nozzle\s+(\d+)\s+bed\s+(\d+)/.exec(l.trim()); if (m) list[m[1]] = { nozzle: +m[2], bed: +m[3], custom: /\(custom\)/.test(l) }; }
   if (Object.keys(list).length) { s.profiles = { list }; listed++; changed('profiles'); }
 });
-export async function readProfiles() {
-  if (s.profilesNote === 'reading') return;
+let profilesAsked = null;   // (whoever asks while they are being read waits for that one)
+export const readProfiles = () => (s.profilesNote === 'reading' && profilesAsked ? profilesAsked : profilesAsked = askProfiles());
+async function askProfiles() {
   s.profilesNote = 'reading'; changed('profiles');
   const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'the printer doesn’t support LIST_FILAMENTS' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
   if (t !== turn) return;
@@ -729,7 +754,10 @@ export async function readFdb(refresh = false) {
   if (t !== turn || mine !== fdbAsk) return;
   if (was !== fdbAt) return readFdb();
   // (no such agent: a printer without the bridge, or a Moonraker without agents)
-  if (r.failed) s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
+  if (r.failed) {
+    s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
+    if (s.fdb.failed) setTimeout(() => t === turn && mine === fdbAsk && readFdb(), 10000);
+  }
   else s.fdb = known(r);
   changed('fdb');
 }
@@ -823,22 +851,26 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 // the answer of the printer, or the writing, can have taken long.  By field: whether it is that one
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
+let clearSaid = null;   // the connection in which somebody said at this screen that the plate is clear
 let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
-async function loadPlate(old) {
+async function loadPlate(old, first = true) {
   const got = await stored('plate'); if (old()) return;
-  if (got.read) return takePlate(got.value, true);
-  if (!toKeep.size || !s.plate) s.plate = { clear: false, job: null, unread: true };
+  if (got.read) return takePlate(got.value, first);
+  s.plate = { ...(s.plate || { clear: false, job: null }), unread: true };
   const again = () => setTimeout(async () => {
     if (old()) return; const g = await stored('plate'); if (old()) return;
-    if (g.read) { takePlate(g.value, true); changed('ui'); } else again();
+    if (g.read) { takePlate(g.value, first); changed('ui'); } else again();
   }, 3000);
   again();
 }
+// It was asked for now, right before a start, and there was no answer: what is known of it does not hold
+// until there is one, or until somebody says that the plate is clear
+export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
-// plate wins: another screen may know more)
+// plate wins: another screen may know more.  What was said since, while nobody could read it, is the later word)
 function takePlate(value, first = false) {
   const kept = { clear: true, ...value };
-  if (first && kept.clear === false && toKeep.get('clear') === true) for (const k of ['clear', 'job', 'mark']) letGo(k);
+  if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
   // (noted here as full and not kept yet: unless somebody has said since that it is clear)
@@ -880,42 +912,71 @@ export function savePlate() {
 }
 // (only: see onlyFor)
 export function setPlate(o, only = null) {
-  const { unread, ...was } = s.plate || {};
+  const { unread, ...was } = s.plate || { unread: true };
+  if ('clear' in o) clearSaid = o.clear ? turn : null;
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
-  s.plate = { ...was, ...o, ...(unread && !('clear' in o) ? { unread } : {}) };
+  s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
   // (a screen that only looks keeps nothing: what the others say counts when it is read again)
   if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
   for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }
+// The dock that the head was put into by hand, until a home or somebody has brought it out.  The printer
+// forgets it when it restarts, and a page when it is loaded anew: so it is in this record too, for every
+// screen of the printer, and gone for all of them once one has seen the home or the hand
+export const putIn = () => s.plate?.dock ?? null;
+export const notePut = (n) => { if (putIn() !== n) setPlate({ dock: n }); };
 // What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
 // so what this screen has not read yet is not written over.  What was chosen here counts more than an
 // answer that can be older: until the printer has kept it, and no question from before is on its way.
 const chosen = new Map();   // name: { v, kept }
 let prefAsks = 0;
-function keepPref(k, x) {
-  api.call('server.database.post_item', { namespace: 'dockside', key: `prefs.${k}`, value: x.v }).then(() => { x.kept = true; if (!prefAsks && chosen.get(k) === x) chosen.delete(k); }, () => {});
+// One that the printer did not take is tried again, less and less often, for as long as it is not kept, and
+// the Settings page says so meanwhile.  One try at a time for each name, and always with the last
+// choice: two that are on their way together could arrive the other way round
+const unkeptPrefs = new Set(), saving = new Map(), nudge = new Map();   // saving: by name, the connection in which it is written
+export const prefsUnsaved = () => unkeptPrefs.size > 0;
+export const retryPrefs = () => { for (const go of nudge.values()) go(); };
+async function keepPref(k) {
+  const t = turn; if (saving.get(k) === t) return; saving.set(k, t);
+  for (let x, wait = 2000; (x = chosen.get(k)) && !x.kept;) {
+    const ok = await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `prefs.${k}`, value: x.v }), 10000).then(() => true, () => false);
+    if (ok) x.kept = true;
+    if (t !== turn) return;   // (the next connection reads first, and then keeps what is not kept)
+    if (ok) { if (chosen.get(k) !== x) { wait = 2000; continue; } if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); break; }
+    unkeptPrefs.add(k); changed('ui');
+    await new Promise((go) => { nudge.set(k, go); setTimeout(go, wait); }); nudge.delete(k); wait = Math.min(2 * wait, 60000);
+    if (t !== turn) return;
+  }
+  saving.delete(k);
 }
 async function loadPrefs() {
   const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
   Object.assign(s.prefs, r.value || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
-  if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k, x); else if (!prefAsks) chosen.delete(k); }
+  if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
-  const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
-  s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
-  // The printer forgets this one at every start
+  // The printer forgets this one at every start.  (What was chosen before, maybe, is no reason to change
+  // it: another screen can have said something else since)
   const auto = s.p['gcode_macro AUTOLOAD'];
-  if (!lookOnly() && auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  if (!lookOnly() && auto && (r.read || chosen.has('autoload')) && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  changed('ui');
+}
+// Who the printer is, and where.  What it did not say is asked again: an address that was not read is not "none"
+async function loadSys() {
+  const t = turn, [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
+  const net = sys?.system_info?.network;
+  s.sys = { ...s.sys, ...(host ? { hostname: host.hostname, klipper: host.software_version } : {}), ...(srv ? { moonraker: srv.moonraker_version } : {}), ...(net ? { network: net } : {}), late: !net };
+  if (!host || !net || !srv) setTimeout(() => t === turn && loadSys(), 5000);
   changed('ui');
 }
 const ownPrefs = () => `dockside.prefs ${api.host}`;
 export function setPref(o) {
   Object.assign(s.prefs, o); changed('ui');
   if (lookOnly()) { try { if (api.host) localStorage.setItem(ownPrefs(), JSON.stringify({ ...JSON.parse(localStorage.getItem(ownPrefs()) || '{}'), ...o })); } catch { /* no place for it */ } return; }
-  for (const [k, v] of Object.entries(o)) { const x = { v }; chosen.set(k, x); keepPref(k, x); }
+  for (const [k, v] of Object.entries(o)) { const x = { v }; chosen.set(k, x); keepPref(k); }
 }
 export { changed };

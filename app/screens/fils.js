@@ -4,7 +4,7 @@
 // DB on, the list is the spools of Filament DB instead (screens/fdb.js).
 import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
-import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios, loadable } from '../ui.js';
 import { openKeys } from './keys.js';
 import { fdbOn, fromDb, kindsDb, fdbPage, fdbState } from './fdb.js';
 import { catalogue } from './catalogue.js';
@@ -109,7 +109,7 @@ function editor() {
   if (ui.hue) return colour();
   if (ui.cat) return catalogue();
   const x = ui.fil, p = profileOf(x.type), known = materials().some((m) => m === x.type), look = lookOnly();
-  const heat = !x.type ? 'The catalog doesn’t specify a material. Select one.' : p ? `For ${esc(x.type)}, the printer sets the nozzle to ${p.nozzle} °C and the bed to ${p.bed} °C${p.from !== x.type ? `, using the ${esc(p.from)} preset` : ''}.` : s.profiles ? `No temperature preset for ${esc(x.type)}. You can load it under this name and set the temperatures manually.` : '';
+  const heat = !x.type ? 'The catalog doesn’t specify a material. Select one.' : p ? `For ${esc(x.type)}, the printer sets the nozzle to ${p.nozzle} °C and the bed to ${p.bed} °C${p.from !== x.type ? `, using the ${esc(p.from)} preset` : ''}.` : '', refused = x.type && !loadable(x.type);
   // what the catalogue gives as its temperatures: to know only, the printer heats as above
   const r = (v, unit = '°') => (v[0] != null && v[1] != null ? `${v[0]}–${v[1]}${unit}` : v[1] != null ? `up to ${v[1]}${unit}` : `from ${v[0]}${unit}`);
   const said = x.opt ? [x.opt.nozzle && `nozzle ${r(x.opt.nozzle)}`, x.opt.bed && `bed ${r(x.opt.bed)}`].filter(Boolean) : [];
@@ -119,7 +119,7 @@ function editor() {
    <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
     <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From catalog</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Enter a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
      <button class="trow" data-act="filcolor"><span>Color</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
-     ${x.refused ? `<p class="w">${x.refused === 'deleted' ? 'This filament wasn’t deleted.' : 'This filament wasn’t saved. Your changes are still here.'}</p>` : ''}<p class="${p || !s.profiles ? '' : 'w'}">${heat}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.</p>`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
+     ${x.refused ? `<p class="w">${x.refused === 'deleted' ? 'This filament wasn’t deleted.' : 'This filament wasn’t saved. Your changes are still here.'}</p>` : ''}${refused ? `<p class="w">The printer doesn’t know ${esc(x.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(x.type)}] section to the printer configuration.</p>` : `<p class="${p || !s.profiles ? '' : 'w'}">${heat || (s.profiles ? `No temperature preset for ${esc(x.type)}.` : '')}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.${p && p.from !== x.type ? ` It loads as a kind of ${esc(p.from)}.` : ''}</p>`}`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
 }
 
 // --- its colour -----------------------------------------------------------

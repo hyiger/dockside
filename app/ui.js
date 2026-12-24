@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses } from './store.js';
+import { s, changed, lookOnly, senses, reads, can, gcode, jobNow, since, STOPPED, addError } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
@@ -10,9 +10,10 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
+const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
+export const commands = (el) => SENDS.has(el.dataset.act);
 export const looks = (el) => lookOnly() && !!(el.dataset.hold || SENDS.has(el.dataset.act) || SENDS.has(el.dataset.long) || (el.dataset.slide && SENDS.has(`slide-${el.dataset.slide}`)));
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
 
@@ -53,7 +54,11 @@ export const tablist = (label) => `role="tablist" aria-label="${esc(label)}"`;
 export const pressed = (on) => `aria-pressed="${!!on}"`;
 
 // A button.  hold: it has to be pressed for half a second - everything
-// that starts to move, heat or print by itself.
+// that starts to move, heat or print by itself.  Such a button always says in its tag what somebody
+// says yes to and does not read on the button itself (which tool is in the head, what is loaded, for
+// which print): when that changes the hold is over (gestures.js).
+// (tag: these, as one text)
+export const seen = (...what) => JSON.stringify(what);
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag } = {}) =>
   `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
 
@@ -73,7 +78,11 @@ export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '
 // button is one that the printer said, and that one goes into the commands.
 const COMMON = ['PLA', 'PETG', 'ASA', 'ABS', 'TPU', 'PC', 'PA'];
 const SAME = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
-export const sameAs = (a, b) => !!a && !!b && (SAME[a] || a) === (SAME[b] || b);
+const kin = (x) => { const n = String(x).toUpperCase(); return SAME[n] || n; };
+export const sameAs = (a, b) => !!a && !!b && kin(a) === kin(b);
+// Does filament b do for what a file asks (a)?  The same material, also by its other name, unless this
+// printer has other temperatures for the two (a section of its own for one of them)
+export const suits = (a, b) => { if (!sameAs(a, b)) return false; const x = profileOf(a), y = profileOf(b); return String(a).toUpperCase() === String(b).toUpperCase() || !x || !y || (x.nozzle === y.nozzle && x.bed === y.bed); };
 export function materials(more = []) {
   const groups = new Map();
   for (const n of [...(s.p.filaments?.available || []), ...more]) if (n && n !== '---') { const k = SAME[n] || n; if (!groups.get(k)?.includes(n)) groups.set(k, [...(groups.get(k) || []), n]); }
@@ -88,12 +97,18 @@ export function materials(more = []) {
 // it (PETG-CF2 is PETG, though there is a PETG-CF), and one that the
 // printer builds in later is not known here, so nothing is heated for it
 // by a guess.  "from" is the entry they come from.  null: not known.
+// (another name for one of them counts too, for a variant of it only: TPU-95A is FLEX)
 const BUILT_IN = ['PLA', 'PETG', 'ASA', 'PC', 'PVB', 'ABS', 'HIPS', 'PP', 'FLEX', 'PA'];
+const variant = (name, of) => name.startsWith(of) && name !== of && !/\p{L}/u.test(name[of.length]);
 export function profileOf(name) {
   const l = s.profiles?.list; if (!l || !name) return null;
-  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : BUILT_IN.filter((k) => l[k] && name.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : [...BUILT_IN.filter((k) => name.startsWith(k)).map((k) => [k, k]), ...Object.entries(SAME).filter(([k]) => variant(name, k))].filter(([, k]) => l[k]).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
   return from ? { ...l[from], from } : null;
 }
+// Does the printer load a tool with a material of this name?  One of its list, or a variant of one of its
+// own: no letter follows then (PETG-CF, PA6; but PCTG is no PC).  It refuses all others, also where it would
+// find temperatures.  (Without its list: not known, and the printer says it)
+export const loadable = (name) => { const n = String(name || '').toUpperCase(), a = s.p.filaments?.available; return !Array.isArray(a) || a.includes(n) || [...BUILT_IN, ...Object.keys(SAME)].some((k) => variant(n, k)); };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'Less than 1 min'; };
 // How long the print still takes: { sec, about }, or null if nobody can say.
@@ -114,25 +129,36 @@ export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, 
 // One tool, from the five objects that know something about it
 export function tool(n) {
   const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
-  const empty = !type || type === '---', db = dbSpool(spool), fdb = !!spool?.db?.spool, away = fdb && !s.fdb?.enabled;
+  const empty = !type || type === '---', db = dbSpool(spool), fdb = !!spool?.db?.spool, away = fdb && !fdbNow();
   // (a spool of Filament DB that its list, as read, does not have any more: what is on it is not known)
-  // (away: Filament DB does not answer or is off.  What it said last counts then, and nothing if it said nothing)
+  // (away: Filament DB does not answer or is off, or was not read since the connection.  What it said last
+  // is shown then as what it is, and nothing if it said nothing)
   const gone = fdb && !db && (away || Array.isArray(s.fdb.items));
   return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
     left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
-    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
-    target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
+    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], undocked: undocked(n), active: p.indx_toolchanger?.tool === n,
+    target: p.indx_toolchanger?.targets?.[n] || 0, seen: sensed(n), sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
+// Is what this screen has of Filament DB what Filament DB says now?  (stale: the bridge has it from before,
+// as it can not reach it.  unread: from before this connection)
+export const fdbNow = () => !!s.fdb?.enabled && !s.fdb.stale && !s.fdb.failed && !s.fdb.unread;
+// Has the dock of a tool never been measured?  Then the printer does not pick that tool up.  (A changer
+// that says nothing of its docks: not known, and it does its own checks)
+export const undocked = (n) => { const d = s.p.indx_toolchanger?.docks; return Array.isArray(d) && n < d.length && d[n] == null; };
 // A tool's spool as Filament DB has it now, or had it when it answered last (undefined: it is none of its spools)
 function dbSpool(spool) {
   if (!spool?.db?.spool) return undefined;
-  for (const f of (s.fdb?.enabled ? s.fdb.items : s.fdbLast) || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
+  for (const f of (fdbNow() ? s.fdb.items : s.fdbLast || s.fdb?.items) || []) for (const sp of f.spools || []) if (sp.id === spool.db.spool) return sp;
   return undefined;
 }
 // Does the sensor of a tool see filament?  null: it has none that works
-export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f || !senses(f, n) ? null : f.filament_detected?.[n] ?? null; };
+// (a list with fewer tools than there are was cut short: which tools it is about is not certain then)
+const inlet = (f, n) => (f.filament_detected?.length >= (s.p.indx_toolchanger?.tool_count || 0) ? f.filament_detected[n] ?? null : null);
+export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f || !senses(f, n) || !reads(f, n) ? null : inlet(f, n); };
+// ... and does one that works, as the printer says, give no reading?  That is not "it has none"
+export const unsensed = (n) => { const f = s.p.indx_filament_sensors; return !!f && (Array.isArray(f.filament_detected) || Array.isArray(f.sensors)) && senses(f, n) && (!reads(f, n) || typeof inlet(f, n) !== 'boolean'); };
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 // A nozzle that is lost, or not known.  "Later" puts the question away for
@@ -149,6 +175,32 @@ export const hostJob = () => { const tc = s.p.indx_toolchanger || {}; return !pr
 // What a print forbids, whoever runs it
 export const occupied = () => printing() || hostJob();
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
+// Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
+// and until the last move of them is over)
+export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
+// A print can begin in the moment in which something is sent that is for a printer at rest, and this screen
+// hears of it only afterwards.  The printer looks itself: the first line of these is refused then, and the
+// rest of a script does not run.  (screen.cfg of the port; one without it takes the script as it is)
+export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
+// What turns heat off is not to be refused by anything but a print: so that is asked for, and nothing else
+export async function coolDown(script) {
+  const gone = since(), { runs, why } = await jobNow();
+  if (gone()) return addError(`${STOPPED}Check the heaters.`, 'Heaters weren’t turned off'), false;
+  // (not known: then the printer looks itself.  It may refuse for something else than a print, and says for what)
+  if (runs === null && !can('_SCREEN_CHECK')) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Heaters weren’t turned off'), false;
+  if (runs === null) return gcode(atRest(script));
+  return runs ? (toast('Print in progress'), false) : gcode(script);
+}
+// What the printer's own setup has left for somebody to do by hand, as long as it is not done: the head can
+// stand in a dock with the motors off (then nothing moves), or the screws of the docks are tight (then no
+// tool is fetched or put away).  The printer notes both, and asks for them when its setup goes on.  '' or why
+const homed = () => ['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
+const left = () => { const cal = s.p['gcode_macro CALIBRATE_PRINTER'], v = s.p.save_variables?.variables || {}; return Array.isArray(cal?.order) && cal.order.length ? v : {}; };
+export const inDock = () => !!left().calibrate_aside && !homed();
+export const byHand = (tools = true) => (inDock() ? 'Printhead may be in a dock' : tools && left().calibrate_screws ? 'Dock screws are tight' : '');
+export const BY_HAND = { 'Printhead may be in a dock': 'The printhead may be in a dock. Tap Resume setup on the Home page first.', 'Dock screws are tight': 'The dock screws are still tight. Tap Resume setup on the Home page first.' };
+// (true: said, and nothing is sent)
+export const heldUp = (tools = true) => { const why = byHand(tools); if (why) toast(BY_HAND[why]); return !!why; };
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

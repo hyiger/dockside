@@ -13,13 +13,15 @@ const W = 250, D = 206;
 export const AREA = { X: [5, 240], Y: [10, 200], Z: [2, 265] };
 const pos = () => s.p.motion_report?.live_position || s.p.gcode_move?.position || [0, 0, 0];
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
+// (the printer takes an object by its name alone: where it lies is known only if the file said so)
+const placed = (o) => !!(o.polygon?.length || o.center);
 
 export function bedSvg({ objects = false, target = null, area = false } = {}) {
   const [x, y] = pos(), known = homed('x') && homed('y'), n = held(), t = n >= 0 ? tool(n) : null, ex = s.p.exclude_object || {}, gone = new Set(ex.excluded_objects || []);
   const list = tools(), docks = s.p.indx_toolchanger?.docks;
   let grid = ''; for (let i = 50; i < W; i += 50) grid += `<path d="M${i} 0V${D}"/>`; for (let i = 50; i < D; i += 50) grid += `<path d="M0 ${D - i}H${W}"/>`;
   const obj = !objects ? '' : (ex.objects || []).map((o) => {
-    const p = o.polygon?.length ? o.polygon : o.center ? [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([a, b]) => [o.center[0] + a, o.center[1] + b]) : null; if (!p) return '';
+    const p = !placed(o) ? null : o.polygon?.length ? o.polygon : o.center ? [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([a, b]) => [o.center[0] + a, o.center[1] + b]) : null; if (!p) return '';
     const c = o.center || p[0], no = gone.has(o.name), cls = `${no ? 'gone' : ''} ${o.name === ex.current_object ? 'cur' : ''} ${ui.object === o.name ? 'on' : ''}`;
     return `<g class="obj ${cls}" data-act="object" data-arg="${esc(o.name)}" data-key="${esc(o.name)}" tabindex="0" role="button" aria-pressed="${ui.object === o.name}" aria-label="Object ${ex.objects.indexOf(o) + 1}${no ? ', skipped' : ''}"><polygon points="${p.map(([a, b]) => `${a},${D - b}`).join(' ')}"/><text x="${c[0]}" y="${D - c[1] + 3}">${no ? 'skipped' : (ex.objects.indexOf(o) + 1)}</text></g>`;
   }).join('');
@@ -44,7 +46,14 @@ export function viewer() {
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
   return `<header>${back('unview')}<h1>${v.file ? fname(v.file) : 'Camera'}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
    ${tab === 'cam' ? camStage() + camBar() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
-   ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, tag: ui.objectOf, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap a loose object to select it, then hold Skip this object.' : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;
+   ${tab === 'bed' ? nowhere(objs, ex) : ''}
+   ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, tag: ui.objectOf, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? `${objs.every((x) => !placed(x)) ? 'Tap a name' : objs.some((x) => !placed(x)) ? 'Tap a loose object or a name' : 'Tap a loose object'} to select it, then hold Skip this object.` : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;
+}
+// The objects that the file has given no place: by name, since they can not be drawn
+function nowhere(objs, ex) {
+  const list = objs.filter((o) => !placed(o)); if (!list.length) return '';
+  return `<div class="olist"><span>${list.length === objs.length ? 'Position unknown for all objects' : 'Position unknown'}</span><div class="scroll" role="group" aria-label="Objects without a known position">${list.map((o) => { const no = ex.excluded_objects?.includes(o.name), on = ui.object === o.name, cur = o.name === ex.current_object;
+    return `<button class="chip ${on ? 'on' : ''} ${no ? 'gone' : ''}" data-act="object" data-arg="${esc(o.name)}" data-key="object ${esc(o.name)}" ${pressed(on)}><b>${objs.indexOf(o) + 1}</b><span>${esc(o.name.toLowerCase().replaceAll('_', ' '))}${no || cur ? `<small>${no ? 'Skipped' : 'Printing now'}</small>` : ''}</span></button>`; }).join('')}</div></div>`;
 }
 const flat = () => ({ k: 1, x: 0, y: 0 });
 acts.view = (file) => set({ viewer: { file, tab: 'pic' }, zoom: flat(), object: null });

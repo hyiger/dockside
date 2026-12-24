@@ -5,12 +5,14 @@
 // (its object is not there), it has one but says nothing now, and all of
 // it is old because the printer is not there any more.
 import { s } from '../store.js';
-import { ui, set, acts, icon, esc, deg, tools, held, back, cols, fault, ink, clock } from '../ui.js';
+import { ui, set, acts, icon, esc, deg, tools, held, back, cols, fault, ink, clock, tabIs, tablist } from '../ui.js';
+import { heatPage } from './heat.js';
 
 export const haveReadings = () => Object.keys(s.p).length > 0;
 // The fault that it was opened from: another one ends it
 export const trouble$ = () => [fault() || '', s.errors.at(-1)?.at || ''].join('|');
-acts.readings = () => set({ readings: { from: trouble$() }, sheet: null });
+acts.readings = (tab) => set({ readings: { from: trouble$(), tab: tab === 'heat' ? 'heat' : '' }, sheet: null });
+acts.rtab = (tab) => ui.readings && set({ readings: { ...ui.readings, tab } });
 acts.unread = () => set({ readings: null });
 
 const has = (o) => !!s.p[o] && (!s.have || s.have.has(o));
@@ -35,14 +37,14 @@ export function readings(dead) {
   const h = s.p.indx_head || {}, tc = s.p.indx_toolchanger || {}, n = held(), list = tools(), at = s.p.toolhead?.homed_axes, pos = s.p.motion_report?.live_position;
   const axis = (k, i) => row(k.toUpperCase(), read('toolhead', at, (a) => (a.includes(k) ? [pos?.[i] != null ? `Homed at ${pos[i].toFixed(1)}` : 'Homed', 'good'] : ['Not homed', 'w'])));
   const h2 = (t) => `<h2>${t}${dead ? '<em>last known</em>' : ''}</h2>`;
-  return `<header>${back('unread')}<h1>Printer readings</h1><span class="sub">${dead ? '' : 'Live'}</span><div class="r">${!dead && fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : ''}</div></header>
+  return `<header>${back('unread')}<h1>Printer readings</h1><span class="sub">${dead ? '' : 'Live'}</span><div class="r">${!dead && fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : ''}<div class="tabs" ${tablist('Printer readings')}>${[['', 'Sensors'], ['heat', 'Temperatures']].map(([k, l]) => `<button class="${(ui.readings.tab || '') === k ? 'on' : ''}" ${tabIs((ui.readings.tab || '') === k)} data-act="rtab" data-arg="${k}">${l}</button>`).join('')}</div></div></header>
    ${dead ? `<p class="stale">${icon('warn', 30)}<span>${s.link !== 'up' ? 'No connection' : s.klippy === 'ready' ? 'Waiting for printer status' : 'Printer stopped'}. Readings are from ${s.at ? `${clock(new Date(s.at))}:${String(new Date(s.at).getSeconds()).padStart(2, '0')}` : 'before'} and may be out of date.</span></p>` : ''}
-   <div class="see ${dead ? 'old' : ''}"><div class="card">${h2('Filament sensors')}<div class="dks c${cols(list.length)}">${list.map(dock).join('')}</div>
+   ${ui.readings.tab === 'heat' ? heatPage(dead) : `<div class="see ${dead ? 'old' : ''}"><div class="card">${h2('Filament sensors')}<div class="dks c${cols(list.length)}">${list.map(dock).join('')}</div>
      ${h2('Printhead and door')}
      ${row('Nozzle in printhead', read('indx_head', h.nozzle_present, (v) => (v === 'present' ? ['Yes', ''] : v === 'absent' ? ['No', n >= 0 ? 'w' : ''] : ['Unknown', 'w'])))}
      ${row('Active tool', read('indx_toolchanger', tc.tool, (v) => (tc.state === 'unknown_nozzle' ? ['Unknown', 'w'] : [v >= 0 ? `T${v}` : 'None', ''])))}
      ${row('Door', read('gcode_button door', s.p['gcode_button door']?.state, (v) => (v === 'PRESSED' ? ['Closed', 'good'] : ['Open', 'w'])))}</div>
     <div class="card">${h2('Axes')}${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}
      ${h2('Fans')}${row('Heat break fan', read('indx_head', h.heatbreak_fan_rpm, (v) => (h.heatbreak_fan_ok === false ? ['Fan fault', 'w'] : [`${Math.round(v)} rpm`, ''])))}
-     ${fan('Part cooling', has('fan') ? 'fan' : 'indx_head', h.print_fan_rpm ?? s.p.fan?.rpm, s.p.fan)}${fan('Docks', 'fan_generic dock_fan', s.p['fan_generic dock_fan']?.rpm)}${fan('Chamber', 'fan_generic chamber_fans', s.p['fan_generic chamber_fans']?.rpm)}${fan('Air filter', 'fan_generic filtration_fan', s.p['fan_generic filtration_fan']?.rpm)}</div></div>`;
+     ${fan('Part cooling', has('fan') ? 'fan' : 'indx_head', h.print_fan_rpm ?? s.p.fan?.rpm, s.p.fan)}${fan('Docks', 'fan_generic dock_fan', s.p['fan_generic dock_fan']?.rpm)}${fan('Chamber', 'fan_generic chamber_fans', s.p['fan_generic chamber_fans']?.rpm)}${fan('Air filter', 'fan_generic filtration_fan', s.p['fan_generic filtration_fan']?.rpm)}</div></div>`}`;
 }

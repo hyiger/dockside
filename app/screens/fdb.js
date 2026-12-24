@@ -7,7 +7,7 @@
 // screen only reads them: nothing is added to Filament DB here.  Off, or on
 // a printer without the bridge, the screen has its own list (screens/fils.js).
 import { s, askFdb, readFdb, lookOnly, addError } from '../store.js';
-import { ui, set, acts, esc, btn, back, toast, clock, tools } from '../ui.js';
+import { ui, set, acts, esc, btn, back, toast, clock, tools, fdbNow } from '../ui.js';
 import { openKeys } from './keys.js';
 
 export const fdbOn = () => !!s.fdb?.enabled;
@@ -33,18 +33,21 @@ export function fdbState() {
   if (f.none) return 'This printer doesn’t have the Filament DB bridge.';
   if (f.failed && f.state === undefined) return `Couldn’t retrieve Filament DB status. ${f.failed}`;
   if (!f.installed) return 'Filament DB is not installed on this printer.';
+  // (it is on, and what is shown is not what it says now)
+  if (f.enabled && !['unreachable', 'connecting'].includes(f.state) && !fdbNow()) return f.failed ? `Couldn’t read the spools from Filament DB (${f.failed}).${lastOnes(f)}` : f.unread ? `Reading Filament DB…${lastOnes(f)}` : `Filament DB isn’t up to date.${lastOnes(f)}`;
   const read = f.fetched_at ? `, last updated ${when(f.fetched_at)}` : '';
   return { off: 'Filament DB is off. Dockside uses its own filament list.',
     connecting: 'Connecting to Filament DB…',
     answering: `${f.filaments} filaments and ${f.spools} active spools${read}.`,
-    unreachable: `Couldn’t reach Filament DB (${f.error || 'no response'}).${spools() ? ` Showing the ${spools()} spools last retrieved on ${when(f.fetched_at)}.` : ''}` }[f.state] || '';
+    unreachable: `Couldn’t reach Filament DB (${f.error || 'no response'}).${lastOnes(f)}` }[f.state] || '';
 }
+const lastOnes = (f) => (spools() ? ` Showing the ${spools()} spools last retrieved${when(f.fetched_at) ? ` on ${when(f.fetched_at)}` : ''}.` : '');
 
 acts.fdbpage = () => { set({ fils: { type: null, ...ui.fils, db: true }, sheet: null }); readFdb(); };
 acts.fdbback = () => set({ fils: { ...ui.fils, db: false } });
-acts.fdbswitch = async () => { const r = await askFdb('switch', { on: !fdbOn() }); if (r) toast(r.enabled ? 'Filament DB is on' : 'Filament DB is off'); };
+acts.fdbswitch = async (v) => { const r = await askFdb('switch', { on: v === '1' }); if (r) toast(r.enabled ? 'Filament DB is on' : 'Filament DB is off'); };
 acts.fdbread = () => readFdb(true);
-acts.fdbrecord = async () => { const on = !s.fdb?.record?.on, r = await askFdb('record', { on }); if (r) toast(on ? 'Filament usage tracking enabled' : 'Filament usage tracking disabled'); };
+acts.fdbrecord = async (v) => { const on = v === '1', r = await askFdb('record', { on }); if (r) toast(on ? 'Filament usage tracking enabled' : 'Filament usage tracking disabled'); };
 // (Moonraker with -v writes every request into its log, a connection string too, before the
 // bridge sees it: then the string is not sent from here, but given over SSH)
 const LOGGED = 'Moonraker’s verbose logging (-v) would record the connection string. Connect over SSH and run ~/klipper/coreone/host/filament-db.sh connect';
@@ -71,14 +74,14 @@ export function lastRecord() {
 
 export function fdbPage() {
   const f = s.fdb || {}, look = lookOnly(), on = fdbOn(), can = !look && !f.none && f.installed;
-  const tog = `<button class="trow tog" data-act="fdbswitch" role="switch" aria-checked="${on}" ${can && (on || f.connection) ? '' : 'disabled'}><span>Filament DB spools</span><i class="sw2 ${on ? 'on' : ''}"></i></button>`;
+  const tog = `<button class="trow tog" data-act="fdbswitch" data-arg="${on ? 0 : 1}" role="switch" aria-checked="${on}" ${can && (on || f.connection) ? '' : 'disabled'}><span>Filament DB spools</span><i class="sw2 ${on ? 'on' : ''}"></i></button>`;
   const conn = `<button class="trow" data-act="fdbconn" ${can ? '' : 'disabled'}><span>Connection string</span><b class="${f.connection ? '' : 'dimt'}">${f.connection ? 'Saved' : f.moonraker_logs_requests ? 'Via SSH' : 'Not set'}</b></button>`;
   // (a bridge that records: one of the Klipper port since 2026-12-19)
-  const rec = f.record ? `<div class="card"><button class="trow tog" data-act="fdbrecord" role="switch" aria-checked="${!!f.record.on}" ${can ? '' : 'disabled'}><span>Deduct filament used by each print</span><i class="sw2 ${f.record.on ? 'on' : ''}"></i></button>
+  const rec = f.record ? `<div class="card"><button class="trow tog" data-act="fdbrecord" data-arg="${f.record.on ? 0 : 1}" role="switch" aria-checked="${!!f.record.on}" ${can ? '' : 'disabled'}><span>Deduct filament used by each print</span><i class="sw2 ${f.record.on ? 'on' : ''}"></i></button>
      <p>After a print finishes or is canceled, Filament DB deducts usage from each identified spool. Tools with unknown or changed spools are skipped. Delete the print record in Filament DB to restore the grams. Weigh spools periodically to check the estimates.</p>
      ${lastRecord() ? `<p class="${f.record.last && !['recorded', 'waiting'].includes(f.record.last.result) && !f.record.pending ? 'w' : ''}">${esc(lastRecord())}</p>` : ''}</div>` : '';
   return `<header>${back('fdbback')}<h1>Filament DB</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${btn('Refresh now', 'fdbread', { cls: 'slim', off: !on })}</div></header>
-   <div class="set"><div class="card">${tog}${conn}<p class="${f.state === 'unreachable' || f.failed ? 'w' : ''}">${esc(fdbState())}</p>
+   <div class="set"><div class="card">${tog}${conn}<p class="${f.state === 'unreachable' || f.failed || f.stale ? 'w' : ''}">${esc(fdbState())}</p>
      ${!f.none && f.installed === false ? '<p>Connect to the Raspberry Pi over SSH and run sudo ~/klipper/coreone/host/filament-db.sh install</p>' : ''}
      ${f.connection && can ? btn('Forget the connection string', 'fdbforget', { cls: 'slim' }) : ''}</div>
     ${rec}

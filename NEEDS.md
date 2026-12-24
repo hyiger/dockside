@@ -171,7 +171,20 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    *To wish for:* a new `PRINT_AFTER` takes the place of one that waits without a word. The screen looks
    right before it sends one, but two screens can still send in the same moment, and the later one
    wins. A parameter that says which number was seen last (`PRINT_AFTER FILE=... AFTER=<id>`, refused
-   when `id` is another one by now or when one waits) would close that.
+   when `id` is another one by now or when one waits) would close that. The numbers of the printer's
+   questions are not in a row for one kind of them, as the delayed prints, the autoload offers and the
+   setup share one counter: so the screen takes the number that `gcode_macro PRINT_AFTER` has after it
+   was sent, and none that it worked out.
+   *To wish for as well:* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits for the hand. It has
+   no number now, so the screen asks which dock waits right before it sends it.
+   *And:* `M84`, `TURN_OFF_HEATERS`, `SDCARD_RESET_FILE`, `M140`, `M863` and `M864` are taken in a print from
+   whoever sends them. The screen puts `_SCREEN_CHECK` in front of them, or asks first, so its own do no
+   harm; another client's still do. A refusal in the port, as `CLEAR_PAUSE` has one, would close that.
+   *And:* that the head was put into a dock by hand and the motors are off, in the status until X and Y are
+   homed again, also over a restart. Now only the screens note it, if one was open then, and a home from
+   inside of a dock is refused by nobody.
+   And `SCREEN_MOVE` with a place to go to (`TO_X= TO_Y=`) for the map: the screen sends how far it is
+   from where the head was last seen, and only while nothing moves.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
