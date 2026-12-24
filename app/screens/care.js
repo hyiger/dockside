@@ -1,7 +1,7 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
 import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist } from '../ui.js';
-import { startFlow } from './flow.js';
+import { startFlow, pullOpen } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 import { outdated } from './sheets.js';
 
@@ -13,7 +13,7 @@ export function care() {
   const fill = binFill(), off = occupied() || s.running > 0;
   const c = (k, ico, title, sub, w = '') => `<button class="cc" data-act="sheet" data-arg="${k}">${icon(ico, 44)}<strong>${title}</strong><span class="${w}">${sub}</span></button>`;
   return head('Care', occupied() ? 'Most maintenance tasks are unavailable during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
-   ${c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
+   ${pullOpen() ? c('pullopen', 'nozzle', 'Cold pull', `T${pullOpen().tool} isn’t finished`, 'w') : c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
    ${c('clean', 'brush', 'Clean the nozzle', 'Purge and wipe')}
    ${c('stuck', 'target', 'Stuck nozzle', 'Nozzle won’t release from the printhead')}
    <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">About ${Math.round(fill * 100)}% full</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>

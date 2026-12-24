@@ -592,6 +592,17 @@ await test('a cold pull that another screen ends', 'speed=8', async (p) => {
   // one that goes on is not over
   await p.js(`sim.speed=2;sim.script('COLD_PULL TOOL=6')`); await p.see('Have light-colored PLA ready'); await p.js(`void sim.script('_COLD_PULL_PICK')`); await p.see('can’t be paused'); await sleep(900); await p.see('Cold pull'); await p.see('Remove the PTFE tube'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.see('Ready');
 });
+await test('a cold pull whose question is gone can be ended', 'speed=6', async (p) => {
+  await ear(p); const step = () => p.js(`sim.o['gcode_macro COLD_PULL'].step`), put = () => p.js(`sim.respond('// action:prompt_end')`);
+  // led from this screen, and the question put away in another interface
+  await p.js(`dockside.acts.coldrun(1)`); await p.see('Unload the tool'); await sleep(550); await p.tap('Continue'); await p.see('Press down the blue fitting', 40000); await sleep(300); await put(); await p.see('The cold pull of T1 isn’t finished', 9000); eq(await p.js('dockside.ui.flow'), null, 'nothing waits here'); await p.look('cold-gone'); await p.tap('Back');
+  await p.see('T1 isn’t finished'); await p.look('cold-gone-care'); await p.tap('Home'); await p.see('The cold pull of T1 isn’t finished'); await p.look('cold-gone-home'); await p.js('ran.length=0'); await p.tap('End cold pull'); await p.see('turns off the nozzle heater'); await p.tap('End cold pull'); await p.see('Cold pull ended');
+  eq([await step(), await ran(p, '/COLD/'), await p.js('sim.o.extruder.target')], ['none', ['_COLD_PULL_ABORT PULL=1'], 0], 'ended, that one'); await p.gone('isn’t finished');
+  // a step that was begun elsewhere and runs has its question at its end: nothing is offered meanwhile
+  await p.js(`sim.speed=2;sim.script('COLD_PULL TOOL=2')`); await p.see('Unload the tool'); await p.js(`(()=>{const w=sim._COLD_PULL_PICK;sim._COLD_PULL_PICK=async function(...a){this.end();await new Promise(r=>setTimeout(r,5000));return w.apply(this,a)};void sim.script('_COLD_PULL_PICK PULL=2')})()`); await sleep(4500); eq(await p.js(`/isn’t finished|End cold pull/.test(document.getElementById('screen').innerText)`), false, 'it runs'); await p.see('Press down the blue fitting', 20000); await sleep(550); await p.tap('Abort'); await p.see('Ready');
+  // a printer that does not count them
+  await p.js(`sim.script('COLD_PULL TOOL=2');delete dockside.s.p['gcode_macro COLD_PULL'].pull;ran.length=0`); await p.see('Unload the tool'); await p.js(`delete dockside.s.p['gcode_macro COLD_PULL'].pull`); await put(); await p.see('End cold pull', 9000); await p.js(`delete dockside.s.p['gcode_macro COLD_PULL'].pull`); await p.tap('End cold pull'); await p.see('Cold pull ended'); eq(await ran(p, '/ABORT/'), ['_COLD_PULL_ABORT'], 'without a number');
+});
 await test('a question of something else while a step is open', 'speed=6', async (p) => {
   const other = (t = 'Something else') => p.js(`sim.prompt(${JSON.stringify(t)},['Look at it.'],['Seen|_AUTOLOAD_DISMISS|primary'])`);
   // over the page of a load that is done
@@ -1732,11 +1743,28 @@ await test('145: a stream without a picture is not live', 'speed=4', async (p) =
   const cam = http.createServer((q, r) => { if (q.url.startsWith('/snap')) { r.writeHead(200, { 'Content-Type': 'image/jpeg' }); return r.end(jpg); } asked++; open.add(r); r.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=abc' }); r.flushHeaders(); if (on) { r.write('--abc\r\n'); for (let i = 0; i < 3; i++) setTimeout(() => r.write(part), i * 150); } });
   await new Promise((r) => cam.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${cam.address().port}`;
   try {
-    await p.js(`sim.cams=[{name:'Test cam',enabled:true,service:'mjpegstreamer',snapshot_url:'${at}/snap',stream_url:'${at}/stream?action=stream',flip_horizontal:false,flip_vertical:false,rotation:0}];sim.notify('notify_webcams_changed',{webcams:[]})`); await sleep(500); await p.tap('Camera'); await p.see('Snapshot every 2 s'); await p.tap('Live video'); await p.see('Connecting'); if (/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`))) throw new Error('it says live'); await p.look('cam-connects');
-    await p.see('isn’t sending live video', 16000); await p.see('No image'); const n = asked; eq(n >= 2 && n <= 3, true, `asked again, ${n} times`); await p.look('cam-silent'); await p.find('Snapshots');
+    await p.js(`sim.cams=[{name:'Test cam',enabled:true,service:'mjpegstreamer',snapshot_url:'${at}/snap',stream_url:'${at}/stream?action=stream',flip_horizontal:false,flip_vertical:false,rotation:0}];sim.notify('notify_webcams_changed',{webcams:[]})`); await sleep(500); await p.tap('Camera'); await p.see('Snapshot every 2 s'); await p.tap('Video stream'); await p.see('Connecting'); if (/Video stream|Live/.test(await p.js(`document.querySelector('.obar span').innerText`))) throw new Error('it says live'); await p.look('cam-connects');
+    await p.see('isn’t sending video', 16000); await p.see('No image'); const n = asked; eq(n >= 2 && n <= 3, true, `asked again, ${n} times`); await p.look('cam-silent'); await p.find('Snapshots');
     // it sends: live, and it says so
-    on = true; await p.gone('isn’t sending live video', 16000); await sleep(300); eq(/Live video/.test(await p.js(`document.querySelector('.obar span').innerText`)), true, 'live'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s');
+    on = true; await p.gone('isn’t sending video', 16000); await sleep(300); eq(/Video stream/.test(await p.js(`document.querySelector('.obar span').innerText`)), true, 'it runs'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s');
   } finally { for (const r of open) r.destroy(); cam.close(); }
+});
+await test('174: a video stream is not called live, and can be asked for anew', 'speed=4', async (p) => {
+  const jpg = async (hue) => Buffer.from(await p.js(`(()=>{const c=document.createElement('canvas');c.width=64;c.height=48;const x=c.getContext('2d');for(let i=0;i<64;i+=4){x.fillStyle='hsl('+(${hue}+i*2)+',80%,50%)';x.fillRect(i,0,4,48)}return c.toDataURL('image/jpeg').split(',')[1]})()`), 'base64'), a = await jpg(0), b = await jpg(180);
+  const part = (x) => Buffer.concat([Buffer.from(`Content-Type: image/jpeg\r\nContent-Length: ${x.length}\r\n\r\n`), x, Buffer.from('\r\n--abc\r\n')]), open = new Set(), timers = new Set(); let how = 'stalls', asked = 0;
+  const cam = http.createServer((q, r) => { if (q.url.startsWith('/snap')) { r.writeHead(200, { 'Content-Type': 'image/jpeg' }); return r.end(a); } asked++; open.add(r); r.on('close', () => open.delete(r)); r.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=abc' }); r.flushHeaders(); if (how === 'silent') return; r.write('--abc\r\n');
+    if (how === 'stalls') for (let i = 0; i < 15; i++) r.write(part(a)); else { const t = setInterval(() => (r.destroyed ? clearInterval(t) : r.write(part(b))), 200); timers.add(t); } });
+  await new Promise((r) => cam.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${cam.address().port}`, bar = () => p.js(`document.querySelector('.obar span').innerText`), hue = () => p.js(`document.querySelector('img[data-cam]')?.dataset.key`);
+  try {
+    await p.js(`sim.cams=[{name:'Test cam',enabled:true,service:'mjpegstreamer',snapshot_url:'${at}/snap',stream_url:'${at}/stream?action=stream',flip_horizontal:false,flip_vertical:false,rotation:0}];sim.notify('notify_webcams_changed',{webcams:[]})`); await sleep(500); await p.tap('Camera'); await p.see('Snapshot every 2 s'); await p.tap('Video stream');
+    // it begins and then sends nothing: nobody can tell, so nothing is promised
+    await p.see('If it looks frozen'); await sleep(13000); eq([/Video stream/.test(await bar()), /live/i.test(await p.text()), asked], [true, false, 1], 'after 13 s'); await p.look('cam-stream');
+    // asked for anew: a new connection, and the old one is closed
+    how = 'runs'; const was = await hue(); await p.tap('Refresh'); await sleep(1500); eq([asked, open.size, await hue() === was, /Video stream/.test(await bar())], [2, 1, false, true], 'again'); await sleep(11000); eq([asked, /isn’t/.test(await p.text())], [2, false], 'the same picture again and again is no fault');
+    // ... and when nothing comes then, that is said, and not the old picture shown
+    how = 'silent'; await p.tap('Refresh'); await sleep(600); eq(/Connecting/.test(await bar()), true, 'not there yet'); await p.see('isn’t sending video', 16000); how = 'runs'; await p.gone('isn’t sending video', 16000); await sleep(400); eq(/Video stream/.test(await bar()), true, 'there again'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s'); await sleep(500); eq(open.size, 0, 'no stream behind the snapshots');
+    await p.tap('Video stream'); await p.see('If it looks frozen'); await sleep(400); eq(open.size, 1, 'one stream'); await p.js(`dockside.set({viewer:null});dockside.acts.go('home')`); await sleep(2500); eq(open.size, 0, 'none when the page is left');
+  } finally { for (const t of timers) clearInterval(t); for (const r of open) r.destroy(); cam.close(); }
 });
 // --- a delayed start: after a while, or at a time ----------------------------
 // (the page has the time zone and the clock that are given, and the clock runs on from there)
@@ -2031,10 +2059,10 @@ await test('78: a camera is offered when the printer has one, fetched only while
   eq(await p.js(`[!!document.querySelector('.zoomer'),!!document.querySelector('.stop:not([disabled])'),/[0-9]+%/.test(document.querySelector('.obar').innerText)]`), [false, true, true], 'no picture of the model in its place; STOP and the progress are there');
   await sleep(2600); const b = await img(); if (a === b) throw new Error('the picture is not fetched anew');
   // the moving picture only when it is asked for
-  await p.tap('Live video'); await p.see('Live video'); eq(/dockside=/.test(await img()), false, 'the stream itself'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s', 8000);
+  await p.tap('Video stream'); await p.see('If it looks frozen'); eq(/dockside=/.test(await img()), false, 'the stream itself'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s', 8000);
   // the browser shows something else: no picture, also not the moving one; and it comes again when the page is seen
   const seen = (how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'` + how + `',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`);
-  await p.tap('Live video'); await p.see('Live video'); await seen('hidden'); await sleep(300); eq(await img(), '', 'no stream while nobody sees it'); await sleep(2500); eq(await img(), '', 'and none comes by itself');
+  await p.tap('Video stream'); await p.see('If it looks frozen'); await seen('hidden'); await sleep(300); eq(await img(), '', 'no stream while nobody sees it'); await sleep(2500); eq(await img(), '', 'and none comes by itself');
   await seen('visible'); await sleep(300); eq((await img()).endsWith('sim/camera.svg'), true, 'the stream again'); await p.tap('Snapshots'); await p.see('Snapshot every 2 s', 8000);
   await p.tap('Pause'); await p.see('paused', 20000); eq(await p.js('sim.o.print_stats.state'), 'paused', 'paused from here');
   // left: no picture element, and nothing is fetched any more

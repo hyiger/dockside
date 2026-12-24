@@ -5,7 +5,7 @@ import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
-import { startFlow, wasIn, nameSpool, forget } from './flow.js';
+import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf, replaced, waits, passed } from './files.js';
 import { dayText } from './plate.js';
@@ -132,6 +132,7 @@ const SHEETS = {
     return box(`Nozzle for tool ${n}`, `<p>Current nozzle is ${esc(tool(n).nozzle)}${z.hardened ? ', hardened' : ', not hardened'}. Measure the offsets again after replacing the nozzle.</p><div class="group g6" ${radios('Nozzle size')}>${[[.25, 0], [.4, 0], [.4, 1], [.6, 0], [.6, 1], [.8, 0]].map(([x, y]) => btn(`${x}${y ? ' HF' : ''}`, 'nzpick', { arg: `${x},${y}`, on: d === x && h === !!y })).join('')}</div>
      <div class="group tight" ${radios('Nozzle hardness')}>${btn('Not hardened', 'nzhard', { arg: 0, on: !hard, sub: 'Brass' })}${btn('Hardened', 'nzhard', { arg: 1, on: !!hard, sub: 'For abrasive filament' })}</div>`,
       btn('Back', 'tool', { arg: n }) + btn(same ? 'No changes' : `Set ${d}${h ? ' HF' : ''}${hard ? ', hardened' : ''}`, 'nzset', { cls: 'primary', off: same })); },
+  pullopen: () => { const o = pullOpen(); return !o ? box('Cold pull', '<p>The cold pull has ended.</p>', btn('Close', 'sheet', { cls: 'primary' })) : box(`The cold pull of T${o.tool} isn’t finished`, `<p>The printer is waiting for an answer, but its question is no longer available, so the cold pull can’t continue. Until it ends, the printer refuses to print or to load filament.</p><p>Ending it turns off the nozzle heater. The tool stays where it is, along with any filament in it.</p>`, btn('Back', 'sheet') + btn('End cold pull', 'pullend', { cls: 'primary' })); },
   cold: () => box('Select a tool for the cold pull', `<p>Unload the tool first and have light-colored PLA ready. Stay at the printer for the entire process, about 15 minutes.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: occupied() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
   clean: ({ tool: n }) => box('Clean the nozzle', n < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(n).empty ? `<p class="w">Load filament into T${n} before purging.</p>` : `<p>T${n} heats up over the waste bin and purges 25 mm of ${esc(tool(n).type)}. The nozzle cools until the filament is soft, is wiped along the brush, and is wiped once more when it is cooler. Then the heater turns off and the tool is parked. This takes a few minutes.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { arg: n, cls: 'primary', hold: true, off: n < 0 || tool(n).empty || occupied() || s.running > 0, sub: 'Hold' })),
   notset: ({ file, why }) => box(`${fname(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),

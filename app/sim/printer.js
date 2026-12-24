@@ -97,7 +97,7 @@ export class SimPrinter {
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
-      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
+      'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
     this.applyCalibration();
   }
@@ -227,8 +227,11 @@ export class SimPrinter {
     if (this.o.webhooks.state !== 'ready') return Promise.reject(new Error(this.o.webhooks.state_message));
     const run = this.mutex.then(async () => {
       if (epoch !== this.epoch) throw new Stopped('Klippy Disconnected');
+      // (idle_timeout says "Printing" while commands run, whatever they are)
+      const o = this.o; o.idle_timeout.state = 'Printing';
       try { for (const l of text.split('\n')) await this.run(l); }
       catch (e) { if (!(e instanceof Stopped)) this.respond('!! ' + e.message); throw e; }
+      finally { o.idle_timeout.state = 'Ready'; }
     });
     this.mutex = run.catch(() => {});
     return run;
@@ -476,11 +479,13 @@ export class SimPrinter {
 
   // --- cold_pull.cfg -----------------------------------------------------
   async COLD_PULL(a) {
-    const t = +a.TOOL; this.refusePrint('COLD_PULL'); this.cp(t, 'pick'); this.msg(`Cold pull T${t}`);
-    this.prompt(`INDX cold pull - tool ${t}`, ["Unload the tool's filament first. Have light-colored PLA ready, and stay at the printer until the plug is pulled out."], ['Continue|_COLD_PULL_PICK|primary', 'Stop|_COLD_PULL_ABORT|error']);
+    const t = +a.TOOL; this.refusePrint('COLD_PULL'); this.o['gcode_macro COLD_PULL'].pull++; this.cp(t, 'pick'); this.msg(`Cold pull T${t}`);
+    this.prompt(`INDX cold pull - tool ${t}`, ["Unload the tool's filament first. Have light-colored PLA ready, and stay at the printer until the plug is pulled out."], [`Continue|_COLD_PULL_PICK${this.pullNo}|primary`, `Stop|_COLD_PULL_ABORT${this.pullNo}|error`]);
   }
+  // (each of its buttons has the number of the cold pull that it is about)
+  get pullNo() { return ` PULL=${this.o['gcode_macro COLD_PULL'].pull}`; }
   cp(tool, step) { Object.assign(this.o['gcode_macro COLD_PULL'], { tool, step }); }
-  async pull(work, step, title, text, next, abort = true) { const t = this.o['gcode_macro COLD_PULL'].tool; this.end(); await work(t); this.cp(t, step); this.prompt(title, [text], [`Continue|${next}|primary`, ...(abort ? ['Abort|_COLD_PULL_ABORT|error'] : [])]); }
+  async pull(work, step, title, text, next, abort = true) { const t = this.o['gcode_macro COLD_PULL'].tool; this.end(); await work(t); this.cp(t, step); this.prompt(title, [text], [`Continue|${next}${this.pullNo}|primary`, ...(abort ? [`Abort|_COLD_PULL_ABORT${this.pullNo}|error`] : [])]); }
   _COLD_PULL_PICK() { return this.pull(async (t) => { this.msg(`Cold pull: picking T${t}`); await this.pick(t, true); await this.wait(1); this.msg('Remove the PTFE tube'); }, 'filament', 'Remove the PTFE tube', 'Press down the blue fitting and remove the PTFE tube from the selected tool. Have light-colored PLA ready.', '_COLD_PULL_FILAMENT'); }
   _COLD_PULL_FILAMENT() { return this.pull(async () => { this.msg('Filament check'); }, 'flush', 'Filament check', 'Insert light-colored PLA through the top port until it reaches the drive gears. Do not force it.', '_COLD_PULL_FLUSH'); }
   _COLD_PULL_FLUSH() { return this.pull(async () => { this.msg('Heating up the nozzle'); await this.heat(285); this.msg('Flush next'); }, 'purge', 'Flush next', 'Watch the nozzle tip: melted PLA should flow out. Continue to start.', '_COLD_PULL_PURGE'); }
@@ -489,7 +494,13 @@ export class SimPrinter {
   _COLD_PULL_PULL() { return this.pull(async () => { this.msg('Pulling'); await this.wait(2.5); this.msg('Remove the filament'); }, 'dock', 'Remove the filament manually', 'The extruder motor is released. Pull the strand out through the top port. Then the nozzle is warmed, wiped and docked.', '_COLD_PULL_DOCK', false); }
   async _COLD_PULL_DOCK() { this.end(); this.msg('Wiping and docking'); await this.heat(170); await this.wait(2); await this.dock(); this.cp(this.o['gcode_macro COLD_PULL'].tool, 'none'); this.msg('Cold pull done'); this.prompt('Cold pull successfully completed', ['Inspect the tip: thin strands with dark debris mean a good pull. Repeat until it comes out clean, then refit the PTFE tube.'], ['Finish|_COLD_PULL_FINISH|primary']); }
   async _COLD_PULL_FINISH() { this.end(); this.cp(-1, 'none'); this.msg(); }
-  async _COLD_PULL_ABORT() { this.end(); await this.dock(); this.cp(-1, 'none'); this.respond(echo('Cold pull aborted')); }
+  // (the heater goes off, and the tool stays where it is)
+  async _COLD_PULL_ABORT(a = {}) {
+    const m = this.o['gcode_macro COLD_PULL']; if (a.PULL !== undefined && +a.PULL !== m.pull) throw new Error('This button is from the prompt of an earlier cold pull: nothing was done. Answer the prompt of the current cold pull.');
+    if (m.step === 'none') return this.respond(echo('Cold pull: nothing to abort'));
+    const first = m.step === 'pick'; this.end(); this.cp(m.tool, 'none'); this.msg(); if (first) return this.respond(echo('Cold pull stopped before anything was done'));
+    this.o.extruder.target = 0; this.respond(echo(`Cold pull aborted. Heater and fan are off; tool ${m.tool} is still in the head, with whatever filament is in it.`));
+  }
 
   bin(x) { const v = this.o.save_variables.variables; this.o.save_variables.variables = { ...v, wastebin_fill: +(v.wastebin_fill + x).toFixed(1) }; }
 
