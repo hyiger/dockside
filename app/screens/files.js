@@ -1,9 +1,9 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory, setPlate, syncPlate } from '../store.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory, syncPlate } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, sensed } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
-import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
+import { plateClear, later, note, waiting, canMap, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
@@ -294,6 +294,6 @@ acts.laterrun = async (m) => {
   // (what another screen has scheduled, or said of the plate, since this page was read)
   const sent = sentAgain(f); await syncPlate(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; const no = notLater(fileOf(f)); if (no) return set({ sheet: null }), toast(no);
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const d = await later(f, rev, +m, at, e, sent);
-  if (d) { setPlate({ due: d }); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later(f, rev, +m, at, e, sent);
+  if (d) { note(d, old); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };

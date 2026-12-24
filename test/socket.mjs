@@ -1,9 +1,9 @@
 // The client for the real Moonraker, against a websocket on this machine
 import { open, sleep } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
-const PORT = +(process.env.FAKE_PORT || 7199); let bad = 0;
+const PORT = +(process.env.FAKE_PORT || 7199), only = process.argv.slice(2); let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
-const test = async (name, query, fn, { before = () => {}, ...more } = {}) => { const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=localhost:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
+const test = async (name, query, fn, { before = () => {}, ...more } = {}) => { if (only.length && !only.some((x) => name.includes(x))) return; const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=localhost:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in printhead'); });
 // --- 75: a screen that only looks says so before a button is pressed ---------
 const LOOKS = 'View-only mode. This screen can’t send printer commands';
@@ -212,13 +212,26 @@ await test('158: a cancellation that is answered late leaves what another screen
   const call = s.sim.call; let free = null; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (free === 0 && /CANCEL=1/.test(a?.script)) await new Promise((f) => { free = f; }); return r; };
   for (const how of ['by hand', 'as the file was replaced']) {
     await inHour(p); await q.see('is scheduled'); await sleep(2500); const was = timer(s).id; free = 0;
-    if (how === 'by hand') await p.tap('Cancel'); else { await q.js(`dockside.acts.unlater=()=>{}`); s.sim.edit(CLIP, { referenced_tools: [7] }); }
-    for (let i = 0; i < 60 && typeof free !== 'function'; i++) await sleep(100); eq(timer(s).file, '', `${how}: canceled`); const go = free; free = null;
-    await q.js(`dockside.s.errors=[];dockside.set({sheet:null})`); await inHour(q); await sleep(500); const next = s.sim.db.plate.due; eq([next.id === timer(s).id, next.id > was], [true, true], `${how}: the next one is noted`);
-    go(); await sleep(1500); eq([timer(s).file, s.sim.db.plate.due], [CLIP, next], `${how}: and stays noted`); eq(await p.js('dockside.s.plate.due'), next, `${how}: here too`); await p.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await p.see(/for \d+:\d\d/);
+    if (how === 'by hand') await p.tap('Cancel'); else s.sim.edit(CLIP, { referenced_tools: [7] });
+    for (let i = 0; i < 60 && typeof free !== 'function'; i++) await sleep(100); eq(timer(s).file, '', `${how}: canceled`); const go = free; free = null; await sleep(1200);
+    // (a file that was replaced is noticed at both at once: the one that waits for its answer, and the other one)
+    const [a, b] = (await p.js('dockside.s.running')) ? [p, q] : [q, p];
+    await b.js(`dockside.s.errors=[];dockside.set({sheet:null})`); await inHour(b); await sleep(500); const next = s.sim.db.plate.due; eq([next.id === timer(s).id, next.id > was], [true, true], `${how}: the next one is noted`);
+    go(); await sleep(1500); eq([timer(s).file, s.sim.db.plate.due], [CLIP, next], `${how}: and stays noted`); eq(await a.js('dockside.s.plate.due'), next, `${how}: here too`); await a.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await a.see(/for \d+:\d\d/);
     // so a file that is replaced now is noticed
-    s.sim.edit(CLIP, { referenced_tools: [how === 'by hand' ? 6 : 5] }); await p.see('was canceled'); eq(timer(s).file, '', `${how}: noticed`); for (const w of [p, q]) await w.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await sleep(500);
+    s.sim.edit(CLIP, { referenced_tools: [how === 'by hand' ? 6 : 5] }); for (let i = 0; i < 60 && timer(s).file; i++) await sleep(100); await sleep(600); eq(timer(s).file, '', `${how}: noticed`); for (const w of [p, q]) await w.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await sleep(500);
   }
+}));
+await test('158: a print that is set, and answered late, is not taken for the one that another screen has set since', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const call = s.sim.call; let free = null; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (free === 0 && /PRINT_AFTER FILE/.test(a?.script)) await new Promise((f) => { free = f; }); return r; };
+  const late = async () => { free = 0; await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Start later'); await p.tap('1 h'); for (let i = 0; i < 60 && typeof free !== 'function'; i++) await sleep(100); await q.see('is scheduled'); await sleep(300); await q.tap('Cancel'); await q.gone('is scheduled'); await sleep(300); const go = free; free = null; return go; };
+  // the other screen cancels it, looks at the new version of the file and sets that one
+  let go = await late(); s.sim.edit(CLIP, { referenced_tools: [7] }); await sleep(1200); await inHour(q); await sleep(500); const next = s.sim.db.plate.due, id = timer(s).id; eq(next.id, id, 'noted'); go(); await p.see('was changed on another screen'); await sleep(3000);
+  eq([timer(s).file, timer(s).id, s.sim.db.plate.due], [CLIP, id, next], 'it stays, with its own note'); eq([await p.js('dockside.s.plate.due'), await q.js('dockside.s.plate.due')], [next, next], 'at both'); eq(await p.js('dockside.s.errors.length'), 0, 'nothing is reported as replaced'); await q.tap('Cancel'); await p.gone('is scheduled'); await sleep(300);
+  // ... or only cancels it
+  go = await late(); go(); await p.see('The scheduled print was canceled'); await sleep(1000); eq([timer(s).file, s.sim.db.plate.due ?? null, await p.js('dockside.s.plate.due??null')], ['', null, null], 'nothing is noted of it');
+  // (and the usual way has the number of its own)
+  await inHour(p); await sleep(400); eq(s.sim.db.plate.due.id, timer(s).id, 'its own');
 }));
 await test('157: whoever sees that the file was replaced cancels that print, and no other one', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   // set at one screen that is gone by then
