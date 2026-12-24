@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, onLine, jobNow, statusNow, coolAfter, renew, addError, since, STOPPED } from '../store.js';
+import { s, gcode, onLine, jobNow, jobSince, statusNow, coolAfter, renew, whole, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, occupied, back, ink, toast, radio, radios, pressed } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -114,6 +114,9 @@ const SCRIPT = {
 };
 // (what it has heated goes off: that is no step of it)
 const interrupted = async (heat) => { s.errors = []; await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
+// (a print has begun since, whoever sends it, also one that is over again: nothing more is sent, no
+// heat is touched, since that is the print's now, and it takes a new start)
+const taken = () => { s.errors = []; up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
 const failure = () => { const t = s.errors.at(-1)?.text || 'Calibration stopped without an error message'; s.errors = []; return t; };
 
 acts.calrun = async (a) => {
@@ -121,8 +124,8 @@ acts.calrun = async (a) => {
   if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
   if (c.k === 'pa') return pressure();
   up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
-  const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since();
-  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (!read || bedWarm()) return up({ state: 'intro' }); }
+  const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since(), begun = jobSince();
+  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm()) return up({ state: 'intro' }); }
   const ok = await gcode(SCRIPT[c.k](c, a));
   // The mesh as the printer has it now: the status can come after the end
   // of the script, and what it had before is an older bed.  Not read: no result.
@@ -139,6 +142,7 @@ acts.calrun = async (a) => {
 let ended = null;   // { n, till }: answered here, and the printer has not said so yet
 export function followDock() {
   const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && busy();
+  if (c?.state === 'temp' && occupied()) c.answer(null);   // (a temperature that is asked for: not for a print.  See pressure)
   // (a dock of the printer's own setup: its question is the one to answer, with what it does
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
@@ -151,11 +155,13 @@ export function followDock() {
   } else if (mine && c.seen && c.state !== 'next') ui.cal = { ...fresh('docks'), results: c.results, state: Object.keys(c.results).length ? 'result' : 'intro' };   // answered elsewhere
 }
 async function dock(n, queue) {
+  if (occupied()) return toast('Print in progress');
   ended = null; up({ state: 'run', at: n, queue, note: '' });
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
   if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
 }
 acts.dockin = async () => {
+  if (occupied()) return toast('Print in progress');
   const n = ui.cal.at; up({ state: 'run', note: 'in' });
   const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (!ui.cal) return;
   if (!ok) return up({ state: 'failed', note: failure() });
@@ -185,20 +191,20 @@ acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !o
 acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null); };
 // Pressure advance: a command for each tool, so that it can end between
 async function pressure() {
-  const gone = since(), before = { nozzle: s.p.extruder?.target }; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
+  const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
   while (queue.length && ui.cal && !ui.cal.stop) {
-    if (gone()) return interrupted(before);
+    if (gone()) return interrupted(before); if (begun()) return taken();
     const n = queue[0]; queue = queue.slice(1); up({ at: n, queue });
     const nozzle = s.p.extruder?.target, out = (v) => up({ results: { ...ui.cal.results, [n]: v } }); let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
-    if (ok && ui.cal && !gone()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`INDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
-    if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
+    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`INDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
+    if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
     // The command is done before its result is in the status: so it is asked
     const r = (await statusNow({ indx_pressure_advance: ['results', 'failures'] }).catch(() => null))?.indx_pressure_advance;
     // (0 is a result too)
     if (ui.cal) out(r?.failures?.[n] ? 'failed' : r?.results?.[n] ?? 'unread');
   }
-  if (ui.cal && gone()) return interrupted(before);
+  if (ui.cal && gone()) return interrupted(before); if (ui.cal && begun()) return taken();
   if (ui.cal) { up({ at: null }); await gcode('SCREEN_PARK'); up({ state: 'result' }); }
 }
 acts.calstop = () => up({ stop: true });
@@ -283,10 +289,10 @@ export function calibrate() {
     foot = btn(`Skip T${c.at}`, 'calskip') + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, off: !c.temp || off, sub: c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
     say = `<h2>Push the printhead into dock ${c.at}</h2><p>The X and Y motors are off. Push the printhead straight into the dock by hand until it stops.</p><p class="w err">${icon('warn', 30)}<span>Let go and move your hands clear. The printhead moves when you press and hold Measure dock.</span></p>`;
-    foot = btn('Cancel calibration', 'dockabort', { cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' });
+    foot = btn('Cancel calibration', 'dockabort', { cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { cls: 'primary', hold: true, off, sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'next') {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
-    foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' });
+    foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, off, sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'failed') {
     const hot = [['The nozzle', s.p.extruder], ['The bed', s.p.heater_bed]].filter(([, h]) => h?.target > 0).map(([w, h], i) => `${i ? w.toLowerCase() : w} is set to ${deg(h.target)}`);
     say = `<h2>No result</h2><p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p><p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;

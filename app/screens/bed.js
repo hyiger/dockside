@@ -1,7 +1,7 @@
 // The bed from above: where the head is, and in a print what lies on it.
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
-import { s, gcode, quote } from '../store.js';
+import { s, gcode, job, quote } from '../store.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed, scale } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
@@ -36,6 +36,7 @@ export function placeOf(el, p) {
 
 // --- the large view: the picture of the print, or the bed -------------
 export function viewer() {
+  if (ui.object && ui.objectOf !== job()) ui.object = null;   // (it was chosen in another print: the same file has the same names)
   const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, live = printing() && s.p.print_stats.filename === v.file, objs = live ? ex.objects || [] : [];
   const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objs.length - (ex.excluded_objects?.length || 0);
   // (opened from Home, the camera has no file beside it: its page is the camera alone)
@@ -43,7 +44,7 @@ export function viewer() {
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
   return `<header>${back('unview')}<h1>${v.file ? fname(v.file) : 'Camera'}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
    ${tab === 'cam' ? camStage() + camBar() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
-   ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap a loose object to select it, then hold Skip this object.' : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;
+   ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, tag: ui.objectOf, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? 'Tap a loose object to select it, then hold Skip this object.' : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;
 }
 const flat = () => ({ k: 1, x: 0, y: 0 });
 acts.view = (file) => set({ viewer: { file, tab: 'pic' }, zoom: flat(), object: null });
@@ -51,5 +52,6 @@ acts.viewbed = (file) => set({ viewer: { file, tab: 'bed' }, zoom: flat(), objec
 acts.unview = () => { set({ viewer: null, object: null }); camShown(false); };
 acts.vtab = (tab) => { set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null }); camShown(tab === 'cam'); };
 acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
-acts.object = (n) => set({ object: ui.object === n ? null : n || null });
-acts.skip = (n) => gcode(`EXCLUDE_OBJECT NAME=${quote(n)}`);
+acts.object = (n) => set({ object: ui.object === n ? null : n || null, objectOf: job() });
+// (asked again as it is sent: this print, this object, and not skipped yet)
+acts.skip = (n) => { const ex = s.p.exclude_object || {}; return !printing() || ui.object !== n || ui.objectOf !== job() || !ex.objects?.some((x) => x.name === n) || ex.excluded_objects?.includes(n) ? set({}) : gcode(`EXCLUDE_OBJECT NAME=${quote(n)}`); };

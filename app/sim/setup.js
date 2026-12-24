@@ -50,7 +50,7 @@ Object.assign(SimPrinter.prototype, {
 
   // --- the self-test: nothing moves, nothing heats -------------------------
   _ST_FREE() {
-    if (this.printing) throw new Error('Self-test: not while a print is running or paused');
+    if (this.occupied) throw new Error('Self-test: not while a print is running or paused');
     if (this.o.indx_selftest.running || this.o.indx_heater_selftest?.running) throw new Error('Self-test: a test is running');
     if (G(this).running || this.o.indx_toolchanger.calibrating != null) throw new Error('Self-test: the calibration is at work. Finish or stop it first');
   },
@@ -120,13 +120,13 @@ Object.assign(SimPrinter.prototype, {
   async _SETUP_OFFER() {
     const v = this.vars, cal = G(this), tc = this.o.indx_toolchanger;
     const begun = (v.calibrate_next ?? 'none') !== 'none' || v.calibrate_resume || v.calibrate_screws || v.calibrate_aside;
-    const busy = this.waitsForAnswer() || this.printing || cal.step !== 'none' || cal.running || tc.calibrating != null || this.o.indx_selftest.running;
+    const busy = this.waitsForAnswer() || this.occupied || cal.step !== 'none' || cal.running || tc.calibrating != null || this.o.indx_selftest.running;
     if (!tc.docks.filter(Boolean).length && !begun && !busy && !v.setup_asked) await this.SETUP_PRINTER();
   },
 
   // --- the calibration, step by step ---------------------------------------
   _CAL_FREE() {
-    if (this.printing) throw new Error('Calibration: not while a print is running or paused');
+    if (this.occupied) throw new Error('Calibration: not while a print is running or paused');
     if (this.waitsForAnswer()) throw new Error('Calibration: a load, a filament change or a cold pull waits for an answer. Finish or abort it first');
   },
   async CALIBRATE_PRINTER(a = {}) {
@@ -183,7 +183,7 @@ Object.assign(SimPrinter.prototype, {
   },
   _CAL_WATCHED() {
     const cal = G(this); if (!cal.running || cal.step === 'none') return;
-    cal.running = false; if (!this.printing) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; }
+    cal.running = false; if (!this.occupied) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; }
     this.msg('Calibration: error');
     this.calAsk('That did not work', [`${NAMES[cal.step]} failed. The console shows what went wrong. Check the printer before you continue.`], [], ['Try again|_CAL_AGAIN|primary']);
   },
@@ -228,10 +228,10 @@ Object.assign(SimPrinter.prototype, {
   async _CAL_STOP() {
     const cal = G(this), tc = this.o.indx_toolchanger;
     if (cal.step === 'none' && tc.calibrating == null) throw new Error('No calibration waits for an answer');
-    const measuring = tc.calibrating != null, homed = /x/.test(this.o.toolhead.homed_axes), docking = measuring || (this.vars.calibrate_aside && !homed && !this.printing), unsaved = this.o.configfile.save_config_pending && !this.printing;
+    const measuring = tc.calibrating != null, homed = /x/.test(this.o.toolhead.homed_axes), docking = measuring || (this.vars.calibrate_aside && !homed && !this.occupied), unsaved = this.o.configfile.save_config_pending && !this.occupied;
     this.end(); if (measuring) await this.INDX_DOCK_ABORT();
     if (docking) this.o.toolhead.homed_axes = '';
-    if (!this.printing) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.msg(); }
+    if (!this.occupied) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.msg(); }
     if (cal.step !== 'none' && !cal.only) this.keep('calibrate_next', cal.step);
     cal.step = 'none'; cal.running = false;
     this.respond(echo('The calibration is stopped. CALIBRATE_PRINTER goes on with it.'));

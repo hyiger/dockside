@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, jobNow, addError, since, STOPPED, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, spoken, readProfiles, readOwn, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, toast, radio, radios } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
@@ -9,28 +9,35 @@ import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf, replaced, waits, passed } from './files.js';
 import { dayText } from './plate.js';
-import { pickSheet } from './problem.js';
+import { pickSheet, pickable } from './problem.js';
 import { joinsItself } from './plate.js';
 
-acts.sheet = (k) => set({ sheet: k ? { k } : null, guess: null });
+// (with what it is about: the print there is, and for the cleaning the tool in the head and its filament)
+acts.sheet = (k) => set({ sheet: k ? { k, job: job(), ...(k === 'clean' ? inHead() : {}) } : null, guess: null });
+const inHead = () => ({ tool: held(), type: held() >= 0 ? tool(held()).type : null });
 // Which dialog it is: see ask() in problem.js
 const name = ({ k, tool: t, n, g, file, what, title, gone }) => [k, t ?? n ?? g ?? '', file ?? what ?? title ?? '', gone ? 'gone' : ''].join(' ');
 const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(name(ui.sheet))}" data-esc="sheet" data-act="none" data-drag="1"><i class="grab"></i><h2 tabindex="-1"><span id="dlg-title">${title}</span><button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body ? `<div class="body">${body}</div>` : ''}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
 acts.none = () => {};
 // A question about the tool in the head is only good for that tool.  In a
 // print another one can come while it is open: then it has to be asked anew.
-const moved = (o) => { if (o.tool == null || !['m600', 'heat', 'feed'].includes(o.k)) return false; if (held() !== o.tool) o.gone = true; return !!o.gone; };
-const gone = (o) => box(`The printhead no longer holds T${o.tool}`, '<p>The active tool changed while this dialog was open. No command was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+// (cleaning is for its filament as well.  And the tool that goes on with a paused print is only asked for
+// while that pause lasts, the head is empty and the changer is at rest)
+const moved = (o) => {
+  if (o.k === 'pick') { if (!pickable()) o.gone = true; return !!o.gone; }
+  if (o.k === 'clean' && o.tool < 0 && held() >= 0) Object.assign(o, inHead());   // (it said to pick one up)
+  if (o.tool == null || !['m600', 'heat', 'feed', 'clean'].includes(o.k)) return false;
+  if (held() !== o.tool) o.gone = true; else if (o.k === 'clean' && o.tool >= 0 && tool(o.tool).type !== o.type) o.gone ||= 'filament';
+  return !!o.gone;
+};
+const gone = (o) => box(o.k === 'pick' ? 'No tool needs to be picked up' : o.gone === 'filament' ? `The filament in T${o.tool} changed` : `The printhead no longer holds T${o.tool}`, `<p>${o.k === 'pick' ? 'The print or the printhead changed' : o.gone === 'filament' ? 'The filament changed' : 'The active tool changed'} while this dialog was open. No command was sent.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
 // A question that was asked without a print is not answered for one that
 // began since, nor the one about a print for the next print.
-// Which print: the same file printed again is another print (job_count), so
-// is one of a host (host_prints) and anything after another start of
-// Klipper.  A pause and its resume are the same print.  Feeding by hand is
+// (Which print it is: job() in store.js.)  Feeding by hand and cleaning are
 // for no print at all.
-const job = () => { if (!occupied()) return ''; const p = s.p, tc = p.indx_toolchanger || {}; return `print ${p.print_stats?.filename || ''} ${p.print_stats?.job_count ?? ''} ${tc.host_prints ?? ''} ${tc.extruded_id ?? ''}`; };
 // (heat, the change and the adjustments too: they are for the print, or for the time without one, in
 // which they were opened.  The number keys come back to the same question)
-const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
 const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
@@ -126,13 +133,15 @@ const SHEETS = {
      <div class="group tight" ${radios('Nozzle hardness')}>${btn('Not hardened', 'nzhard', { arg: 0, on: !hard, sub: 'Brass' })}${btn('Hardened', 'nzhard', { arg: 1, on: !!hard, sub: 'For abrasive filament' })}</div>`,
       btn('Back', 'tool', { arg: n }) + btn(same ? 'No changes' : `Set ${d}${h ? ' HF' : ''}${hard ? ', hardened' : ''}`, 'nzset', { cls: 'primary', off: same })); },
   cold: () => box('Select a tool for the cold pull', `<p>Unload the tool first and have light-colored PLA ready. Stay at the printer for the entire process, about 15 minutes.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: occupied() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
-  clean: () => box('Clean the nozzle', held() < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(held()).empty ? `<p class="w">Load filament into T${held()} before purging.</p>` : `<p>T${held()} heats up over the waste bin and purges 25 mm of ${esc(tool(held()).type)}. The nozzle cools until the filament is soft, is wiped along the brush, and is wiped once more when it is cooler. Then the heater turns off and the tool is parked. This takes a few minutes.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { cls: 'primary', hold: true, off: held() < 0 || tool(held()).empty || printing() || s.running > 0, sub: 'Hold' })),
+  clean: ({ tool: n }) => box('Clean the nozzle', n < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(n).empty ? `<p class="w">Load filament into T${n} before purging.</p>` : `<p>T${n} heats up over the waste bin and purges 25 mm of ${esc(tool(n).type)}. The nozzle cools until the filament is soft, is wiped along the brush, and is wiped once more when it is cooler. Then the heater turns off and the tool is parked. This takes a few minutes.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { arg: n, cls: 'primary', hold: true, off: n < 0 || tool(n).empty || occupied() || s.running > 0, sub: 'Hold' })),
   notset: ({ file, why }) => box(`${fname(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
   bin: () => box('Waste bin', `<p>The bin is about ${Math.round(binFill() * 100)}% full. The printer estimates this from purges and tool changes.</p>`, btn('Back', 'sheet') + btn('Bin emptied', 'emptied', { cls: 'primary' })),
   changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed changes</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Retries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Nozzle drops</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply voltage</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Printhead board temperature</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Heat break fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Fan fault' : h.heatbreak_fan_ok === true ? 'OK' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counts reset when Klipper starts. Retries include additional attempts to park or pick up a tool.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };
 const swapped = () => box('This file has changed', '<p>The file was replaced or deleted while this dialog was open. No command was sent.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+// (asked again right before what it is about is sent)
+export const outdated = (o) => !!o && (moved(o) || changed(o));
 export const sheet = () => (replaced(ui.sheet) ? swapped() : changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
 const RELEASE = 'INDX_RELEASE_NOZZLE';
 acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); gcode(RELEASE); };

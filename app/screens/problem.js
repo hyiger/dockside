@@ -1,9 +1,9 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc, statusNow, live } from '../store.js';
+import { s, gcode, rpc, job, statusNow, live } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, occupied, hostJob, fault, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -27,6 +27,8 @@ const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span
 const docks = () => `<div class="docks n${tools().length}" ${radios('Select the tool’s dock')}>${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" ${radio(ui.guess === t.n)} data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
 // A print that waits without a tool in the head: which one goes on
 const pickBtn = () => btn(ui.guess == null ? 'Pick up tool' : `Pick up T${ui.guess}`, 'repick', { arg: ui.guess ?? '', cls: 'primary', hold: true, off: ui.guess == null || s.running > 0, sub: 'Hold' });
+// (only in the pause that it is asked in: see moved() and changed() in sheets.js)
+export const pickable = () => s.p.print_stats?.state === 'paused' && held() < 0 && !s.p.indx_toolchanger?.busy;
 export const pickSheet = (box) => box('Which tool was printing?', `<p>The printhead is empty. Select the tool that was active when the print paused. Make sure it’s in its dock.</p>${docks()}`, btn('Back', 'sheet') + pickBtn(), 'wide');
 
 // Nobody is asked to reach into the printer, and no tool is picked up,
@@ -91,6 +93,11 @@ export function trouble() {
 }
 acts.guess = (n) => set({ guess: +n });
 acts.parkin = () => { const n = ui.guess; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
-acts.repick = (n) => { if (fault() && ui.hushed !== fault() && !still(fault())) return set({}); s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`); };
+// (from the question about a lost nozzle, or from the one about a paused print without a tool)
+acts.repick = (n) => {
+  const lost = fault() && ui.hushed !== fault(), o = ui.sheet;
+  if (lost ? !still(fault()) : o?.k !== 'pick' || o.gone || o.other || o.job !== job() || !pickable()) return set({});
+  s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`);
+};
 acts.hush = (k) => set({ hushed: k, guess: null });
 acts.ok = () => { s.errors = []; set({}); };

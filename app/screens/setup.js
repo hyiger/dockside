@@ -5,7 +5,7 @@
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode } from '../store.js';
-import { acts, btn, esc, icon, printing, occupied } from '../ui.js';
+import { acts, btn, esc, icon, toast, occupied } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -54,4 +54,8 @@ export function setupBar() {
 }
 // All three only bring a question of the printer up: nothing moves before
 // that is answered
-acts.setup = (what) => gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER');
+// (and nothing of it is for a printer that prints, whoever sends the print)
+acts.setup = (what) => (occupied() ? toast('Print in progress') : gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER'));
+// The answers to its questions that go on with it: not while a print runs.  The ways out stay open.
+const OUT = /^(_CAL_STOP|_CAL_CLOSE|_ST_CLOSE|_SETUP_LATER|_SETUP_NEVER)$/;
+export const goesOn = (cmd) => /^_(CAL|ST|SETUP)_/.test(cmd) && !OUT.test(cmd);

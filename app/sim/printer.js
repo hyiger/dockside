@@ -258,6 +258,8 @@ export class SimPrinter {
   }
   end() { this.respond(say('action:prompt_end')); }
   get printing() { return ['printing', 'paused'].includes(this.o.print_stats.state); }
+  // What the port's macros look at before they move or heat: a print of a file or of a host, or a pause
+  get occupied() { return this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
   // A print that a host streams to the pseudo-terminal: print_stats stays at
   // standby for it, also paused; the changer says it (as the port does)
   // G-code positions are the machine's less an offset (G92, SET_GCODE_OFFSET);
@@ -267,7 +269,7 @@ export class SimPrinter {
   async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
   async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.position = this.machine(); }
   hostJob(on) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
-  changerJob() { this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.printing || !!this.host || !!this.o.pause_resume.is_paused; }
+  changerJob() { this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger; tc.host_print = !!this.host; tc.print_active = this.occupied; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
   // else the material it is another name for, or the longest one it begins with
   temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
@@ -279,7 +281,7 @@ export class SimPrinter {
   }
   // What [filaments] says of the tool in the head
   profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.temps(x); f.name = x ?? '---'; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
-  refusePrint(name) { if (this.printing) throw new Error(`${name}: not while a print is running or paused`); }
+  refusePrint(name) { if (this.occupied) throw new Error(`${name}: not while a print is running or paused`); }
 
   async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.o.extruder.temperature >= t - 1.5); }
   async pick(t, quiet) {

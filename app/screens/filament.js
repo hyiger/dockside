@@ -31,7 +31,19 @@ export function openPicker(kind, list, want) {
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null } });
+}
+// What was chosen is for the tools as they were then: an empty one to load, or the material that is
+// changed, taken out or purged.  Another screen can have filled or changed one meanwhile.  Which one
+// it is, or -1.  (The sensor alone does not count: filament that was pushed in has no material yet.)
+const has = (n) => tool(n).type;
+export const strayed = () => { const p = ui.picker, i = p?.had ? p.tools.findIndex((n, j) => has(n) !== p.had[j]) : -1; return i < 0 ? -1 : p.tools[i]; };
+// The choice is put away, and what that tool has now is shown
+export function stray() {
+  const n = strayed(); if (n < 0) return false;
+  const t = tool(n); Object.assign(ui, { picker: null, selecting: false, sel: new Set(), ...(ui.back || ui.picker.offer >= 0 ? {} : { sheet: { k: 'tool', tool: n } }) });
+  setTimeout(() => toast(`Tool ${n} ${t.empty ? 'is empty' : `has ${t.type}`} now. Nothing was sent.`), 0);   // (also from within a drawing)
+  return true;
 }
 const firstType = () => (materials().includes('PLA') ? 'PLA' : materials()[0] || 'PLA');
 acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
@@ -53,7 +65,7 @@ export function putBack(dead) {
   }
 }
 // (arg: the tool, and the material that was tapped in the offer)
-acts.autopick = (arg) => { const [n, want] = String(arg).split(','); if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], type: want || firstType(), to: null, keep: false, nozzle: null } }); };
+acts.autopick = (arg) => { const [n, want] = String(arg).split(','); if (offerOf(s.prompt) !== +n || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: +n, tools: [+n], had: [has(+n)], type: want || firstType(), to: null, keep: false, nozzle: null } }); };
 
 function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
@@ -90,6 +102,7 @@ function review() {
 }
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
 acts.run = () => {
+  if (stray()) return set({});
   const { offer } = ui.picker;
   if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
     if (offerOf(s.prompt) !== offer || s.prompt.sent) return set({ picker: null });
