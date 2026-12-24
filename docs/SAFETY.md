@@ -1,0 +1,124 @@
+# What keeps hands, tools and prints safe
+
+Rules that hold on every page of Dockside, and how each of them is tested. A rule is a function in
+[`app/rules.js`](../app/rules.js): it takes facts, asks nobody, and says what is allowed or why not. No page
+decides any of this for itself. What is not known never counts as good.
+
+All of this is tested against the simulated printer. None of it has been tried on a real one.
+
+## Hands in the printer
+
+**May somebody push the printhead into dock *n*, and may that be measured?** (`handStep`) The page asks for
+as long as it is open, and once more after its last question to the printer. Any other answer than *yes* takes
+the instruction, the arrow in the picture and the button away.
+
+| What is so | What the page says | Measure dock |
+| --- | --- | --- |
+| The printer waits for dock *n*, nothing moves, X and Y motors are off | Push the printhead into dock *n* | can be held |
+| An X or a Y motor is on | Don't push the printhead | off |
+| Klipper doesn't say whether a motor is on | Don't push the printhead yet | off |
+| The tool changer or any command is at work | The printer is moving. Keep your hands out | off |
+| A print runs, or nobody knows whether one does | Checking dock *n*. Keep your hands out | off |
+| The printer waits for another dock, or for none | that dock's page, or the way out | off |
+| No contact with the printer | the connection page | off |
+
+**What has to be done by hand before the head moves, or a print starts or is scheduled?** (`byHandFirst`)
+Home, tool changes, calibrations, loads, *Start print*, *Start later*, *Plate is clear* and the printer's own
+questions that lead to a move all ask this.
+
+| What is so | What is shown | Way out |
+| --- | --- | --- |
+| The printer waits for a hand at a dock | Dock *n* is being calibrated | finish or cancel it |
+| A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
+| The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
+| The dock screws are tight (tool changes only) | Dock screws are tight | *Resume setup* |
+| The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
+
+*Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
+Dockside never homes to find out where the head is.
+
+A print that is **already scheduled** is canceled when a dock is given up, whichever screen scheduled it. If the
+printer refuses to cancel it, the page says that the print may still start by itself, and tries again.
+STOP and every *Cancel* stay available in all of these states.
+
+## Commands, and who can still refuse them
+
+A page can only check before it sends. Something else can begin in between, so whatever must not reach a print
+begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and refuses the rest.
+
+| Command | Checked here | Refused by the printer | Without that |
+| --- | --- | --- | --- |
+| Cool down, bed off, heaters off before a shutdown | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone | asked anew only. Unknown: nothing is sent |
+| Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
+| Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
+| `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. It has no number and doesn't look at the motors (`NEEDS.md`, 34) | as before |
+| Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
+| Start later | same | a print runs | same |
+| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits. **Not a dock that was given up** (`NEEDS.md`, 34) | same |
+| Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
+
+STOP and the way out of a lost nozzle don't go through any of these checks.
+
+**Versions of the port.** `_SCREEN_CHECK` is the same in the version on the printer (`faa912e9`) and in the
+newer one (`17f52015`): both look for prints of a file and of a computer, a pause, a dock that waits, a load, a
+change, a cold pull and a setup step. Neither knows a dock that was given up. A printer without the macro
+is the second profile in the tests.
+
+**What stays open.** With no screen connected, nobody cancels a scheduled print when a dock is given up
+from a console. Only the printer can close that gap.
+
+## Whose is it?
+
+| What | How it is told apart | What ends it |
+| --- | --- | --- |
+| A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
+| The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
+| A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
+| A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
+| A spool of Filament DB | in one tool only: read right before it is written, and once more after | another tool has it: this one keeps name and color, without the weight |
+
+## How fresh is it?
+
+| Reading | Not known yet, or not any more | What depends on it |
+| --- | --- | --- |
+| Amounts in Filament DB | asked anew before a start. A change on its way counts as a change | *Start print* shows the page again |
+| What the printer does with offsets that aren't measured | *Checking* or *Couldn't read the printer's offset setting* | a start with such a tool, or such a backup |
+| Filament sensors | the board doesn't answer: *Last: filament*. Read only when Klipper started: *At start: filament* | that tool can't hand over to a backup |
+| Which tool has a spool | the page says so, and keeps asking | the weight isn't tracked until it is known |
+| Trend of a temperature | *Collecting readings* after a change of tool or target | nothing |
+
+## The benchmark
+
+One or more tests per bug in `test/run.mjs`, each with a control that has to work. *Before* is Dockside
+`01f58f9`.
+
+| Bug | Tests | Before |
+| --- | --- | --- |
+| 232 a start or schedule while the head may be in a dock | `232:` | fails |
+| 233 old cleanup reaches the next print | `233:` | fails |
+| 234 *Cool down* reaches a print | `234:` | fails |
+| 235 a change in Filament DB on its way | `235:` | fails, control passes |
+| 236 an old runout explains other tools | `236:` | fails |
+| 237 the offset setting isn't known | `237:` | fails |
+| 238 what a backup nozzle lacks | `238:` | fails |
+| 239 a backup without a working sensor | `239:` | fails |
+| 240 old sensor readings shown as live | `240:` | fails |
+| 241 one spool in two tools | `241:` | fails, control passes |
+| 242 pushing against a motor | `242:` | fails |
+| 243 a hold on an object skips another one | `243:` | fails |
+| 244 a trend of another tool | `244:` | fails |
+
+Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
+lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
+It looks at every command in the moment in which the printer runs it.
+
+```bash
+node --experimental-websocket test/run.mjs 233:
+```
+
+```bash
+node --experimental-websocket test/order.mjs 100..160
+```
+
+A sequence that fails is printed with the command that repeats it. `--short` looks for the fewest events that
+still fail. It then becomes a test of its own in `test/run.mjs`.

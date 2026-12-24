@@ -96,16 +96,18 @@ acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, 
 // of the print should do it too: this screen may be off then.)
 //   What is put back is what that print had: not while the printer still ends it, nor when another one has
 // begun since, or somebody has set other tools.  So it is asked anew, and the printer looks once more itself.
-// One that can not look is left as it is: every start from here sets its own tools.
-let before = '', tidying = 0;
-const tools$ = () => { const m = s.p.indx_tool_mapping || {}; return JSON.stringify([m.enabled, m.gcode_to_tool, m.joins, mark(), s.p.print_stats?.filename]); };
+// Tools that were not seen in that print, or a print whose end was not seen, since the connection was gone,
+// are left as they are, and so is a printer that can not look: every start from here sets its own tools.
+let before = '', had = '', tidying = 0;
+const map$ = () => { const m = s.p.indx_tool_mapping || {}; return JSON.stringify([s.era, m.enabled, m.gcode_to_tool, m.joins]); };
+const tools$ = () => JSON.stringify([map$(), mark(), s.p.print_stats?.filename]);
 export function afterPrint() {
   const st = s.p.print_stats?.state;
-  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && canTidy()) tidy(++tidying);
-  before = st;
+  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && canTidy() && had === map$()) tidy(++tidying);
+  before = st; if (['printing', 'paused'].includes(st)) had = map$();
 }
 async function tidy(n) {
-  const e = s.era, was = tools$(), off = () => n !== tidying || s.era !== e || occupied() || tools$() !== was;
+  const was = tools$(), off = () => n !== tidying || occupied() || tools$() !== was;
   while (atWork()) { await new Promise((r) => setTimeout(r, 500)); if (off()) return; }
   if (await renew(['print_stats', 'indx_toolchanger', 'indx_tool_mapping']) && !off()) tidyUp();
 }

@@ -579,7 +579,8 @@ await test('a question that was open when a print began', 'speed=4', async (p) =
   // while the heaters go off, and before the status has said anything
   const late = (when) => p.js(`(()=>{const a=sim.answer.bind(sim);let n=0;sim.answer=async(m,q)=>m==='printer.objects.query'&&q.objects.print_stats&&++n>=${when}?{status:{print_stats:{state:'printing'}}}:a(m,q);window.back=()=>{sim.answer=a}})()`);
   const heat = async () => { const l = await sent(); await p.js('calls.length=0;back()'); return l; };
-  await late(2); await p.js(`dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('after the heaters turned off'); await p.look('stays-on'); eq(await heat(), ['TURN_OFF_HEATERS'], 'between the heaters and the end'); await p.see('Sleep now');
+  await late(2); await p.js(`dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('Print in progress. Restart or shutdown canceled'); eq(await heat(), [], 'right before the heaters: it keeps its heat');
+  await late(3); await p.js(`dockside.acts.power('off')`); await p.tap('Shut down Pi'); await p.see('after the heaters turned off'); await p.look('stays-on'); eq(await heat(), ['_SCREEN_CHECK\nTURN_OFF_HEATERS'], 'between the heaters and the end'); await p.see('Sleep now');
   for (const [go, yes, says] of [['power("off")', 'Shut down Pi', 'Restart or shutdown canceled'], ['power("klipper")', 'Restart Klipper', 'Restart or shutdown canceled'], ['calsave()', 'Save', 'Save after the print ends']]) { await p.gone('A print '); await late(1); await p.js(`dockside.acts.${go}`); await p.tap(yes); await p.see(says); eq(await heat(), [], yes + ', asked again'); }
   // the other way round: the print that it was about is over
   await p.js(`dockside.acts.go('home')`); await p.sim('print'); await p.see('Printing'); await p.js('dockside.acts.cancel()'); await p.see('Cancel this print?'); await p.js(`sim.script('CANCEL_PRINT')`); await p.see('That print has ended'); await p.js('dockside.acts.yes()'); await sleep(200); eq(await sent(), [], 'cancel'); await p.tap('Close');
@@ -3003,6 +3004,14 @@ await test('233: ... and is not sent at all when somebody has chosen other tools
   await p.js(`sim.notify=own;sim.publish()`); await p.sim('print'); await sleep(500); await p.js(`Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[[1,2]]});sim.publish()`); await sleep(400); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await till(p, '!sim.o.indx_tool_mapping.enabled'); eq([await mapping(p), (await ran(p, '/^(_SCREEN_CHECK|M86[34])/')).join()], [[false, 0, []], '_SCREEN_CHECK,M863 R,M864 R'], 'looked at by the printer first');
   // a printer that can not look itself: nothing is sent unasked, and the next start from here does it
   await p.sim('print'); await sleep(500); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[]});sim.publish()`); await sleep(400); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await sleep(2500); eq(await ran(p, '/M86[34]/'), [], 'left alone');
+});
+// (found by test/order.mjs, seed 107)
+await test('233: ... nor when the end of the print was not seen', 'speed=4', async (p) => {
+  await ear(p); const set = (joins) => `Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[0,2,1,3,4,5,6,7],joins:${joins}})`; await p.js(`${set('[[1,3]]')};sim.o.print_stats.state='printing';sim.publish()`); await sleep(400);
+  // the connection is gone while it ends, and somebody sets tools for the next one before it is back
+  await p.js(`sim.up=false;sim.emit('close');sim.o.print_stats.state='complete';${set('[]')};sim.start()`); await till(p, 'dockside.s.synced'); await sleep(2500); eq([await mapping(p), await ran(p, '/M86[34]/')], [[true, 0, []], []], 'left as they are');
+  // and with the connection there: in the same moment as the end
+  await p.js(`${set('[[1,3]]')};sim.o.print_stats.state='printing';sim.publish()`); await sleep(400); await p.js(`sim.o.print_stats.state='complete';${set('[]')};sim.publish()`); await sleep(2500); eq(await ran(p, '/M86[34]/'), [], 'in one notice');
 });
 await test('233: a scheduled print has its tools put back only while nothing prints', 'speed=4&keep=0', async (p) => {
   await ear(p); await sched157(p); await onItsWay(p, '/M863 R/'); await p.js(`Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[]});dockside.s.plate.due={...dockside.s.plate.due,at:Date.now()+40000};sim.db.plate=dockside.s.plate;sim.publish()`); await till(p, 'way>0'); await p.js(`(async()=>{for(const l of ['M863 R','M863 M P2 L0','M863 E1','SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'])await sim.run(l);sim.publish();letGo()})()`); await sleep(900); eq([await mapping(p), await p.js('sim.printing')], [[true, 2, []], true], 'the tools of the print that runs');

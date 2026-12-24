@@ -220,7 +220,9 @@ acts.dockin = async (a) => {
   const why = read.stepper_enable?.steppers ? hand(n, true) : 'motors'; if (why) { set({}); return toast(NO_HAND[why] || NO_HAND.job); }
   up({ state: 'run', note: 'in' });
   const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (ok) notePut(null); if (!ui.cal) return;   // (measured: the printer has driven out of the dock)
-  if (!ok) { const note = failure(); await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && xy() !== 'off') acts.dockfree(); return; }
+  // (its command has ended, and the printer has been asked since: X and Y that are homed now were homed by
+  // it, so the head is out of the dock)
+  if (!ok) { const note = failure(), st = await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (st && !lostHome()) notePut(null); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && xy() !== 'off') acts.dockfree(); return; }
   up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
 acts.dockabort = async () => { const n = ui.cal.at; if (await gcode('INDX_DOCK_ABORT')) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead']); if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) }); };

@@ -53,7 +53,8 @@ device in the network, the printer's own copy is at `http://<name of the printer
 an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
-every page go to `shots/`.
+every page go to `shots/`. What keeps hands, tools and prints safe, which test holds each rule, and
+how a failure of the random order is run again: [docs/SAFETY.md](docs/SAFETY.md).
 
 The tests start the Chrome that is installed, without a window. While they run, the icon of Chrome
 in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's

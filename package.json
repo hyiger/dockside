@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node serve.mjs",
     "stamp": "node stamp.mjs",
-    "test": "node stamp.mjs --check && node test/rules.mjs && node --experimental-websocket test/driver.mjs && node --experimental-websocket test/run.mjs && node --experimental-websocket test/socket.mjs && node --experimental-websocket test/cache.mjs && python3 pi/test_kiosk.py"
+    "test": "node stamp.mjs --check && node test/rules.mjs && node --experimental-websocket test/driver.mjs && node --experimental-websocket test/run.mjs && node --experimental-websocket test/order.mjs && node --experimental-websocket test/socket.mjs && node --experimental-websocket test/cache.mjs && python3 pi/test_kiosk.py"
   },
   "license": "GPL-3.0-only"
 }
