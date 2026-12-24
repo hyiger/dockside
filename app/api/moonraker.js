@@ -46,16 +46,18 @@ export class Moonraker {
     }
   }
   // No timeout: a printer.gcode.script ends when the g-code has, and a
-  // filament change takes minutes.
+  // filament change takes minutes.  Who waits for a time only says drop()
+  // when it is over: the question is forgotten, and an answer that comes
+  // after all is nobody's.
   call(method, params = {}) {
     if (!this.control && !READ_ONLY.has(method) && !readsAgent(method, params))
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
     const id = ++this.id;
-    return new Promise((resolve, reject) => {
+    return Object.assign(new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
-    });
+    }), { drop: () => this.pending.delete(id) });
   }
   fileUrl(path) { return `http://${this.host}/server/files/gcodes/${path.split('/').map(encodeURIComponent).join('/')}`; }
 }

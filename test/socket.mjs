@@ -233,6 +233,22 @@ await test('158: a print that is set, and answered late, is not taken for the on
   // (and the usual way has the number of its own)
   await inHour(p); await sleep(400); eq(s.sim.db.plate.due.id, timer(s).id, 'its own');
 }));
+// --- 196: a question that nobody waits for any more is forgotten (without a page: only the client and what the screens read, with a clock that runs 50 times as fast)
+if (!only.length || only.some((x) => '196: a question without an answer'.includes(x))) {
+  const { Moonraker } = await import('../app/api/moonraker.js'), { connect, s: state } = await import('../app/store.js'), { SimPrinter } = await import('../app/sim/printer.js');
+  const own = { WebSocket, setTimeout }, sim = new SimPrinter({}), asked = []; sim.up = true;
+  globalThis.setTimeout = (f, ms, ...a) => own.setTimeout(f, ms / 50, ...a);
+  globalThis.WebSocket = class { constructor() { this.readyState = 1; own.setTimeout(() => this.onopen(), 1); } send(text) { const { id, method, params } = JSON.parse(text); if (method === 'printer.gcode.help' && asked.push(id) < 6) return; sim.call(method, params).then((result) => ({ result }), (e) => ({ error: { code: e.code, message: e.message } })).then((x) => this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', id, ...x }) })); } };
+  try {
+    const client = new Moonraker('nowhere', { control: true }), names = () => [...client.pending.keys()]; let most = 0; connect(client); globalThis.WebSocket = own.WebSocket;
+    const till = async (f, ms = 6000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) { most = Math.max(most, state.synced && asked.length > 1 ? client.pending.size : 0); await new Promise((r) => own.setTimeout(r, 5)); } if (!f()) throw new Error('not in time: ' + f); };
+    await till(() => asked.length === 5); eq([most, names().filter((id) => id < asked.at(-1))], [1, []], 'only the question that is waited for'); const [first] = asked; client.receive({ id: first, result: { OLD: '' } }); await new Promise((r) => own.setTimeout(r, 20)); eq(state.cmds, null, 'an answer that comes after all is nobody\'s');
+    // (a command can take minutes, and is waited for)
+    let done = false; const run = sim.call.bind(sim); sim.call = (m, q) => (m === 'printer.gcode.script' ? new Promise((r) => own.setTimeout(() => r('ok'), 900)) : run(m, q)); client.call('printer.gcode.script', { script: 'G28' }).then(() => { done = true; }); await till(() => state.cmds); eq([!!state.cmds.has('G28') || state.cmds.size > 0, done], [true, false], 'the sixth is answered'); await till(() => done); eq(names(), [], 'nothing is left');
+    console.log('ok     196: a question without an answer keeps no place');
+  } catch (e) { bad++; console.log('FAILED 196: a question without an answer keeps no place \n', e.message); }
+  Object.assign(globalThis, own);
+}
 await test('192: a screen that has just been opened sees that the tools of the file are other ones', 'control=1', async (p, { s }) => {
   const meta = await s.sim.call('server.files.metadata', { filename: CLIP });   // (the files are the same ones for all tests here)
   try {
