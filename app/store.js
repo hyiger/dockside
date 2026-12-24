@@ -225,7 +225,7 @@ export function promptLine(text) {
   // (what the printer refused just before it asks is the reason for the question: "That did not
   // work. The console shows what went wrong".  This screen has no console beside the question,
   // so the question takes the reason with it)
-  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), ...(why ? { why } : {}) }; s.errors = []; }
+  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = []; }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
   return true;
 }
 

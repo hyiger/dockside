@@ -95,7 +95,7 @@ export class SimPrinter {
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
-      'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
+      'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false, load: 0 }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
@@ -408,13 +408,16 @@ export class SimPrinter {
     this.refusePrint('LOAD_FILAMENT'); this.nozzle(a);
     if (!a.QUEUED) this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
     this.msg(`Loading T${t}`); await this.pick(t, true); await this.wait(.8);
-    this.o.filaments.loaded[t] = type; if (this.hasSlots) this.o.filaments.slots[t] = null; this.slots(); Object.assign(lf, { tool: t, waiting: true, check: false }); this.msg('Insert the filament');
-    this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], ['Continue|_LOAD_FILAMENT_RUN|primary', 'Abort|_LOAD_FILAMENT_ABORT|error']);
+    this.o.filaments.loaded[t] = type; if (this.hasSlots) this.o.filaments.slots[t] = null; this.slots(); Object.assign(lf, { tool: t, waiting: true, check: false, load: lf.load + 1 }); this.msg('Insert the filament');
+    this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], [`Continue|_LOAD_FILAMENT_RUN${this.loadNo}|primary`, `Abort|_LOAD_FILAMENT_ABORT${this.loadNo}|error`]);
     this.hand(t, true);
   }
   nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === undefined ? this.o.indx_nozzles.nozzles[+a.TOOL].hardened : a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }
-  async _LOAD_FILAMENT_RUN() {
-    const lf = this.o['gcode_macro LOAD_FILAMENT'];
+  // (each of its buttons has the number of the load that it is about)
+  get loadNo() { return ` LOAD=${this.o['gcode_macro LOAD_FILAMENT'].load}`; }
+  ofLoad(a) { if (a?.LOAD !== undefined && +a.LOAD !== this.o['gcode_macro LOAD_FILAMENT'].load) throw new Error('This button is from the prompt of an earlier load: nothing was done. Answer the prompt of the current load.'); }
+  async _LOAD_FILAMENT_RUN(a) {
+    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.ofLoad(a);
     if (!lf.waiting) throw new Error('No load is waiting for its filament: start with LOAD_FILAMENT');
     if (!this.o.indx_filament_sensors.filament_detected[lf.tool]) throw new Error(`The filament sensor of tool ${lf.tool} sees no filament: push it in, then Continue again`);
     this.end(); lf.waiting = false; await this.feed(lf.tool);
@@ -422,14 +425,20 @@ export class SimPrinter {
   async feed(t) {
     this.msg(`Loading T${t}`); await this.heat(this.fil(t)[0]); await this.wait(3.5);
     this.bin(8.6); this.o['gcode_macro LOAD_FILAMENT'].check = true; this.msg('Did it come out?');
-    this.prompt(`Load tool ${t}`, ['Did filament come out of the nozzle, in its own colour?', 'If not: push the filament further in until it reaches the drive gears, then Feed again.'], ['Yes|_LOAD_FILAMENT_DONE|primary', 'Feed again|_LOAD_FILAMENT_AGAIN|secondary']);
+    this.prompt(`Load tool ${t}`, ['Did filament come out of the nozzle, in its own colour?', 'If not: push the filament further in until it reaches the drive gears, then Feed again.'], [`Yes|_LOAD_FILAMENT_DONE${this.loadNo}|primary`, `Feed again|_LOAD_FILAMENT_AGAIN${this.loadNo}|secondary`]);
   }
-  async _LOAD_FILAMENT_AGAIN() { this.end(); await this.feed(this.o['gcode_macro LOAD_FILAMENT'].tool); }
-  async _LOAD_FILAMENT_DONE() {
-    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.end(); lf.check = false; await this.dock(); this.respond(echo(`Tool ${lf.tool} is loaded.`)); await this.next();
+  async _LOAD_FILAMENT_AGAIN(a) { this.ofLoad(a); this.end(); await this.feed(this.o['gcode_macro LOAD_FILAMENT'].tool); }
+  async _LOAD_FILAMENT_DONE(a) {
+    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.ofLoad(a); this.end(); lf.check = false; await this.dock(); this.respond(echo(`Tool ${lf.tool} is loaded.`)); await this.next();
   }
   CLEAR_FILAMENT(a) { const t = a.TOOL === undefined ? this.o.indx_toolchanger.tool : +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error('No tool selected'); this.o.filaments.loaded[t] = '---'; this.respond(say(`Tool ${t}: material cleared`)); }
-  async _LOAD_FILAMENT_ABORT() { this.end(); if (!this.o['gcode_macro LOAD_FILAMENT'].waiting) return void this.respond(echo('No load waits: nothing to abort')); this.o['gcode_macro LOAD_FILAMENT'].waiting = false; this.o['gcode_macro _FILAMENT_QUEUE'].loads = []; this.o.extruder.target = 0; this.msg(); this.respond(echo(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`)); }
+  // (also when it has fed and asks about it.  In a print it only ends, and touches nothing of that print)
+  async _LOAD_FILAMENT_ABORT(a) {
+    const lf = this.o['gcode_macro LOAD_FILAMENT']; this.ofLoad(a); this.end(); if (!lf.waiting && !lf.check) return void this.respond(echo('No load waits: nothing to abort'));
+    Object.assign(lf, { waiting: false, check: false }); this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
+    if (this.occupied) return void this.respond(echo(`Load of tool ${lf.tool} ended. There is a print: its heaters are left alone. [filaments] has what the load was to be: CLEAR_FILAMENT TOOL=${lf.tool} if the tool has no filament.`));
+    this.o.extruder.target = 0; this.msg(); this.respond(echo(`Load aborted. Tool ${this.o['gcode_macro LOAD_FILAMENT'].tool} is in the head, in the waste bin, and [filaments] has what the load was to be.`));
+  }
   async next() { const q = this.o['gcode_macro _FILAMENT_QUEUE']; if (q.loads.length) { const l = q.loads[0]; q.loads = q.loads.slice(1); await this.run(`LOAD_FILAMENT ${l} QUEUED=1`); } }
   async CHANGE_FILAMENT(a) {
     const t = +a.TOOL, cf = this.o['gcode_macro CHANGE_FILAMENT'], had = this.o.filaments.loaded[t];
@@ -498,7 +507,7 @@ export class SimPrinter {
   async _COLD_PULL_ABORT(a = {}) {
     const m = this.o['gcode_macro COLD_PULL']; if (a.PULL !== undefined && +a.PULL !== m.pull) throw new Error('This button is from the prompt of an earlier cold pull: nothing was done. Answer the prompt of the current cold pull.');
     if (m.step === 'none') return this.respond(echo('Cold pull: nothing to abort'));
-    const first = m.step === 'pick'; this.end(); this.cp(m.tool, 'none'); this.msg(); if (first) return this.respond(echo('Cold pull stopped before anything was done'));
+    const first = m.step === 'pick'; this.end(); this.cp(m.tool, 'none'); if (this.occupied) return this.respond(echo(`Cold pull of tool ${m.tool} ended. There is a print: its heaters and fans are left alone.`)); this.msg(); if (first) return this.respond(echo('Cold pull stopped before anything was done'));
     this.o.extruder.target = 0; this.respond(echo(`Cold pull aborted. Heater and fan are off; tool ${m.tool} is still in the head, with whatever filament is in it.`));
   }
 
