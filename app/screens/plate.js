@@ -82,13 +82,16 @@ const itsDue = (file, id) => { const d = s.plate?.due; return d?.file === file &
 // the printer can come late, and another screen can have set the next one by then.  d: what was noted of
 // it (a printer that does not count them, or a note without the number: that same file, version and time)
 const forget = (file, id, d) => { const it = (x) => !x || (x.id == null || id == null ? sameWait(x, d) : x.file === file && x.id === id); return it(s.plate?.due) ? setPlate({ due: null }, it) : Promise.resolve(true); };
+// d is noted, unless another screen has noted a newer one since (or this same one).  old: the note that was
+// there when it was set, whatever its number is: the printer counts from the beginning when it starts anew
+export const note = (d, old) => setPlate({ due: d }, (x) => !x || (sameWait(x, old) && x.id === old.id) || (d.id != null && (x.id == null || x.id < d.id)));
 const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
   if (await gcode(cancelOf(id))) forget(file, id, d);
 }
-// What the printer has set now: { file, id }, or null when it does not say
-const armed = () => statusNow({ 'gcode_macro PRINT_AFTER': ['file', 'id'] }).then((r) => { const m = r?.['gcode_macro PRINT_AFTER']; return typeof m?.file === 'string' ? m : null; }, () => null);
+// What the printer has set now: { file, id, delay }, or null when it does not say
+const armed = () => statusNow({ 'gcode_macro PRINT_AFTER': ['file', 'id', 'delay'] }).then((r) => { const m = r?.['gcode_macro PRINT_AFTER']; return typeof m?.file === 'string' ? m : null; }, () => null);
 // (another screen can have said since that the plate is clear, and have set it for that reason.  While
 // the record can not be read the printer's own question before the start stays as it is)
 async function takeBack(file, id) {
@@ -151,13 +154,13 @@ async function setAgain(e, seen) {
   if (!(await syncPlate()) || s.era !== e || !sameWait(waiting(), w)) return s.era === e && !waiting() ? elsewhere(null) : undefined;
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const d = await later(w.file, w.rev, null, w.at, e, sent);
-  if (!d) return;
+  const old = s.plate.due, d = await later(w.file, w.rev, null, w.at, e, sent);
+  if (!d) return void syncPlate();
   // (taken back while the printer was setting it, or the file was sent again: it has to go from there
   // too.  Not when another screen has set the same one at the same moment: one of the two is left)
   await syncPlate(); const other = s.plate.due, both = !waiting() && d.id != null && other?.file === d.file && other.at === d.at && other.id != null && other.id !== w.id;
   if (!sameWait(waiting(), w) && !both) { if (await gcode(cancelOf(d.id)) && !waiting()) toast('The scheduled print was canceled'); return; }
-  setPlate({ due: d }); unwaited(w); toast(`Scheduled for ${timeText(w.at)}`);
+  note(d, old); unwaited(w); toast(`Scheduled for ${timeText(w.at)}`);
 }
 // (also at the printer, if it has that same print set for that same time: one that could not be canceled
 // before, or that is being set at this moment, here or at another screen.  Not a different one)
@@ -190,7 +193,8 @@ export async function later(file, rev, minutes, at, e = s.era, sent = sentAgain(
   // (what is noted of one before goes first: it is about another version of the file, maybe)
   const old = s.plate?.due; if (old) await Promise.race([forget(old.file, old.id, old), new Promise((f) => setTimeout(f, 5000))]);
   if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
-  const { file: had, id: idWas } = macro('PRINT_AFTER');
+  // (the printer counts them, one by one: so the next one has the next number)
+  const { file: had, id: idWas } = (await armed()) || macro('PRINT_AFTER'), mine = idWas == null ? null : idWas + 1; if (s.era !== e) return false;
   // (each question before this one takes its time: how long it is until then counts from here)
   if (at && passed(at)) { toast(PAST); return false; }
   const until = at || Date.now() + minutes * 60000;
@@ -201,14 +205,22 @@ export async function later(file, rev, minutes, at, e = s.era, sent = sentAgain(
   const secs = Math.max(1, Math.round((until - Date.now()) / 1000));
   const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
   // (sent again while the printer was setting it: what it has set is not what was looked at)
-  if (no === null) { const m = await armed(); return { file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(m?.file === file && m.id != null ? { id: m.id } : {}) }; }
+  if (no === null) {
+    const m = await armed(), again = sentAgain(file) !== sent, own = !m || (m.file === file && (mine == null || m.id === mine));
+    // (this answer can come late, and by now there is one that another screen has set, before this one or
+    // since.  It is noted here only when all that is noted is true of that one too: the same version of the
+    // file for the same time, as when two screens have set the same one again)
+    if (!own && !(m.file === file && !again && Math.abs(Date.now() + m.delay * 1000 - until) < 30000)) { toast(m.file ? 'The scheduled print was changed on another screen. Check it on the Home page.' : occupied() ? 'The scheduled print already started' : 'The scheduled print was canceled'); return false; }
+    const id = own ? mine : m.id;
+    return { file, at: until, rev: again ? 'replaced' : rev, ...(id == null ? {} : { id }) };
+  }
   if (!live()) return false;
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
   // somebody else.  What the printer has now says which line it was.
   // (the printer counts them: one that another screen has set since is not this one)
   let id; const what = async () => { const m = await armed(); id = m?.id; return m?.file ?? null; };
   let has = await what();
-  if (has === file && !had && (idWas == null || id === idWas + 1)) { await refusal(cancelOf(id)); has = await what(); if (has === '') { addError(`The printer refused to set the tools for it, so the scheduled print was canceled. ${no}`, 'Print wasn’t scheduled'); return false; } }
+  if (has === file && !had && (mine == null || id === mine)) { await refusal(cancelOf(id)); has = await what(); if (has === '') { addError(`The printer refused to set the tools for it, so the scheduled print was canceled. ${no}`, 'Print wasn’t scheduled'); return false; } }
   if (has === null || has === file) addError(`${file.replace(/\.gcode$/i, '')} may still start by itself, and with the wrong tools. Cancel it on the Home page, or restart Klipper. ${no}`, 'Check the scheduled print');
   else addError(`The printer refused it. ${no}`, 'Print wasn’t scheduled');
   return false;
