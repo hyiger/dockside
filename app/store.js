@@ -841,12 +841,6 @@ export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise
 const full = () => `dockside.plate.full ${api.host}`;
 const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
 const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
-// The dock that the head was put into by hand, until a home or somebody has brought it out.  The printer
-// forgets it when it restarts and the page when it is loaded anew: so it is noted in this browser too
-let dockIn;   // (undefined: not read yet.  null: none)
-const putKey = () => `dockside.dock.in ${api.host}`;
-export const putIn = () => { if (dockIn === undefined) { dockIn = null; try { const v = api.host ? localStorage.getItem(putKey()) : null; if (v !== null) dockIn = +v; } catch { /* no place for it */ } } return dockIn; };
-export const notePut = (n) => { if (putIn() === n) return; dockIn = n; try { if (api.host) n === null ? localStorage.removeItem(putKey()) : localStorage.setItem(putKey(), n); } catch { /* no place for it */ } };
 // Every field of it is written by itself ("plate.wait"): Moonraker sets one field of a record in one
 // step, so what this screen says of the plate can not put back a delayed print that another screen has
 // canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
@@ -857,6 +851,7 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 // the answer of the printer, or the writing, can have taken long.  By field: whether it is that one
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
+let clearSaid = null;   // the connection in which somebody said at this screen that the plate is clear
 let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
 async function loadPlate(old, first = true) {
   const got = await stored('plate'); if (old()) return;
@@ -872,10 +867,10 @@ async function loadPlate(old, first = true) {
 // until there is one, or until somebody says that the plate is clear
 export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
-// plate wins: another screen may know more)
+// plate wins: another screen may know more.  What was said since, while nobody could read it, is the later word)
 function takePlate(value, first = false) {
   const kept = { clear: true, ...value };
-  if (first && kept.clear === false && toKeep.get('clear') === true) for (const k of ['clear', 'job', 'mark']) letGo(k);
+  if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
   // (noted here as full and not kept yet: unless somebody has said since that it is clear)
@@ -917,7 +912,8 @@ export function savePlate() {
 }
 // (only: see onlyFor)
 export function setPlate(o, only = null) {
-  const { unread, ...was } = s.plate || {};
+  const { unread, ...was } = s.plate || { unread: true };
+  if ('clear' in o) clearSaid = o.clear ? turn : null;
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
@@ -926,6 +922,11 @@ export function setPlate(o, only = null) {
   for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }
+// The dock that the head was put into by hand, until a home or somebody has brought it out.  The printer
+// forgets it when it restarts, and a page when it is loaded anew: so it is in this record too, for every
+// screen of the printer, and gone for all of them once one has seen the home or the hand
+export const putIn = () => s.plate?.dock ?? null;
+export const notePut = (n) => { if (putIn() !== n) setPlate({ dock: n }); };
 // What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
 // so what this screen has not read yet is not written over.  What was chosen here counts more than an
 // answer that can be older: until the printer has kept it, and no question from before is on its way.

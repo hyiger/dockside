@@ -5,7 +5,7 @@
 // One sample every three seconds, two hundred at most.  While the printer is not there nothing is known,
 // and the lines have a gap: what came before is not joined to what comes after.
 import { s, live, onChange } from '../store.js';
-import { deg, esc, held, icon } from '../ui.js';
+import { deg, esc, held, icon, fault, faultText } from '../ui.js';
 
 const EVERY = 3000, SPAN = 600000;
 export const trail = [];   // { t, n (tool), nozzle, bed, chamber } with [now, target], or { t, gap }
@@ -59,7 +59,7 @@ function chart(k, label, says) {
 }
 export function heatPage(dead) {
   const row = (k, label, object, o) => {
-    const there = has(object), [says, cls] = there && k === 'nozzle' && held() < 0 && !dead ? ['No tool in the printhead', ''] : there ? trend(k, dead) : ['Not reported by this printer', ''];
+    const there = has(object), [says, cls] = there && k === 'nozzle' && held() < 0 && !dead ? [fault() === 'unknown' ? faultText() : 'No tool in the printhead', ''] : there ? trend(k, dead) : ['Not reported by this printer', ''];
     return `<section class="card hrow ${dead ? 'old' : ''}"><div><h2>${label}</h2><b>${there ? deg(o?.temperature) : '--'}</b>${o?.target > 0 ? `<em>Target ${deg(o.target)}</em>` : there && o?.target === 0 ? '<em>Heater off</em>' : ''}<span class="${cls}">${cls ? icon('warn', 22) : ''}${says}</span></div>${there ? chart(k, label, says) : ''}</section>`;
   };
   const n = held();

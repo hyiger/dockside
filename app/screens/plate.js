@@ -16,6 +16,7 @@
 //           number of it (undefined: it does not count them).  delay: the
 //           wait that was sent, as long as the printer has not said the
 //           number: then the two tell which one it is
+//   dock    the dock that the head was put into by hand (calibrate.js), until it is out of it
 //   wait    { file, at, rev, need, seen, id }: a delayed print that was taken back
 //           from the printer, because the last one may still lie there
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it

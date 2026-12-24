@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, notePut } from '../store.js';
+import { syncPlate, lookOnly, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, notePut } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, byHand, heldUp, coolDown, atRest, atWork } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -99,8 +99,9 @@ const tooHot = (c) => {
   return hot.length ? `${hot.map(({ n, v }) => `T${n} needs ${v} °C`).join(', ')}, and this printer allows ${most('nozzle')} °C at most. Deselect ${hot.length > 1 ? 'these tools' : 'this tool'} to measure the others.` : '';
 };
 acts.uncal = () => { if (ui.cal && !busy()) set({ cal: null }); };
-// (a print has the screen, also when the head has not been moved away from its dock)
-export const busy = () => ['run', 'hand', 'next', 'temp'].includes(ui.cal?.state) || (ui.cal?.state === 'aside' && !occupied());
+// (a print has the screen, also when the head has not been moved away from its dock.  And a screen that only
+// looks can do nothing about it)
+export const busy = () => ['run', 'hand', 'next', 'temp'].includes(ui.cal?.state) || (ui.cal?.state === 'aside' && !occupied() && !lookOnly());
 const up = (o) => ui.cal && set({ cal: { ...ui.cal, ...o } });
 acts.calpick = (n) => { const p = new Set(ui.cal.pick); p.has(+n) ? p.delete(+n) : p.add(+n); up({ pick: [...p].sort((a, b) => a - b) }); };
 acts.calall = () => up({ pick: ui.cal.k === 'pa' ? tools().filter((t) => !t.empty).map((t) => t.n) : docks().map((_, i) => i) });
@@ -162,11 +163,13 @@ let ended = null;   // { n, till }: answered here, and the printer has not said 
 export function followDock() {
   const tc = s.p.indx_toolchanger || {}, n = tc.calibrating ?? null, c = ui.cal, mine = c?.k === 'docks' && (busy() || c.state === 'aside');
   if (c?.state === 'temp' && occupied()) c.answer(null);   // (a temperature that is asked for: not for a print.  See pressure)
+  if (homeDone() && n === null) notePut(null);
   // (a dock of the printer's own setup: its question is the one to answer, with what it does
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
-  if (n !== null) { if (!tc.busy) notePut(n); } else if (!lostHome()) notePut(null);
-  if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever)
+  if (n !== null && !tc.busy) notePut(n);
+  if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever, or somebody said it at another screen)
+  if (c?.state === 'aside' && !asking) asking = setTimeout(() => { asking = 0; if (ui.cal?.state === 'aside') syncPlate(); }, 3000);
   if (n === null || (ended && Date.now() > ended.till)) ended = null;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
@@ -175,12 +178,21 @@ export function followDock() {
     Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: { ...(mine ? c : { ...fresh('docks'), pick: [] }), state, at: n, note: tc.busy ? 'in' : '', queue: mine && c.at === n ? c.queue : [], seen: true } });
   } else if (mine && c.seen && !['next', 'aside'].includes(c.state)) ui.cal = aside({ ...fresh('docks'), at: c.at, results: c.results, state: Object.keys(c.results).length ? 'result' : 'intro' });   // answered elsewhere
   // (the page was loaded anew since, or Klipper has restarted)
-  else if (!mine && putIn() !== null && !occupied() && !ui.flow) Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: aside(fresh('docks')) });
+  else if (!mine && putIn() !== null && lostHome() && !occupied() && !lookOnly() && !ui.flow) Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: aside(fresh('docks')) });
 }
 // A dock that was given up, or could not be measured: the home position is gone, and the head can stand in
 // the dock.  What comes next would home from there.  So somebody moves it away first, and says so.  (then: the
 // state that comes after that.  Once X and Y are homed nothing is due, whoever has done that)
 const lostHome = () => !['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
+// (Klipper says that X and Y are homed as soon as a home begins, and takes it back when that fails.  So it
+// counts when it stays: with the printer at rest, or for longer than a home takes)
+let homedAt = 0, homedIn = '', asking = 0;
+function homeDone() {
+  if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
+  if (lostHome()) { homedAt = 0; return false; }
+  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
+  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
+}
 const aside = (c) => (lostHome() && putIn() !== null ? { ...c, at: putIn(), state: 'aside', then: c.state } : c);
 acts.dockaside = () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); if (atWork() || motorsOn()) return set({}); notePut(null); up({ state: c.then, then: null }); };
 // (a dock that could not be measured leaves them on, and then nobody can move the head)

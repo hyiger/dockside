@@ -217,7 +217,7 @@ async function askAll(p) {
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
-        : !s.profiles && can('LIST_FILAMENTS') && namesDiffer(f) ? 'Couldn’t check whether the printer treats these materials alike. Try again.' : '';
+        : !s.profiles && can('LIST_FILAMENTS') && namesDiffer(f) ? `Couldn’t check whether the printer treats these materials alike${s.profilesNote && s.profilesNote !== 'reading' ? ` (${s.profilesNote})` : ''}. Try again, or change the tool’s material to the one in the file.` : '';
   return { now, plate, why };
 }
 const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. Try again.';
@@ -225,8 +225,9 @@ const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. T
 // looked at before, and the file and the tools can be other ones since.
 // blind: that could not be found out
 // (Filament DB was not read yet or does not answer: what is on its spool is not known now, and that is no
-// fault of the print.  Is it off, then nothing more will be known)
-export const unsure = (no) => { const n = s.fdb?.none || s.fdb?.enabled === false ? null : /^T(\d+): remaining filament unknown$/.exec(no)?.[1]; return n ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
+// fault of the print.  A tool with such a spool shows that there was a bridge to it, also when none answers
+// now.  Is it switched off, or does it answer without that spool, then nothing more will be known)
+export const unsure = (no) => { const n = /^T(\d+): remaining filament unknown$/.exec(no)?.[1]; return n && tool(+n).away && s.fdb?.enabled !== false ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
 export async function notAgain(w) {
   const sent = sentAgain(w.file), { now, plate, why } = await askAll(w.file);
   if (why || !plate) return { blind: why || NOPLATE };
@@ -326,8 +327,9 @@ const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f 
 export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it
 // does not go on, and a new start needs a new press
-// (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again)
-const stopped = (e, sent) => { if (s.era === e) return false; if (sent) return addError('The connection was lost or the printer stopped while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
+// (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again.
+// Has the printer itself stopped, then no print goes on)
+const stopped = (e, sent) => { if (s.era === e) return false; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError('The connection was lost while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
 acts.start = async (p, { tag } = {}) => {
   const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };

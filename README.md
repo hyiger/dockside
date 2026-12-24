@@ -201,8 +201,8 @@ Placeholder:
 - **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
-  anything can home; which dock that is, this browser notes, as the printer forgets it when it restarts
-  (`putIn` in `store.js`). While the printer's own setup has left the dock screws tight, no tool is fetched.
+  anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
+  when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the printer's own setup has left the dock screws tight, no tool is fetched.
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later: until then
   "Start later" and "Start print" are there and off, and say why. If a

@@ -184,9 +184,10 @@ export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p
 export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
 // What turns heat off is not to be refused by anything but a print: so that is asked for, and nothing else
 export async function coolDown(script) {
-  const gone = since(), { runs } = await jobNow();
+  const gone = since(), { runs, why } = await jobNow();
   if (gone()) return addError(`${STOPPED}Check the heaters.`, 'Heaters weren’t turned off'), false;
   // (not known: then the printer looks itself.  It may refuse for something else than a print, and says for what)
+  if (runs === null && !can('_SCREEN_CHECK')) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Heaters weren’t turned off'), false;
   if (runs === null) return gcode(atRest(script));
   return runs ? (toast('Print in progress'), false) : gcode(script);
 }

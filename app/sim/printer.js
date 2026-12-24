@@ -351,7 +351,11 @@ export class SimPrinter {
   async P0() { this.msg('Parking'); await this.dock(); }
   xy(on) { const e = this.o.stepper_enable; e.steppers = { ...e.steppers, stepper_x: on, stepper_y: on }; }
   async SET_STEPPER_ENABLE(a) { const e = this.o.stepper_enable; e.steppers = { ...e.steppers, [a.STEPPER]: a.ENABLE !== '0' }; }
-  async G28(a) { this.msg('Homing'); this.xy(true); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true); await this.wait(2.5); this.o.toolhead.homed_axes = 'X' in a ? 'xy' : 'xyz'; this.msg(); }
+  async G28(a) { this.msg('Homing'); this.xy(true); if (!('X' in a) && this.o.indx_toolchanger.tool < 0) await this.pick(0, true);
+    // (as the port: X and Y are said to be homed from the first move on, and not any more when it fails)
+    const h = this.o.toolhead, z = /z/.test(h.homed_axes) ? 'z' : ''; h.homed_axes = `xy${z}`; this.publish(); await this.wait(2.5);
+    if (this.homeFails) { this.homeFails = false; h.homed_axes = z; this.msg(); throw new Error('Homing failed: no stop was found'); }
+    h.homed_axes = 'X' in a ? `xy${z}` : 'xyz'; this.msg(); }
   async M400() {}
   async G91() { this.rel = true; } async G90() { this.rel = false; }
   async G1(a) {
