@@ -11,7 +11,7 @@
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
-import { ui, set, acts, toast, looks, LOOK, scale } from './ui.js';
+import { ui, set, acts, toast, looks, LOOK, scale, commands } from './ui.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
@@ -24,8 +24,9 @@ const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset
 // What a finger or a key holds is the button it came down on, for as long
 // as it can be pressed: not another one that took its place, and not one
 // that a question has covered.  data-tag is what stands behind the button (what a file needs and
-// what is loaded, for a start): when that changes, so has what the finger said yes to.
-const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
+// what is loaded, for a start): when that changes, so has what the finger said yes to.  So it is when
+// the button says something else than it did when the hold began ("Heat to 215 °C").
+const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.dataset.hold ? el.textContent : '', el.closest('.dlg')?.dataset.dlg].join('|');
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
@@ -34,14 +35,25 @@ export function settle() {
   for (const el of document.querySelectorAll('#screen [data-act], #screen [data-slide], #screen [data-long]')) if (looks(el) && !el.disabled && !el.dataset.off) { el.dataset.look = '1'; el.setAttribute('aria-disabled', 'true'); }
   const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
   if (g?.el && !there(g.el, g.id)) {
-    if (g.kind === 'hold' && g.tag !== undefined && g.el.isConnected && g.el.dataset.tag !== undefined && g.el.dataset.tag !== g.tag) setTimeout(() => toast('This changed while you were holding. Check it, then hold again.'), 0);
+    // (the same button, and something else behind it.  One that is off by now says itself why)
+    if (g.kind === 'hold' && g.el.isConnected && !g.el.disabled && g.el.dataset.act === g.act && id(g.el) !== g.id) setTimeout(() => toast(CHANGED), 0);
     drop(); spent = true;
   }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
 }
+const CHANGED = 'This changed while you were holding. Check it, then hold again.';
+// What the printer has told and is not drawn yet.  A page is drawn some times a second only, so before
+// something goes out to the printer the page is drawn as things are now, and what was pressed has to be
+// there still, with the same behind it.  (listen: the page gives this)
+let upToDate = () => {};
 function hold(el, more) {
   const was = id(el); el.dataset.held = '1';
-  g = { kind: 'hold', el, id: was, tag: el.dataset.tag, ...more, timer: setTimeout(() => { drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
+  const mine = g = { kind: 'hold', el, id: was, act: el.dataset.act, ...more, timer: setTimeout(() => { upToDate(); if (g !== mine) return; drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
+}
+// (a tap that sends something: the same.  STOP is none of them, nothing comes before it)
+function tap(el) {
+  if (commands(el)) { const was = id(el); upToDate(); if (!there(el, was)) return void (el.isConnected && !el.disabled && toast('This has just changed. Check it, then tap again.')); }
+  run(el, el.dataset.act);
 }
 
 function drop() {
@@ -95,7 +107,8 @@ function send(q) {
   Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
 }
 
-export function listen(root) {
+export function listen(root, fresh) {
+  if (fresh) upToDate = fresh;
   root.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
@@ -113,7 +126,7 @@ export function listen(root) {
     else if (el?.dataset.hold) { if (!looks(el)) hold(el, { p }); }   // (a screen that only looks: the lift says why)
     else if (long && !long.disabled) {
       long.dataset.held = '1';
-      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep; drop(); spent = true; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
+      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });
@@ -155,7 +168,7 @@ export function listen(root) {
   addEventListener('pointerup', (e) => end(e, false));
   addEventListener('pointercancel', (e) => end(e, true));
 
-  root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = usable(e); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) run(el, el.dataset.act); });
+  root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = usable(e); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
   // Two fingers belong to this page, not to the browser
   root.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });

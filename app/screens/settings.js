@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, refusal, setPref, job, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, refusal, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
@@ -9,7 +9,7 @@ export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k,
 
 export function settings() {
   const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = occupied();
-  return head('Settings', '', btn('Sleep now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
+  return head('Settings', prefsUnsaved() ? '<span class="w" role="status">Changes aren’t saved on the printer yet</span>' : '', (prefsUnsaved() ? btn('Save again', 'prefsave', { cls: 'slim primary' }) : '') + btn('Sleep now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
     ${slider('bright', 'Brightness', p.bright, { min: 10, step: 10 })}
     <div class="srow"><span>Sleep after (min)</span>${seg('Minutes before the screen sleeps', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
     <div class="srow"><span>During a print</span>${seg('During a print', 'pprint', p.print, [['show', 'Show progress'], ['dark', 'Screen off'], ['on', 'Stay on']])}</div>
@@ -21,6 +21,7 @@ export function settings() {
     <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No IP address</p>'}<p class="dimt">Open Mainsail on your computer at http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
     <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Shut down Pi', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;
 }
+acts.prefsave = () => retryPrefs();
 acts.psleep = (v) => setPref({ sleep: +v });
 acts.pprint = (v) => setPref({ print: v });
 acts.ph24 = (v) => setPref({ h24: v === 'true' });

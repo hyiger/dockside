@@ -8,7 +8,7 @@ import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, watchSpool, watchPull } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull } from './screens/flow.js';
 import { putBack, stray } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
@@ -47,7 +47,7 @@ function view() {
   // tool is being chosen here, the offer waits behind it, and the load that is chosen answers it.
   // (The choice that was begun from the offer is over when the offer is.)
   const offer = offerOf(s.prompt);
-  if (ui.picker?.offer >= 0 && offer !== ui.picker.offer) ui.picker = null;
+  if (ui.picker?.offer >= 0 && offerIs(s.prompt) !== ui.picker.asked) ui.picker = null;
   if (!dead) stray();   // (a tool that is being chosen for has something else since)
   putBack(dead);
   const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
@@ -80,7 +80,7 @@ const shape = () => {
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
   // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
   // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
@@ -150,7 +150,7 @@ acts.flick = (d) => {
   if (ui.view === 'care') return acts.caretab(d > 0 ? 'cal' : 'up');
   if (ui.view === 'control') acts.ctab(d > 0 ? 'air' : 'move');
 };
-listen(root);
+listen(root, () => due && draw());   // (what has been told and is not drawn yet)
 
 // ?printer=<host>:7125          the real one, looking only
 //             &control=1        ... and allowed to act

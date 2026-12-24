@@ -1,11 +1,12 @@
 // Home: the printer when it does not print, and the print when it does
+import { backs } from './files.js';
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, plateClear, mapped, over, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -18,8 +19,8 @@ acts.light = () => gcode(`SET_LED LED=chamber_light WHITE=${lit() ? 0 : 0.5}\nSE
 
 export function temps(cls = '') {
   const { extruder: e = {}, heater_bed: b = {} } = s.p, c = s.p['temperature_sensor chamber'] || {}, n = held();
-  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act && o.temperature != null ? 'off' : ''}</i></button>`;
-  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('chamber', 'chamber', 'Chamber', c, '')}</div>`;
+  const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act === 'heat' && o.temperature != null ? 'off' : ''}</i></button>`;
+  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', c, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
 }
 
 function status() {
@@ -46,11 +47,13 @@ function status() {
 export function home() {
   // (the filament for the printer's offer is chosen in front of the summary of a print that is over)
   if (!printing() && ui.picker?.offer >= 0) return filling();
-  if (printing() || ['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state)) return print();
+  // (a print of a host, or a pause that is held without a print, leaves print_stats at the end of the file
+  // before it.  What the printer does now comes first: the summary of that file is for a printer at rest)
+  if (printing() || (!hostJob() && over())) return print();
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new';
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : '<button class="chip alarm" data-act="plateok">Plate is clear</button>') + '<button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -77,9 +80,10 @@ function print() {
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
      <div class="bar ${st.state}"><i style="width:${(over && st.state === 'complete' ? 1 : prog) * 100}%"></i></div>${temps('flat')}</div>
-   ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => `<button class="cell ${t.active ? 'head' : ''} ${used.size && !used.has(t.n) ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, used.size && !used.has(t.n) && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}</span></button>`).join('')}</div>`}
+   ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => { const bk = t.active ? [] : backs(t.n), no = bk.find((x) => x.why), idle = used.size && !used.has(t.n) && !bk.length;
+    return `<button class="cell ${t.active ? 'head' : ''} ${idle ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, idle && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}${bk.length ? `<small class="${no ? 'w' : ''}">${no ? icon('warn', 18) : ''}Backup T${bk.map((x) => x.n).join(', T')}</small>` : ''}</span></button>`; }).join('')}</div>`}
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
-    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
+    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
       + btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
 }
 acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', find: '', only: null, libAt: null, back: null, selecting: false, sel: new Set(), cal: null });
@@ -88,7 +92,7 @@ acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, 
 let before = '';
 export function afterPrint() {
   const st = s.p.print_stats?.state;
-  if (['printing', 'paused'].includes(before) && ['complete', 'cancelled', 'error'].includes(st) && mapped() && !lookOnly()) gcode(AS_SLICED);
+  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly()) gcode(AS_SLICED);
   before = st;
 }
 // (the one that is shown, and none that was set since)
@@ -112,8 +116,8 @@ acts.resume = async () => {
   return kept ? rpc('printer.print.resume') : gcode('M24');
 };
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
-acts.again = (f) => set({ view: 'files', file: f });
-acts.closejob = () => gcode('SDCARD_RESET_FILE');
+acts.again = (f) => set({ view: 'files', file: f, map: null });
+acts.closejob = () => (occupied() ? toast('Print in progress') : gcode('SDCARD_RESET_FILE'));
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });

@@ -68,7 +68,7 @@ await test('65: a spool from the list has no made-up weight on a real printer', 
 await test('connects again by itself', 'control=1', async (p, box) => { await p.see('Ready'); box.s.stop(); await p.see('Printer connection lost'); await sleep(2500); box.s = serve(PORT, { speed: 4 }); await p.see('Galaxy Black'); await p.gone('Printer connection lost'); });
 // What the printer says of a file comes late, or not at all
 const sent = [], replies = {};
-const before = (sim) => { const call = sim.call.bind(sim); sent.length = 0; sim.call = async (m, a) => { if (m === 'server.files.metadata' && replies[a.filename]) await replies[a.filename](); if (m === 'printer.print.start' || /PRINT_AFTER/.test(a?.script)) sent.push(m); return call(m, a); }; };
+const before = (sim) => { const call = sim.call.bind(sim); sent.length = 0; sim.call = async (m, a) => { if (m === 'server.files.metadata' && replies[a.filename]) await replies[a.filename](); if (/SDCARD_PRINT_FILE|PRINT_AFTER/.test(a?.script)) sent.push(/SDCARD_PRINT_FILE|PRINT_AFTER/.exec(a.script)[0]); return call(m, a); }; };
 const off = (p) => p.js(`['later','start'].map(a=>document.querySelector('.acts [data-act='+a+']').disabled)`);
 const anyway = async (p, f) => { await p.js(`(async()=>{dockside.set({sheet:{k:'later',file:'${f}'}});await dockside.acts.laterrun(60);dockside.acts.sheet('');await dockside.acts.start('${f}')})()`); await sleep(300); eq(sent, [], 'sent'); };
 let free; replies['checker8_clean.gcode'] = () => new Promise((r) => { free = r; });
@@ -80,7 +80,7 @@ let broken = true; for (const f of ['checker8_clean', 'cable_clip_4x']) replies[
 await test('a file that can not be read', 'control=1', async (p) => {
   await p.tap('Files'); await p.see('checker8_clean'); await p.tap('checker8_clean'); await p.see('Couldn’t read this file'); eq(await off(p), [true, true], 'buttons'); const a = await p.audit(); eq(a, [], 'too small or cut'); await p.shot('file-unread'); await anyway(p, 'checker8_clean.gcode');
   await p.tap('Try again'); await sleep(300); await p.see('Couldn’t read this file'); broken = false; await p.tap('Try again'); await p.see('Required tool unavailable'); await p.tap('Back');
-  broken = true; await p.tap('cable_clip_4x').catch(() => {}); await p.see('Couldn’t read this file'); broken = false; await p.tap('Try again'); await p.gone('Couldn’t read this file'); eq(await off(p), [false, false], 'good now'); await p.tap(/mismatch/.test(await p.text()) ? 'Print anyway' : 'Start print').catch(() => p.tap('Print anyway')); await sleep(500); eq(sent, ['printer.print.start'], 'starts');
+  broken = true; await p.tap('cable_clip_4x').catch(() => {}); await p.see('Couldn’t read this file'); broken = false; await p.tap('Try again'); await p.gone('Couldn’t read this file'); eq(await off(p), [false, false], 'good now'); await p.tap(/mismatch/.test(await p.text()) ? 'Print anyway' : 'Start print').catch(() => p.tap('Print anyway')); await sleep(500); eq(sent, ['SDCARD_PRINT_FILE'], 'starts');
 }, { tools: 4, before });
 await test('pictures of files in folders', '', async (p) => {
   const src = (f) => p.js(`(async()=>{dockside.set({view:'files',file:${JSON.stringify(f)}});await new Promise(r=>setTimeout(r,200));return document.querySelector('.thumb img')?.getAttribute('src')})()`), at = `http://localhost:${PORT}/server/files/gcodes/`;
@@ -188,7 +188,8 @@ const two = async (p, s, fn) => { const q = await open(`printer=localhost:${PORT
 const cmds = (s) => { const out = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/PRINT_AFTER/.test(a?.script)) out.push(a.script.split('\n')[0]); return call(m, a); }; return out; };
 const timer = (s) => s.sim.o['gcode_macro PRINT_AFTER'], CLIP = 'cable_clip_4x.gcode', inHour = async (w) => { await w.js(`dockside.acts.go('files')`); await w.tap('cable_clip_4x'); await w.tap('Start later'); await w.tap('1 h'); await w.see('is scheduled'); };
 // (set at one screen, and then another print ran: it waits for the plate at both)
-const waits158 = async (p, q, s) => { await inHour(q); await p.see('is scheduled'); s.sim.scenarios.print(); await q.see('Printing'); await s.sim.script('CANCEL_PRINT'); for (const w of [p, q]) { await w.see('Canceled'); } await sleep(900); for (const w of [p, q]) { await w.tap('Close'); await w.see('needs a clear plate'); } await sleep(500); eq([timer(s).file, s.sim.db.plate.wait?.file], ['', CLIP], 'it waits'); };
+// (the file that was canceled is one for both of them: it is closed once, at either)
+const waits158 = async (p, q, s, closer = q, then = null) => { await inHour(q); await p.see('is scheduled'); await then?.(); s.sim.scenarios.print(); await q.see('Printing'); await s.sim.script('CANCEL_PRINT'); for (const w of [p, q]) { await w.see('Canceled'); } await sleep(900); await closer.tap('Close'); for (const w of [p, q]) await w.see('needs a clear plate'); await sleep(500); eq([timer(s).file, s.sim.db.plate.wait?.file], ['', CLIP], 'it waits'); };
 await test('158: a delayed print that was canceled at one screen does not come back from the other', 'control=1', async (p, { s }) => {
   const sent = cmds(s), q = await open(`printer=localhost:${PORT}&control=1`);
   try { await q.see('Ready', 20000); await waits158(p, q, s); await q.tap('Cancel'); await q.gone('needs a clear plate'); await sleep(300); eq([s.sim.db.plate.wait, timer(s).file], [null, ''], 'canceled'); } finally { await q.close(); }
@@ -199,6 +200,16 @@ await test('158: a plate that was confirmed at one screen is clear at the other,
   eq([timer(s).file, s.sim.db.plate.wait, s.sim.db.plate.due?.file, s.sim.db.plate.clear, sent.filter((x) => /CANCEL/.test(x))], [CLIP, null, CLIP, true, []], 'set, and not taken back'); await p.see(/for \d+:\d\d/); await p.shot('two-confirmed');
   // the other screen can cancel it, by its number
   await p.tap('Cancel'); await q.gone('is scheduled'); eq([timer(s).file, sent.at(-1)], ['', `PRINT_AFTER CANCEL=1 ID=${timer(s).id}`], 'canceled');
+}));
+// 212: one of them draws later, and hears that the timer is gone before it has seen why
+for (const [name, slow, at] of [['the one that set it', 1, 0], ['the other one', 0, 1], ['the one that is closed at', 0, 0]]) await test(`212: a delayed print that one screen takes back waits at both: ${name} is late`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const late = () => [p, q][slow].js(`(()=>{const own=window.setTimeout.bind(window);window.setTimeout=(f,ms=0,...a)=>own(f,ms<=250?ms+1000:ms,...a)})()`); await waits158(p, q, s, [p, q][at], late); const sent = cmds(s), id = s.sim.db.plate.wait.id;
+  eq(await Promise.all([p, q].map((w) => w.js('[dockside.s.plate.wait?.id,dockside.s.plate.due??null]'))), [[id, null], [id, null]], 'both know that it waits'); await sleep(1500); eq([timer(s).file, sent], ['', []], 'and nothing is set by that');
+  // canceled at one of them: the other one does not go on offering it
+  await p.tap('Cancel'); await q.gone('needs a clear plate', 40000); eq([timer(s).file, s.sim.db.plate.wait], ['', null], 'canceled for both');
+}));
+await test('212: a timer that somebody has canceled is not one that waits', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await inHour(q); await p.see('is scheduled'); await s.sim.script('PRINT_AFTER CANCEL=1'); for (const w of [p, q]) await w.gone('is scheduled'); await sleep(4000); for (const w of [p, q]) eq((await w.text()).includes('needs a clear plate'), false, 'it is over'); eq([timer(s).file, s.sim.db.plate.wait ?? null], ['', null], 'nothing is set again');
 }));
 await test('158: both screens say at once that the plate is clear', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   await waits158(p, q, s); await Promise.all([p, q].map((w) => w.js('void dockside.acts.plateok()'))); await p.see('is scheduled'); await q.see('is scheduled'); await sleep(2500);

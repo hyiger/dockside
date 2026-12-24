@@ -208,7 +208,8 @@ When a tool does not have what the file asks for, Dockside says so:
 
 When a tool runs out of filament, the print pauses, and Dockside leads you through putting new
 filament in. On the page of a file you can also name a second tool for a row (tap the row): when the
-first one runs out, the second goes on by itself.
+first one runs out, the second goes on by itself. While it waits, its card says **Backup** and the tool
+that it is for. Tap the card to see whether it can take over.
 
 ## When the print is done
 
@@ -297,7 +298,8 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 - **Waste bin:** how full it is. Tap it after you have emptied the bin, so that it counts from zero
   again.
 - **Tool changer:** how many tool changes there were, and how often a nozzle fell off.
-- **Readings:** all temperatures, sensors and fans, live.
+- **Readings:** all sensors, fans and temperatures, live. **Temperatures** at the top shows how the
+  nozzle, the bed and the chamber went over the last ten minutes.
 
 **Calibration** has the measurements of the printer, in nine steps:
 

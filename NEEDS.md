@@ -171,7 +171,12 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    *To wish for:* a new `PRINT_AFTER` takes the place of one that waits without a word. The screen looks
    right before it sends one, but two screens can still send in the same moment, and the later one
    wins. A parameter that says which number was seen last (`PRINT_AFTER FILE=... AFTER=<id>`, refused
-   when `id` is another one by now or when one waits) would close that.
+   when `id` is another one by now or when one waits) would close that. The numbers of the printer's
+   questions are not in a row for one kind of them, as the delayed prints, the autoload offers and the
+   setup share one counter: so the screen takes the number that `gcode_macro PRINT_AFTER` has after it
+   was sent, and none that it worked out.
+   *To wish for as well:* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits for the hand. It has
+   no number now, so the screen asks which dock waits right before it sends it.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in

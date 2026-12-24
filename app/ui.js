@@ -10,9 +10,10 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
+const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'power', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
+export const commands = (el) => SENDS.has(el.dataset.act);
 export const looks = (el) => lookOnly() && !!(el.dataset.hold || SENDS.has(el.dataset.act) || SENDS.has(el.dataset.long) || (el.dataset.slide && SENDS.has(`slide-${el.dataset.slide}`)));
 export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeout(() => ui.toast === t && set({ toast: null }), 3200); };
 
@@ -53,7 +54,11 @@ export const tablist = (label) => `role="tablist" aria-label="${esc(label)}"`;
 export const pressed = (on) => `aria-pressed="${!!on}"`;
 
 // A button.  hold: it has to be pressed for half a second - everything
-// that starts to move, heat or print by itself.
+// that starts to move, heat or print by itself.  Such a button always says in its tag what somebody
+// says yes to and does not read on the button itself (which tool is in the head, what is loaded, for
+// which print): when that changes the hold is over (gestures.js).
+// (tag: these, as one text)
+export const seen = (...what) => JSON.stringify(what);
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag } = {}) =>
   `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
 
@@ -73,7 +78,11 @@ export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '
 // button is one that the printer said, and that one goes into the commands.
 const COMMON = ['PLA', 'PETG', 'ASA', 'ABS', 'TPU', 'PC', 'PA'];
 const SAME = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
-export const sameAs = (a, b) => !!a && !!b && (SAME[a] || a) === (SAME[b] || b);
+const kin = (x) => { const n = String(x).toUpperCase(); return SAME[n] || n; };
+export const sameAs = (a, b) => !!a && !!b && kin(a) === kin(b);
+// Does filament b do for what a file asks (a)?  The same material, also by its other name, unless this
+// printer has other temperatures for the two (a section of its own for one of them)
+export const suits = (a, b) => { if (!sameAs(a, b)) return false; const x = profileOf(a), y = profileOf(b); return String(a).toUpperCase() === String(b).toUpperCase() || !x || !y || (x.nozzle === y.nozzle && x.bed === y.bed); };
 export function materials(more = []) {
   const groups = new Map();
   for (const n of [...(s.p.filaments?.available || []), ...more]) if (n && n !== '---') { const k = SAME[n] || n; if (!groups.get(k)?.includes(n)) groups.set(k, [...(groups.get(k) || []), n]); }
@@ -122,9 +131,12 @@ export function tool(n) {
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
     left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
-    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], active: p.indx_toolchanger?.tool === n,
+    nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], undocked: undocked(n), active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: p.indx_filament_sensors?.filament_detected?.[n] ?? null, sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
+// Has the dock of a tool never been measured?  Then the printer does not pick that tool up.  (A changer
+// that says nothing of its docks: not known, and it does its own checks)
+export const undocked = (n) => { const d = s.p.indx_toolchanger?.docks; return Array.isArray(d) && n < d.length && d[n] == null; };
 // A tool's spool as Filament DB has it now, or had it when it answered last (undefined: it is none of its spools)
 function dbSpool(spool) {
   if (!spool?.db?.spool) return undefined;
@@ -132,7 +144,11 @@ function dbSpool(spool) {
   return undefined;
 }
 // Does the sensor of a tool see filament?  null: it has none that works
-export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f || !senses(f, n) ? null : f.filament_detected?.[n] ?? null; };
+// (a list with fewer tools than there are was cut short: which tools it is about is not certain then)
+const inlet = (f, n) => (f.filament_detected?.length >= (s.p.indx_toolchanger?.tool_count || 0) ? f.filament_detected[n] ?? null : null);
+export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f || !senses(f, n) ? null : inlet(f, n); };
+// ... and does one that works, as the printer says, give no reading?  That is not "it has none"
+export const unsensed = (n) => { const f = s.p.indx_filament_sensors; return !!f && (Array.isArray(f.filament_detected) || Array.isArray(f.sensors)) && senses(f, n) && typeof inlet(f, n) !== 'boolean'; };
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 // A nozzle that is lost, or not known.  "Later" puts the question away for

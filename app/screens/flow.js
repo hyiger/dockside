@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
 import { rollIn } from './fdb.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast } from '../ui.js';
@@ -31,6 +31,12 @@ const buttons = (p) => [...p.groups.flat(), ...p.footer];
 export const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
 // The printer's offer to load filament that was pushed into an empty tool: which tool (-1: not one)
 export const offerOf = (p) => { const g = p && buttons(p).find((b) => word(b.gcode).toUpperCase() === '_AUTOLOAD_LOAD')?.gcode, m = g && /\bTOOL=(\d+)/i.exec(g); return m ? +m[1] : -1; };
+// Which offer it is.  The printer numbers them (OFFER=, in every button), and refuses an answer to one
+// that is over: so the number goes with every answer that is put together here, too.  One without a
+// number is told from the next one of the same tool by when it came
+const offerNo = (p) => buttons(p).map((b) => /\bOFFER=(\d+)/i.exec(b.gcode)?.[1]).find(Boolean) ?? null;
+export const offerIs = (p) => (offerOf(p) < 0 ? '' : `T${offerOf(p)} ${offerNo(p) ?? `at ${p.at}`}`);
+export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` OFFER=${offerNo(p)}`}`;
 
 // (all but the filament change of a print are for a printer that prints nothing, whoever sends the
 // print: a review can be open since before it began)
@@ -152,6 +158,20 @@ function forgetOver() {
   if (past.size && spoolsRead()) for (const [n, x] of [...past]) { past.delete(n); if (x.still() && (s.spools[n] || x.always || unsavedSpool(n))) { x.first?.(); setSpool(n, null, x.still); } }
 }
 const names = (n, to) => { past.delete(n); setSpool(n, to); };
+// At the end of a load or a change: the spool that was chosen here is in tool n now.  A roll of Filament
+// DB can have been given to another tool since it was chosen, also at another screen, and it can only be
+// in one of them: so what is kept is read anew first (not for long: the printer's own record is told
+// anyway).  Then this tool keeps which filament it is, and not the roll, and somebody is told.
+const begins = [];   // by tool: how many loads and changes have begun
+const begun = (n, x) => { begins[n] = (begins[n] || 0) + 1; past.set(n, x); };
+async function nameIn(n, { to, tools = [n] }) {
+  if (!to?.db?.spool || tools.length > 1) return names(n, rollOf({ to, tools }, n));
+  const was = begins[n]; past.delete(n);
+  await Promise.race([readSpools(), new Promise((r) => setTimeout(r, 3000))]);
+  if (begins[n] !== was) return;   // (another load of it has begun: this one is over)
+  const at = rollIn(to.db.spool, [n]); names(n, rollOf({ to, tools }, n));
+  if (at >= 0) addError(`The spool you chose for T${n} (${[to.name, to.label].filter(Boolean).join(', ')}) has been assigned to T${at} meanwhile. T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. Check which tool has the spool.`, `Check the spool in T${n}`);
+}
 let lastLoad, lastSlots, load = false, era;   // load: this screen has seen one begin
 function watchLoad(first) {
   const lf = macro('LOAD_FILAMENT'), n = lf.waiting ? lf.tool : -1, was = lastLoad; lastLoad = n;
@@ -159,7 +179,7 @@ function watchLoad(first) {
   // (check: it was fed when this screen came, and the printer does not say "active".  A tool that the
   // printer has a name for was named since, or its load has not come to it)
   const came = first ? lf.waiting || lf.check || lf.active : lf.check && !load;
-  if ((n >= 0 && was !== n) || came) { const t = lf.tool; load = true; if (t >= 0 && !(came && nameThere(t))) past.set(t, { always: !first, still: unnamed(t) }); }
+  if ((n >= 0 && was !== n) || came) { const t = lf.tool; load = true; if (t >= 0 && !(came && nameThere(t))) begun(t, { always: !first, still: unnamed(t) }); }
   // (the printer was told of a spool, by this screen or another: the records have it by now)
   const slots = JSON.stringify(s.p.filaments?.slots?.map((x) => [x?.vendor, x?.name, x?.color, x?.spool_id]) ?? null), had = lastSlots; lastSlots = slots;
   if (had !== undefined && had !== slots) setTimeout(readSpools, 500);
@@ -177,7 +197,7 @@ function watchChange(first) {
   lastStep = now;
   if (!(n >= 0) || !(first ? m.step && m.step !== 'unloading' : was !== now && m.step === 'unloaded')) return;
   if (!first && /^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
-  past.set(n, { always: !first, first: () => { if (s.spools[n]) out[n] = tool(n); }, still: unnamed(n) });
+  begun(n, { always: !first, first: () => { if (s.spools[n]) out[n] = tool(n); }, still: unnamed(n) });
 }
 
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
@@ -208,13 +228,13 @@ function chosenFor(f, n) {
 onLine((text) => {
   const f = ui.flow; let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) names(+m[1], rollOf(f, +m[1])); else setTimeout(readSpools, 1000); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameIn(+m[1], f); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away
   // the answer given at another screen: it reads what is kept.  That the
   // old spool is gone was said when it came out, see watchSpool)
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) names(+m[1], to); else setTimeout(readSpools, 1000); }
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) nameIn(+m[1], { to }); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
   if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull (?:aborted|stopped|of tool \d+ ended)|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
@@ -252,7 +272,7 @@ acts.prompt = async (g) => {
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
-  if (into >= 0 && type && over()) return acts.autopick(`${into},${type}`);
+  if (into >= 0 && type && over()) return acts.autopick(`${offerIs(shown)},${type}`);
   s.errors = [];
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
@@ -337,7 +357,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

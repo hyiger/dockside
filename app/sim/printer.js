@@ -368,11 +368,15 @@ export class SimPrinter {
   }
   async WASTEBIN(a) { if (a.EMPTIED) { this.o.save_variables.variables = { ...this.o.save_variables.variables, wastebin_fill: 0 }; this.o['gcode_macro WASTEBIN'].warned = false; } }
   async _WASTEBIN_EMPTIED() { this.end(); await this.WASTEBIN({ EMPTIED: 1 }); }
-  async _AUTOLOAD_DISMISS() { this.end(); }
-  async _AUTOLOAD_LOAD(a) { this.end(); await this.LOAD_FILAMENT(a); }
+  // (the printer numbers every question that it asks, delayed prints and offers alike, and goes on counting
+  // after a start of Klipper: two delayed prints do not have numbers that follow each other)
+  question() { return this.asked = (this.asked ?? 40) + 1; }
+  offerIs(a) { return a.OFFER === undefined || +a.OFFER === this.offer; }   // (an answer to an earlier offer does nothing)
+  async _AUTOLOAD_DISMISS(a = {}) { if (this.offerIs(a)) this.end(); }
+  async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That offer to load tool ${a.TOOL} is over: LOAD_FILAMENT TOOL=${a.TOOL} loads it`); this.end(); await this.LOAD_FILAMENT(a); }
   async PRINT_AFTER(a) {
     const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { if (a.ID !== undefined && +a.ID !== m.id) throw new Error(NOT_THAT); m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
-    this.refusePrint('PRINT_AFTER'); if (m.id !== undefined) m.id++; m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
+    this.refusePrint('PRINT_AFTER'); if (m.id !== undefined) m.id = this.question(); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
     if (this.INDX_TOOL_MAPPING) await this.INDX_TOOL_MAPPING({ KEEP: '1' });   // the tools that it is to print with: as they are mapped now
     const secs = m.delay; this.respond(echo(`The print of ${a.FILE} starts in ${Math.floor(secs / 3600)} h ${Math.floor((secs % 3600) / 60)} min${secs % 60 ? ` ${secs % 60} s` : ''}, if the printer is free then. PRINT_AFTER CANCEL=1 drops it.`));
   }
@@ -624,8 +628,8 @@ export class SimPrinter {
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),
     offline: () => { this.up = false; this.emit('close'); setTimeout(() => this.start(), 6000); },
     runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; if (/INDX_SPOOL_JOIN/.test(this.runoutGcode) && this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
-    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (!this.o['gcode_macro AUTOLOAD'].enabled) return;
-      this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], ['Not now|_AUTOLOAD_DISMISS|secondary'], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x}|primary`)); },
+    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (!this.o['gcode_macro AUTOLOAD'].enabled) return; const n = this.offer = this.question();
+      this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}|primary`)); },
     binfull: () => { this.bin(3000 - this.o.save_variables.variables.wastebin_fill);
       this.prompt('The waste bin is full', ['By count the waste bin is full (3000 of 3000 pellets). What does not fall into a full bin ends on the nozzle, and on the print.', 'Empty it, then press Emptied. A print that is running goes on.'], ['Emptied|_WASTEBIN_EMPTIED|primary', 'Later|RESPOND TYPE=command MSG=action:prompt_end|secondary']); },
   };

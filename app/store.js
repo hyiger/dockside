@@ -30,6 +30,7 @@ export const s = {
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
   runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
+  stalePolicy: null,    // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off' (null: not known)
   limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
   limitsLate: false,    // ... and that the printer has not answered for it so far
   idle: null,           // after so many seconds without use the heaters go off
@@ -74,7 +75,10 @@ let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false;   // (its configuration can be another one now)
+  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false; s.stalePolicy = null;   // (its configuration can be another one now)
+  // (and another screen can have said something else of the plate: what was read before is not known to
+  // hold any more, until it is read again or somebody says so here)
+  if (s.plate) s.plate = { ...s.plate, unread: true };
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -133,6 +137,7 @@ function readConfig(cfg) {
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
+  s.stalePolicy = cfg.indx_nozzles ? String(cfg.indx_nozzles.stale_offsets ?? 'warn').toLowerCase() : null;
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
 }
 // The most that a heater may get, as the printer is configured.  If it did not say: what these heaters
@@ -337,16 +342,20 @@ export async function renew(names) {
 }
 // Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool)
 export const senses = (fs, n) => fs.enabled?.[n] !== false && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
-// An answer can be cut short: a list with fewer tools than it had, or a sensor that works and says
+// The lists that have one entry for each tool: how long they have to be is what the changer says, and not
+// how long they were before, as the first answer can have been cut short too
+const EACH = { filaments: ['loaded', 'slots'], indx_nozzles: ['nozzles', 'told', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks', 'targets'], indx_tool_mapping: ['gcode_to_tool'] };
+const short = (k, f, x, n) => !!n && ((EACH[k]?.includes(f) && Array.isArray(x)) || (Array.isArray(s.p[k]?.[f]) && s.p[k][f].length === n)) && !(x?.length >= n);
+// An answer can be cut short: a list with fewer tools than there are, or a sensor that works and says
 // nothing.  That is no answer about the tools that are missing, so the whole field is left out of it
 function told(k, v) {
-  const was = s.p[k] || {}, n = s.p.indx_toolchanger?.tool_count, st = Object.fromEntries(Object.entries(v || {}).filter(([f, x]) => !(n && Array.isArray(was[f]) && was[f].length === n && !(x?.length >= n))));
+  const was = s.p[k] || {}, n = (k === 'indx_toolchanger' ? v?.tool_count : null) ?? s.p.indx_toolchanger?.tool_count, st = Object.fromEntries(Object.entries(v || {}).filter(([f, x]) => !short(k, f, x, n)));
   const saw = was.filament_detected, sees = st.filament_detected;
   if (k === 'indx_filament_sensors' && Array.isArray(saw) && sees && saw.some((x, i) => typeof x === 'boolean' && typeof sees[i] !== 'boolean' && senses({ ...was, ...st }, i))) delete st.filament_detected;
   return st;
 }
 // Did it say all of it?  What is missing would still be what was known before
-const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], print_stats: ['state'], heater_bed: ['temperature'] };
+const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'] };
 export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && TELLS[n].every((f) => s.p[n][f] === undefined || st[n][f] !== undefined)));
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
@@ -486,7 +495,10 @@ function tidy(raw) {
   // filament at all.  An answer without any of it ({}, or only the size and
   // the time) says nothing, and no tool is made up for it.
   if (!used.length) { if (!(meta.filament_weight_total > 0 || meta.filament_total > 0 || types.some(Boolean))) throw new Error('The file details don’t say which tools it uses'); used = [0]; }
-  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? undefined })) };
+  // (one tool, as the file says itself, and no weight for it: all that the file needs is for that one.
+  // For several of them nobody knows how it is shared out)
+  used = [...new Set(used)]; const all = used.length === 1 && (named.length || types.filter(Boolean).length < 2) && weights[used[0]] == null && !weights.some((w) => w > 0) && meta.filament_weight_total > 0 ? meta.filament_weight_total : undefined;
+  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? all })) };
 }
 
 // The temperatures of every material as the printer has them: its own ones,
@@ -827,13 +839,16 @@ let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that 
 async function loadPlate(old) {
   const got = await stored('plate'); if (old()) return;
   if (got.read) return takePlate(got.value, true);
-  if (!toKeep.size || !s.plate) s.plate = { clear: false, job: null, unread: true };
+  s.plate = { ...(s.plate || { clear: false, job: null }), unread: true };
   const again = () => setTimeout(async () => {
     if (old()) return; const g = await stored('plate'); if (old()) return;
     if (g.read) { takePlate(g.value, true); changed('ui'); } else again();
   }, 3000);
   again();
 }
+// It was asked for now, right before a start, and there was no answer: what is known of it does not hold
+// until there is one, or until somebody says that the plate is clear
+export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn).then(() => changed('ui')); }
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
 // plate wins: another screen may know more)
 function takePlate(value, first = false) {
@@ -882,7 +897,7 @@ export function savePlate() {
 export function setPlate(o, only = null) {
   const { unread, ...was } = s.plate || {};
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
-  s.plate = { ...was, ...o, ...(unread && !('clear' in o) ? { unread } : {}) };
+  s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
   // (a screen that only looks keeps nothing: what the others say counts when it is read again)
   if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
@@ -894,14 +909,30 @@ export function setPlate(o, only = null) {
 // answer that can be older: until the printer has kept it, and no question from before is on its way.
 const chosen = new Map();   // name: { v, kept }
 let prefAsks = 0;
-function keepPref(k, x) {
-  api.call('server.database.post_item', { namespace: 'dockside', key: `prefs.${k}`, value: x.v }).then(() => { x.kept = true; if (!prefAsks && chosen.get(k) === x) chosen.delete(k); }, () => {});
+// One that the printer did not take is tried again, less and less often, for as long as it is not kept, and
+// the Settings page says so meanwhile.  One try at a time for each name, and always with the last
+// choice: two that are on their way together could arrive the other way round
+const unkeptPrefs = new Set(), saving = new Map(), nudge = new Map();   // saving: by name, the connection in which it is written
+export const prefsUnsaved = () => unkeptPrefs.size > 0;
+export const retryPrefs = () => { for (const go of nudge.values()) go(); };
+async function keepPref(k) {
+  const t = turn; if (saving.get(k) === t) return; saving.set(k, t);
+  for (let x, wait = 2000; (x = chosen.get(k)) && !x.kept;) {
+    const ok = await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `prefs.${k}`, value: x.v }), 10000).then(() => true, () => false);
+    if (ok) x.kept = true;
+    if (t !== turn) return;   // (the next connection reads first, and then keeps what is not kept)
+    if (ok) { if (chosen.get(k) !== x) { wait = 2000; continue; } if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); break; }
+    unkeptPrefs.add(k); changed('ui');
+    await new Promise((go) => { nudge.set(k, go); setTimeout(go, wait); }); nudge.delete(k); wait = Math.min(2 * wait, 60000);
+    if (t !== turn) return;
+  }
+  saving.delete(k);
 }
 async function loadPrefs() {
   const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
   Object.assign(s.prefs, r.value || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
-  if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k, x); else if (!prefAsks) chosen.delete(k); }
+  if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
@@ -916,6 +947,6 @@ const ownPrefs = () => `dockside.prefs ${api.host}`;
 export function setPref(o) {
   Object.assign(s.prefs, o); changed('ui');
   if (lookOnly()) { try { if (api.host) localStorage.setItem(ownPrefs(), JSON.stringify({ ...JSON.parse(localStorage.getItem(ownPrefs()) || '{}'), ...o })); } catch { /* no place for it */ } return; }
-  for (const [k, v] of Object.entries(o)) { const x = { v }; chosen.set(k, x); keepPref(k, x); }
+  for (const [k, v] of Object.entries(o)) { const x = { v }; chosen.set(k, x); keepPref(k); }
 }
 export { changed };

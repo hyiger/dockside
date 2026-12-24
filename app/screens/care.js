@@ -18,7 +18,7 @@ export function care() {
    ${c('stuck', 'target', 'Stuck nozzle', 'Nozzle won’t release from the printhead')}
    <button class="cc" data-act="sheet" data-arg="bin">${icon('bin', 44)}<strong>Waste bin</strong><span class="${fill > .9 ? 'w' : ''}">About ${Math.round(fill * 100)}% full</span><div class="bar ${fill > .9 ? 'paused' : ''}"><i style="width:${Math.min(1, fill) * 100}%"></i></div></button>
    ${c('changer', 'many', 'Tool changer', `${s.p.indx_toolchanger?.stats?.changes ?? 0} tool changes, ${s.p.indx_toolchanger?.stats?.lost_nozzles ?? 0} nozzle drops`)}
-   <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>Sensor and fan readings</span></button></div>`;
+   <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>Sensors, fans and temperatures</span></button></div>`;
 }
 acts.caretab = (k) => set({ care: k });
 acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); };
