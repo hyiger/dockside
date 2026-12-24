@@ -63,8 +63,8 @@ export function connect(client) {
 }
 // The printer answers, and what the screen knows of it is from now
 export const live = () => s.link === 'up' && s.klippy === 'ready' && s.synced;
-// An answer that does not come must not be waited for without end
-const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error('The printer didn’t respond in time'), { late: true })), ms); })]).finally(() => clearTimeout(t)); };
+// An answer that does not come must not be waited for without end, nor kept a place for (drop)
+const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => (p.drop?.(), no)(Object.assign(new Error('The printer didn’t respond in time'), { late: true })), ms); })]).finally(() => clearTimeout(t)); };
 
 // With every connection and every start of Klipper all is read anew.  Until
 // the printer has said what it does, the old readings are only that, and
@@ -74,7 +74,7 @@ let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false;   // (its configuration can be another one now)
+  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false;   // (its configuration can be another one now)
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -108,19 +108,22 @@ async function printerState(old) {
   if (!now) throw new Error('The printer didn’t report its status');
   s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
   // The rest is asked for all at once, and each part waits for its own answer only: one that does not
-  // come holds up nothing else, and is asked for again.  (null: the printer refused to say)
-  const part = async (method, params, put, late) => {
+  // come holds up nothing else, and is asked for again.  (null: the printer refused to say.  has: what
+  // the answer must have in it.  Then a refusal is none either: it can be over in a moment)
+  const part = async (method, params, put, late, has) => {
     for (;;) {
       const r = await soon(api.call(method, params), 10000).then((v) => ({ v }), (e) => ({ v: null, late: e.late })); if (old()) return;
-      if (!r.late) { put(r.v); return changed('klippy'); }
+      if (!r.late && (!has || has(r.v))) { put(r.v); return changed('klippy'); }
       late?.(); changed('klippy'); await new Promise((f) => setTimeout(f, 3000)); if (old()) return;
     }
   };
   part('printer.gcode.help', {}, (r) => { s.cmds = r && new Set(Object.keys(r)); });
   // A prompt that was asked before this screen was there
-  s.prompt = null; building = null;
-  part('server.gcode_store', { count: 100 }, (r) => { s.prompt = null; building = null; for (const l of r?.gcode_store || []) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t); });
-  part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r?.status?.configfile?.settings || {}), () => { s.limitsLate = true; });
+  s.prompt = null; building = null; heard = [];
+  part('server.gcode_store', { count: 100 }, (r) => { const now = heard; heard = null; if (r) replay(r.gcode_store || [], now); });
+  // (what a heater may get is in it: without an answer nothing is heated, and one that names no limit is an answer)
+  if (!have.has('configfile')) readConfig({});
+  else part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r.status.configfile.settings), () => { s.limitsLate = true; }, (r) => !!r?.status?.configfile?.settings);
   const shown = () => !old() && changed('klippy');
   loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadPlate(old).then(shown);
   loadFiles(); loadHistory(); loadCams();
@@ -180,6 +183,7 @@ export function blocks(text) {
 let marks = ['//', 'echo:'];
 export const spoken = (text) => text.split('\n').map((l) => { const m = marks.find((x) => l.startsWith(x)); return m ? l.slice(m.length).trimStart() : l; }).join('\n');
 function line(text) {
+  if (single(text)) heard?.push(text);
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a lost nozzle has a page of its own, from the status)
@@ -223,6 +227,21 @@ export function promptLine(text) {
   // so the question takes the reason with it)
   else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), ...(why ? { why } : {}) }; s.errors = []; }
   return true;
+}
+
+// What the console had before this screen was there, and what it has said since it was asked for that
+// (heard: null when nobody waits for it).  The answer can be older than the question that is shown by
+// now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
+// part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
+let heard = null;
+function replay(store, now) {
+  if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
+  const then = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)).filter(single);
+  let n = Math.min(then.length, now.length); while (n && now.slice(0, n).some((x, i) => x !== then[then.length - n + i])) n--;
+  // (what the printer refuses at this moment has nothing to do with a question of before)
+  const { errors } = s; s.errors = []; s.prompt = null; building = null;
+  for (const x of [...then, ...now.slice(n)]) promptLine(x);
+  s.errors = errors;
 }
 
 // --- what the screens ask for ------------------------------------------
@@ -430,21 +449,26 @@ export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.hos
 // .../stream.html?src=<name>): its moving picture comes over go2rtc's websocket,
 // /api/ws?src=<name>, which is all of go2rtc that this screen needs.
 export const relayOf = (u) => { const m = /^(https?):\/\/([^/?#]+)((?:\/[^?#]*?)?\/)(?:stream\.html|webrtc\.html|api\/ws|api\/stream\.mp4)\?(?:[^#]*&)?src=([^&#]+)/.exec(u || ''); return m ? `${m[1] === 'https' ? 'wss' : 'ws'}://${m[2]}${m[3]}api/ws?src=${m[4]}` : ''; };
+// Of two answers that are on their way the one to the later question counts, in whichever order they
+// come.  And none at all counts when there is nothing newer to wait for.
+const inTurn = () => { let asks = 0, taken = 0; return () => { const c = conn, n = ++asks; return (ok) => { if (c !== conn || n < taken || (!ok && n < asks)) return false; taken = n; return true; }; }; };
+const camTurn = inTurn(), pastTurn = inTurn();
 export async function loadCams() {
-  let list = [];
+  let list = [], ok = true; const mine = camTurn();
   try {
     list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => {
       const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
       return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
     });
   }
-  catch { /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
-  s.cams = list; changed('cams');
+  catch { ok = false; /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
+  if (mine(ok)) { s.cams = list; changed('cams'); }
 }
 export async function loadHistory() {
-  try { s.history = { jobs: (await soon(api.call('server.history.list', { limit: 50, start: 0, order: 'desc' }), 15000)).jobs || [] }; }
-  catch (e) { s.history = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
-  changed('files');
+  const mine = pastTurn(); let got;
+  try { got = { jobs: (await soon(api.call('server.history.list', { limit: 50, start: 0, order: 'desc' }), 15000)).jobs || [] }; }
+  catch (e) { got = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
+  if (mine(!got.failed)) { s.history = got; changed('files'); }
 }
 // PrusaSlicer's lists arrive as JSON in a string
 // (and a number as text, from whatever wrote the file: what is no number is not known)
@@ -516,12 +540,19 @@ const toolKeys = [], know = (n) => (toolKeys[n] ||= { keys: new Set(), at: 0 });
 const learn = (r) => { for (let n = 0; n < Math.max(toolKeys.length, r.keys.length); n++) { const k = know(n); k.keys = new Set([...(r.keys[n] || []), ...(unkept.has(n) ? k.keys : [])]); k.at = Math.max(k.at, +r.at[n] || 0); } };
 let spoolsOf = -1;   // the connection in which the kept spools were read
 export const spoolsRead = () => spoolsOf === s.era;
+// Several can ask at the same time, and an answer can be old when it comes.  So it is not taken when a
+// later question was answered before it, and asked for again when this screen has written since.
+let asks = 0, answered = 0, wrote = 0;
+async function takeSpools() {
+  const t = turn, n = ++asks, w = wrote, r = await storedSpools(); if (t !== turn || !r.read) return false;
+  if (n < answered) return true;
+  if (w !== wrote) return takeSpools();
+  answered = n; spoolsOf = s.era; learn(r); s.spools = spoolList(r.value); return true;
+}
 async function loadSpools() {
-  const t = turn, r = await storedSpools(); if (t !== turn) return;
+  const t = turn, ok = await takeSpools(); if (t !== turn) return;
   // (a choice of this screen that is not saved yet stays on top, and goes out now)
-  if (r.read) { spoolsOf = s.era; learn(r); }
-  s.spools = spoolList(r.read ? r.value : s.spools);
-  if (!r.read) setTimeout(() => t === turn && readSpools(), 3000);
+  if (!ok) { s.spools = spoolList(s.spools); setTimeout(() => t === turn && readSpools(), 3000); }
   if (unkept.size) setTimeout(saveSpools, 0);
 }
 // What was said here and is not kept yet stays on top of what is read; one
@@ -589,8 +620,8 @@ export function setSpool(tool, spool, still) {
 // Choices that are not saved yet: said once, kept, and tried again until
 // they are (also after a lost connection: loadSpools and readSpools)
 let failing = false, retry = 0;
-const put = (key, value) => api.call('server.database.post_item', { namespace: 'dockside', key: `tool_spools.${key}`, value }).then(() => true, () => false);
-const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, noKey);
+const put = (key, value) => api.call('server.database.post_item', { namespace: 'dockside', key: `tool_spools.${key}`, value }).then(() => true, () => false).finally(() => { wrote++; });
+const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, noKey).finally(() => { wrote++; });
 // Its own key first, and then away with what it comes after: whoever reads in between sees the new one.
 // What it comes after is settled when it is first written.  When it is tried again, or could be written
 // only a while after it was made, another screen can have named something newer: then this one is over
@@ -669,14 +700,14 @@ export function renameSpools(one) {
     const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r);
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
     for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x) === true) toPrinter(n, x.spool); if (t !== turn) return; }
-    s.spools = spoolList(r.value); changed('spools');
+    // (another screen can have said something else since that list was read)
+    if (!(await readSpools()) && t === turn) { s.spools = spoolList(r.value); changed('spools'); }
   }));
 }
 // What another screen has said in the meantime.  An answer that did not come
 // changes nothing here.
 export async function readSpools() {
-  const t = turn, r = await storedSpools();
-  if (t === turn && r.read) { spoolsOf = s.era; learn(r); s.spools = spoolList(r.value); changed('spools'); }
+  const ok = await takeSpools(); if (ok) changed('spools'); return ok;
 }
 // Filament DB: the owner's filaments and spools, kept with its own app on a
 // computer.  The printer's bridge to it (coreone/host/filament_db_bridge.py,
@@ -858,11 +889,19 @@ export function setPlate(o, only = null) {
   for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }
-// What is set on the Settings page, in the same place
+// What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
+// so what this screen has not read yet is not written over.  What was chosen here counts more than an
+// answer that can be older: until the printer has kept it, and no question from before is on its way.
+const chosen = new Map();   // name: { v, kept }
+let prefAsks = 0;
+function keepPref(k, x) {
+  api.call('server.database.post_item', { namespace: 'dockside', key: `prefs.${k}`, value: x.v }).then(() => { x.kept = true; if (!prefAsks && chosen.get(k) === x) chosen.delete(k); }, () => {});
+}
 async function loadPrefs() {
-  const t = turn, r = await stored('prefs'); if (t !== turn) return;
+  const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
-  Object.assign(s.prefs, r.value || {});
+  Object.assign(s.prefs, r.value || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
+  if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k, x); else if (!prefAsks) chosen.delete(k); }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
@@ -876,7 +915,7 @@ async function loadPrefs() {
 const ownPrefs = () => `dockside.prefs ${api.host}`;
 export function setPref(o) {
   Object.assign(s.prefs, o); changed('ui');
-  if (lookOnly()) { try { if (api.host) localStorage.setItem(ownPrefs(), JSON.stringify(s.prefs)); } catch { /* no place for it */ } return; }
-  api.call('server.database.post_item', { namespace: 'dockside', key: 'prefs', value: s.prefs }).catch(() => {});
+  if (lookOnly()) { try { if (api.host) localStorage.setItem(ownPrefs(), JSON.stringify({ ...JSON.parse(localStorage.getItem(ownPrefs()) || '{}'), ...o })); } catch { /* no place for it */ } return; }
+  for (const [k, v] of Object.entries(o)) { const x = { v }; chosen.set(k, x); keepPref(k, x); }
 }
 export { changed };

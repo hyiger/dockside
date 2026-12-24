@@ -1646,7 +1646,7 @@ await test('167: no heat before the limits of this start are read', 'speed=4', a
   // they come: 85 °C is too much now
   await p.js('ran.length=0;letGo()'); await till(p, 'dockside.s.limits?.bed===65'); await p.js(`dockside.acts.heat('bed')`); await sleep(300); await dead(p, 'PETG'); await p.js('dockside.acts.hset(65)'); await p.tap('Heat to 65 °C'); await sleep(200); eq(await heats(), ['M140 S65'], 'the new limit');
   // a configuration that says nothing of it: what a Core One takes, as before
-  await p.js(`window.A=sim.answer;sim.answer=async function(m,q){if(q?.objects?.configfile?.includes?.('settings'))throw new Error('no');return A.call(sim,m,q)};sim.notify('notify_klippy_ready')`); await till(p, 'dockside.s.limits&&dockside.s.limits.bed===null'); await p.js(`ran.length=0;dockside.acts.heat('bed');dockside.acts.hset(85)`); await p.tap('Heat to 85 °C'); await sleep(200); eq(await heats(), ['M140 S85'], 'not said');
+  await p.js(`window.A=sim.answer;sim.answer=async function(m,q){const r=structuredClone(await A.call(sim,m,q));if(q?.objects?.configfile?.includes?.('settings')){delete r.status.configfile.settings.extruder;delete r.status.configfile.settings.heater_bed}return r};sim.notify('notify_klippy_ready')`); await till(p, 'dockside.s.limits&&dockside.s.limits.bed===null'); await p.js(`ran.length=0;dockside.acts.heat('bed');dockside.acts.hset(85)`); await p.tap('Heat to 85 °C'); await sleep(200); eq(await heats(), ['M140 S85'], 'not said');
 });
 await test('172: a question at the start that gets no answer holds up nothing else', 'speed=4', async (p) => {
   await spy(p); const again = async (never) => { await p.js(`(()=>{window.C||=sim.answer;window.mute=${never};calls.length=0;sim.answer=function(m,q){const t=m+' '+JSON.stringify(q||{});return mute&&mute.test(t)?(window.late||=[],new Promise((r)=>late.push(()=>r(C.call(sim,m,q))))):C.call(sim,m,q)};sim.up=false;sim.emit('close');sim.start()})()`); await sleep(100); await till(p, 'dockside.s.synced'); };
@@ -1658,6 +1658,59 @@ await test('172: a question at the start that gets no answer holds up nothing el
   }
   // an answer that belongs to the connection of before is not taken
   await p.js(`window.late=[]`); await again('/gcode.help/'); await till(p, 'late.length===1'); await p.js(`window.mute=null;window.C2=C;sim.up=false;sim.emit('close');sim.start()`); await till(p, 'dockside.s.synced&&dockside.s.cmds'); await p.js(`dockside.s.cmds=new Set(['NOW']);late.forEach((f)=>f())`); await sleep(500); eq(await p.js(`dockside.s.cmds.has('NOW')`), true, 'a late answer');
+});
+// --- 184, 185, 193, 197, 198: an answer that is old when it comes, or a refusal that is over in a moment -----
+const back = (p, re, first = '0') => p.js(`sim.up=false;sim.emit('close');${first}`).then(() => holdBack(p, re)).then(() => p.js('sim.start()')).then(() => holds(p)).then(() => till(p, 'dockside.s.synced'));
+const ask184 = (...x) => x.map((l) => `sim.respond('// action:prompt_${l}');`).join('');
+const Q184 = ['begin Which one?', 'text Take one of these', 'footer_button This one|M118 this|primary', 'show'];
+await test('184: the console of before does not take away a question of now, nor bring back one that is over', 'speed=4', async (p) => {
+  const title = () => p.js('dockside.s.prompt?.title??null');
+  // asked since: it stays
+  await back(p, '/gcode_store/'); await p.js(ask184(...Q184)); await p.see('Take one of these'); await p.js('letGo()'); await sleep(500); eq(await title(), 'Which one?', 'it stays'); await p.find('This one');
+  // over since: it does not come back
+  await back(p, '/gcode_store/'); eq(await title(), null, 'not known yet'); await p.js(ask184('end')); await sleep(200); await p.js('letGo()'); await sleep(500); eq(await title(), null, 'it is over');
+  // half of it in the answer, half of it since; and some of it in both
+  await back(p, '/gcode_store/', ask184(Q184[0], Q184[1])); await p.js(ask184(Q184[2], Q184[3])); await sleep(200); eq(await title(), null, 'the half alone is nothing'); await p.js('letGo()'); await p.see('Take one of these'); eq(await p.js('[dockside.s.prompt.texts,dockside.s.prompt.footer.map(b=>b.label)]'), [['Take one of these'], ['This one']], 'both halves'); await p.js(ask184('end')); await p.gone('Take one of these');
+  await p.js(`window.own=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.gcode_store')await new Promise(r=>setTimeout(r,400));return own(m,q)}`); await back(p, '/gcode_store/', ask184(Q184[0], Q184[1])); await p.js(ask184(Q184[2], Q184[3])); await sleep(700); await p.js('letGo()'); await p.see('Take one of these'); eq(await p.js('dockside.s.prompt.footer.map(b=>b.label)'), ['This one'], 'once');
+  // what was refused at this moment stays to be read
+  await p.js('sim.answer=own'); await back(p, '/gcode_store/'); await p.js(`sim.respond('!! Not that')`); await p.see('Not that'); await p.js('letGo()'); await sleep(400); eq(await p.js('dockside.s.errors.map(e=>e.text)'), ['Not that'], 'the error'); await p.js(`dockside.s.errors.length=0;${ask184('end')}`);
+  // the first question gets no answer, and the answer to the second is the old one
+  await back(p, '/gcode_store/'); await sleep(10500); await holdBack(p, '/gcode_store/'); await holds(p); await p.js(ask184(...Q184)); await p.see('Take one of these'); await p.js('letGo()'); await sleep(500); eq(await title(), 'Which one?', 'after a second try');
+});
+await test('185: a setting that was chosen while the saved ones were read stays', 'speed=4', async (p) => {
+  await ear(p); await p.js(`sim.db.prefs={autoload:true,sleep:30,bright:55}`); await back(p, '/get_item.*"prefs"/'); await p.js('ran.length=0'); await p.tap('Settings'); await p.tap('Offer to load new filament'); await sleep(500); eq(await ran(p, '/AUTOLOAD/'), ['AUTOLOAD ENABLE=0'], 'off');
+  await p.js('letGo()'); await sleep(900); eq([(await ran(p, '/AUTOLOAD/')).filter((l) => l !== 'AUTOLOAD ENABLE=0'), await p.js(`[sim.o['gcode_macro AUTOLOAD'].enabled,dockside.s.prefs.autoload,dockside.s.prefs.sleep,dockside.s.prefs.bright]`), await p.js('sim.db.prefs')], [[], [false, false, 30, 55], { autoload: false, sleep: 30, bright: 55 }], 'it stays off, and the other settings are the saved ones');
+  // the connection goes before it is kept: it is kept with the next one
+  await p.js(`window.own=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='server.database.post_item'&&q.key==='prefs.sleep')throw new Error('Lost');return own(m,q)};dockside.acts.psleep(60)`); await sleep(300); eq(await p.js('sim.db.prefs.sleep'), 30, 'not kept'); await p.js(`sim.answer=own;sim.up=false;sim.emit('close');sim.start()`); await till(p, 'sim.db.prefs.sleep===60'); eq(await p.js('dockside.s.prefs.sleep'), 60, 'and shown');
+  // what another screen sets later counts
+  await p.js(`sim.db.prefs.sleep=5;sim.up=false;sim.emit('close');sim.start()`); await till(p, 'dockside.s.prefs.sleep===5');
+});
+await test('193: the spools as they were read first do not come back over later ones', 'speed=4', async (p) => {
+  await spy(p); await p.js(`sim.keepSpool(1,{type:'PLA',vendor:'Polymaker',name:'Lipstick Red',color:'#c1272d',left:600})`); await back(p, '/get_item.*"tool_spools"/'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x');
+  await p.js(`sim.keepSpool(1,{type:'PLA',vendor:'Polymaker',name:'Orange',color:'#ff8000',left:5});void sim.script('SET_FILAMENT_SPOOL TOOL=1 VENDOR="Polymaker" NAME="Orange" COLOR=ff8000')`); await p.see('T1 has too little filament'); await sleep(400); await p.js('letGo()'); await sleep(700);
+  await p.see('T1 has too little filament'); await p.see('Print anyway'); eq(await p.js('[dockside.s.spools[1].name,dockside.s.spools[1].left]'), ['Orange', 5], 'the later one'); await p.look('spool-read-late');
+  // a choice of this screen that was saved in the meantime
+  await holdBack(p, '/get_item.*"tool_spools"/'); await p.js(`void sim.script('SET_FILAMENT_SPOOL TOOL=2 VENDOR="Elsewhere"')`); await holds(p); await p.js(`dockside.setSpool(1,{type:'PLA',vendor:'Polymaker',name:'Teal',color:'#17857f',left:700})`); await till(p, `Object.values(sim.db.tool_spools).some(x=>x.spool?.name==='Teal')`); await sleep(400); await p.js('letGo()'); await sleep(700); eq(await p.js('dockside.s.spools[1].name'), 'Teal', 'what was chosen here');
+});
+await test('197: an older list does not take the place of a newer one', 'speed=4', async (p) => {
+  const late = async (re, change, seen, what) => {
+    // (the older one comes late, and the older one fails late)
+    for (const fails of [false, true]) {
+      await p.js(`window.own=sim.call;window.held=0;window.first=true;sim.call=async function(m,q){const t=m;if(first&&${re}.test(t)){first=false;held++;const r=await own.call(sim,m,q);await new Promise(f=>window.letGo=f);if(${fails})throw new Error('Not now');return r}return own.call(sim,m,q)}`);
+      await p.js(change[0]); await holds(p); await p.js(change[1]); await till(p, seen); await p.js('letGo()'); await sleep(400); eq(await p.js(`!!(${seen})`), true, `${what}, ${fails ? 'a late failure' : 'a late answer'}`); await p.js(`sim.call=own;${change[2]}`); await sleep(400);
+    }
+    // the newest one fails: there is nothing newer to wait for
+    await p.js(`window.own=sim.answer;sim.answer=async function(m,q){if(${re}.test(m))throw new Error('Not now');return own.call(sim,m,q)};${change[0]}`); await sleep(400); eq(await p.js(what === 'history' ? 'dockside.s.history.failed' : 'dockside.s.cams.length===0'), true, `${what}, the newest one`); await p.js('sim.answer=own');
+  };
+  const cam = `[{name:'Test cam',enabled:true,service:'mjpegstreamer',snapshot_url:'http://127.0.0.1:9/snap',stream_url:'',flip_horizontal:false,flip_vertical:false,rotation:0}]`;
+  await late('/webcams.list/', [`sim.notify('notify_webcams_changed',{})`, `sim.cams=${cam};sim.notify('notify_webcams_changed',{})`, 'sim.cams=[]'], 'dockside.s.cams.length===1', 'cameras');
+  await late('/history.list/', [`sim.notify('notify_history_changed',{})`, `sim.jobs.unshift({...sim.jobs[0],job_id:'NEW',status:'in_progress'});sim.notify('notify_history_changed',{})`, 'sim.jobs.shift()'], `dockside.s.history.jobs[0].job_id==='NEW'`, 'history');
+});
+await test('198: a configuration that can not be read in this moment is not one without limits', 'speed=4', async (p) => {
+  await ear(p); const heats = () => ran(p, '/TEMPERATURE|M104|M109/');
+  await p.js(`sim.o.configfile.settings.extruder.max_temp=225;window.A=sim.answer;window.no=true;sim.answer=async function(m,q){if(no&&q?.objects?.configfile?.includes?.('settings'))throw new Error('Not now');return A.call(sim,m,q)};sim.notify('notify_klippy_ready')`); await sleep(300); await till(p, 'dockside.s.synced'); await sleep(500);
+  eq(await p.js('dockside.s.limits'), null, 'not known'); await p.js('ran.length=0;dockside.acts.feed(3)'); await p.see('hasn’t reported its temperature limits yet'); await p.js('dockside.acts.feedheat(230)'); await sleep(300); eq(await heats(), [], 'no heat'); await p.js(`dockside.set({sheet:null});dockside.acts.heat('head');dockside.acts.hset(0)`); await p.tap('Turn off'); await sleep(300); eq((await heats()).length, 1, 'off goes');
+  await p.js('ran.length=0;window.no=false'); await till(p, 'dockside.s.limits?.nozzle===225', 9000); await p.js('dockside.set({sheet:null});dockside.acts.feed(3)'); await p.see('225 °C at most'); await p.js('dockside.acts.feedheat(230)'); await sleep(300); eq(await heats(), [], 'and it is too hot for this printer');
 });
 // --- 157: a delayed print whose file was replaced before its time -------------
 const sched157 = async (p, f = 'cable_clip_4x') => { await p.js(`dockside.acts.go('files')`); await p.tap(f); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await sleep(300); };

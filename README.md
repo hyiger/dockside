@@ -264,6 +264,11 @@ Placeholder:
   Start later belong to the print or the version of the file they were opened for. A file that the
   printer says was sent again is read again, also when its time and size stayed the same, and every
   start and schedule reads it anew. An answer of the printer that leaves out a tool counts as none.
+- **An answer that comes late does not undo what is newer**: a question on the console, the spools, the
+  files, the print history, the cameras and the settings are taken in the order in which they were
+  asked for, and what somebody chose here meanwhile stays. Each setting is saved by itself. A question
+  without an answer is given up after a time and asked again. When the configuration can not be read,
+  the limits of the heaters are not known, and nothing is heated until they are.
 - **A delayed print is looked at once more right before it is sent**: the file, the tools, the plate as
   it was when somebody said it is clear, and whether another screen has set one meanwhile. What the
   file asks for is kept with it, and compared again after a lost connection and on a screen that was
