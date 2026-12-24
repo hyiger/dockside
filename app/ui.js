@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly } from './store.js';
+import { s, changed, lookOnly, senses } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
@@ -132,7 +132,7 @@ function dbSpool(spool) {
   return undefined;
 }
 // Does the sensor of a tool see filament?  null: it has none that works
-export const sensed = (n) => { const f = s.p.indx_filament_sensors, st = f?.sensors?.[n]; return !f || f.enabled?.[n] === false || ['not_calibrated', 'disconnected'].includes(st) ? null : f.filament_detected?.[n] ?? null; };
+export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f || !senses(f, n) ? null : f.filament_detected?.[n] ?? null; };
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
 // A nozzle that is lost, or not known.  "Later" puts the question away for

@@ -233,6 +233,13 @@ await test('158: a print that is set, and answered late, is not taken for the on
   // (and the usual way has the number of its own)
   await inHour(p); await sleep(400); eq(s.sim.db.plate.due.id, timer(s).id, 'its own');
 }));
+await test('192: a screen that has just been opened sees that the tools of the file are other ones', 'control=1', async (p, { s }) => {
+  const meta = await s.sim.call('server.files.metadata', { filename: CLIP });   // (the files are the same ones for all tests here)
+  try {
+    await inHour(p); await sleep(700); s.sim.edit(CLIP, { referenced_tools: [7], filament_type: 'ASA' }, false); await sleep(400); eq(timer(s).file, CLIP, 'nobody has said it');
+    await two(p, s, async (q) => { await q.see('was canceled', 9000); eq([timer(s).file, s.sim.db.plate.due ?? null], ['', null], 'canceled'); await p.gone('is scheduled'); });
+  } finally { s.sim.edit(CLIP, meta, false); }
+});
 await test('157: a note that comes late, or can not be read at first, is still learned at the other screen', 'control=1', async (p, { s }) => {
   const call = s.sim.call; let how = ''; s.sim.call = async (m, a) => {
     if (how === 'late' && /post_item/.test(m) && a.key === 'plate.due' && a.value) await sleep(3500);
