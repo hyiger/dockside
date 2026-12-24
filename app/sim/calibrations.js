@@ -40,7 +40,7 @@ SimPrinter.prototype.pend = function (section, option, value) {
 };
 
 Object.assign(SimPrinter.prototype, {
-  async SAVE_CONFIG() { if (this.printing) throw new Error('SAVE_CONFIG: a print is running'); this.saved = structuredClone(this.cal); this.restart(); },
+  async SAVE_CONFIG() { if (this.occupied) throw new Error('SAVE_CONFIG: a print is running'); this.saved = structuredClone(this.cal); this.restart(); },
 
   async INDX_FILAMENT_SENSOR_CALIBRATE(a) {
     await this.wait(.5); const ts = a.TOOLS ? a.TOOLS.split(',').map(Number) : this.cal.sensors.map((_, i) => i), want = a.FILAMENT === '1';
@@ -58,7 +58,7 @@ Object.assign(SimPrinter.prototype, {
   },
 
   async INDX_DOCK_CALIBRATE(a) {
-    const tc = this.o.indx_toolchanger, d = +a.DOCK; if (this.printing) throw new Error('Not available while printing');
+    const tc = this.o.indx_toolchanger, d = +a.DOCK; if (this.occupied) throw new Error('Not available while printing');
     this.msg('Homing'); await this.wait(1.5); if (tc.tool >= 0) { this.msg('Parking'); await this.pick(-1, true); } this.msg(`Going to dock ${d}`); await this.wait(1.5);
     this.msg(); tc.calibrating = d; tc.head_open = true; this.o.toolhead.homed_axes = '';
     this.respond(say(`The X and Y motors are off. Push the head into dock ${d} by hand until it stops, then use INDX_DOCK_ACCEPT (or INDX_DOCK_ABORT to give up).`));

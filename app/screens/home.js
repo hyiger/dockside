@@ -1,5 +1,5 @@
 // Home: the printer when it does not print, and the print when it does
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, statusNow, addError } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
@@ -47,8 +47,8 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new';
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? '<button class="chip" data-act="unlater">Cancel</button>'  : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
-    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
+  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? '<button class="chip" data-act="unlater">Cancel</button>'  : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
 
@@ -95,13 +95,14 @@ acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 acts.resume = async () => {
-  const was = s.p.print_stats || {}, e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
+  const was = s.p.print_stats || {}, mine = job(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);
   // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
   if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
   if (!p?.print_stats) return no();
   const st = p.print_stats, kept = p.pause_resume?.is_paused;
-  if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null)) return toast('The print status changed. Nothing was sent.');
+  // (the answer, and what the printer has told since: the answer can be of the print before this one)
+  if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null) || job() !== mine || told() || s.p.print_stats.state !== 'paused') return toast('The print status changed. Nothing was sent.');
   if (typeof kept !== 'boolean') return no();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
   return kept ? rpc('printer.print.resume') : gcode('M24');

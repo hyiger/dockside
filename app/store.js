@@ -103,7 +103,7 @@ async function printerState(old) {
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
   if (!now) throw new Error('The printer didn’t report its status');
-  s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; changed('status');
+  s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
   const cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null); if (old()) return;
   s.cmds = cmds;
   // A prompt that was asked before this screen was there
@@ -128,8 +128,8 @@ async function printerState(old) {
 function notify(method, params) {
   if (method === 'notify_status_update') {
     if (!s.synced) return;   // a part of something that is not known yet
-    for (const [k, v] of Object.entries(params[0])) s.p[k] = { ...s.p[k], ...v };
-    s.at = Date.now(); changed('status');
+    for (const [k, v] of Object.entries(params[0])) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
+    tick++; noteJob(); s.at = Date.now(); changed('status');
   } else if (method === 'notify_gcode_response') {
     for (const t of blocks(params[0])) line(t);
   } else if (method === 'notify_klippy_ready') {
@@ -255,25 +255,56 @@ const runs = (p) => ['printing', 'paused'].includes(p?.print_stats?.state) || HO
 // host prints and now does not answer leaves it unknown.
 const jobAsk = () => ({ print_stats: ['state'], ...(s.p.indx_toolchanger ? { indx_toolchanger: ['tool', ...HOST] } : {}) });
 const hostTold = (p) => !(s.p.indx_toolchanger && 'print_active' in s.p.indx_toolchanger) || typeof p?.indx_toolchanger?.print_active === 'boolean';
+// Which print it is, '' for none.  The same file printed again is another
+// print (job_count), so is one of a host (host_prints) and anything after
+// another start of Klipper (extruded_id).  A pause and its resume are the
+// same print.
+export const job = (p = s.p) => { if (!runs(p)) return ''; const tc = p.indx_toolchanger || {}; return `print ${p.print_stats?.filename || ''} ${p.print_stats?.job_count ?? ''} ${tc.host_prints ?? ''} ${tc.extruded_id ?? ''}`; };
+// An answer of the printer can be older than what it has told since: it was
+// on its way when a print began.  So what it tells unasked is counted, field
+// by field, and so is every print that begins or ends.
+const news = new Map();   // "<object> <field>": the number of the notice that told it last
+let tick = 0, jobIs = '', jobs = 0;
+function noteJob() { const j = job(); if (j !== jobIs) { jobIs = j; jobs++; } }
+// For what was begun without a print, or for one: has any begun or ended since?  (One that did
+// both while nobody asked counts too.)
+export const jobSince = () => { const n = jobs; return () => jobs !== n; };
+// ... and has the printer told of one of these fields since?
+export const toldSince = (...fields) => { const n = tick; return () => fields.some((f) => news.get(f) > n); };
 // Does a print run?  For what ends one.  true, false, or null when the
 // printer does not say ("why").  Without Klipper none does, and then a
-// restart is what is wanted.
+// restart is what is wanted.  An answer from before a print began or ended
+// is none: it is asked again.
 export async function jobNow() {
   if (s.klippy !== 'ready') return { runs: false };
-  try { const p = await statusNow(jobAsk()); if (!p?.print_stats?.state) throw new Error('print status unavailable'); if (!runs(p) && !hostTold(p)) throw new Error('tool changer status unavailable'); return { runs: runs(p) }; }
-  catch (e) { return { runs: null, why: e.message }; }
+  try {
+    for (let i = 0; i < 3; i++) {
+      const turned = jobSince(), p = await statusNow(jobAsk());
+      if (turned()) { if (runs(s.p)) return { runs: true }; continue; }
+      if (!p?.print_stats?.state) throw new Error('print status unavailable'); if (!runs(p) && !hostTold(p)) throw new Error('tool changer status unavailable'); return { runs: runs(p) };
+    }
+    throw new Error('the print status keeps changing');
+  } catch (e) { return { runs: null, why: e.message }; }
 }
 // Parts of the status, read anew: false if they can not be
 // What the printer said, or false.  Asked with the changer, it says enough
 // only with whether a print runs (jobKnown): an answer without it leaves
 // what was there before, which is no answer.
 export const jobKnown = (st) => !!st && (runs(st) || hostTold(st));
+// (what it told since it was asked is newer than the answer, and stays: here and in what is given back)
 export async function renew(names) {
-  s.running++; changed('run');
-  try { const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); for (const [k, v] of Object.entries(st)) s.p[k] = { ...s.p[k], ...v }; return st || false; }
-  catch { return false; }
+  const from = tick, e = s.era; s.running++; changed('run');
+  try {
+    const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); if (!st || s.era !== e) return false;
+    const now = {};
+    for (const [k, v] of Object.entries(st)) { now[k] = { ...v, ...Object.fromEntries(Object.entries(s.p[k] || {}).filter(([f]) => news.get(`${k} ${f}`) > from)) }; s.p[k] = { ...s.p[k], ...now[k] }; }
+    noteJob(); return now;
+  } catch { return false; }
   finally { s.running--; changed('run'); }
 }
+// Did it say all of it?  What is missing would still be what was known before
+const TELLS = { filaments: 'loaded', indx_nozzles: 'nozzles', indx_filament_sensors: 'filament_detected', print_stats: 'state', heater_bed: 'temperature' };
+export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && (s.p[n][TELLS[n]] === undefined || st[n][TELLS[n]] !== undefined)));
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
 // has that target, the nozzle if its target is another one than before.
@@ -282,7 +313,7 @@ export async function renew(names) {
 export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
   if (!live()) return;
   const p = await statusNow({ heater_bed: ['target'], extruder: ['target'], ...jobAsk(), indx_toolchanger: ['tool', ...HOST] }).catch(() => null);
-  if (!p?.print_stats || !hostTold(p) || runs(p) || !live()) return;
+  if (!p?.print_stats || !hostTold(p) || runs(p) || runs(s.p) || !live()) return;   // (or told of since)
   const t = p.extruder?.target, n = p.indx_toolchanger?.tool;
   const off = [...(bed && p.heater_bed?.target === bed ? ['M140 S0'] : []), ...(t > 0 && t !== nozzle && n >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=0`] : [])];
   if (off.length) await gcode(off.join('\n'));

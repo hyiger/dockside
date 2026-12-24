@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, jobKnown, live, addError, loadHistory } from '../store.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, sensed } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
@@ -263,7 +263,8 @@ acts.start = async (p, { tag } = {}) => {
   // Somebody may have changed a tool in this moment
   const fresh = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger']); if (stopped(e)) return;
   if (!fresh) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
-  if (!jobKnown(fresh)) return addError('Couldn’t check whether a print is active. Try again.', 'Print didn’t start');
+  if (!jobKnown(fresh) || !whole(fresh, ['print_stats'])) return addError('Couldn’t check whether a print is active. Try again.', 'Print didn’t start');
+  if (!whole(fresh, ['filaments', 'indx_nozzles', 'indx_filament_sensors'])) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
   // ... or have sent another version of the file
   const listed = await fileNow(p); if (stopped(e)) return;
   if (listed === null) return addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print didn’t start');
@@ -284,7 +285,7 @@ export const passed = (at) => at - Date.now() < 5000;
 acts.laterrun = async (m) => {
   const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
   const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
-  if (!jobKnown(fresh)) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
+  if (!jobKnown(fresh) || !whole(fresh, ['print_stats'])) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
   const rev = revOf(now);

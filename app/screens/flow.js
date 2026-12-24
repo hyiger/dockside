@@ -4,6 +4,7 @@
 import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, toast } from '../ui.js';
+import { goesOn } from './setup.js';
 
 const STEPS = {
   load: [['pick', 'Pick up the tool'], ['push', 'Insert filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
@@ -198,6 +199,7 @@ export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { s
 // that just came up
 acts.prompt = async (g) => {
   const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
+  if (goesOn(word(g)) && occupied()) return toast('Print in progress. Setup can continue after it ends.');
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
@@ -236,7 +238,9 @@ acts.prompt = async (g) => {
 const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
 // Answers that start a print or send the head into a dock are held, as on a page
 const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/;
-const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) }); };
+const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || (goesOn(word(b.gcode)) && occupied()) }); };
+// (a question of the setup that a print came in between of: its ways out stay)
+const waitsForPrint = (p) => (occupied() && buttons(p).some((b) => goesOn(word(b.gcode))) ? `<p class="w err">${icon('warn', 30)}<span>Print in progress. Setup can continue after it ends.</span></p>` : '');
 // The way on at the right, the way out at the left
 const foot = (p) => `<div class="acts two">${[...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
@@ -276,7 +280,7 @@ acts.flowend = () => set({ flow: null });
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${waitsForPrint(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerOf(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

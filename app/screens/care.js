@@ -1,8 +1,9 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tool, printing, occupied, held, head, toast, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist } from '../ui.js';
 import { startFlow } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
+import { outdated } from './sheets.js';
 
 export const binFill = () => { const v = s.p.save_variables?.variables || {}; return (v.wastebin_fill || 0) / (v.wastebin_capacity || 3000); };
 export function care() {
@@ -29,5 +30,6 @@ acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n
 // print and before a bed mesh: purge, cool until the filament is soft, wipe along all of the brush,
 // cool further, wipe again, and out of the bin by itself.  It leaves the nozzle warm.
 const CLEAN = (n) => `SCREEN_PICK TOOL=${n}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nM104 S0\nSCREEN_PARK`;
-acts.cleanrun = () => { const n = held(); if (n < 0 || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, CLEAN(n)); };
+// (the tool that the dialog names, with the filament that it had then)
+acts.cleanrun = () => { const o = ui.sheet, n = o?.tool; if (o?.k !== 'clean' || outdated(o) || !(n >= 0) || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, CLEAN(n)); };
 acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('Waste bin count reset to 0')); };

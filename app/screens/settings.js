@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, refusal, setPref, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, refusal, setPref, job, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
@@ -55,10 +55,11 @@ acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
 const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
-  const st = s.p.print_stats?.state || '';
+  // (a print of a host leaves print_stats at standby: job() tells of its begin and its end)
+  const st = `${s.p.print_stats?.state || ''} ${job()}`;
   if (was === null) was = st;
   if (calls() || st !== was) { was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
-  const min = s.prefs.sleep, on = printing() && s.prefs.print === 'on';
+  const min = s.prefs.sleep, on = occupied() && s.prefs.print === 'on';
   if (!ui.sleep && min && !on && Date.now() - touched > min * 60000) set({ sleep: true });
 }
 const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;

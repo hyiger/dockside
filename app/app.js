@@ -9,7 +9,7 @@ import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
 import { flow, dialog, followPrompt, known, offerOf, watchSpool } from './screens/flow.js';
-import { putBack } from './screens/filament.js';
+import { putBack, stray } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet } from './screens/sheets.js';
@@ -48,6 +48,7 @@ function view() {
   // (The choice that was begun from the offer is over when the offer is.)
   const offer = offerOf(s.prompt);
   if (ui.picker?.offer >= 0 && offer !== ui.picker.offer) ui.picker = null;
+  if (!dead) stray();   // (a tool that is being chosen for has something else since)
   putBack(dead);
   const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), answered = inFlow && offer >= 0 && !!s.prompt.sent;   // (until the printer has put it away)
