@@ -167,7 +167,7 @@ export function followDock() {
   // (a dock of the printer's own setup: its question is the one to answer, with what it does
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
-  if (n !== null && !tc.busy) notePut(n);
+  if (n !== null && !tc.busy && ended?.n !== n) notePut(n);
   if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever, or somebody said it at another screen)
   if (c?.state === 'aside' && !asking) asking = setTimeout(() => { asking = 0; if (ui.cal?.state === 'aside') syncPlate(); }, 3000);
   if (n === null || (ended && Date.now() > ended.till)) ended = null;
@@ -215,7 +215,7 @@ acts.dockin = async (a) => {
   if (!here() || (read && ((tc.calibrating !== undefined && tc.calibrating !== n) || tc.busy))) { set({}); return toast('The dock calibration changed. Nothing was sent. Check which dock is shown before you hold again.'); }
   if (!read || !jobKnown(read) || (tc.calibrating !== undefined && read.indx_toolchanger?.calibrating === undefined)) return toast('Couldn’t check which dock the printer is waiting for. Nothing was sent. Try again.');
   up({ state: 'run', note: 'in' });
-  const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (!ui.cal) return;
+  const ok = await gcode('INDX_DOCK_ACCEPT'); ended = { n, till: Date.now() + 2000 }; if (ok) notePut(null); if (!ui.cal) return;   // (measured: the printer has driven out of the dock)
   if (!ok) { const note = failure(); await renew(['toolhead', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && motorsOn()) acts.dockfree(); return; }
   up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
