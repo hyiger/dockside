@@ -55,7 +55,19 @@ function beforeDue(file) {
 
 // Before every drawing.  A print has begun, or ended while this screen was
 // off: what was said before is not true any more.
-let asked = '', learnt = '';
+let asked = '', learning = '';
+// A delayed print that was set at another screen: what that one has noted of it is read here.  The note
+// can come late, or the reading fail, so it is read again, less and less often, until it is there: without
+// it nobody here would see that the file was replaced
+function learn(file, id, key, wait = 1500) {
+  const e = s.era, done = () => s.era !== e || !isSet(file, id) || itsDue(file, id); learning = key;
+  setTimeout(async () => {
+    if (learning !== key) return;
+    if (!done()) await syncPlate();
+    if (learning !== key) return;
+    if (done()) learning = ''; else learn(file, id, key, Math.min(2 * wait, 60000));
+  }, wait);
+}
 export function watchPlate() {
   if (!s.plate || !st().state) return;
   if (s.plate.clear !== false && (occupied() || (over() && s.plate.job !== job()) || since())) setPlate({ clear: false, job: null, mark: null });
@@ -70,8 +82,7 @@ export function watchPlate() {
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
   if (!file) return;
-  // (set at another screen: what that one has noted of it, a moment later)
-  if (!itsDue(file, id) && learnt !== key && !s.plate.unread) { learnt = key; setTimeout(syncPlate, 1500); }
+  if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
   if (s.plate.unread || occupied() || lookOnly()) return;
   if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
   else if (outdated(s.plate.due, file, id) && dropping !== key) { dropping = key; dropLate(file, id, key); }

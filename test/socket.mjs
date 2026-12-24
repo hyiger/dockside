@@ -233,6 +233,19 @@ await test('158: a print that is set, and answered late, is not taken for the on
   // (and the usual way has the number of its own)
   await inHour(p); await sleep(400); eq(s.sim.db.plate.due.id, timer(s).id, 'its own');
 }));
+await test('157: a note that comes late, or can not be read at first, is still learned at the other screen', 'control=1', async (p, { s }) => {
+  const call = s.sim.call; let how = ''; s.sim.call = async (m, a) => {
+    if (how === 'late' && /post_item/.test(m) && a.key === 'plate.due' && a.value) await sleep(3500);
+    if (how === 'unread' && /get_item/.test(m) && a.key === 'plate') { how = ''; throw new Error('Not now'); } return call.call(s.sim, m, a); };
+  for (const x of ['late', 'unread']) {
+    // set at one screen that is gone by then
+    const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); if (x === 'late') how = x; await inHour(r); how = x; await p.see('is scheduled'); await sleep(4200); } finally { await r.close(); }
+    const due = s.sim.db.plate.due; eq(due?.id, timer(s).id, `${x}: noted`); await p.see(/for \d+:\d\d/, 8000); how = ''; eq(await p.js('dockside.s.plate.due'), due, `${x}: known here`);
+    s.sim.edit(CLIP, { referenced_tools: [x === 'late' ? 7 : 6] }); await p.see('was canceled'); eq(timer(s).file, '', `${x}: and canceled when the file is replaced`); await p.tap('OK'); await sleep(500);
+  }
+  // one that nobody notes is asked for less and less often, and not any more when it is gone
+  let reads = 0; const was = s.sim.call; s.sim.call = (m, a) => { if (/get_item/.test(m) && a.key === 'plate') reads++; return was(m, a); }; await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); await p.see('is scheduled'); await sleep(11500); eq(reads, 3, 'after 1.5, 4.5 and 10.5 s'); await p.tap('Cancel'); await p.gone('is scheduled'); await sleep(400); reads = 0; await sleep(13000); eq(reads, 0, 'none any more');
+});
 await test('157: whoever sees that the file was replaced cancels that print, and no other one', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   // set at one screen that is gone by then
   const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); await inHour(r); await sleep(300); } finally { await r.close(); }
