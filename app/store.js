@@ -30,6 +30,8 @@ export const s = {
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
   runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
+  limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
+  limitsLate: false,    // ... and that the printer has not answered for it so far
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something
   ended: null,          // the prompt that was closed last
@@ -62,16 +64,17 @@ export function connect(client) {
 // The printer answers, and what the screen knows of it is from now
 export const live = () => s.link === 'up' && s.klippy === 'ready' && s.synced;
 // An answer that does not come must not be waited for without end
-const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The printer didn’t respond in time')), ms); })]).finally(() => clearTimeout(t)); };
+const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error('The printer didn’t respond in time'), { late: true })), ms); })]).finally(() => clearTimeout(t)); };
 
 // With every connection and every start of Klipper all is read anew.  Until
 // the printer has said what it does, the old readings are only that, and
 // nothing but STOP and a restart goes out.  What fails is tried again.
 let conn = 0;   // which connection this is
 let turn = 0;   // an answer to an earlier try does not count any more
+export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; s.profiles = null; s.profilesNote = '';   // (its configuration can be another one now)
+  s.synced = false; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false;   // (its configuration can be another one now)
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -104,26 +107,37 @@ async function printerState(old) {
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
   if (!now) throw new Error('The printer didn’t report its status');
   s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
-  const cmds = await api.call('printer.gcode.help').then((r) => new Set(Object.keys(r)), () => null); if (old()) return;
-  s.cmds = cmds;
+  // The rest is asked for all at once, and each part waits for its own answer only: one that does not
+  // come holds up nothing else, and is asked for again.  (null: the printer refused to say)
+  const part = async (method, params, put, late) => {
+    for (;;) {
+      const r = await soon(api.call(method, params), 10000).then((v) => ({ v }), (e) => ({ v: null, late: e.late })); if (old()) return;
+      if (!r.late) { put(r.v); return changed('klippy'); }
+      late?.(); changed('klippy'); await new Promise((f) => setTimeout(f, 3000)); if (old()) return;
+    }
+  };
+  part('printer.gcode.help', {}, (r) => { s.cmds = r && new Set(Object.keys(r)); });
   // A prompt that was asked before this screen was there
-  const store = await api.call('server.gcode_store', { count: 100 }).catch(() => ({ gcode_store: [] })); if (old()) return;
   s.prompt = null; building = null;
-  for (const l of store.gcode_store) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t);
-  const cfg = await api.call('printer.objects.query', { objects: { configfile: ['settings'] } }).then((r) => r.status.configfile?.settings || {}, () => ({})); if (old()) return;
-  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
-  // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
-  const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) };
-  s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
-  marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
-  await loadSpools(); if (old()) return;
-  await readOwn(); if (old()) return;
-  readFdb();   // (not waited for: the bridge is not what the page needs to start)
-  await loadPrefs(); if (old()) return;
-  await loadPlate(old); if (old()) return;
-  changed('klippy');
+  part('server.gcode_store', { count: 100 }, (r) => { s.prompt = null; building = null; for (const l of r?.gcode_store || []) if (l.type === 'response') for (const t of blocks(l.message)) promptLine(t); });
+  part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r?.status?.configfile?.settings || {}), () => { s.limitsLate = true; });
+  const shown = () => !old() && changed('klippy');
+  loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadPlate(old).then(shown);
   loadFiles(); loadHistory(); loadCams();
 }
+function readConfig(cfg) {
+  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
+  // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
+  const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
+  s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
+  marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
+}
+// The most that a heater may get, as the printer is configured.  If it did not say: what these heaters
+// take on a Core One.
+export const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?.nozzle ?? 290);
+// Why a heater can not be set to this now, or ''.  Off always can.  Everything here that names a
+// temperature asks this, before anything moves or heats.
+export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
@@ -412,7 +426,7 @@ export async function loadCams() {
   s.cams = list; changed('cams');
 }
 export async function loadHistory() {
-  try { s.history = { jobs: (await api.call('server.history.list', { limit: 50, start: 0, order: 'desc' })).jobs || [] }; }
+  try { s.history = { jobs: (await soon(api.call('server.history.list', { limit: 50, start: 0, order: 'desc' }), 15000)).jobs || [] }; }
   catch (e) { s.history = { jobs: [], failed: true, none: /not found/i.test(e.message) }; }
   changed('files');
 }
@@ -784,16 +798,18 @@ export function setPlate(o) {
 }
 // What is set on the Settings page, in the same place
 async function loadPrefs() {
-  const r = await api.call('server.database.get_item', { namespace: 'dockside', key: 'prefs' }).catch(() => null);
-  Object.assign(s.prefs, r?.value || {});
+  const t = turn, r = await stored('prefs'); if (t !== turn) return;
+  if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
+  Object.assign(s.prefs, r.value || {});
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
-  const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => api.call(m).catch(() => null)));
+  const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
   s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
   // The printer forgets this one at every start
   const auto = s.p['gcode_macro AUTOLOAD'];
   if (!lookOnly() && auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  changed('ui');
 }
 const ownPrefs = () => `dockside.prefs ${api.host}`;
 export function setPref(o) {
