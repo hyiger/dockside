@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc, job, statusNow, live } from '../store.js';
+import { s, gcode, rpc, job, session, statusNow, live } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios } from '../ui.js';
@@ -43,32 +43,38 @@ export const pickSheet = (box) => box('Which tool was printing?', `<p>The printh
 // place and no speed in every answer is a stand still.  No speed or no place
 // is no answer.  What it answers stays here: put into the status it could
 // say "moves" for good, when the status has never told of that moment.
-let win = null, eye = 0;   // win: { about, at, pos, sure, said }, the second that is being watched
+// What was seen before the connection was lost, or before another start of the printer, does not count
+// (of).  And before a hand goes in the heater has to be off: that is asked with it (hot: its target, null
+// when the printer does not say).  A nozzle can be heated from elsewhere while this question is open.
+let win = null, eye = 0;   // win: { about, of, at, pos, sure, said, hot }, the second that is being watched
 const runsOn = () => s.p.print_stats?.state === 'printing' || (hostJob() && s.p.pause_resume?.is_paused !== true);
-const place = (m) => (Number.isFinite(m?.live_velocity) && Array.isArray(m?.live_position) && m.live_position.slice(0, 3).every(Number.isFinite) ? m.live_position.slice(0, 3) : null);
+const place = (m) => (Number.isFinite(m?.live_velocity) && Array.isArray(m?.live_position) && m.live_position.length >= 3 && m.live_position.slice(0, 3).every(Number.isFinite) ? m.live_position.slice(0, 3) : null);
 const goes = (m, pos) => { const now = place(m); return !!now && (Math.abs(m.live_velocity) > .01 || (!!pos && now.some((v, i) => Math.abs(v - pos[i]) > .01))); };
 const told = () => !!place(s.p.motion_report) || !!win?.said;
 function still(now) {
   const p = s.p, st = p.print_stats?.state;
   // (whatever says that it can move, the status too, begins the second anew)
-  if (win?.about !== now || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, at: Date.now(), pos: null, sure: false, said: win?.about === now && win.said };
+  const of = session(), same = win?.about === now && win.of === of;
+  if (!same || runsOn() || (st === 'paused' && p.pause_resume?.is_paused !== true) || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
+    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null };
   if (!eye) eye = setTimeout(lookAgain, 0);
   return win.sure;
 }
 // (by itself, and not by the drawings of the page: they come often or not at all)
 async function lookAgain() {
-  const w = win; if (!w || fault() !== w.about || ui.hushed === w.about || !live()) { eye = 0; return; }
-  const m = (await statusNow({ motion_report: ['live_velocity', 'live_position'] }).catch(() => null))?.motion_report, at = place(m);
-  if (win === w) {
-    const was = `${w.sure} ${w.said}`; w.said = !!at;
+  const w = win; if (!w || fault() !== w.about || ui.hushed === w.about || w.of !== session() || !live()) { if (w && w.of !== session()) win = null; eye = 0; return; }
+  const p = await statusNow({ motion_report: ['live_velocity', 'live_position'], extruder: ['target'] }).catch(() => null), m = p?.motion_report, at = place(m), t = p?.extruder?.target;
+  if (win === w && w.of === session()) {
+    const was = `${w.sure} ${w.said} ${w.hot}`; w.said = !!at; w.hot = Number.isFinite(t) ? t : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
     else if (!w.pos) { w.pos = at; w.at = Date.now(); }
     else if (Date.now() - w.at >= 1000) w.sure = true;
-    if (was !== `${w.sure} ${w.said}`) set({});
+    if (was !== `${w.sure} ${w.said} ${w.hot}`) set({});
   }
   eye = setTimeout(lookAgain, win?.sure ? 1000 : 300);
 }
+// The heater of the nozzle: its target, 0 only when the status and the last answer both say so, null when either says nothing
+const heats = () => { const t = s.p.extruder?.target, a = win?.hot; return t > 0 ? t : a > 0 ? a : t === 0 && a === 0 ? 0 : null; };
 const moving = () => { const runs = runsOn(), e = s.errors.at(-1); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${e ? `<p class="why">${esc(e.text)}</p>` : ''}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
 
 // STOP was pressed twice, and the printer did not say that it stopped
@@ -85,18 +91,21 @@ export function trouble() {
   if (now && now !== 'unknown' && ui.hushed !== now) {
     const n = /T(\d+)/.exec(now)?.[1];
     if (!safe) return ask(`lost ${now}`, heading(n ? `The nozzle for tool ${n} fell off` : 'The nozzle fell off the printhead'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (runsOn() ? btn('Pause the print', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for motion to stop' })));
-    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + (n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn()), { cls: n ? '' : 'wide' });
+    const hot = heats(), again = n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, off: s.running > 0, sub: 'Hold' }) : pickBtn();
+    if (hot !== 0) return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p class="w err">${icon('warn', 30)}<span>${hot > 0 ? `The nozzle heater is on, set to ${Math.round(hot)} °C.` : 'The printer isn’t reporting whether the nozzle heater is off.'} Don’t touch the nozzle or the printhead.</span></p><p>${hot > 0 ? 'Turn the heater off before returning the nozzle to its dock.' : 'Recovery will continue once the printer reports that the heater is off.'}</p>`, btn('Later', 'hush', { arg: tc.notice }) + (hot > 0 ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for the heater status' })));
+    return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + again, { cls: n ? '' : 'wide' });
   }
   const e = s.errors.at(-1);
   if (e && !s.prompt && !busy()) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
 }
+acts.nozoff = () => gcode('M104 S0');
 acts.guess = (n) => set({ guess: +n });
 acts.parkin = () => { const n = ui.guess; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
 // (from the question about a lost nozzle, or from the one about a paused print without a tool)
 acts.repick = (n) => {
   const lost = fault() && ui.hushed !== fault(), o = ui.sheet;
-  if (lost ? !still(fault()) : o?.k !== 'pick' || o.gone || o.other || o.job !== job() || !pickable()) return set({});
+  if (lost ? !still(fault()) || (fault() !== 'unknown' && heats() !== 0) : o?.k !== 'pick' || o.gone || o.other || o.job !== job() || !pickable()) return set({});
   s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`);
 };
 acts.hush = (k) => set({ hushed: k, guess: null });

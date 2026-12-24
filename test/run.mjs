@@ -1592,6 +1592,62 @@ await test('175: the display stays on, or sleeps, for a print of a host too', 's
   // its begin wakes the display
   await p.js(BEGINS.host[0]); await sleep(1500); eq(await asleep(), false, 'another print begins'); await p.js(`dockside.s.prefs.print='dark'`); await later(12); await sleep(1500); eq(await asleep(), true, 'with the screen off in a print');
 });
+await test('159: a lost nozzle is taken back by hand only when the heater is off', 'speed=6', async (p) => {
+  await ear(p); const hand = async () => /by hand/i.test(await p.text()), up1 = () => ran(p, '/SCREEN_PICK/'); await p.js('sim.hold(1);sim.publish()'); await sleep(300); await p.sim('lost'); await p.see('by hand'); await p.see('The heater is off, but the nozzle may still be hot'); await p.ready('Pick up T1');
+  // somebody else heats it: no hand goes in, and nothing is picked up
+  await p.js(`sim.script('M104 S215')`); await p.see('The nozzle heater is on, set to 215 °C'); await p.look('lost-heats'); eq(await hand(), false, 'heated'); await dead(p, 'Pick up T1'); await p.js('dockside.acts.repick(1)'); await sleep(300); eq(await up1(), [], 'heated');
+  // off again: it is hot still, and says so
+  await p.tap('Turn off nozzle heater'); await p.see('by hand'); await p.see('may still be hot'); eq((await ran(p, '/M104/')).at(-1), 'M104 S0', 'off'); await p.ready('Pick up T1');
+  // in the moment that it is sent
+  await p.js(`dockside.s.p.extruder={...dockside.s.p.extruder,target:215};dockside.acts.repick(1)`); await sleep(200); eq(await up1(), [], 'as it is sent'); await p.js(`dockside.s.p.extruder={...sim.o.extruder};dockside.set({})`); await p.see('by hand');
+  // the status says off and the printer, when asked, does not say; and the other way round
+  await p.js(`window.A=sim.answer;sim.answer=async function(m,q){const r=await A.call(sim,m,q);return q?.objects?.motion_report&&r?.status?.extruder?{...r,status:{...r.status,extruder:{}}}:r}`); await p.see('isn’t reporting whether the nozzle heater is off'); eq(await hand(), false, 'not said'); await dead(p, 'Pick up tool'); await p.look('lost-heat-unknown');
+  await p.js(`sim.answer=async function(m,q){const r=await A.call(sim,m,q);return q?.objects?.motion_report&&r?.status?.extruder?{...r,status:{...r.status,extruder:{target:240}}}:r}`); await p.see('set to 240 °C'); eq(await hand(), false, 'said when asked');
+  await p.js('sim.answer=A'); await p.ready('Pick up T1'); await p.tap('Pick up T1'); await till(p, 'ran.some((l)=>/SCREEN_PICK TOOL=1/.test(l))');
+});
+await test('162: a stand still of before the connection was lost does not count, and a place has three numbers', 'speed=2', async (p) => {
+  const locked = async (what) => { if (/by hand/i.test(await p.text())) throw new Error('It sends a hand in: ' + what); await dead(p, 'Pick up T1'); };
+  await p.js('sim.hold(1);sim.publish()'); await sleep(200); await p.sim('lost'); await p.ready('Pick up T1');
+  // the same fault at the same place, on a new connection whose first answer does not come
+  const back = async () => { await p.js(`sim.up=false;sim.emit('close')`); await p.see('Printer connection lost'); await sleep(1400); await holdBack(p, '/objects.query.*motion_report/'); await p.js('sim.start()'); await holds(p); await sleep(700); await p.see('fell off'); };
+  await back(); await locked('before the first answer'); await p.look('lost-again'); await p.js('letGo()'); await sleep(500); await locked('half a second'); await p.ready('Pick up T1'); await p.see('by hand');
+  // an answer that was on its way when Klipper started again
+  await holdBack(p, '/objects.query.*motion_report/'); await holds(p); await p.js(`sim.notify('notify_klippy_ready')`); await sleep(100); await p.js('letGo()'); await sleep(400); await locked('another start'); await p.ready('Pick up T1');
+  // no place, or half of one
+  for (const at of ['[]', '[100]', '[100,100]', '[100,100,null]', 'null']) { await p.js(`window.T||=sim.tick;sim.tick=function(d){T.call(sim,d);sim.o.motion_report={...sim.o.motion_report,live_velocity:0,live_position:${at}}};sim.o.motion_report={...sim.o.motion_report,live_position:${at}};sim.publish()`); await p.see('isn’t reporting whether the printhead is moving'); await sleep(1500); await locked(at); }
+  await p.js(`sim.tick=function(d){T.call(sim,d);sim.o.motion_report={...sim.o.motion_report,live_velocity:0,live_position:[100,100,50,0]}}`); await sleep(500); await locked('not a second yet'); await p.ready('Pick up T1');
+});
+await test('166: every heat stays at or below what the printer allows', 'speed=4', async (p) => {
+  await ear(p); const heats = () => ran(p, '/M140|M190|M104|TEMPERATURE|INDX_PA|SCREEN_|BED_MESH/'), limit = async (bed, nozzle) => { await p.js(`sim.o.configfile.settings.heater_bed.max_temp=${bed};sim.o.configfile.settings.extruder.max_temp=${nozzle};sim.notify('notify_klippy_ready')`); await till(p, `dockside.s.limits?.bed===${bed}&&dockside.s.limits.nozzle===${nozzle}`); await p.js('ran.length=0'); };
+  // feeding by hand: T3 has PETG, 230 °C
+  await limit(120, 225); await p.js('dockside.acts.feed(3)'); await p.see('The nozzle preset is 230 °C, and this printer allows 225 °C at most'); await p.find('Set temperature'); await p.look('feed-limit'); await p.js('dockside.acts.feedheat(230)'); await sleep(300); eq(await heats(), [], 'feeding by hand'); await p.js('dockside.acts.feedheat(0)'); await sleep(200); eq(await heats(), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=0'], 'off always goes'); await p.js('dockside.set({sheet:null})');
+  await limit(120, 230); await p.js('dockside.acts.feed(3)'); await p.tap('Heat to 230 °C'); await sleep(300); eq(await heats(), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230'], 'at the limit'); await p.js(`sim.script('M104 S0');dockside.set({sheet:null})`);
+  // the bed mesh: what is too hot can not be chosen, nor started
+  await limit(75, 290); await bedLevel(p); await dead(p, '85°'); await dead(p, '105°'); await p.js(`dockside.acts.calbed(85)`); await p.see('The bed temperature is 85 °C, and this printer allows 75 °C at most'); await p.look('mesh-limit'); await dead(p, 'Start'); await p.js('dockside.acts.calrun()'); await sleep(400); eq(await heats(), [], 'the bed mesh'); await p.tap('60°'); await p.ready('Start'); await p.js('dockside.set({cal:null})');
+  await limit(85, 290); await bedLevel(p); await p.tap('85°'); await p.tap('Start'); await till(p, `ran.some((l)=>l==='M190 S85')`); await p.js('dockside.set({cal:null})');
+});
+await test('167: no heat before the limits of this start are read', 'speed=4', async (p) => {
+  await ear(p); const heats = () => ran(p, '/M140|TEMPERATURE|SCREEN_/'); await holdBack(p, '/objects.query.*settings/'); await p.js(`sim.o.configfile.settings.heater_bed.max_temp=65;sim.o.heater_bed.target=50;sim.notify('notify_klippy_ready')`); await holds(p); await till(p, 'dockside.s.synced'); await p.js('ran.length=0');
+  await p.js(`dockside.acts.heat('bed')`); await p.see('Reading the printer’s temperature limits'); await p.look('limits-read'); await p.js('dockside.acts.hset(85)'); await sleep(150); await dead(p, 'Heat to 85 °C'); await p.js('dockside.acts.hgo()'); await sleep(300); eq(await heats(), [], 'the bed');
+  await p.js(`dockside.set({sheet:null});dockside.acts.preheat()`); await p.see('Preheat'); await sleep(500); await p.js('dockside.acts.phgo()'); await sleep(200); await p.js(`dockside.set({sheet:null});dockside.acts.feed(3)`); await sleep(200); await p.js('dockside.acts.feedheat(230)'); await sleep(200); await p.js('dockside.set({sheet:null})'); await bedLevel(p); await p.see('Reading the printer’s temperature limits'); await dead(p, 'Start'); await p.js('dockside.acts.calrun()'); await sleep(200); eq(await heats(), [], 'every other heat');
+  // off goes, and so does STOP
+  await p.js(`dockside.set({cal:null});dockside.acts.heat('bed');dockside.acts.hset(0)`); await p.tap('Turn off'); await sleep(200); eq(await heats(), ['M140 S0'], 'off'); await p.find('STOP');
+  // they come: 85 °C is too much now
+  await p.js('ran.length=0;letGo()'); await till(p, 'dockside.s.limits?.bed===65'); await p.js(`dockside.acts.heat('bed')`); await sleep(300); await dead(p, 'PETG'); await p.js('dockside.acts.hset(65)'); await p.tap('Heat to 65 °C'); await sleep(200); eq(await heats(), ['M140 S65'], 'the new limit');
+  // a configuration that says nothing of it: what a Core One takes, as before
+  await p.js(`window.A=sim.answer;sim.answer=async function(m,q){if(q?.objects?.configfile?.includes?.('settings'))throw new Error('no');return A.call(sim,m,q)};sim.notify('notify_klippy_ready')`); await till(p, 'dockside.s.limits&&dockside.s.limits.bed===null'); await p.js(`ran.length=0;dockside.acts.heat('bed');dockside.acts.hset(85)`); await p.tap('Heat to 85 °C'); await sleep(200); eq(await heats(), ['M140 S85'], 'not said');
+});
+await test('172: a question at the start that gets no answer holds up nothing else', 'speed=4', async (p) => {
+  await spy(p); const again = async (never) => { await p.js(`(()=>{window.C||=sim.answer;window.mute=${never};calls.length=0;sim.answer=function(m,q){const t=m+' '+JSON.stringify(q||{});return mute&&mute.test(t)?(window.late||=[],new Promise((r)=>late.push(()=>r(C.call(sim,m,q))))):C.call(sim,m,q)};sim.up=false;sim.emit('close');sim.start()})()`); await sleep(100); await till(p, 'dockside.s.synced'); };
+  // the list of the commands
+  await again('/gcode.help/'); await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.see('Start print'); await p.ready('Start later'); eq([await p.js('dockside.s.listed'), await p.js('!!dockside.s.limits'), (await calls(p, '/files.list/')).length > 0], [true, true, true], 'the files are there');
+  // each of the others: the page goes on without it, and asks again
+  for (const [never, has, comes] of [['/gcode_store/', 'dockside.s.listed&&dockside.s.limits&&dockside.s.cmds', 'true'], ['/settings/', 'dockside.s.listed&&dockside.s.cmds&&!dockside.s.limits', '!!dockside.s.limits'], ['/database.get_item.*prefs/', 'dockside.s.listed&&dockside.s.limits', 'true'], ['/database.get_item.*spools/', 'dockside.s.listed&&dockside.s.limits', '!!dockside.s.spools[1]'], ['/history.list/', 'dockside.s.listed&&dockside.s.limits', 'true']]) {
+    await again(never); await till(p, `dockside.s.synced&&${has}`); if (never === '/settings/') { await p.js(`dockside.acts.heat('bed');dockside.acts.hset(60)`); await p.see('hasn’t reported its temperature limits yet', 14000); await p.look('limits-late'); await dead(p, 'Heat to 60 °C'); await p.js('dockside.set({sheet:null})'); } await p.js('window.mute=null'); await till(p, comes, 15000);
+  }
+  // an answer that belongs to the connection of before is not taken
+  await p.js(`window.late=[]`); await again('/gcode.help/'); await till(p, 'late.length===1'); await p.js(`window.mute=null;window.C2=C;sim.up=false;sim.emit('close');sim.start()`); await till(p, 'dockside.s.synced&&dockside.s.cmds'); await p.js(`dockside.s.cmds=new Set(['NOW']);late.forEach((f)=>f())`); await sleep(500); eq(await p.js(`dockside.s.cmds.has('NOW')`), true, 'a late answer');
+});
 await test('145: a stream without a picture is not live', 'speed=4', async (p) => {
   // (a camera whose stream answers and sends nothing, until "on")
   // (a JPEG, as cameras send: of very small pictures of other kinds the browser shows none)
@@ -1730,6 +1786,14 @@ await test('56: a file that was replaced while the connection was lost', 'speed=
   await p.ready('Start print'); await p.tap('Start print'); await p.see('Printing', 20000); eq((await started()).at(-1), 'printer.print.start', 'and then it starts');
 });
 const onlyPa = async (p, n) => { await cal(p, '9 Pressure advance'); await p.js(`dockside.set({cal:{...dockside.ui.cal,pick:${JSON.stringify([n].flat())}}})`); await p.tap('Measure '); };
+await test('166: pressure advance looks at the limit before a tool is fetched', 'speed=4', async (p) => {
+  await ear(p); const heats = () => ran(p, '/M104|TEMPERATURE|INDX_PA|SCREEN_/'); await p.js(`sim.profiles.PLA=[300,60]`); await cal(p, '9 Pressure advance'); await p.see('T0 needs 300 °C, T1 needs 300 °C, T2 needs 300 °C, and this printer allows 290 °C at most'); await p.look('pa-limit'); await dead(p, 'Measure 7 tools'); await p.js('dockside.acts.calrun()'); await sleep(400); eq(await heats(), [], 'nothing moves');
+  await p.js(`dockside.set({cal:{...dockside.ui.cal,pick:[3]}})`); await p.tap('Measure T3'); await till(p, `ran.some((l)=>/INDX_PA_CALIBRATE TEMP=230/.test(l))`); await p.see('1 tool measured', 40000);
+  // a list that the printer does not give: the tool in the head says what it needs, and nothing heats
+  await p.js(`dockside.set({cal:null});dockside.s.profiles=null;dockside.s.cmds.delete('LIST_FILAMENTS');ran.length=0`); await onlyPa(p, 0); await p.see('T0 can’t be measured. The nozzle preset is 300 °C'); eq(await ran(p, '/INDX_PA|TEMPERATURE/'), [], 'nothing heats');
+  // a temperature that somebody chooses: none above the limit
+  await p.js(`sim.o.configfile.settings.extruder.max_temp=250;sim.o.filaments.loaded[0]='PEEK';sim.notify('notify_klippy_ready')`); await till(p, 'dockside.s.limits?.nozzle===250'); await onlyPa(p, 0); await p.see('Set the nozzle temperature for T0'); await dead(p, '255°'); await p.js('dockside.acts.caltemp(290)'); await sleep(200); eq(await p.js('dockside.ui.cal.temp'), null, 'above'); await p.tap('250°'); await p.find('Heat to 250 °C'); await p.tap('Skip T0');
+});
 await test('57: no guess at the heat of a filament', 'speed=8', async (p) => {
   const heated = () => ran(p, '/PA_CALIBRATE/'); await ear(p); await spy(p);
   // its profile can not be read: one of its own, and PLA with another heat

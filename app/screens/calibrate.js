@@ -4,8 +4,8 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { s, gcode, onLine, jobNow, jobSince, statusNow, coolAfter, renew, whole, addError, since, STOPPED } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, occupied, back, ink, toast, radio, radios, pressed } from '../ui.js';
+import { s, gcode, onLine, jobNow, jobSince, statusNow, coolAfter, renew, whole, addError, since, STOPPED, most, notHot, readProfiles } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, printing, occupied, back, ink, toast, profileOf, radio, radios, pressed } from '../ui.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
 
@@ -85,7 +85,16 @@ const fresh = (k) => ({
   pick: k === 'docks' ? docks().map((d, i) => (d ? -1 : i)).filter((i) => i >= 0) : k === 'pa' ? tools().filter((t) => !t.empty).map((t) => t.n) : [],
   bed: 60, queue: [], at: null, stop: false, grid: null, axes: null, results: {},
 });
-acts.cal = (k) => { const c = fresh(k); if (k === 'docks' && !c.pick.length) c.pick = []; set({ view: 'care', care: 'cal', sheet: null, cal: c }); };
+acts.cal = (k) => { const c = fresh(k); if (k === 'docks' && !c.pick.length) c.pick = []; set({ view: 'care', care: 'cal', sheet: null, cal: c }); if (k === 'pa' && !s.profiles) readProfiles(); };
+// Why it can not heat to what it needs, or '': known before anything moves.  (Pressure advance: as far as
+// the printer lists its materials.  What it says with the tool in the head is looked at again then)
+const tooHot = (c) => {
+  if (c.k === 'bed') return notHot('bed', c.bed);
+  if (c.k !== 'pa') return '';
+  if (!s.limits) return c.pick.length ? notHot('nozzle', 1) : '';
+  const hot = c.pick.map((n) => ({ n, v: profileOf(tool(n).type)?.nozzle })).filter(({ v }) => notHot('nozzle', v));
+  return hot.length ? `${hot.map(({ n, v }) => `T${n} needs ${v} °C`).join(', ')}, and this printer allows ${most('nozzle')} °C at most. Deselect ${hot.length > 1 ? 'these tools' : 'this tool'} to measure the others.` : '';
+};
 acts.uncal = () => { if (ui.cal && !busy()) set({ cal: null }); };
 export const busy = () => ['run', 'hand', 'next', 'temp'].includes(ui.cal?.state);
 const up = (o) => ui.cal && set({ cal: { ...ui.cal, ...o } });
@@ -121,6 +130,7 @@ const failure = () => { const t = s.errors.at(-1)?.text || 'Calibration stopped 
 
 acts.calrun = async (a) => {
   const c = ui.cal; if (occupied()) return toast('Print in progress');
+  if (tooHot(c)) return toast(tooHot(c));
   if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
   if (c.k === 'pa') return pressure();
   up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
@@ -179,15 +189,15 @@ async function heatOf(n) {
     const f = await statusNow({ filaments: ['active_tool', 'name', 'has_parameters', 'nozzle'] }).then((r) => r.filaments, () => null);
     if (!f) return { note: `Couldn’t read the temperature settings for T${n}. Try measuring it again.` };
     if (f.active_tool !== n) return { note: `${f.active_tool >= 0 ? `The printhead holds T${f.active_tool}. Expected T${n}` : `The printhead isn’t holding T${n}`}. No measurement was taken.` };
-    if (f.has_parameters && f.nozzle > 0) return { temp: f.nozzle };
+    if (f.has_parameters && f.nozzle > 0) { const no = notHot('nozzle', f.nozzle, 'preset'); return no ? { note: `T${n} can’t be measured. ${no}` } : { temp: f.nozzle }; }
     if (chosen && f.name === name) return { temp: chosen };
     name = f.name; if (!ui.cal) return null;
     chosen = await new Promise((answer) => up({ state: 'temp', temp: null, name, answer }));
     up({ state: 'run', answer: null }); if (!chosen) return null;
   }
 }
-acts.caltemp = (v) => ui.cal?.state === 'temp' && up({ temp: +v });
-acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied()) c.answer(c.temp); };
+acts.caltemp = (v) => ui.cal?.state === 'temp' && !notHot('nozzle', +v) && up({ temp: +v });
+acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied() && !notHot('nozzle', c.temp)) c.answer(c.temp); };
 acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null); };
 // Pressure advance: a command for each tool, so that it can end between
 async function pressure() {
@@ -270,12 +280,12 @@ function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_st
 
 export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
-  const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true;
-  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, off: off || !need, sub: 'Hold to start', ...o });
+  const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
+  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, off: off || !need || !!much, sub: 'Hold to start', ...o });
   let say = '', foot = '';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
-    say = `<p class="lead2">${d.what}</p><ul class="need">${d.need.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}">${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${printing() ? '<p class="w err">Print in progress. Calibrate after the print ends.</p>' : ''}`;
+    say = `<p class="lead2">${d.what}</p><ul class="need">${d.need.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${printing() ? '<p class="w err">Print in progress. Calibrate after the print ends.</p>' : ''}`;
     foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: 'primary', off })
       : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : 'primary' }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
       : c.k === 'docks' ? btn('All docks', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks')
@@ -285,7 +295,7 @@ export function calibrate() {
     say = `<h2>${esc(c.k === 'bed' && probes ? `Probe point ${probes} of ${meshCfg().nx * meshCfg().ny}` : c.k === 'shaper' && c.axis ? (c.axes[c.axis].now ? `${c.axis.toUpperCase()} at ${c.axes[c.axis].now} Hz` : 'Calculating') : c.k === 'docks' ? (c.note === 'in' ? `Measuring dock ${c.at}` : msg || `Moving to dock ${c.at}`) : msg || WORK[c.k])}</h2>${c.k === 'offsets' ? table(c) : probes ? '' : `<p>${esc(plain(c.lines.at(-1) || ''))}</p>`}<p class="dimt">Keep your hands out of the printer.</p>`;
     foot = c.k === 'pa' && c.queue.length ? btn(c.stop ? `Stopping after T${c.at}` : 'Stop after this tool', 'calstop', { off: c.stop }) : '<span class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</span>';
   } else if (st === 'temp') {
-    say = `<h2>Set the nozzle temperature for T${c.at}</h2><p>No temperature preset for ${esc(c.name && c.name !== '---' ? c.name : 'this filament')}. Use the filament manufacturer’s recommended nozzle temperature.</p><div class="heats" ${radios(`Nozzle temperature for T${c.at}`)}>${HEATS.map((v) => `<button class="chip ${c.temp === v ? 'on' : ''}" ${radio(c.temp === v)} data-act="caltemp" data-arg="${v}">${v}°</button>`).join('')}</div>`;
+    say = `<h2>Set the nozzle temperature for T${c.at}</h2><p>No temperature preset for ${esc(c.name && c.name !== '---' ? c.name : 'this filament')}. Use the filament manufacturer’s recommended nozzle temperature.</p><div class="heats" ${radios(`Nozzle temperature for T${c.at}`)}>${HEATS.map((v) => `<button class="chip ${c.temp === v ? 'on' : ''}" ${radio(c.temp === v)} data-act="caltemp" data-arg="${v}" ${notHot('nozzle', v) ? 'disabled' : ''}>${v}°</button>`).join('')}</div>`;
     foot = btn(`Skip T${c.at}`, 'calskip') + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, off: !c.temp || off, sub: c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
     say = `<h2>Push the printhead into dock ${c.at}</h2><p>The X and Y motors are off. Push the printhead straight into the dock by hand until it stops.</p><p class="w err">${icon('warn', 30)}<span>Let go and move your hands clear. The printhead moves when you press and hold Measure dock.</span></p>`;
