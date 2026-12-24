@@ -3,6 +3,7 @@
 // in the row of steps; a prompt it does not know gets a plain dialog.
 import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can } from '../store.js';
 import { AS_SLICED, canMap } from './plate.js';
+import { rollIn } from './fdb.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, toast } from '../ui.js';
 import { goesOn } from './setup.js';
 
@@ -140,7 +141,8 @@ function watchLoad(first) {
 }
 // Several tools that were loaded with one choice have the same filament, and not the same roll:
 // which roll is in which tool nobody has said, so neither is what is left on it.
-export const rollOf = ({ to, tools: ts }) => { if (!(ts?.length > 1) || !to?.db?.spool) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
+// (nor of one that has got into another tool since it was chosen)
+export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => { if (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0)) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
 export function watchSpool() {
   seeNames(); const first = era !== s.era; era = s.era;
   watchLoad(first); watchChange(first); forgetOver();
@@ -174,7 +176,7 @@ const wasEmpty = (f) => f?.step === 'push' && can('CLEAR_FILAMENT') && !occupied
 onLine((text) => {
   const f = ui.flow; let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') names(+m[1], rollOf(f)); else setTimeout(readSpools, 1000); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (f?.to && f.kind !== 'm600') names(+m[1], rollOf(f, +m[1])); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away

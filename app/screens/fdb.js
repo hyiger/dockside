@@ -7,10 +7,13 @@
 // screen only reads them: nothing is added to Filament DB here.  Off, or on
 // a printer without the bridge, the screen has its own list (screens/fils.js).
 import { s, askFdb, readFdb, lookOnly, addError } from '../store.js';
-import { ui, set, acts, esc, btn, back, toast, clock } from '../ui.js';
+import { ui, set, acts, esc, btn, back, toast, clock, tools } from '../ui.js';
 import { openKeys } from './keys.js';
 
 export const fdbOn = () => !!s.fdb?.enabled;
+// One roll can only be in one tool.  The other tool that has it, as far as is known (except: those that
+// are being loaded), or -1.  What a tool that is empty had in it does not count
+export const rollIn = (id, except = []) => (id ? tools().find((t) => !t.empty && !except.includes(t.n) && (s.spools[t.n] ? t.db?.spool : s.p.filaments?.slots?.[t.n]?.spool_id) === id)?.n ?? -1 : -1);
 // Its spools as the list to choose from has them: one entry for each spool.
 // "db" is which filament and spool of Filament DB it is.
 export const fromDb = () => (s.fdb?.items || []).flatMap((f) => (f.spools || []).map((sp) => ({

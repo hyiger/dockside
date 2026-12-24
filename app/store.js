@@ -354,8 +354,10 @@ function fileSent(o) {
 }
 function renewed(path) {
   sent.set(path, sentAgain(path) + 1); for (const f of s.files || []) if (f.path === path) { f.meta = null; f.failed = false; }
-  // (a delayed print of it was looked at with what it was)
-  const set = Object.fromEntries(['due', 'wait'].filter((k) => s.plate?.[k]?.file === path && s.plate[k].rev !== 'replaced').map((k) => [k, { ...s.plate[k], rev: 'replaced' }]));
+  // (a delayed print of it was looked at with what it was.  Not one that another screen has set since,
+  // which this screen has not read yet: the printer counts them)
+  const id = s.p['gcode_macro PRINT_AFTER']?.id, mine = (k, x) => k !== 'due' || x.id == null || id == null || x.id === id;
+  const set = Object.fromEntries(['due', 'wait'].filter((k) => s.plate?.[k]?.file === path && s.plate[k].rev !== 'replaced' && mine(k, s.plate[k])).map((k) => [k, { ...s.plate[k], rev: 'replaced' }]));
   if (Object.keys(set).length && !lookOnly()) setPlate(set);
 }
 const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
@@ -431,18 +433,22 @@ export async function loadHistory() {
   changed('files');
 }
 // PrusaSlicer's lists arrive as JSON in a string
-function tidy(meta) {
+// (and a number as text, from whatever wrote the file: what is no number is not known)
+const num = (v) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null; };
+const NUMBERS = ['filament_weight_total', 'filament_total', 'estimated_time', 'first_layer_bed_temp', 'first_layer_extr_temp', 'layer_height', 'first_layer_height', 'object_height', 'layer_count'];
+function tidy(raw) {
+  const meta = { ...raw, ...Object.fromEntries(NUMBERS.filter((k) => raw[k] !== undefined).map((k) => [k, num(raw[k])])) };
   const list = (v) => { if (Array.isArray(v)) return v; try { const a = JSON.parse(v); return Array.isArray(a) ? a : [a]; } catch { return v ? String(v).split(';') : []; } };
   const types = list(meta.filament_type), colors = list(meta.filament_colors?.length ? meta.filament_colors : meta.extruder_colors);
-  const ext = list(meta.extruder_colors), weights = meta.filament_weights || [];
+  const ext = list(meta.extruder_colors), weights = list(meta.filament_weights).map(num), named = list(meta.referenced_tools).map(num).filter(Number.isInteger);
   // All filaments of one colour in the profile: the slicer's tool colours tell more
   const same = colors.length > 1 && new Set(colors).size === 1;
-  let used = meta.referenced_tools?.length ? meta.referenced_tools : weights.map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0);
+  let used = named.length ? named : weights.map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0);
   // One tool and no list of them: T0, but only for a file that says it uses
   // filament at all.  An answer without any of it ({}, or only the size and
   // the time) says nothing, and no tool is made up for it.
   if (!used.length) { if (!(meta.filament_weight_total > 0 || meta.filament_total > 0 || types.some(Boolean))) throw new Error('The file details don’t say which tools it uses'); used = [0]; }
-  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] })) };
+  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? undefined })) };
 }
 
 // The temperatures of every material as the printer has them: its own ones,
@@ -514,7 +520,7 @@ async function loadSpools() {
 // be older than itself, see unnamed)
 const unkept = new Map();
 const holds = (x) => !x.still || x.still(), drop = (n, x) => { if (unkept.get(n) === x) unkept.delete(n); };
-const choice = (n, spool, still) => { const k = know(n), since = spool ? null : still?.early ? still : unnamed(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, before: new Set(since ? since.keys : k.keys), early: since?.early }; };
+const choice = (n, spool, still) => { const k = know(n), since = spool ? null : still?.early ? still : unnamed(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, made: Date.now(), before: new Set(since ? since.keys : k.keys), early: since?.early }; };
 let spoolLine = Promise.resolve();
 // (every list that is shown or written: a pending choice that no longer holds goes first)
 const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x.spool; return list; };
@@ -559,7 +565,7 @@ export function setSpool(tool, spool, still) {
     // (the answer can come after its moment: another screen may have named what was loaded since, and
     // the printer must not forget that)
     if (unkept.get(tool) !== x) return;
-    if (!holds(x)) { drop(tool, x); return readSpools(); }
+    if (!holds(x) || ok === OVER) { drop(tool, x); return readSpools(); }
     toPrinter(tool, spool);
     if (!ok) return unsaved();
     drop(tool, x); if (!unkept.size) failing = false;
@@ -570,13 +576,19 @@ export function setSpool(tool, spool, still) {
 // they are (also after a lost connection: loadSpools and readSpools)
 let failing = false, retry = 0;
 const put = (key, value) => api.call('server.database.post_item', { namespace: 'dockside', key: `tool_spools.${key}`, value }).then(() => true, () => false);
-const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, (e) => e.code === 404 || /not found/.test(e.message));
-// Its own key first, and then away with what it comes after: whoever reads in between sees the new one
+const away = (key) => api.call('server.database.delete_item', { namespace: 'dockside', key: `tool_spools.${key}` }).then(() => true, noKey);
+// Its own key first, and then away with what it comes after: whoever reads in between sees the new one.
+// What it comes after is settled when it is first written.  When it is tried again, or could be written
+// only a while after it was made, another screen can have named something newer: then this one is over
+// (OVER), and nothing of it is written.
+const OVER = 'over';
 async function write(n, x) {
   const early = () => !x.early || x.early();
   if (early()) {
-    const r = await storedSpools();
-    if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); if (x.early) x.early = () => false; }   // (a forgetting knows now what is older than itself)
+    const r = await storedSpools(), since = r.read && x.spool ? (r.keys[n] || []).filter((key) => key !== x.key && !x.before.has(key)) : [];
+    if (since.length && (x.settled || (Date.now() - x.made > 2000 && r.at[n] > x.made && r.at[n] !== x.at))) return OVER;
+    if (x.spool && x.settled) { if (r.read) learn(r); }
+    else if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); x.settled = true; if (x.early) x.early = () => false; }   // (a forgetting knows now what is older than itself)
     else if (x.early && early()) return false;   // (what is to be forgotten is not known yet)
   }
   const k = know(n);
@@ -599,7 +611,7 @@ function saveSpools() {
       if (!holds(x)) { drop(n, x); continue; }
       const ok = await write(n, x); if (t !== turn) return;
       if (unkept.get(n) !== x) continue;
-      if (!holds(x)) { drop(n, x); continue; }
+      if (!holds(x) || ok === OVER) { drop(n, x); continue; }
       if (x.untold) { x.untold = false; toPrinter(n, x.spool); }
       if (!ok) return unsaved();
       drop(n, x);
@@ -642,7 +654,7 @@ export function renameSpools(one) {
   return (spoolLine = spoolLine.then(async () => {
     const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r);
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x)) toPrinter(n, x.spool); if (t !== turn) return; }
+    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x) === true) toPrinter(n, x.spool); if (t !== turn) return; }
     s.spools = spoolList(r.value); changed('spools');
   }));
 }
@@ -720,7 +732,7 @@ export async function readOwn() {
 // Written first and shown when the printer has it: true, or false when it refused (and that is said).
 // Nothing changes here then, and whoever asked keeps what was typed.
 const own = async (write, list) => {
-  if (!lookOnly() && !(await write().then(() => true, (e) => { if (e.code === 404 || /not found/.test(e.message)) return true; notKept(e); return false; }))) return false;
+  if (!lookOnly() && !(await write().then(() => true, (e) => { notKept(e); return false; }))) return false;
   ownEdits++; s.own = { ...s.own, ...list() }; changed('own'); return true;
 };
 export function keepOwn(one) {
@@ -728,14 +740,16 @@ export function keepOwn(one) {
   return own(() => api.call('server.database.post_item', { namespace: 'dockside', key: `filaments.${id}`, value }), () => ({ list: [x, ...s.own.list.filter((y) => y.id !== id)].sort((p, q) => (q.at || 0) - (p.at || 0)) }));
 }
 // (one that is gone already, deleted at another screen, is what was wanted)
-export const dropOwn = (id) => own(() => api.call('server.database.delete_item', { namespace: 'dockside', key: `filaments.${id}` }), () => ({ list: s.own.list.filter((y) => y.id !== id) }));
+export const dropOwn = (id) => own(() => api.call('server.database.delete_item', { namespace: 'dockside', key: `filaments.${id}` }).catch((e) => { if (!noKey(e)) throw e; }), () => ({ list: s.own.list.filter((y) => y.id !== id) }));
 export const hideExamples = (hide) => own(() => api.call('server.database.post_item', { namespace: 'dockside', key: 'examples_hidden', value: hide }), () => ({ hide }));
 // What this screen keeps in Moonraker's database.  A key that is not there
 // (Moonraker says so with an error, 404) is not the same as an answer that
 // did not come: only the first says that nothing was ever kept.
+// (over its websocket Moonraker gives a missing key the number of a missing method: the words tell)
+const noKey = (e) => /^(Key|Namespace) '.*not found/.test(e.message) || (e.code === 404 && !/method/i.test(e.message));
 async function stored(key) {
   try { const r = await soon(api.call('server.database.get_item', { namespace: 'dockside', key }), 10000); return { read: true, value: r?.value ?? null }; }
-  catch (e) { return { read: e.code === 404 || /^(Key|Namespace) '.*not found/.test(e.message), value: null }; }
+  catch (e) { return { read: noKey(e), value: null }; }
 }
 
 // What the OpenPrintTag catalogue keeps here (catalogue.js): read as above,
@@ -754,47 +768,69 @@ export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise
 const full = () => `dockside.plate.full ${api.host}`;
 const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
 const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
-let plateDirty = false;   // what is here is newer than what the printer has kept
-let plateSeq = 0;
-let plateLater = null;    // what was set while nothing could be read
+// Every field of it is written by itself ("plate.wait"): Moonraker sets one field of a record in one
+// step, so what this screen says of the plate can not put back a delayed print that another screen has
+// canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
+// about to act on it reads it anew first (syncPlate).
+const toKeep = new Map();   // what was set here and the printer has not kept yet, by field
+let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
 async function loadPlate(old) {
   const got = await stored('plate'); if (old()) return;
-  if (got.read) return takePlate(got.value);
-  if (!plateDirty || !s.plate) s.plate = { clear: false, job: null, unread: true };
+  if (got.read) return takePlate(got.value, true);
+  if (!toKeep.size || !s.plate) s.plate = { clear: false, job: null, unread: true };
   const again = () => setTimeout(async () => {
     if (old()) return; const g = await stored('plate'); if (old()) return;
-    if (g.read) { takePlate(g.value); changed('ui'); } else again();
+    if (g.read) { takePlate(g.value, true); changed('ui'); } else again();
   }, 3000);
   again();
 }
-function takePlate(value) {
-  const kept = value || { clear: true };
-  if (plateDirty && s.plate && !s.plate.unread) {
-    // Said here since, and not kept yet.  Full wins: another screen may know more
-    if (kept.clear === false && s.plate.clear !== false) s.plate = { ...s.plate, clear: false, job: null };
-    return savePlate();
-  }
-  s.plate = { ...kept, ...plateLater };
-  const was = marked() && s.plate.clear !== false;
-  if (was) s.plate = { ...s.plate, clear: false, job: null };
-  if (plateLater || was) savePlate();
-  plateLater = null;
+// (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
+// plate wins: another screen may know more)
+function takePlate(value, first = false) {
+  const kept = { clear: true, ...value };
+  if (first && kept.clear === false && toKeep.get('clear') === true) for (const k of ['clear', 'job', 'mark']) toKeep.delete(k);
+  s.plate = { ...kept, ...Object.fromEntries(toKeep) };
+  // (noted here as full and not kept yet: unless somebody has said since that it is clear)
+  if (marked() && s.plate.clear !== false && toKeep.get('clear') !== true) return void setPlate({ clear: false, job: null });
+  if (toKeep.size) savePlate();
 }
-function savePlate() {
-  const n = ++plateSeq, t = turn, value = s.plate; plateDirty = true;
-  api.call('server.database.post_item', { namespace: 'dockside', key: 'plate', value }).then(() => { if (n === plateSeq) { plateDirty = false; mark(false); } }, () => {
-    if (n !== plateSeq) return;
-    if (value.clear === false) mark(true);
-    // (a new connection reads first, and then keeps what is here)
-    if (!lookOnly()) setTimeout(() => n === plateSeq && t === turn && savePlate(), 3000);
-  });
+// The record as it is now, also with what another screen has said since.  False: it can not be read
+export async function syncPlate() {
+  const t = turn, was = plateEdits, got = await stored('plate');
+  if (t !== turn || !got.read) return false;
+  if (was !== plateEdits) return syncPlate();   // (something was said here meanwhile: the answer can be older)
+  takePlate(got.value); changed('ui'); return true;
+}
+// In the order in which half of it says less and not more: a full plate first, a clear one last, after
+// the print that it was said for.  True when all of it is kept
+const turnOf = ([k, v]) => (k !== 'clear' ? 1 : v === false ? 0 : 2);
+export function savePlate() {
+  if (keeping?.t === turn) return keeping.done;
+  const mine = keeping = { t: turn }, end = (ok) => { if (keeping === mine) keeping = null; return ok; };
+  return mine.done = (async () => {
+    while (toKeep.size) {
+      const [k, v] = [...toKeep].sort((a, b) => turnOf(a) - turnOf(b))[0];
+      const ok = await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `plate.${k}`, value: v }), 10000).then(() => true, () => false);
+      if (mine.t !== turn) return end(false);   // (a new connection reads first, and then keeps what is here)
+      if (!ok) {
+        if (toKeep.get('clear') === false) mark(true);
+        setTimeout(() => mine.t === turn && savePlate(), 3000);
+        return end(false);
+      }
+      if (toKeep.get(k) === v) { toKeep.delete(k); if (k === 'clear') mark(false); }
+    }
+    return end(true);
+  })();
 }
 export function setPlate(o) {
-  // Not read yet, and nothing said about the plate itself: it waits for what the printer has kept
-  if (s.plate?.unread && !('clear' in o)) { plateLater = { ...plateLater, ...o }; s.plate = { ...s.plate, ...o }; return changed('ui'); }
   const { unread, ...was } = s.plate || {};
-  s.plate = { ...was, ...plateLater, ...o }; plateLater = null; changed('ui');
-  savePlate();
+  // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
+  s.plate = { ...was, ...o, ...(unread && !('clear' in o) ? { unread } : {}) };
+  plateEdits++; changed('ui');
+  // (a screen that only looks keeps nothing: what the others say counts when it is read again)
+  if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
+  for (const [k, v] of Object.entries(o)) toKeep.set(k, v ?? null);
+  return savePlate();
 }
 // What is set on the Settings page, in the same place
 async function loadPrefs() {

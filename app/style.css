@@ -221,6 +221,8 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .objb.camb{left:auto;right:10px}.stage.cam{position:relative;display:grid;place-items:center;cursor:default;touch-action:auto}.stage.cam{container-type:size}.stage.cam img,.stage.cam video{width:100%;height:100%;object-fit:contain;min-height:0;background:#000}.stage.cam img.quarter,.stage.cam video.quarter{position:absolute;left:50%;top:50%;width:100cqh;height:100cqw;margin:-50cqw 0 0 -50cqh;max-width:none;max-height:none}.camsay{position:absolute;left:0;right:0;bottom:22px;display:flex;gap:12px;justify-content:center;align-items:center;font-size:26px;color:var(--dim)}.camsay.w{color:var(--hot)}
 .keys.pad{justify-content:center}.keys.pad .key,.keys.pad .btn{width:190px;height:92px;flex:none;font-size:34px}.keys.pad .key[data-act=keydel],.keys.pad .btn{font-size:24px}.key.space{width:520px;font-size:24px;color:var(--dim)}.key.on{background:var(--acc);color:var(--acc-ink)}.keys .btn{flex:none;width:260px;min-height:80px}
 /* Your own filaments: the list, one of them, its colour */
+/* (a roll that is in another tool: what it is steps back, where it is stays readable) */
+.sp:disabled i,.sp:disabled strong,.spin button:disabled i,.spin button:disabled b{opacity:.35}
 .sp i{position:relative}.sp i em{position:absolute;left:10px;top:10px;font-style:normal;font-size:20px;font-weight:600;background:#0d191ecc;color:var(--ink);border-radius:9px;padding:3px 10px}
 .sp.add i{display:grid;place-items:center;font-style:normal;font-size:84px;font-weight:300;color:var(--dim);background:var(--bg)}
 .spools .empty{grid-column:1/-1;color:var(--dim);padding:30px 6px}
