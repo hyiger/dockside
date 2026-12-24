@@ -417,6 +417,10 @@ await test('74: a new printer over the websocket, its question after a restart, 
 }, { speed: 8 });
 // --- 78: a screen that only looks may see the camera ----------------------------
 const PICTURE = (process.env.DOCKSIDE || 'http://localhost:8127/app/') + 'sim/camera.svg';
+await test('again: a dock that the head was put into is not forgotten when the page is loaded anew, until it is homed', 'control=1', async (p, { s }) => {
+  const away = () => p.see('to the middle of the bed', 20000); await p.see('Print a file'); s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Push the printhead into dock 3', 20000); await p.js('dockside.acts.dockabort()'); await away(); await p.reload(); await away(); s.sim.restart(); await sleep(400); await away();
+  await s.sim.script('SCREEN_HOME AXES=XY'); await p.gone('to the middle of the bed'); await sleep(300); await p.reload(); await p.see('STOP'); await sleep(1500); eq([(await p.text()).includes('to the middle of the bed'), await p.js(`Object.keys(localStorage).filter((k)=>/dock\\.in/.test(k)).length`)], [false, 0], 'over, and no note is left');
+});
 await test('78: a camera over the websocket, for a screen that only looks too', '', async (p, { s }) => { const sent = sendsOf(s);
   await p.see('View only'); await p.see('Printing'); await p.ready('Camera', 8000); eq(await p.js('dockside.s.cams.length'), 1, 'the camera is known without control'); await p.tap('Camera'); await p.see('Snapshot every 2 s', 10000);
   eq(await p.js(`(()=>{const b=[...document.querySelectorAll('.obar .btn')].find((x)=>x.innerText.includes('Pause'));return [!!b,b?.dataset.look]})()`), [true, '1'], 'Pause is there to be seen, not to be pressed'); eq(sent.n, 0, 'nothing was sent');
