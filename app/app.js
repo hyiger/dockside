@@ -8,7 +8,7 @@ import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, watchSpool } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, watchSpool, watchPull } from './screens/flow.js';
 import { putBack, stray } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
@@ -36,7 +36,7 @@ function view() {
   const dead = fatal();
   if (!dead) followDock();
   if (ui.sleep) return asleep();
-  if (!dead) followPrompt(); else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
+  if (!dead) { followPrompt(); watchPull(); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
   if (occupied()) {
     ui.selecting = false;

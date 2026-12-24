@@ -21,7 +21,7 @@ import { ui, set, acts, btn, esc, icon, printing, timeLeft, leftText } from '../
 const EVERY = 2000, OLD = 8000, LATE = 10000;
 // One for the page: which camera, the address that is shown, when the last
 // picture came, what went wrong
-const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null, due: null, from: '', shows: '' };   // (asked: when the picture that is on its way was asked for.  from, shows: the stream that is played, and the address it was asked for with)
+const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null, due: null, from: '', shows: '', nth: 0 };   // (asked: when the picture that is on its way was asked for.  from, shows: the stream that is played, and the address it was asked for with)
 export const cams = () => s.cams || [];
 const now = () => cams()[Math.min(c.n, cams().length - 1)] || null;
 // (not while the screen is dark: its page is not drawn then.  When it wakes the page is drawn and begins anew)
@@ -90,6 +90,11 @@ function watch() {
   else if (c.at && Date.now() - c.at > 2500) set({});
 }
 
+// (a stream goes on coming for a picture that is not on the page any more, until the browser clears it
+// away: so it is ended here)
+let playing = null;
+const drop = () => { for (const el of [playing, ...document.querySelectorAll('img[data-cam][data-key^="cam live"]')]) el?.removeAttribute('src'); playing = null; };
+const anew = (w) => { drop(); c.at = 0; c.asked = Date.now(); c.nth++; c.src = c.shows = `${w.stream}${w.stream.includes('?') ? '&' : '?'}dockside=${Date.now()}`; set({}); };
 // A new picture.  The address changes with the time, or the browser shows the one it has.
 function fetchNow() {
   const w = now(); if (!w || !shown() || document.visibilityState !== 'visible') return;
@@ -97,13 +102,17 @@ function fetchNow() {
   if (w.relay) { if (v.ms && v.url === w.relay) watch(); else if (!v.again || v.url) play(w); return; }
   if (v.ms) quit();
   if (c.live && moving(w)) {
-    // (a stream that answers and sends nothing is no picture: it is live when the first one is there.
-    // After ten seconds without, that is said, and it is asked for again; the snapshots are a tap away)
+    // (a stream that answers and sends nothing is no picture: it runs when the first one is there.
+    // After ten seconds without, that is said, and it is asked for again; the snapshots are a tap away.
+    // Whether more pictures come after the first the browser does not say, and a scene that stands still
+    // looks the same: so it is never called live here, and Refresh asks for it anew.  Every question has
+    // an element of its own (c.nth): the old one still has the size of its last picture)
     const el = document.querySelector('img[data-cam]');
-    if (c.from !== w.stream || c.src !== c.shows) { c.from = w.stream; c.src = c.shows = w.stream; c.asked = Date.now(); c.at = 0; return set({}); }
+    if (el) playing = el;
+    if (c.from !== w.stream || c.src !== c.shows) { drop(); c.from = w.stream; c.src = c.shows = w.stream; c.nth++; c.asked = Date.now(); c.at = 0; return set({}); }
     if (el?.naturalWidth > 0) { if (!c.at || c.err) { c.at = Date.now(); c.err = ''; set({}); } return; }
     if (c.asked && Date.now() - c.asked < LATE) return;
-    c.err = 'The camera isn’t sending live video'; c.at = 0; c.asked = Date.now(); c.src = c.shows = `${w.stream}${w.stream.includes('?') ? '&' : '?'}dockside=${Date.now()}`; return set({});
+    c.err = 'The camera isn’t sending video'; return anew(w);
   }
   c.shows = '';
   if (!w.snap) { c.err = moving(w) ? 'No snapshot URL is configured for this camera' : `Dockside doesn’t support ${w.service || 'this camera type'} yet`; return set({}); }
@@ -118,15 +127,15 @@ function fetchNow() {
 const drawn = () => !!document.querySelector('main .stage.cam');
 function start() { stop(); Object.assign(c, { at: 0, since: Date.now(), asked: 0, err: '', src: '' }); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), now()?.relay ? 1000 : EVERY); fetchNow(); }
 // (what was seen before is not seen now: a page that comes back says Live only for a new picture)
-function stop() { clearInterval(c.timer); c.timer = null; quit(); c.src = ''; c.asked = 0; c.at = 0; c.live = false; }
+function stop() { clearInterval(c.timer); c.timer = null; quit(); drop(); c.src = ''; c.asked = 0; c.at = 0; c.live = false; }
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
-  document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
+  document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown()) { if (c.live && e.target.tagName === 'IMG') playing = e.target; c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
   // (the moving picture that can not be played any more is begun anew, as a relay that goes away)
   document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown()) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = 'The camera isn’t responding'; set({}); }, true);
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
-  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); c.src = ''; c.asked = 0; set({}); } });
+  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); drop(); c.src = ''; c.asked = 0; set({}); } });
 }
 
 // The picture, and under it what it is, how the print stands, and the way to pause
@@ -141,18 +150,19 @@ export function camStage() {
   // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
   const quarter = Math.abs(w.rot || 0) % 180 === 90;
   const pic = w.relay ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture aria-label="Live video from ${esc(w.name)}" style="${turn}"></video>`
-    : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? 'live' : 'still'}" src="${esc(c.src)}" alt="Snapshot from ${esc(w.name)}" draggable="false" style="${turn}">`;
+    : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? `live ${c.nth}` : 'still'}" src="${esc(c.src)}" alt="${c.live ? 'Video stream' : 'Snapshot'} from ${esc(w.name)}" draggable="false" style="${turn}">`;
   return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src ? pic : ''}${c.err || (!c.at && !c.live && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : !c.at ? `<p class="camsay">${w.relay || c.live ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
   const st = s.p.print_stats?.state, left = timeLeft(), age = c.at ? Math.round((Date.now() - c.at) / 1000) : null, old = !c.live && !w.relay && c.at && Date.now() - c.at > OLD;
-  const what = c.err ? 'No image' : w.relay ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Live video' : 'Connecting') : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : 'Snapshot every 2 s';
+  const what = c.err ? 'No image' : w.relay ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : 'Snapshot every 2 s';
   const job = printing() ? `${Math.floor((s.p.virtual_sdcard?.progress || 0) * 100)}%${st === 'paused' ? ', paused' : left ? `, ${leftText(left)} left` : ''}` : '';
-  return `<div class="obar"><span class="${c.err || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Live video', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
+  return `<div class="obar"><span class="${c.err || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
 }
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (Math.min(c.n, cams().length - 1) + 1) % cams().length; start(); };
-acts.camlive = () => { c.live = !c.live; c.at = 0; c.asked = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
+acts.camanew = () => { const w = now(); if (w && c.live && moving(w) && !w.relay) { c.err = ''; c.since = Date.now(); anew(w); } };
+acts.camlive = () => { drop(); c.live = !c.live; c.at = 0; c.asked = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
 // (called when the page is on a camera, and when it is not any more)
 export const camShown = (on) => { if (on && !c.timer) start(); else if (!on && c.timer) stop(); };

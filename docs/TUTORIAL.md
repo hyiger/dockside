@@ -290,7 +290,7 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 
 ![Care, Maintenance: cold pull, clean the nozzle, stuck nozzle, waste bin, tool changer, readings](tutorial/care.png)
 
-- **Cold pull:** cleans a clogged nozzle. Dockside leads you through it.
+- **Cold pull:** cleans a clogged nozzle. Dockside leads you through it. If its question was closed in another interface, end the cold pull here: until then the printer refuses to print or to load filament.
 - **Clean the nozzle:** pushes some filament through, lets the nozzle cool until the filament is
   soft, and wipes it along the brush. **Purge** on a tool's page only brushes it briefly.
 - **Stuck nozzle:** when a nozzle does not let go of the printhead.

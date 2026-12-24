@@ -3,6 +3,7 @@ import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusN
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
+import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, toast } from '../ui.js';
 
@@ -31,6 +32,8 @@ function status() {
   if (says && ['waits', 'runs'].includes(up.k)) return says;
   // (a print that a host sends, or a pause with no print: nothing here is free)
   if (hostJob()) return s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? '. Resume it there.' : ''}` : 'Paused without a print';
+  // (before the last word of its steps, that the display of the printer still shows)
+  if (pullOpen()) return `<span class="w">The cold pull of T${pullOpen().tool} isn’t finished</span>`;
   if (p.display_status?.message) return esc(p.display_status.message);
   if (says) return says;
   if (waiting()) return `<span class="w">${fname(waiting().file)} needs a clear plate</span>`;
@@ -47,7 +50,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new';
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }

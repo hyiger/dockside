@@ -97,6 +97,20 @@ function waits({ kind, step }) {
   const lf = macro('LOAD_FILAMENT');
   return !!(step === 'pull' ? macro('CHANGE_FILAMENT').waiting || macro('_FILAMENT_QUEUE').waiting : step === 'push' ? lf.waiting : lf.check);
 }
+// A cold pull that the printer holds open while its question is nowhere any more: put away in another
+// interface, or too long ago for what Moonraker still has.  Until it is ended the printer refuses every
+// load, change and print.  (Not while a step of it runs, wherever it was begun: its question comes at
+// its end, and the printer says that commands run.  So only when nothing has run for some seconds.)
+const SILENT = 3000; let silent = 0;
+const openStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none') && !s.prompt && !s.running && s.p.idle_timeout?.state !== 'Printing';
+export const pullOpen = () => (silent && Date.now() - silent >= SILENT && openStep() ? { tool: macro('COLD_PULL').tool, pull: macro('COLD_PULL').pull ?? null } : null);
+export function watchPull() {
+  if (!openStep()) { silent = 0; return; }
+  if (!silent) { silent = Date.now(); setTimeout(() => set({}), SILENT + 50); }
+  else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
+}
+// (that one: the printer refuses the number of an earlier one)
+acts.pullend = () => { const o = pullOpen(); set({ sheet: null }); if (o) gcode(`_COLD_PULL_ABORT${o.pull == null ? '' : ` PULL=${o.pull}`}`).then((ok) => ok && toast('Cold pull ended')); };
 const toolOf = (kind, step) => (kind === 'm600' ? macro('M600').tool : kind === 'cold' ? macro('COLD_PULL').tool : step === 'pull' ? (macro('_FILAMENT_QUEUE').waiting ? ui.flow?.tool ?? 0 : macro('CHANGE_FILAMENT').tool) : macro('LOAD_FILAMENT').tool);
 
 // The filament change of a print.  When the old filament is out, the tool's
@@ -184,7 +198,7 @@ onLine((text) => {
   // old spool is gone was said when it came out, see watchSpool)
   else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) names(+m[1], to); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
-  if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull aborted|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
+  if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull (?:aborted|stopped|of tool \d+ ended)|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
 });
 
 // A command can be done before the screen hears that its question is closed

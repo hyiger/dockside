@@ -31,12 +31,13 @@ export async function open(query, base = process.env.DOCKSIDE || 'http://localho
   try { return await start(own, close, query, base, ms); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
-// The browser tells its address before its first page is there: that is waited for
+// The browser tells its address before its first page is there: that is waited for.  (The whole of an
+// answer has to come within what is left of the time: one can begin and never end)
 export async function firstPage(host, ms = 5000) {
   for (const end = Date.now() + ms; ;) {
-    const page = await fetch(`http://${host}/json`).then((r) => r.json()).then((l) => l.find((x) => x.type === 'page' && x.webSocketDebuggerUrl), () => null);
+    const page = await fetch(`http://${host}/json`, { signal: AbortSignal.timeout(Math.max(1, end - Date.now())) }).then((r) => r.json()).then((l) => l.find((x) => x.type === 'page' && x.webSocketDebuggerUrl), () => null);
     if (page) return page;
-    if (Date.now() > end) throw new Error(`The browser started and opened no page within ${ms / 1000} s`);
+    if (Date.now() >= end) throw new Error(`The browser started and opened no page within ${ms / 1000} s`);
     await sleep(50);
   }
 }
