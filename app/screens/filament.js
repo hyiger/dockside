@@ -3,7 +3,7 @@
 import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable } from '../ui.js';
 import { startFlow, offerOf, offerIs, answerTo, notTaken } from './flow.js';
 
 export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
@@ -98,7 +98,7 @@ function review() {
   const blob = (c, label, sub) => `<div class="blob"><i style="background:${esc(c)}"></i><strong>${esc(label)}</strong><span>${esc(sub)}</span></div>`;
   const rolls = !one && to?.db ? '<p class="dimt">Dockside doesn’t know which spool goes into which tool, so the remaining weight isn’t tracked. To track it, load one tool at a time.</p>' : '';
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header><div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name) : ''}</div>
-   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${rolls}</div>
+   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${to && kind !== 'unload' && kind !== 'purge' && !loadable(to.type) ? `<p class="w">The printer doesn’t know ${esc(to.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : ''}${rolls}</div>
    ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
    <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
 }

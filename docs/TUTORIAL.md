@@ -165,9 +165,12 @@ print* means that everything fits. **Hold** **Start print**.
 
 **Start later** starts the print after 5 minutes to 12 hours, or at a time you choose with
 **Set time**, within the next 24 hours. A time that has passed today is tomorrow's, and the dialog says
-which day it is. Home then says when the print starts, and has a button to cancel it.
+which day it is. Home then says when the print starts, and has a button to cancel it. If you change
+the filament in one of its tools after that, Home says so. Put it right, or Dockside cancels the print
+shortly before its time.
 
-After a print, both buttons are off until you tap **Plate is clear**.
+After a print, both buttons are off until you tap **Plate is clear**. Wait until the printer has
+stopped moving: the button only works then.
 
 When a tool does not have what the file asks for, Dockside says so:
 

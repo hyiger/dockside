@@ -16,6 +16,7 @@ import { ui, set, acts, toast, looks, LOOK, scale, commands } from './ui.js';
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
 let spent = false;             // the lift that follows is no tap
+let down = null;               // { id, till }: what the finger came down on (till: how long after the lift its tap can come)
 const k = scale;
 const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -41,6 +42,7 @@ export function settle() {
   }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
 }
+const JUST = 'This has just changed. Check it, then tap again.';
 const CHANGED = 'This changed while you were holding. Check it, then hold again.';
 // What the printer has told and is not drawn yet.  A page is drawn some times a second only, so before
 // something goes out to the printer the page is drawn as things are now, and what was pressed has to be
@@ -52,7 +54,7 @@ function hold(el, more) {
 }
 // (a tap that sends something: the same.  STOP is none of them, nothing comes before it)
 function tap(el) {
-  if (commands(el)) { const was = id(el); upToDate(); if (!there(el, was)) return void (el.isConnected && !el.disabled && toast('This has just changed. Check it, then tap again.')); }
+  if (commands(el)) { const was = id(el); upToDate(); if (!there(el, was)) return void (el.isConnected && !el.disabled && toast(JUST)); }
   run(el, el.dataset.act);
 }
 
@@ -112,6 +114,7 @@ export function listen(root, fresh) {
   root.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
+    if (at.size === 1) { const el = usable(e); down = { id: el && id(el) }; }
     if (at.size === 2) {
       const [a, b] = [...at.values()], zoom = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
       drop(); spent = true;
@@ -152,6 +155,7 @@ export function listen(root, fresh) {
   });
 
   const end = (e, cancelled) => {
+    if (cancelled) down = null; else if (down) down.till = Date.now() + 700;
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
@@ -168,7 +172,11 @@ export function listen(root, fresh) {
   addEventListener('pointerup', (e) => end(e, false));
   addEventListener('pointercancel', (e) => end(e, true));
 
-  root.addEventListener('click', (e) => { if (spent) { spent = false; return; } const el = usable(e); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
+  // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
+  // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being
+  // pressed.  A key and a screen reader tap without a finger)
+  const other = (el) => { const d = down; down = null; return !!d && !!el && !(d.till < Date.now()) && !['estop', 'rehalt'].includes(el.dataset.act) && d.id !== id(el); };
+  root.addEventListener('click', (e) => { if (spent) { spent = false; down = null; return; } const el = usable(e); if (other(el)) return toast(JUST); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
   // Two fingers belong to this page, not to the browser
   root.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -180,6 +188,7 @@ export function listen(root, fresh) {
   }, { passive: false });
   for (const n of ['contextmenu', 'dragstart', 'selectstart']) root.addEventListener(n, (e) => e.preventDefault());
   root.addEventListener('keydown', (e) => {
+    down = null;
     const bar = e.target.closest('[data-slide]:not([data-off])');
     if (bar && (e.key in STEP || e.key === 'Home' || e.key === 'End')) { e.preventDefault(); return looks(bar) ? toast(LOOK) : slideKey(bar, e.key); }
     rest();

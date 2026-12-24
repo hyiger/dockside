@@ -2,9 +2,9 @@
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
 import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError } from '../store.js';
-import { AS_SLICED, canMap } from './plate.js';
+import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp } from '../ui.js';
 import { goesOn } from './setup.js';
 
 const STEPS = {
@@ -42,6 +42,7 @@ export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` 
 // print: a review can be open since before it began)
 export async function startFlow(flow, script) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
+  if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
   await follow(script);
 }
@@ -295,7 +296,9 @@ acts.prompt = async (g) => {
   shown.sent = Date.now(); late++;
   const cmd = word(g);
   if (cmd === '_AUTOLOAD_LOAD' && over()) ui.flow = null;   // a new load: the page of the last one is done with
-  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !occupied() ? `${AS_SLICED}\n${g}` : g);
+  // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
+  // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
+  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g);
   late--; if (!ok) shown.sent = 0; else closed(shown, 3000).then((c) => { if (!c) { shown.sent = 0; set({}); } });
   // It had to wait, and so it has closed the next question of the macro
   // instead of its own: nobody can have answered that one yet
@@ -347,13 +350,20 @@ function working() {
 }
 function finished(f) {
   const t = tool(f.tool), many = f.tools?.length > 1;
-  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
+  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
   if (f.kind === 'clean') return `<h2>Cleaning complete</h2><p>The printer purged the nozzle, wiped it on the brush while the filament was soft, and parked the tool.</p><p>Burnt-on plastic can stay on. Clean that off by hand.</p>`;
   if (f.kind === 'purge') return `<h2>Purge complete</h2><p>The printer purged 25 mm of filament into the waste bin, wiped the nozzle, and parked the tool.</p>`;
   return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets for this nozzle before printing with multiple tools.</span></p>` : ''}`;
 }
 const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>Check the printer before trying again.</p>`;
 acts.flowend = () => set({ flow: null });
+// A print has begun: what the page of a load, unload or cleaning says at its end is to be done by hand in the
+// printer, and that is over.  (Called while the page is being drawn)
+export function closeOver() {
+  const f = ui.flow; if (!f || f.kind === 'm600' || !['done', 'failed'].includes(f.state)) return;
+  ui.flow = null;
+  setTimeout(() => (f.state === 'failed' && f.note ? addError(`${f.note} A print has started since. Keep your hands out of the printer.`, `${TITLE[f.kind]} T${f.tool} failed`) : toast('A print has started. Keep your hands out of the printer.')), 0);
+}
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt

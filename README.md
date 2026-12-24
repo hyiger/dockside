@@ -190,7 +190,17 @@ Placeholder:
   page was read is shown first. The tools of the file and the start go to the printer as one script, so
   that nothing gets in between. A tool can not be used, by one rule for the page, the picker and the tool
   that goes on for another, when its dock was never measured, its sensor gives no reading, or the
-  printer declines offsets that are not measured.
+  printer declines offsets that are not measured. A delayed print is looked at until its time: when its
+  tools are not any more what somebody saw, Home says so, and in the last minute and a half it is
+  canceled. Too little filament does not cancel it, as that ends in a pause.
+- **What is for a printer at rest is refused by the printer in a print.** A print that somebody else
+  sends can begin in the moment of a tap. So what heats, moves, starts or closes something without a
+  print goes behind `_SCREEN_CHECK` of the port in one script (`atRest` in `ui.js`), and the printer
+  runs none of it when a print is there. What turns heat off asks first instead (`coolDown`).
+- **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. "Plate
+  is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
+  gives way to a print. After a dock is given up, the printhead has to be pulled out of it by hand before
+  anything can home. While the printer's own setup has left the dock screws tight, no tool is fetched.
 - **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later: until then
   "Start later" and "Start print" are there and off, and say why. If a
@@ -273,7 +283,9 @@ Placeholder:
 - **What was agreed to is what is done.** Every button that is held says in its `data-tag` what somebody
   agrees to and does not read on the button itself (`seen()` in `ui.js`): the tool in the head, what is
   loaded, the temperatures, the print, the dock. When that changes under the finger the hold ends and the
-  screen says so. A test looks for held buttons without one. A hold on Start print ends when the file, a
+  screen says so. A test looks for held buttons without one. A tap counts for what the button was when
+  the finger came down, and a switch sends the state that it showed as the other one. A hold on Start
+  print ends when the file, a
   tool, its spool or a warning changes. Dialogs for heat, a filament change, the adjustments, Delete and
   Start later belong to the print or the version of the file they were opened for. A file that the
   printer says was sent again is read again, also when its time and size stayed the same, and every

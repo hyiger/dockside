@@ -5,7 +5,7 @@
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode } from '../store.js';
-import { acts, btn, esc, icon, toast, occupied } from '../ui.js';
+import { acts, btn, esc, icon, toast, occupied, inDock } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -21,8 +21,9 @@ export function setup() {
   const v = s.p.save_variables?.variables || {}, order = cal.order, name = (x) => cal.names?.[x] || x, nr = (x) => `${order.indexOf(x) + 1} of ${order.length}`;
   if (cal.step && cal.step !== 'none') return { k: cal.running ? 'runs' : 'waits', name: name(cal.step), nr: cal.only || !order.includes(cal.step) ? '' : nr(cal.step) };
   const next = order.includes(v.calibrate_next) ? v.calibrate_next : null;
-  if (v.calibrate_aside || v.calibrate_screws || v.calibrate_resume || (next && next !== order[0])) return { k: 'stopped', name: next ? name(next) : '', aside: !!v.calibrate_aside, screws: !!v.calibrate_screws, resumes: !!v.calibrate_resume };
-  return { k: (s.p.indx_toolchanger?.docks || []).some(Boolean) ? 'done' : 'new' };
+  if (v.calibrate_aside || v.calibrate_screws || v.calibrate_resume || (next && next !== order[0])) return { k: 'stopped', name: next ? name(next) : '', aside: inDock(), screws: !!v.calibrate_screws, resumes: !!v.calibrate_resume };
+  // (a changer that says nothing of its docks is not one that has none)
+  const docks = s.p.indx_toolchanger?.docks; return { k: !Array.isArray(docks) ? 'absent' : docks.some(Boolean) ? 'done' : 'new' };
 }
 // What Home and Care say of it, and the button that goes with it.  A
 // question that is on this screen already needs no button to show it.
@@ -50,7 +51,7 @@ export function setupBar() {
   const g = setupSays(); if (g.k === 'absent') return '';
   const off = occupied() || s.running > 0 || !!s.prompt, test = has('gcode_macro SELFTEST_PRINTER');
   const main = g.label ? btn(g.label, 'setup', { arg: g.arg, cls: 'primary', off }) : g.k === 'done' ? btn('Repeat setup', 'setup', { arg: 'start', off }) : '';
-  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
+  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : occupied() ? 'Print in progress. Setup can continue after it ends.' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
 }
 // All three only bring a question of the printer up: nothing moves before
 // that is answered

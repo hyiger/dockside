@@ -177,6 +177,11 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    was sent, and none that it worked out.
    *To wish for as well:* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits for the hand. It has
    no number now, so the screen asks which dock waits right before it sends it.
+   *And:* `M84`, `TURN_OFF_HEATERS`, `SDCARD_RESET_FILE`, `M140`, `M863` and `M864` are taken in a print from
+   whoever sends them. The screen puts `_SCREEN_CHECK` in front of them, or asks first, so its own do no
+   harm; another client's still do. A refusal in the port, as `CLEAR_PAUSE` has one, would close that.
+   And `SCREEN_MOVE` with a place to go to (`TO_X= TO_Y=`) for the map: the screen sends how far it is
+   from where the head was last seen, and only while nothing moves.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in

@@ -40,9 +40,9 @@ export function heatLine(name, pts, top, now, state) {
   return `<div class="hl"><h3>${name}<b>${now}</b><span class="${state === 'passed' ? 'good' : state === 'failed' ? 'w' : ''}">${{ passed: 'Passed', failed: 'Failed', skipped: 'Skipped', untested: '' }[state] || ''}</span></h3><svg viewBox="0 0 ${W} ${H + 4}" preserveAspectRatio="none" role="img" aria-label="${name} temperature over time"><path class="grid" d="M0 ${Y(top)}H${W}M0 ${H}H${W}"/>${pts.length > 1 ? `<path class="ln" d="M${pts.map(([t, v]) => `${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join('L')}"/>` : ''}</svg></div>`;
 }
 
-// The head in front of a dock, from above, the docks at the front
-export function dockArt(n, pushing) {
+// The head in front of a dock, from above, the docks at the front.  (out: it comes out of there)
+export function dockArt(n, pushing, out) {
   return `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><g fill="#26424d"><path d="M60 270h92v120H60zM268 270h92v120h-92z"/><rect x="60" y="376" width="300" height="34" rx="6"/></g><text x="106" y="340" class="dockn">${n}</text>
-   <g transform="translate(0 ${pushing ? 66 : 0})"><rect x="140" y="60" width="140" height="150" rx="16" fill="#3a5a66"/><rect x="160" y="206" width="100" height="56" rx="8" fill="#5d818e"/><circle cx="210" cy="134" r="30" fill="#0f1d23"/></g>
-   <path d="M322 92v96M294 162l28 28 28-28" fill="none" stroke="#ffb257" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+   <g transform="translate(0 ${pushing ? 66 : out ? 24 : 0})"><rect x="140" y="60" width="140" height="150" rx="16" fill="#3a5a66"/><rect x="160" y="206" width="100" height="56" rx="8" fill="#5d818e"/><circle cx="210" cy="134" r="30" fill="#0f1d23"/></g>
+   <path d="${out ? 'M322 190V94M294 120l28-28 28 28' : 'M322 92v96M294 162l28 28 28-28'}" fill="none" stroke="#ffb257" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }

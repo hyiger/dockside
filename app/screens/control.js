@@ -1,6 +1,6 @@
 // Control: move, fans and light
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atRest, atWork, heldUp } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 
@@ -39,11 +39,13 @@ function move(off) {
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
 }
 acts.step = (x) => set({ step: +x });
-acts.jog = (a) => { if (occupied()) return toast('Print in progress'); if (!placed('XYZ'.indexOf(a[0]))) return toast('Printhead position unknown'); const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
+acts.jog = (a) => { if (occupied()) return toast('Print in progress'); if (heldUp(false)) return; if (!placed('XYZ'.indexOf(a[0]))) return toast('Printhead position unknown'); const ax = a[0], d = +a.slice(1) * ui.step; gcode(`SCREEN_MOVE ${ax}=${d}`); };
 // Long press on the map.  Only over the bed: a place outside is refused
 // here, and has to be by the macro too.
 acts.sendto = async (_, { x, y, el }) => {
-  if (occupied()) return toast('Print in progress');
+  if (occupied()) return toast('Print in progress'); if (heldUp(false)) return;
+  // (what is sent is how far it is from here to there: while the head is on its way "here" is another place)
+  if (atWork()) return toast('The printer is still moving. Try again when it stops.');
   if (!placed(0, 1)) return toast('Printhead position unknown');
   const t = placeOf(el, { x, y });
   if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
@@ -51,10 +53,10 @@ acts.sendto = async (_, { x, y, el }) => {
   await gcode(`SCREEN_MOVE X=${(t.x - pos(0)).toFixed(1)} Y=${(t.y - pos(1)).toFixed(1)}`);
   set({ aim: null });
 };
-acts.home = () => (occupied() ? toast('Print in progress') : gcode('SCREEN_HOME'));
-acts.motors = () => (occupied() ? toast('Print in progress') : gcode('M84'));
-acts.park = () => (occupied() ? toast('Print in progress') : gcode('SCREEN_PARK'));
-acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
+acts.motors = () => (occupied() ? toast('Print in progress') : gcode(atRest('M84')));
+acts.park = () => (occupied() ? toast('Print in progress') : heldUp() ? null : gcode('SCREEN_PARK'));
+acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp()) return; gcode(`SCREEN_PICK TOOL=${n}`); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {

@@ -22,8 +22,8 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session } from '../store.js';
-import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast } from '../ui.js';
-import { notAgain, unlike, revOf, passed, PAST } from './files.js';
+import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast, atWork, seen } from '../ui.js';
+import { notAgain, unlike, unfitNow, revOf, passed, PAST } from './files.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
@@ -37,6 +37,10 @@ export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s
 let vouch = '';
 export const vouched = () => vouch === session() && plateClear();
 export const waiting = () => s.plate?.wait || null;
+// What goes with "Plate is clear", wherever that button is: the print that waits for it is set again by it
+export const plateTag = () => seen(waiting()?.file ?? null, waiting()?.at ?? null);
+const brief = (x) => (x.length > 16 ? `${x.slice(0, 15)}…` : x);
+export const plateSub = () => { const w = waiting(); return !w ? '' : due(w) ? `Schedules ${brief(w.file.split('/').pop().replace(/\.gcode$/i, ''))} again` : ''; };
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
 // Which tool does the work of which is for one print.  A delayed one is as
@@ -87,8 +91,9 @@ export function watchPlate() {
   // that question too.)  Not while the printer has not said what was kept
   // here: nothing is known of the plate then, and the printer's own check
   // stays as it is.
-  const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
+  let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
   if (!s.plate.unread) named();
+  if (cutOff) cutBack(file, id);
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following) follow(timer || 'wait'); timer = ''; }
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
@@ -96,7 +101,7 @@ export function watchPlate() {
   if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
   if (s.plate.unread || occupied() || lookOnly()) return;
   if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
-  else if (outdated(s.plate.due, file, id) && dropping !== key) { dropping = key; dropLate(file, id, key); }
+  else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key, why); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
 }
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
@@ -166,28 +171,59 @@ async function takeBack(file, id) {
   if (s.era !== e || !isSet(file, id)) return;
   if (!read) return void setTimeout(() => { asked = ''; set({}); }, 3000);
   if (occupied() || plateClear()) return set({});
-  const d = itsDue(file, id); if (!(await gcode(cancelOf(id)))) return;
+  // (the connection can be lost before the answer: then nobody knows whether it was canceled, and the printer
+  // says so with the next one)
+  const d = itsDue(file, id), was = JSON.stringify(mark()); if (!(await gcode(cancelOf(id)))) { if (s.era !== e || !live()) { cutOff = { file, id, d, was }; asked = ''; } return; }
   // (another screen can have taken it back at the same moment, and somebody can have given it up there)
   if (await syncPlate() && (waiting()?.file === file || (d && !itsDue(file, id)))) return;
-  setPlate({ wait: { file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(id == null ? {} : { id }) } }); forget(file, id, d);
+  setPlate({ wait: waitOf(file, id, d) }); forget(file, id, d);
 }
+// One whose taking back was cut off.  The printer has it still: it is taken back again, as every one.  It has
+// none: it was canceled, and waits for the plate as it was to, unless somebody has settled it otherwise since
+let cutOff = null;
+function cutBack(file, id) {
+  if (!live() || s.plate.unread) return;
+  const { d, was, ...it } = cutOff; cutOff = null;
+  // (was: a print has begun since, maybe this one, or Klipper started anew and has forgotten it)
+  if (file || occupied() || lookOnly() || waiting() || was !== JSON.stringify(mark()) || (d && !sameWait(s.plate.due, d))) return;
+  setPlate({ wait: waitOf(it.file, it.id, d) }); if (d) forget(it.file, it.id, d);
+}
+const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(id == null ? {} : { id }) });
 // The file that it is set for was replaced since somebody looked at it.  Nobody has seen what is in the
 // new one, so it is canceled, and set again only after another look.  dropping: which one it is about,
 // so that it is said once
-let dropping = '';
-const outdated = (d, file, id) => { if (!d || d !== itsDue(file, id)) return false; const f = s.listed && s.files?.find((x) => x.path === file); return d.rev === 'replaced' || (!!f && typeof d.rev === 'string' && revOf(f) !== d.rev) || (!!f?.meta && !!d.need && needOf(f.meta) !== d.need); };
-async function dropLate(file, id, key, tries = 0) {
-  const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, tries + 1), t), name = file.replace(/\.gcode$/i, '');
+// The same when the file is gone, and when its tools are not any more what somebody has seen: that can be put
+// right until shortly before its time (SOONEST), and is said until then (tell).  A sensor can be silent for
+// a moment, too: what is wrong with the tools has to last
+let dropping = '', doubt = null;
+const lasts = (key, why) => {
+  if (!why || REASON[why]) return doubt = null, why;
+  if (doubt?.key !== key || doubt.why !== why) { doubt = { key, why, at: Date.now() }; setTimeout(() => set({}), 5200); }
+  return Date.now() - doubt.at > 5000 ? why : '';
+};
+const SOONEST = 90000;
+function outdated(d, file, id, tell) {
+  if (!d || d !== itsDue(file, id) || !s.listed) return d?.rev === 'replaced' && d === itsDue(file, id) ? 'was replaced' : '';
+  const f = s.files?.find((x) => x.path === file);
+  if (!f) return 'was deleted';
+  if (d.rev === 'replaced' || (typeof d.rev === 'string' && revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
+  return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
+}
+// (what the messages say of it)
+const REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''] };
+const reason = (x) => REASON[x] || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
+async function dropLate(file, id, key, why, tries = 0) {
+  const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, why, tries + 1), t), name = file.replace(/\.gcode$/i, '');
   // (another screen can have looked at the new file and set it again)
   const read = await syncPlate(); if (s.era !== e) { dropping = ''; return; }
   if (!isSet(file, id) || occupied() || (read && !outdated(s.plate.due, file, id))) { dropping = ''; return set({}); }
-  const d = itsDue(file, id), no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
+  const d = itsDue(file, id), [what, then] = reason(why), no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
   if (now && (now.file !== file || now.id !== id)) {
     dropping = ''; forget(file, id, d);
-    return addError(`${name} was replaced after it was scheduled, so the scheduled print was canceled. Review the new file, then schedule it again.`, 'Scheduled print canceled');
+    return addError(`${name} ${what}, so the scheduled print was canceled.${then}`, 'Scheduled print canceled');
   }
   // (tried again soon, and then now and then: the printer reports each refusal by itself)
-  if (!tries) addError(`${name} was replaced after it was scheduled, and the printer didn’t confirm that the scheduled print was canceled. It may still start by itself. Cancel it on the Home page, or restart Klipper.${no ? ` ${no}` : ''}`, 'Check the scheduled print');
+  if (!tries) addError(`${name} ${what}, and the printer didn’t confirm that the scheduled print was canceled. It may still start by itself. Cancel it on the Home page, or restart Klipper.${no ? ` ${no}` : ''}`, 'Check the scheduled print');
   again(tries ? 60000 : 5000);
 }
 let setting = false;
@@ -197,11 +233,12 @@ acts.plateok = async () => {
   if (setting) return;
   // (it is said of the plate as it is now: with the prints that there were until this moment, however
   // late it is kept)
-  const said = { clear: true, job: over() ? job() : null, mark: mark() }; if (occupied()) return toast('Print in progress'); vouch = session();
+  const said = { clear: true, job: over() ? job() : null, mark: mark() }; if (occupied()) return toast('Print in progress'); if (atWork()) return toast(MOVES); vouch = session();
   // (a delayed print that another screen has taken back is not known here: it is shown then)
   if (!seen) { setPlate(said); return void syncPlate(); }
   setting = true; try { await setAgain(e, seen, said); } finally { setting = false; }
 };
+const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
 const elsewhere = (w) => toast(w ? 'The scheduled print was changed on another screen. Check it, then confirm the plate again.' : 'Another screen already canceled or started the scheduled print');
 async function setAgain(e, seen, said) {
   // (a print since then, also one that is over by now: the plate is not clear any more, and it stays waiting)
@@ -330,13 +367,16 @@ export async function later({ file, rev, need, seen }, { minutes, at, e = s.era,
   else addError(`The printer refused it. ${no}`, 'Print wasn’t scheduled');
   return false;
 }
+const lateWhy = (x) => (x === 'was replaced' ? 'was replaced and may still start' : x === 'was deleted' ? 'was deleted, so its scheduled print is being canceled' : `scheduled, but ${/^T\d/.test(x) ? x : x[0].toLowerCase() + x.slice(1)}`);
 // The delayed print that the printer has, and when, if this screen set it
 // (two lines: a long name is cut, and not the time)
-export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span${outdated(d, f, id) ? ' class="w">was replaced and may still start' : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></span>`; };
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span${outdated(d, f, id, true) ? ` class="w">${esc(lateWhy(outdated(d, f, id, true)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></span>`; };
 export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${timeText(w.at)} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
 
 // On the page of a print that is over
 export function plateRow() {
   const bed = s.p.heater_bed?.temperature, ok = plateClear();
-  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', off: s.running > 0 })}</div>`;
+  // (a print that is over or canceled still parks its tool, and can move the bed and the vent)
+  if (!ok && atWork()) return `<div class="plate">${icon('clock', 52)}<span><strong>The printer is still moving</strong><em>Keep your hands out until it stops.</em></span></div>`;
+  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: s.running > 0 })}</div>`;
 }

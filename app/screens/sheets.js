@@ -1,13 +1,13 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, fault, seen, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill } from './care.js';
-import { mapSheet, filterSheet, check, declines, backs, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { mapSheet, filterSheet, check, faultsOf, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText } from './plate.js';
 import { pickSheet, pickable } from './problem.js';
 import { joinsItself } from './plate.js';
@@ -54,7 +54,7 @@ const SHEETS = {
       <button class="trow" data-act="forget" data-arg="${n}" ${off ? 'disabled' : ''}><span class="${sensed(n) === false ? 'w' : ''}">${sensed(n) === false ? 'No filament at sensor' : 'Nothing in this tool?'}</span><b>Mark as empty</b>${icon('right', 30)}</button>`}
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? 'Extrude or retract up to 10 mm' : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span>${((j, why) => (!j ? '<b>Prompt for filament</b>' : why ? `<b class="w">T${j[1]} can’t take over: ${esc(why)}</b>` : `<b>Switch to T${j[1]}</b>`))(...((j) => [j, j && declines(...j)])(joinsItself() && s.p.indx_tool_mapping?.joins?.find((j) => j[0] === n)))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${x.why ? `Can’t take over: ${esc(x.why)}` : 'Ready'}</b></div>`).join('')}` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span>${((j, why) => (!j ? '<b>Prompt for filament</b>' : why ? `<b class="w">T${j[1]} can’t take over: ${esc(why)}</b>` : `<b>Switch to T${j[1]}</b>`))(...((j) => [j, j && declines(...j)])(joinsItself() && joinsNow().find((j) => j[0] === n)))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${x.why ? `Can’t take over: ${esc(x.why)}` : 'Ready'}</b></div>`).join('')}` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
       occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // One heater: the tile that was tapped
@@ -121,11 +121,13 @@ const SHEETS = {
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, tag: seen(t.type, t.name, job()), sub: 'Hold to start' })); },
   later: ({ file, at }) => {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
-    const note = `${why ? `<p class="w">${esc(why)}</p>` : bad.length ? `<p class="w">Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}</p>` : few.length ? `<p class="w">Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.</p>` : ''}`, off = !!why || s.running > 0;
+    // (all that is noted as seen has to be said here: faultsOf is what is noted)
+    const more = why ? [] : faultsOf(fileOf(file)).filter((x) => /unknown$|not measured$/.test(x));
+    const lines = why ? [esc(why)] : [bad.length && `Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}.`, few.length && `Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.`, more.length && `Check before it starts — ${esc(more.join(', '))}.`].filter(Boolean), note = lines.length ? `<p class="w">${lines.join(' ')}</p>` : '', off = !!why || s.running > 0;
     if (at) { const d = new Date(at), old = passed(at);
       return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p>${note}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
         btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', tag: tagOf(file), cls: 'primary', ico: 'clock', off: off || old })); }
-    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. The print starts automatically if the printer is available. If another print runs first, you’ll need to confirm the plate is clear again.</p>${note}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'));
+    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. It starts by itself if the printer is free then. If another print is still running at that time, this one is dropped. If another print ran before it, you’ll need to confirm that the plate is clear.</p>${note}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'));
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
   // abrasive filament).  All of it is chosen first and then set at once;
@@ -147,7 +149,7 @@ const swapped = () => box('This file has changed', '<p>The file was replaced or 
 export const outdated = (o) => !!o && (moved(o) || changed(o));
 export const sheet = () => (replaced(ui.sheet) ? swapped() : changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
 const RELEASE = 'INDX_RELEASE_NOZZLE';
-acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); gcode(RELEASE); };
+acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp()) return; gcode(RELEASE); };
 acts.preheat = () => { const t = held() >= 0 && !tool(held()).empty ? tool(held()) : null, first = tools().find((x) => !x.empty); set({ sheet: { k: 'preheat', type: t ? t.type : first?.type || materials()[0] || 'PLA', on: t ? t.n : -1 } }); readProfiles(); };
 acts.phread = () => readProfiles();
 acts.phtype = (type) => set({ sheet: { ...ui.sheet, type } });
@@ -158,8 +160,9 @@ const tooHot = (p, on) => [...new Set([notHot('bed', p.bed, 'preset'), on >= 0 ?
 const preset = (type) => (s.profilesNote === 'reading' ? null : profileOf(type));
 acts.phgo = () => {
   const { type, on } = ui.sheet, p = preset(type); if (occupied()) return toast('Print in progress'); if (!p) return set({}); if (tooHot(p, on)) { set({}); return toast(s.limits ? 'Above the maximum temperature. Nothing was sent.' : tooHot(p, on)); }
+  if (on >= 0 && held() !== on && heldUp()) return;
   set({ sheet: null });
-  gcode([...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n'));
+  gcode(atRest([...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n')));
 };
 // The filament that is assigned to a tool, when there is none in it
 acts.forget = (n) => {
@@ -167,11 +170,12 @@ acts.forget = (n) => {
   set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
     text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${s.spools[+n]?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
     // (a load that began elsewhere meanwhile needs the material that it has noted)
-    run: () => { const lf = macro('LOAD_FILAMENT'), now = tool(+n); return lf.waiting || lf.check || now.type !== t.type || now.name !== t.name ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
+    // (nor another spool of the same name, nor filament that the sensor sees since)
+    run: () => { const lf = macro('LOAD_FILAMENT'), is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]); return lf.waiting || lf.check || is(tool(+n)) !== is(t) || sensed(+n) !== seen ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
 };
 acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } }); };
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });
-acts.feedheat = (v) => { const o = ui.sheet, no = notHot('nozzle', +v); if (moved(o) || changed(o)) return set({}); if (no) { set({}); return toast(no); } gcode(`SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`); };
+acts.feedheat = (v) => { const o = ui.sheet, no = notHot('nozzle', +v); if (moved(o) || changed(o)) return set({}); if (no) { set({}); return toast(no); } const script = `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`; if (+v) gcode(atRest(script)); else coolDown(script); };
 acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
 acts.yes = () => { const o = ui.sheet; if (replaced(o) || changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
@@ -189,7 +193,7 @@ acts.hkeys = () => {
 };
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
-acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: null }); gcode(o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`); };
+acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: null }); const script = o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`; if (o.job) gcode(script); else if (o.value) gcode(atRest(script)); else coolDown(script); };   // (o.job: for the print that runs)
 // (from the sheet of a print that is over: not for the next one)
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
 acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));

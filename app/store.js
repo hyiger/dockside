@@ -58,7 +58,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; changed('link'); });
+  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -79,6 +79,7 @@ async function begin() {
   // (and another screen can have said something else of the plate: what was read before is not known to
   // hold any more, until it is read again or somebody says so here)
   if (s.plate) s.plate = { ...s.plate, unread: true };
+  if (s.fdb && !s.fdb.none) s.fdb = { ...s.fdb, unread: true };   // (so are the grams of its spools)
   try {
     if (s.link !== 'up') {
       await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
@@ -109,7 +110,10 @@ async function printerState(old) {
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
-  if (!now) throw new Error('The printer didn’t report its status');
+  // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
+  // printer has none": no sensors, no docks and no nozzles would all be fine)
+  const lacks = Object.keys(want).filter((o) => !now?.[o]);
+  if (lacks.length) throw new Error(now && lacks.length < Object.keys(want).length ? `The printer didn’t report all of its status (${lacks[0]})` : 'The printer didn’t report its status');
   s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
   // The rest is asked for all at once, and each part waits for its own answer only: one that does not
   // come holds up nothing else, and is asked for again.  (null: the printer refused to say.  has: what
@@ -129,7 +133,7 @@ async function printerState(old) {
   if (!have.has('configfile')) readConfig({});
   else part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r.status.configfile.settings), () => { s.limitsLate = true; }, (r) => !!r?.status?.configfile?.settings);
   const shown = () => !old() && changed('klippy');
-  loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadPlate(old).then(shown);
+  loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadSys(); loadPlate(old).then(shown);
   loadFiles(); loadHistory(); loadCams();
 }
 function readConfig(cfg) {
@@ -241,7 +245,9 @@ export function promptLine(text) {
 let heard = null;
 function replay(store, now) {
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
-  const then = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)).filter(single);
+  // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
+  // from before that has nobody left who asks it)
+  const said = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
   let n = Math.min(then.length, now.length); while (n && now.slice(0, n).some((x, i) => x !== then[then.length - n + i])) n--;
   // (what the printer refuses at this moment has nothing to do with a question of before)
   const { errors } = s; s.errors = []; s.prompt = null; building = null;
@@ -340,8 +346,12 @@ export async function renew(names) {
   } catch { return false; }
   finally { s.running--; changed('run'); }
 }
-// Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool)
-export const senses = (fs, n) => fs.enabled?.[n] !== false && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
+// Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool, and "state" of
+// the board that reads them all.  startup_only: it was read when Klipper started, and never again)
+export const senses = (fs, n) => fs.enabled?.[n] !== false && fs.state !== 'startup_only' && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
+// ... and is what it says of now?  The board can have stopped answering, and a sensor can be not read yet:
+// what is in the list is from before then, or nothing
+export const reads = (fs, n) => fs.state !== 'no_answer' && !['unknown', 'uninitialized'].includes(fs.sensors?.[n]);
 // The lists that have one entry for each tool: how long they have to be is what the changer says, and not
 // how long they were before, as the first answer can have been cut short too
 const EACH = { filaments: ['loaded', 'slots'], indx_nozzles: ['nozzles', 'told', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks', 'targets'], indx_tool_mapping: ['gcode_to_tool'] };
@@ -355,7 +365,7 @@ function told(k, v) {
   return st;
 }
 // Did it say all of it?  What is missing would still be what was known before
-const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'] };
+const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'] };
 export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && TELLS[n].every((f) => s.p[n][f] === undefined || st[n][f] !== undefined)));
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
@@ -463,15 +473,17 @@ export const relayOf = (u) => { const m = /^(https?):\/\/([^/?#]+)((?:\/[^?#]*?)
 const inTurn = () => { let asks = 0, taken = 0; return () => { const c = conn, n = ++asks; return (ok) => { if (c !== conn || n < taken || (!ok && n < asks)) return false; taken = n; return true; }; }; };
 const camTurn = inTurn(), pastTurn = inTurn();
 export async function loadCams() {
-  let list = [], ok = true; const mine = camTurn();
+  let list = [], ok = true, none = false; const mine = camTurn(), c = conn;
   try {
     list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => {
       const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
       return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
     });
   }
-  catch { ok = false; /* a Moonraker without cameras, or one that does not answer: none.  (A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
-  if (mine(ok)) { s.cams = list; changed('cams'); }
+  catch (e) { ok = false; none = /not found/i.test(e.message); /* (a Moonraker without cameras.  A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
+  if (!mine(ok)) return;
+  // (no answer is not "none": those that there were stay, and it is asked again)
+  if (ok || none) { s.cams = list; changed('cams'); } else setTimeout(() => c === conn && loadCams(), 3000);
 }
 export async function loadHistory() {
   const mine = pastTurn(); let got;
@@ -741,7 +753,10 @@ export async function readFdb(refresh = false) {
   if (t !== turn || mine !== fdbAsk) return;
   if (was !== fdbAt) return readFdb();
   // (no such agent: a printer without the bridge, or a Moonraker without agents)
-  if (r.failed) s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
+  if (r.failed) {
+    s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
+    if (s.fdb.failed) setTimeout(() => t === turn && mine === fdbAsk && readFdb(), 10000);
+  }
   else s.fdb = known(r);
   changed('fdb');
 }
@@ -936,11 +951,18 @@ async function loadPrefs() {
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
-  const [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
-  s.sys = { hostname: host?.hostname, klipper: host?.software_version, moonraker: srv?.moonraker_version, network: sys?.system_info?.network };
-  // The printer forgets this one at every start
+  // The printer forgets this one at every start.  (What was chosen before, maybe, is no reason to change
+  // it: another screen can have said something else since)
   const auto = s.p['gcode_macro AUTOLOAD'];
-  if (!lookOnly() && auto && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  if (!lookOnly() && auto && (r.read || chosen.has('autoload')) && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  changed('ui');
+}
+// Who the printer is, and where.  What it did not say is asked again: an address that was not read is not "none"
+async function loadSys() {
+  const t = turn, [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
+  const net = sys?.system_info?.network;
+  s.sys = { ...s.sys, ...(host ? { hostname: host.hostname, klipper: host.software_version } : {}), ...(srv ? { moonraker: srv.moonraker_version } : {}), ...(net ? { network: net } : {}), late: !net };
+  if (!host || !net || !srv) setTimeout(() => t === turn && loadSys(), 5000);
   changed('ui');
 }
 const ownPrefs = () => `dockside.prefs ${api.host}`;

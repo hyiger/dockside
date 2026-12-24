@@ -3,7 +3,7 @@
 import { s, gcode, rpc, job, session, statusNow, live, addError } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios, seen, toast } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios, seen, toast, heldUp } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -18,7 +18,8 @@ export function fatal() {
   const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');
   return page('red', 'stop', webhook ? 'Emergency stop' : 'Printer shut down', `<p class="why">${webhook ? 'Emergency stop activated. Heaters and motors are off.' : esc(lines[0] || 'No reason reported')}</p><p>${webhook ? 'Any active print has ended and can’t be resumed.' : 'Heaters and motors are off. Any active print has ended and can’t be resumed.'} Check the printer and clear any obstructions before restarting.</p>`, btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart firmware', 'restart', { cls: 'primary', hold: true, tag: seen(s.klippy, s.klippyMessage), sub: 'Hold' }));
 }
-acts.restart = () => rpc('printer.firmware_restart');
+// (only while it is stopped: the button can be held over the moment in which it is ready again)
+acts.restart = () => (s.link === 'up' && s.klippy !== 'ready' ? rpc('printer.firmware_restart') : set({}));
 
 // A dialog that asks for an answer.  "key" says which one it is: a new one
 // takes the focus of the keyboard.  (Not aria-modal: STOP is outside of it.)
@@ -115,11 +116,15 @@ export function trouble() {
   return '';
 }
 acts.nozoff = () => gcode('M104 S0');
-acts.guess = (n) => set({ guess: +n });
+// (a dock that was tapped is the answer to that question, and to none that comes after it)
+const question = () => `${session()} ${fault() || ''} ${ui.sheet?.k === 'pick' ? job() : ''}`;
+acts.guess = (n) => set({ guess: +n, guessOf: question() });
+export const freshGuess = () => { if (ui.guess != null && ui.guessOf !== question()) ui.guess = null; };
 acts.parkin = () => { const n = ui.guess; if (fault() && !still(fault())) return set({}); set({ guess: null }); gcode(`INDX_PARK_NOZZLE DOCK=${n}`); };
 // (from the question about a lost nozzle, or from the one about a paused print without a tool)
 acts.repick = (n) => {
   const lost = fault() && ui.hushed !== fault(), o = ui.sheet;
+  if (!occupied() && heldUp()) return;   // (in a print its tools have been fetched all along)
   if (lost ? !still(fault()) || (fault() !== 'unknown' && heats() !== 0) : o?.k !== 'pick' || o.gone || o.other || o.job !== job() || !pickable()) return set({});
   s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`);
 };

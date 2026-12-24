@@ -1,7 +1,7 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
 import { s, rpc, gcode, refusal, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
@@ -15,10 +15,10 @@ export function settings() {
     <div class="srow"><span>During a print</span>${seg('During a print', 'pprint', p.print, [['show', 'Show progress'], ['dark', 'Screen off'], ['on', 'Stay on']])}</div>
     <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
     <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts and errors also wake it.</p></div>
-   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load new filament</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
-     <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools in Filament DB` : s.own.list.length ? `${s.own.list.length} saved` : 'Add filament'}</b>${icon('right', 30)}</button>
+   <div class="col"><div class="card"><button class="trow tog" data-act="pauto" data-arg="${auto ? 0 : 1}" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load new filament</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
+     <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools ${fdbNow() ? 'in Filament DB' : 'last read'}` : s.own.list.length ? `${s.own.list.length} saved` : 'Add filament'}</b>${icon('right', 30)}</button>
      <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `Messages (${s.log.length})` : ''}</b>${icon('right', 30)}</button></div>
-    <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : '<p>No IP address</p>'}<p class="dimt">Open Mainsail on your computer at http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
+    <div class="card net"><h2>${esc(s.sys?.hostname || 'Network')}</h2>${net.length ? net.map(([k, a]) => `<p><span>${k}</span><b>${esc(a)}</b></p>`).join('') : s.sys?.network ? '<p>No IP address</p>' : s.sys?.late ? '<p class="w">Couldn’t read the network address</p>' : '<p>Reading the network address…</p>'}<p class="dimt">Open Mainsail on your computer at http://${esc(s.sys?.hostname || 'klipper')}.local</p></div>
     <div class="trio">${btn('Restart Klipper', 'power', { arg: 'klipper', off })}${btn('Restart Pi', 'power', { arg: 'reboot', off })}${btn('Shut down Pi', 'power', { arg: 'off', off, cls: 'bad' })}</div></div></div>`;
 }
 acts.prefsave = () => retryPrefs();
@@ -26,7 +26,7 @@ acts.psleep = (v) => setPref({ sleep: +v });
 acts.pprint = (v) => setPref({ print: v });
 acts.ph24 = (v) => setPref({ h24: v === 'true' });
 acts['slide-bright'] = (v) => setPref({ bright: v });
-acts.pauto = () => { const on = !macro('AUTOLOAD').enabled; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
+acts.pauto = (v) => { const on = v === '1'; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
 const POWER = {
   klipper: ['Restart Klipper?', 'Restarting Klipper clears unsaved calibration results. You’ll need to home the printer again.', 'Restart Klipper', 'printer.firmware_restart'],
   reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],
@@ -45,7 +45,8 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }
   if (k !== 'klipper') set({ off: k });
-  if (!(await rpc(method))) set({ off: null });
+  // (the answer can be lost with the connection, as it goes down: that is no "no")
+  if (!(await rpc(method)) && s.link === 'up') set({ off: null });
 } } }); };
 
 // --- the dark screen ---------------------------------------------------
@@ -54,7 +55,7 @@ export const touch = () => { touched = Date.now(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
-const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
+const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
   // (a print of a host leaves print_stats at standby: job() tells of its begin and its end)
   const st = `${s.p.print_stats?.state || ''} ${job()}`;
