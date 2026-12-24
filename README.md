@@ -259,11 +259,15 @@ Placeholder:
 - **STOP ends what waits here too**: a start, a schedule, a resume, a calibration of several steps, a
   restart or shutdown and a save that wait for an answer of the printer send nothing more, also when
   STOP itself did not get through. Somebody has to begin them again.
-- **What was agreed to is what is done.** A hold on Start print ends when the file, a tool or a warning
-  changes under the finger. Dialogs for heat, a filament change, the adjustments, Delete and Start
-  later belong to the print or the version of the file they were opened for. A file that the printer
-  says was sent again is read again, also when its time and size stayed the same, and every start and
-  schedule reads it anew.
+- **What was agreed to is what is done.** A hold on Start print ends when the file, a tool, its spool or
+  a warning changes under the finger. Dialogs for heat, a filament change, the adjustments, Delete and
+  Start later belong to the print or the version of the file they were opened for. A file that the
+  printer says was sent again is read again, also when its time and size stayed the same, and every
+  start and schedule reads it anew. An answer of the printer that leaves out a tool counts as none.
+- **A delayed print is looked at once more right before it is sent**: the file, the tools, the plate as
+  it was when somebody said it is clear, and whether another screen has set one meanwhile. What the
+  file asks for is kept with it, and compared again after a lost connection and on a screen that was
+  just opened.
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
   forgetting an old spool deletes that one and never one that was named since. A load is named

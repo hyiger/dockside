@@ -168,6 +168,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    it does not start but asks "Is the plate clear?", also with the screen off. With the screen on, the
    screen takes the delayed print back as soon as the other one ends (`CANCEL=1`, which ends the
    question too) and sets it again after "Plate is clear".
+   *To wish for:* a new `PRINT_AFTER` takes the place of one that waits without a word. The screen looks
+   right before it sends one, but two screens can still send in the same moment, and the later one
+   wins. A parameter that says which number was seen last (`PRINT_AFTER FILE=... AFTER=<id>`, refused
+   when `id` is another one by now or when one waits) would close that.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in

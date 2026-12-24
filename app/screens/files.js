@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory, syncPlate } from '../store.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, readSpools, nameThere } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, sensed } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
@@ -170,12 +170,15 @@ export function notLater(f) {
 // Why a delayed print that waited for the plate is not set again.  It was
 // looked at before, and the file can be another one since.
 export async function notAgain(w) {
-  const f = await fileNow(w.file);
-  if (f === null) return 'Couldn’t retrieve the printer’s file list';
+  const sent = sentAgain(w.file), f = await fileNow(w.file);
+  return f === null ? 'Couldn’t retrieve the printer’s file list' : unlike(w, f, sent);
+}
+// ... as far as this screen knows by now (sent: how often the file had been sent when it was looked at)
+export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   if (!f) return 'The file was deleted';
   // (one kept before the size was: its time alone does not say it)
   if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
-  if (revOf(f) !== w.rev) return 'The file has changed since you scheduled it';
+  if (revOf(f) !== w.rev || sentAgain(w.file) !== sent || (w.need && f.meta && needOf(f.meta) !== w.need)) return 'The file has changed since you scheduled it';
   return { 'File details unavailable': 'Couldn’t read the file details' }[notNow(f)] || notNow(f) || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '');
 }
 function one(f) {
@@ -247,8 +250,10 @@ acts.del = (p) => { const { rev } = about(p); set({ sheet: { k: 'confirm', file:
 // (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)
 const narrow = () => document.documentElement.classList.contains('narrow');
 acts.file = (p) => set({ file: p || null, map: null, ...(p ? { libAt: narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) });
-// What its page says of it: the same file, tools and warnings?
-const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, u.t?.n, u.bad, u.vacant, u.short, u.join, u.stale, u.gone]) : 0]); };
+// What its page says of it: the same file, tools, spools and warnings?  (also the spool as the printer
+// has it: that comes before the record that the page shows is read again)
+const spoolIn = (t) => t && [t.n, t.type, t.name, t.vendor, t.color, t.sid, t.db?.spool, nameThere(t.n)];
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.vacant, u.short, u.join != null && spoolIn(tool(u.join)), u.stale, u.gone]) : 0]); };
 // The same in short, on the button that starts it: what somebody who holds it has seen
 const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it
@@ -265,8 +270,8 @@ acts.start = async (p, { tag } = {}) => {
   if (!fresh) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
   if (!jobKnown(fresh) || !whole(fresh, ['print_stats'])) return addError('Couldn’t check whether a print is active. Try again.', 'Print didn’t start');
   if (!whole(fresh, ['filaments', 'indx_nozzles', 'indx_filament_sensors'])) return addError('Couldn’t check which filaments are loaded. Try again.', 'Print didn’t start');
-  // ... or have sent another version of the file
-  const listed = await fileNow(p); if (stopped(e)) return;
+  // ... or have sent another version of the file, or named another spool
+  const [listed] = await Promise.all([fileNow(p), readSpools()]); if (stopped(e)) return;
   if (listed === null) return addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print didn’t start');
   if (no() || other()) return;
   const m = mapOf(fileOf(p)); set({ view: 'home', file: null });
@@ -284,16 +289,26 @@ export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
   const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
-  const now = await fileNow(f), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
+  const [now] = await Promise.all([fileNow(f), readSpools()]), fresh = await renew(['print_stats', 'indx_toolchanger']); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (!jobKnown(fresh) || !whole(fresh, ['print_stats'])) return set({ sheet: null }), addError('Couldn’t check whether a print is active. Try again.', 'Print wasn’t scheduled');
   if (now === null) return set({ sheet: null }), addError('Couldn’t retrieve the printer’s file list. Try again.', 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
-  const rev = revOf(now);
+  const rev = revOf(now), need = needOf(now.meta);
   if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.');
   if (at && passed(at)) return toast(PAST);
   // (what another screen has scheduled, or said of the plate, since this page was read)
-  const sent = sentAgain(f); await syncPlate(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; const no = notLater(fileOf(f)); if (no) return set({ sheet: null }), toast(no);
+  await syncPlate(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
+  // Is it still what was looked at?  Asked here, and once more right before it goes to the printer:
+  // whatever is asked in between takes its time
+  const halt = () => {
+    const not = same(fileOf(f), o.rev), no = !not && notLater(fileOf(f));
+    if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled'), true;
+    if (no) return set(macro('PRINT_AFTER').file ? { view: 'home', file: null, sheet: null } : { sheet: null }), toast(no), true;
+    if (says(f) !== was) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.'), true;
+    return false;
+  };
+  if (halt()) return;
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later(f, rev, +m, at, e, sent);
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need }, { minutes: +m, at, e, halt });
   if (d) { note(d, old); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };

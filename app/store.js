@@ -311,14 +311,24 @@ export async function renew(names) {
   try {
     const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); if (!st || s.era !== e) return false;
     const now = {};
-    for (const [k, v] of Object.entries(st)) { now[k] = { ...v, ...Object.fromEntries(Object.entries(s.p[k] || {}).filter(([f]) => news.get(`${k} ${f}`) > from)) }; s.p[k] = { ...s.p[k], ...now[k] }; }
+    for (const [k, v] of Object.entries(st)) { now[k] = { ...told(k, v), ...Object.fromEntries(Object.entries(s.p[k] || {}).filter(([f]) => news.get(`${k} ${f}`) > from)) }; s.p[k] = { ...s.p[k], ...now[k] }; }
     noteJob(); return now;
   } catch { return false; }
   finally { s.running--; changed('run'); }
 }
+// Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool)
+export const senses = (fs, n) => fs.enabled?.[n] !== false && !['not_calibrated', 'disconnected'].includes(fs.sensors?.[n]);
+// An answer can be cut short: a list with fewer tools than it had, or a sensor that works and says
+// nothing.  That is no answer about the tools that are missing, so the whole field is left out of it
+function told(k, v) {
+  const was = s.p[k] || {}, n = s.p.indx_toolchanger?.tool_count, st = Object.fromEntries(Object.entries(v || {}).filter(([f, x]) => !(n && Array.isArray(was[f]) && was[f].length === n && !(x?.length >= n))));
+  const saw = was.filament_detected, sees = st.filament_detected;
+  if (k === 'indx_filament_sensors' && Array.isArray(saw) && sees && saw.some((x, i) => typeof x === 'boolean' && typeof sees[i] !== 'boolean' && senses({ ...was, ...st }, i))) delete st.filament_detected;
+  return st;
+}
 // Did it say all of it?  What is missing would still be what was known before
-const TELLS = { filaments: 'loaded', indx_nozzles: 'nozzles', indx_filament_sensors: 'filament_detected', print_stats: 'state', heater_bed: 'temperature' };
-export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && (s.p[n][TELLS[n]] === undefined || st[n][TELLS[n]] !== undefined)));
+const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], print_stats: ['state'], heater_bed: ['temperature'] };
+export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && TELLS[n].every((f) => s.p[n][f] === undefined || st[n][f] !== undefined)));
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
 // has that target, the nozzle if its target is another one than before.
@@ -361,6 +371,9 @@ function renewed(path) {
   if (Object.keys(set).length && !lookOnly()) setPlate(set);
 }
 const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
+// What a file asks of the printer, as text: its tools, each with its material, color and grams, and the
+// nozzles.  Kept with a delayed print: the time and the size of a file can be the same with other tools
+export const needOf = (meta) => (meta?.uses ? JSON.stringify([meta.uses.map((u) => [u.tool, u.type, u.color ?? null, u.weight ?? null]), meta.nozzle_diameter ?? null]) : null);
 async function readList() {
   const c = conn; if (!s.listed) { s.listed = null; changed('files'); }
   const list = await soon(api.call('server.files.list', { root: 'gcodes' }), 20000).catch(() => null);
@@ -383,7 +396,8 @@ async function readAll() {
 // and "failed" says that nobody is asking any more.  The list can be a new
 // one when the answer comes, so it goes to the file as it is there.
 // (anew: asked whatever is known already, for a print that is about to start.  Of several answers
-// for one file the one to the last question counts, however late the others come)
+// for one file the one to the last question counts, however late the others come.  'look': the same,
+// but without an answer what was read before stays.)  Resolves to whether there was an answer
 const asked = new Map(), last = new Map();
 export function readFile(f, anew = false) {
   const k = key(f); if (!anew && asked.has(k)) return asked.get(k);
@@ -395,9 +409,9 @@ export function readFile(f, anew = false) {
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
     const now = (s.files || []).filter((x) => key(x) === k);
-    if (now.length && f.meta && JSON.stringify(f.meta.uses) !== JSON.stringify(meta.uses) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; return changed('files'); }
-    put({ meta, failed: false });
-  }, () => put(anew ? { meta: null, failed: true } : { failed: !f.meta })).finally(() => { if (asked.get(k) === p) asked.delete(k); });
+    if (now.length && f.meta && needOf(f.meta) !== needOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
+    put({ meta, failed: false }); return true;
+  }, () => { if (anew !== 'look') put(anew ? { meta: null, failed: true } : { failed: !f.meta }); return false; }).finally(() => { if (asked.get(k) === p) asked.delete(k); });
   if (!anew) asked.set(k, p); return p;
 }
 // A file as it is on the printer now: undefined if it is gone, null if the
