@@ -1572,7 +1572,7 @@ await test('169: a load is for tools that are still empty', 'speed=4', async (p)
   // what is to be changed is another material, or gone
   await p.tap('1 PLA'); await p.tap('Unload'); await p.find('Unload tool 1'); await empty(1); await p.see('Tool 1 is empty now'); eq(await loads(), [], 'an unload'); await p.js('dockside.set({sheet:null})');
   // the printer's offer: the sensor sees filament and no material is told, which is as it should be
-  await p.js(fills(1, 'PLA')); await sleep(400); await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('PETG'); await p.tap('Any PETG'); await p.tap('Load tool 6'); await p.see('Load PETG into tool 6'); eq(await loads(), ['_AUTOLOAD_LOAD TOOL=6 FILAMENT=PETG'], 'an offer');
+  await p.js(fills(1, 'PLA')); await sleep(400); await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('PETG'); await p.tap('Any PETG'); await p.tap('Load tool 6'); await p.see('Load PETG into tool 6'); eq(await loads(), ['_AUTOLOAD_LOAD TOOL=6 OFFER=41 FILAMENT=PETG'], 'an offer');
 });
 await test('170: no setup of the printer during a print of a host', 'speed=8', async (p) => {
   await ear(p); const steps = () => ran(p, '/SETUP|CALIBRATE|_CAL_|_ST_|SELFTEST/'); await p.js(`sim.keep('calibrate_next','docks');sim.publish()`); await p.ready('Resume setup');
@@ -1875,8 +1875,10 @@ await test('168: in a filament change of a print, a roll of another tool is not 
 const at182 = async (p) => { await sched157(p); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.tap('Close'); await p.see('needs a clear plate'); await sleep(400); };
 const guest = async (p) => { await p.js('sim.hostJob(true);sim.publish()'); await sleep(250); await p.js('sim.hostJob(false);sim.publish()'); await sleep(250); };   // (a print that is over before anybody looks)
 const PLATE = '/database.get_item.*"plate"/', ARMED = '/objects.query.*PRINT_AFTER/', setsOf = (p) => calls(p, '/PRINT_AFTER FILE|M863|M864|SDCARD_PRINT/');
+// (the screen reads the record of the plate now and then by itself: what is held back below has to be the read of the tap)
+const noPoll = (p) => p.js(`(()=>{const t=window.setTimeout.bind(window);window.setTimeout=(f,ms,...a)=>/if \\(!setting\\) await syncPlate/.test(String(f))?0:t(f,ms,...a)})()`);
 await test('182: a plate is clear as it was at the tap: a print that ran since is not under it', 'speed=4', async (p) => {
-  await at182(p); await spy(p);
+  await noPoll(p); await at182(p); await spy(p);
   for (const [what, asks] of [['the record of the plate', PLATE], ['the file', '/files.metadata/'], ['the delayed print that is set', ARMED]]) {
     await holdBack(p, asks); await p.js('calls.length=0'); await p.tap('Plate is clear'); await holds(p); await guest(p); await p.js('letGo()'); await p.see('Another print ran after you confirmed the plate'); if (asks === PLATE) await p.look('plate-print-since'); await sleep(700);
     eq([await setsOf(p), await p.js('[sim.db.plate.clear,sim.db.plate.wait?.file]'), await armed157(p)], [[], [false, 'cable_clip_4x.gcode'], ''], `${what}: nothing is set, and it still waits`); await p.tap('OK'); await p.see('needs a clear plate');
@@ -1887,12 +1889,12 @@ await test('183: a print that was scheduled elsewhere while Dockside asked stays
   await spy(p); const timer = () => p.js(`(({file,id,delay})=>[file,id,delay])(sim.o['gcode_macro PRINT_AFTER'])`), start = async () => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Start later'); await p.js('calls.length=0'); };
   // the answer is older than what the printer has told since
   await start(); await holdBack(p, ARMED); await p.tap('1 h'); await holds(p); await p.js(`void sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=15')`); for (let i = 0; i < 30 && (await p.js(`dockside.s.p['gcode_macro PRINT_AFTER'].file`)) !== 'm600_test.gcode'; i++) await sleep(100);
-  await p.js('letGo()'); await p.see('scheduled on another screen meanwhile'); await sleep(500); eq([await timer(), await setsOf(p)], [['m600_test.gcode', 1, 900], []], 'the other one'); await p.see(/m600_test\s+is scheduled/); await p.look('later-other');
+  await p.js('letGo()'); await p.see('scheduled on another screen meanwhile'); await sleep(500); eq([await timer(), await setsOf(p)], [['m600_test.gcode', 41, 900], []], 'the other one'); await p.see(/m600_test\s+is scheduled/); await p.look('later-other');
   await p.tap('Cancel'); await p.gone('is scheduled'); await sleep(300);
   // the answer says it, and the notice of it comes later
   await start(); await p.js(`window.own=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await own(m,q);return m==='printer.objects.query'&&q.objects['gcode_macro PRINT_AFTER']?{status:{'gcode_macro PRINT_AFTER':{file:'m600_test.gcode',id:9,delay:900}}}:r}`); await p.tap('1 h'); await p.see('scheduled on another screen meanwhile'); await sleep(300); eq(await setsOf(p), [], 'as the printer answers');
   // one that was set and canceled in the meantime has taken a number, and is in nobody's way
-  await p.js('sim.answer=own'); await start(); await holdBack(p, ARMED); await p.tap('1 h'); await holds(p); await p.js(`void sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=15\\nPRINT_AFTER CANCEL=1')`); await sleep(600); await p.js('letGo()'); await p.see(/cable_clip_4x\s+is scheduled/); await sleep(300); eq([(await timer())[1], await p.js('sim.db.plate.due.id')], [3, 3], 'its own number');
+  await p.js('sim.answer=own'); await start(); await holdBack(p, ARMED); await p.tap('1 h'); await holds(p); await p.js(`void sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=15\\nPRINT_AFTER CANCEL=1')`); await sleep(600); await p.js('letGo()'); await p.see(/cable_clip_4x\s+is scheduled/); await sleep(300); eq([(await timer())[1], await p.js('sim.db.plate.due.id')], [43, 43], 'its own number');
 });
 await test('190: a file that was replaced while Dockside asked is not scheduled at all', 'speed=4', async (p) => {
   await spy(p); const start = async () => { await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Start later'); await p.js('calls.length=0'); };
