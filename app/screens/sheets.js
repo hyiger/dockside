@@ -4,7 +4,7 @@ import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sen
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
-import { fdbOn } from './fdb.js';
+import { fdbOn, rollIn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, notLater, fileOf, replaced, waits, passed } from './files.js';
@@ -62,7 +62,7 @@ const SHEETS = {
   // In a filament change of a print: the spool that goes in.  The material stays
   spoolin: () => {
     const f = ui.flow, t = f && tool(f.tool), old = f?.from?.find((x) => x.n === f.tool) || (f && wasIn(f.tool)) || t; if (!f || f.kind !== 'm600') return '';
-    const one = (arg, color, name, sub, on) => `<button class="${on ? 'on' : ''}" ${radio(on)} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${esc(sub)}</small></span></button>`;
+    const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
     // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
     // only that one: the other rolls of the same filament are what most often goes in.  They come
     // first, each with its roll and what is left on it.  "Another roll" is for one that the
@@ -72,7 +72,7 @@ const SHEETS = {
     const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
     const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
     return box(`Which spool are you loading into tool ${f.tool}?`, `<p>Keep the same material (${esc(t.type || 'the current type')}). Select a spool so Dockside can show its color and remaining filament when available.</p>
-      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
@@ -194,6 +194,7 @@ acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
 acts.spoolask = () => { set({ sheet: { k: 'spoolin' }, guess: null }); readOwn(); };
 acts.spoolin = (a) => {
   const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
+  const at = rollIn(choice(a)?.db?.spool, [f.tool]); if (at >= 0) { set({}); return toast(`This spool is in T${at}`); }
   const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No color set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   // (one of your own filaments stays that one, so that a change to it reaches this tool too)

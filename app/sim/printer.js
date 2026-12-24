@@ -29,6 +29,7 @@ function parameters(rest) {
 }
 class Stopped extends Error {}
 
+const NOT_THAT = 'That answer is about a delayed print that does not wait any more: look at the question again';
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
@@ -96,7 +97,7 @@ export class SimPrinter {
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
-      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
+      'gcode_macro COLD_PULL': { tool: -1, step: 'none' }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
     this.applyCalibration();
   }
@@ -367,18 +368,18 @@ export class SimPrinter {
   async _AUTOLOAD_DISMISS() { this.end(); }
   async _AUTOLOAD_LOAD(a) { this.end(); await this.LOAD_FILAMENT(a); }
   async PRINT_AFTER(a) {
-    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
-    this.refusePrint('PRINT_AFTER'); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
+    const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { if (a.ID !== undefined && +a.ID !== m.id) throw new Error(NOT_THAT); m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
+    this.refusePrint('PRINT_AFTER'); if (m.id !== undefined) m.id++; m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
     if (this.INDX_TOOL_MAPPING) await this.INDX_TOOL_MAPPING({ KEEP: '1' });   // the tools that it is to print with: as they are mapped now
     const secs = m.delay; this.respond(echo(`The print of ${a.FILE} starts in ${Math.floor(secs / 3600)} h ${Math.floor((secs % 3600) / 60)} min${secs % 60 ? ` ${secs % 60} s` : ''}, if the printer is free then. PRINT_AFTER CANCEL=1 drops it.`));
   }
   // Its time has come, and another print ran since: the printer asks
   async _PRINT_AFTER_START() {
     const m = this.o['gcode_macro PRINT_AFTER']; if (!m.file || m.asking) return; m.asking = true;
-    this.prompt('Is the plate clear?', [`It is time for ${m.file}, but another print ran since it was set.`, 'Take the other print off the plate. Then this one can start.'], ['Clear, start|_PRINT_AFTER_CLEAR|primary', 'Drop it|PRINT_AFTER CANCEL=1|error']);
+    this.prompt('Is the plate clear?', [`It is time for ${m.file}, but another print ran since it was set.`, 'Take the other print off the plate. Then this one can start.'], [`Clear, start|_PRINT_AFTER_CLEAR ID=${m.id}|primary`, `Drop it|PRINT_AFTER CANCEL=1 ID=${m.id}|error`]);
   }
-  async _PRINT_AFTER_CLEAR() {
-    const m = this.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking) throw new Error('No delayed print waits for the plate');
+  async _PRINT_AFTER_CLEAR(a = {}) {
+    const m = this.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking) throw new Error('No delayed print waits for the plate'); if (a.ID !== undefined && +a.ID !== m.id) throw new Error(NOT_THAT);
     m.asking = false; m.file = ''; this.end(); await this.late(f);
   }
   // The delayed print starts, with the tools as they were mapped when it was set

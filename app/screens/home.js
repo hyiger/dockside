@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, plateClear, mapped, AS_SLICED } from './plate.js';
 import { setupSays } from './setup.js';
 import { cams } from './cam.js';
 import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, toast } from '../ui.js';
@@ -47,7 +47,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new';
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? '<button class="chip" data-act="unlater">Cancel</button>'  : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? '<button class="chip alarm" data-act="plateok">Plate is clear</button><button class="chip" data-act="unwait">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -63,7 +63,7 @@ export const thumb = (f) => {
 function print() {
   const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
   const prog = p.virtual_sdcard?.progress || 0, left = timeLeft();
-  const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
+  const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh && f.meta.object_height ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
   const objs = (p.exclude_object?.objects?.length || 0) - (p.exclude_object?.excluded_objects?.length || 0);
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
@@ -88,7 +88,8 @@ export function afterPrint() {
   if (['printing', 'paused'].includes(before) && ['complete', 'cancelled', 'error'].includes(st) && mapped() && !lookOnly()) gcode(AS_SLICED);
   before = st;
 }
-acts.unlater = () => gcode('PRINT_AFTER CANCEL=1');
+// (the one that is shown, and none that was set since)
+acts.unlater = (id) => cancelLater(id === '' ? null : +id);
 acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says

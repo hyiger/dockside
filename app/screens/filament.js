@@ -2,7 +2,7 @@
 // tool from its sheet or with several that are selected.
 import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
-import { fdbOn } from './fdb.js';
+import { fdbOn, rollIn } from './fdb.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, toast } from '../ui.js';
 import { startFlow, offerOf, notTaken } from './flow.js';
 
@@ -71,14 +71,15 @@ function picker() {
   const { kind, tools: ts, type } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
   return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1></header>
    <div class="types ${types.length > 10 ? 'many scroll' : ''}" ${radios('Material')}>${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" ${radio(t === type || (!types.includes(type) && sameAs(t, type)))} data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${choices(ts.length > 1).filter((x) => sameAs(x.type, type)).map((x) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
+   <div class="spools scroll">${choices(ts.length > 1).filter((x) => sameAs(x.type, type)).map((x) => [x, rollIn(x.db?.spool, ts)]).map(([x, at]) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}" ${at >= 0 ? 'disabled' : ''}><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${at >= 0 ? `In T${at}. ` : ''}${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No color</span></button>
    ${fdbOn() ? '' : '<button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add filament"><i aria-hidden="true">+</i><strong>Add filament</strong><span>Name and color</span></button>'}</div>`;
 }
 acts.unpick = () => set({ picker: null });
 acts.type = (t) => set({ picker: { ...ui.picker, type: t } });
 const asSpool = (x) => { if (!x) return null; const { key, own, ...spool } = x; return spool; };
-acts.spool = (key) => set({ picker: { ...ui.picker, to: { ...(asSpool(choice(key)) || { name: 'No color set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type } } });   // (the material under the name that the printer said)
+const taken = (at) => toast(`This spool is in T${at}. Unload T${at} or mark it as empty first.`);
+acts.spool = (key) => { const x = choice(key), at = rollIn(x?.db?.spool, ui.picker.tools); return at >= 0 ? taken(at) : set({ picker: { ...ui.picker, to: { ...(asSpool(x) || { name: 'No color set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type } } }); };   // (the material under the name that the printer said)
 // A new one of your own, for this material: when it is kept, it is the one that goes in
 acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: { ...p, type: one.type, to: { ...one } } })); };
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null } });
@@ -103,6 +104,8 @@ function review() {
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
 acts.run = () => {
   if (stray()) return set({});
+  // (another load can have taken that roll since it was chosen: another one is chosen then)
+  const at = ui.picker.tools.length > 1 ? -1 : rollIn(ui.picker.to?.db?.spool, ui.picker.tools); if (at >= 0) { set({ picker: { ...ui.picker, to: null } }); return taken(at); }
   const { offer } = ui.picker;
   if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
     if (offerOf(s.prompt) !== offer || s.prompt.sent) return set({ picker: null });

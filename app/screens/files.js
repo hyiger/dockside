@@ -1,9 +1,9 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory } from '../store.js';
+import { s, rpc, gcode, readFile, loadFiles, fileNow, sentAgain, renew, whole, jobKnown, live, addError, loadHistory, syncPlate } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, sensed } from '../ui.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
-import { plateClear, later, waiting, canMap, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
+import { plateClear, later, note, waiting, canMap, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
@@ -279,7 +279,7 @@ acts.later = (p) => set({ sheet: { k: 'later', ...about(p) } });
 // (at a time of day instead of after a while: the same dialog, with that moment in it)
 acts.latertime = () => { const o = ui.sheet; if (o?.k === 'later') set({ sheet: { ...o, at: o.at ? null : firstTime() } }); };
 acts.laterstep = (m) => { const o = ui.sheet; if (o?.k === 'later' && o.at) set({ sheet: { ...o, at: stepTime(o.at, +m) } }); };
-const PAST = 'That time has passed. Choose another time.';
+export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
@@ -291,5 +291,9 @@ acts.laterrun = async (m) => {
   const rev = revOf(now);
   if (says(f) !== was || notLater(now)) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.');
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); if (await later(f, rev, at ? (at - Date.now()) / 60000 : +m, at, e)) toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`);
+  // (what another screen has scheduled, or said of the plate, since this page was read)
+  const sent = sentAgain(f); await syncPlate(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; const no = notLater(fileOf(f)); if (no) return set({ sheet: null }), toast(no);
+  if (at && passed(at)) return toast(PAST);
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later(f, rev, +m, at, e, sent);
+  if (d) { note(d, old); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };
