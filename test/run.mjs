@@ -2497,6 +2497,21 @@ await test('72: a screen reader is told which choice holds, also when the printe
   eq(await p.js(`[...document.querySelectorAll('nav [aria-current]')].map((b)=>b.getAttribute('aria-current')+' '+b.innerText.trim())`), ['page Settings'], 'the page at the left');
   await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
 });
+// The prompts of hyiger/coreone-indx-klipper#420 and #421, line by line as the printer sends them
+const STUCK = { stuck: ['begin Filament stuck, tool 1', 'text The extruder pulls, but no filament comes from the spool of tool 1. The print is paused.', 'text Free the filament where it is tangled, and check that the spool turns.', 'text Then close this message and resume the print, or change the filament.', 'footer_button Close|_FILAMENT_STUCK_CLOSE|primary', 'show'],
+  empty: ['begin No filament from tool 1', 'text The extruder of tool 1 turned, but it did not pull any filament. The print is paused.', 'text The filament may be broken or worn away at the gears, or it was not pushed in far enough.', 'text Load again takes it out and asks for it. Cut off a worn end first.', 'footer_button Load again|M600 TOOL=1|primary', 'footer_button Close|_FILAMENT_STUCK_CLOSE|secondary', 'show'] };
+const stuck = async (p, k) => { await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim._FILAMENT_STUCK_CLOSE=async()=>{sim.end()};void sim.script('PAUSE')`); await till(p, 'sim.o.pause_resume.is_paused', 20000); await p.js(`(()=>{for(const x of ${JSON.stringify(STUCK[k])})sim.respond('// action:prompt_'+x)})()`); await sleep(600); };
+await test('420: a stuck filament says so over the paused print, and Close leaves the pause to be resumed', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.see('Free the filament where it is tangled'); await p.look('stuck-filament'); await p.tap('Close'); await p.gone('Free the filament where it is tangled');
+  eq([(await ran(p, '/STUCK|RESUME|M600|CANCEL/')), await p.js('[sim.o.pause_resume.is_paused,dockside.s.errors.length]')], [['_FILAMENT_STUCK_CLOSE'], [true, 0]], 'closed, and still paused'); await p.ready('Resume');
+});
+await test('420: that prompt ends by itself when the print goes on', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.js(`void sim.script('RESUME')`); await sleep(200); await p.js('sim.end()'); await p.gone('Free the filament where it is tangled'); await till(p, `sim.o.print_stats.state==='printing'`, 20000); eq(await ran(p, '/STUCK/'), [], 'nobody closed it');
+});
+await test('421: no filament from a tool: Load again starts the filament change of that tool in the paused print', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'empty'); await p.see('No filament from tool 1'); await p.see('Cut off a worn end first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.includes('M600 TOOL=1')`, 5000); await p.gone('Cut off a worn end first');
+  eq([await ran(p, '/STUCK|RESUME|CANCEL/'), await p.js('dockside.s.errors.map(e=>e.text)')], [[], []], 'nothing else, and no error'); await p.look('no-filament-load-again');
+});
 await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
   const sw = 'Beep when the printer needs you', is = () => p.js(`[sim.o.indx_beeper.enabled,sim.o.indx_beeper.needs_user]`), shown = async () => (await heard(p, 'switch', sw)).checked;
   await ear(p); await p.tap('Settings'); await p.see(sw); await p.look('settings-beeper'); eq(await shown(), 'true', 'the printer starts with it on');
