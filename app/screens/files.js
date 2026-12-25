@@ -117,7 +117,7 @@ export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === 
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
   const p = d?.plan; if (!p) return '';
-  if (p.lost) return 'Its tool assignments couldn’t be confirmed';
+  if (p.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p.to?.length !== count()) return 'the printer has another number of tools now';
   const n = spoolsRead() ? Object.keys(p.has || {}).find((x) => !holds(+x, p.has[x])) : undefined; if (n !== undefined) return `T${n} has different filament now`;
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
@@ -442,9 +442,14 @@ async function begin(p, { tag } = {}) {
   if (asMapped(m, true)) await gcode(atRest(AS_SLICED));
 }
 // Is it set at the printer as it was sent?  (part: or some of the tools that go on for others)
-export function asMapped(m, part = false) {
-  const { enabled, gcode_to_tool: to, joins } = s.p.indx_tool_mapping || {}, other = changedMap(m);
+export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
+  const { enabled, gcode_to_tool: to, joins } = of || {}, other = changedMap(m);
   return (enabled === undefined || !!enabled === other) && (!other || !Array.isArray(to) || m.to.every((t, g) => to[g] === t)) && (!Array.isArray(joins) || ((part || joins.length === Object.keys(m.join).length) && joins.every(([a, b]) => m.join[a] === b)));
+}
+// ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps
+export function keptAs(f, d) {
+  const { kept, kept_tools: to, kept_joins: joins } = s.p.indx_tool_mapping || {}; if (!kept || !Array.isArray(to)) return undefined;
+  return asMapped(planMap(f, d), false, { enabled: to.some((t, i) => t !== i), gcode_to_tool: to, joins });
 }
 // ... or as it was sent, and since then one of its tools has gone on for another one, as often as the printer
 // has counted?  (the last runout that it knows of is no sign of that: it can be of any print before)

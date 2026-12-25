@@ -2,7 +2,7 @@
 import { backs } from './files.js';
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidyUp } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
@@ -104,7 +104,7 @@ const map$ = () => { const m = s.p.indx_tool_mapping || {}; return JSON.stringif
 const tools$ = () => JSON.stringify([map$(), mark()]), named = () => s.p.print_stats?.filename || '';
 export function afterPrint() {
   const st = s.p.print_stats?.state;
-  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && canTidy() && had === map$()) tidy(++tidying);
+  if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && !tidiesUp() && canTidy() && had === map$()) tidy(++tidying);
   before = st; if (['printing', 'paused'].includes(st)) had = map$();
 }
 //   The printer can be busy, not answer, or refuse it as a question of it waits for an answer.  So it is

@@ -119,7 +119,7 @@ Object.assign(SimPrinter.prototype, {
   // nothing else is under way
   async _SETUP_OFFER() {
     const v = this.vars, cal = G(this), tc = this.o.indx_toolchanger;
-    const begun = (v.calibrate_next ?? 'none') !== 'none' || v.calibrate_resume || v.calibrate_screws || v.calibrate_aside;
+    const begun = (v.calibrate_next ?? 'none') !== 'none' || v.calibrate_resume || v.calibrate_screws || v.calibrate_aside || this.asideDue();
     const busy = this.waitsForAnswer() || this.occupied || cal.step !== 'none' || cal.running || tc.calibrating != null || this.o.indx_selftest.running;
     if (!tc.docks.filter(Boolean).length && !begun && !busy && !v.setup_asked) await this.SETUP_PRINTER();
   },
@@ -129,6 +129,11 @@ Object.assign(SimPrinter.prototype, {
     if (this.occupied) throw new Error('Calibration: not while a print is running or paused');
     if (this.waitsForAnswer()) throw new Error('Calibration: a load, a filament change or a cold pull waits for an answer. Finish or abort it first');
   },
+  // The head can stand in a dock, with the motors off: a saved variable says so until it is homed, or
+  // somebody has said that it is out  (./next.js: the tool changer knows it)
+  asideDue() { return !!this.vars.calibrate_aside && !(/x/.test(this.o.toolhead.homed_axes) && /y/.test(this.o.toolhead.homed_axes)); },
+  asideNote(on) { this.keep('calibrate_aside', on ? 1 : 0); },
+  outAlone() { return true; },   // (a dock that could not be measured: the head has left it by itself)
   async CALIBRATE_PRINTER(a = {}) {
     const cal = G(this), saved = this.vars.calibrate_next ?? 'none'; this._CAL_FREE();
     if (a.STEP) {
@@ -147,10 +152,10 @@ Object.assign(SimPrinter.prototype, {
   async _CAL_GO(a) { this._CAL_FREE(); Object.assign(G(this), { step: a.STEP, only: a.ONLY === '1', dock: -1, skipped: false, running: false }); await this._CAL_SHOW(); },
   // The question of the step (again)
   async _CAL_SHOW() {
-    const cal = G(this), tc = this.o.indx_toolchanger, homed = /x/.test(this.o.toolhead.homed_axes) && /y/.test(this.o.toolhead.homed_axes);
+    const cal = G(this), tc = this.o.indx_toolchanger;
     this.end(); this.msg(NAMES[cal.step]);
     if (tc.calibrating != null) return this._CAL_DOCK_ASK();
-    if (this.vars.calibrate_aside && !homed) return this._CAL_ASK_ASIDE();
+    if (this.asideDue()) return this._CAL_ASK_ASIDE();
     if (!['home', 'docks'].includes(cal.step) && this.vars.calibrate_screws) return this._CAL_DOCKS_END();
     if (cal.step === 'docks' && cal.dock >= tc.tool_count) return this._CAL_DOCKS_END();
     const off = this.o.indx_tool_offset;
@@ -190,7 +195,7 @@ Object.assign(SimPrinter.prototype, {
   async _CAL_AGAIN() {
     const cal = G(this), tc = this.o.indx_toolchanger; this._CAL_FREE();
     if (cal.step === 'docks' && cal.dock >= tc.tool_count) return this._CAL_DOCKS_END();
-    if (cal.step === 'docks' && cal.dock >= 0 && tc.calibrating == null) { this.keep('calibrate_aside', 0); return this._CAL_DOCK_GO(); }
+    if (cal.step === 'docks' && cal.dock >= 0 && tc.calibrating == null && this.outAlone()) { this.asideNote(false); return this._CAL_DOCK_GO(); }
     await this._CAL_SHOW();
   },
   // A step is done (or left out): keep what it measured, and on to the next
@@ -224,11 +229,11 @@ Object.assign(SimPrinter.prototype, {
     if (cal.step === 'docks' && this.vars.calibrate_screws) { cal.dock = tc.tool_count; return this._CAL_DOCKS_LEFT(); }
     await this._CAL_NEXT();
   },
-  _CAL_DOCKS_LEFT() { const homed = /x/.test(this.o.toolhead.homed_axes); if (this.vars.calibrate_aside && !homed) { G(this).skipped = true; return this._CAL_ASK_ASIDE(); } return this._CAL_DOCKS_END(); },
+  _CAL_DOCKS_LEFT() { if (this.asideDue()) { G(this).skipped = true; return this._CAL_ASK_ASIDE(); } return this._CAL_DOCKS_END(); },
   async _CAL_STOP() {
     const cal = G(this), tc = this.o.indx_toolchanger;
     if (cal.step === 'none' && tc.calibrating == null) throw new Error('No calibration waits for an answer');
-    const measuring = tc.calibrating != null, homed = /x/.test(this.o.toolhead.homed_axes), docking = measuring || (this.vars.calibrate_aside && !homed && !this.occupied), unsaved = this.o.configfile.save_config_pending && !this.occupied;
+    const measuring = tc.calibrating != null, docking = measuring || (this.asideDue() && !this.occupied), unsaved = this.o.configfile.save_config_pending && !this.occupied;
     this.end(); if (measuring) await this.INDX_DOCK_ABORT();
     if (docking) this.o.toolhead.homed_axes = '';
     if (!this.occupied) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.msg(); }
@@ -236,8 +241,9 @@ Object.assign(SimPrinter.prototype, {
     cal.step = 'none'; cal.running = false;
     this.respond(echo('The calibration is stopped. CALIBRATE_PRINTER goes on with it.'));
     if (!docking && !unsaved) return;
-    this.ask('Calibration stopped', [...(docking ? ['The motors are off. Before anything homes, push the head out of the docks and to the middle of the bed by hand.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
+    this.ask('Calibration stopped', [...(docking ? ['The motors are off. Before anything homes, push the head out of the docks and to the middle of the bed by hand.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(docking ? this.asideAnswer() : []), ...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
   },
+  asideAnswer() { return []; },
   async _CAL_SAVE() { this._CAL_FREE(); this.end(); if (this.o.configfile.save_config_pending) return this.SAVE_CONFIG(); this.respond(echo('There is nothing to save any more.')); },
 
   // 1 homing
@@ -259,7 +265,7 @@ Object.assign(SimPrinter.prototype, {
     await this.calStep('docks', async () => {
       if (this.o.indx_head.nozzle_present === 'present' && this.o.indx_toolchanger.tool < 0) throw new Error('The head holds a nozzle, and the printer does not know which one. The docks are measured with an empty head: put the nozzle into its dock first');
       if (!/x/.test(this.o.toolhead.homed_axes)) await this.G28({ X: '', Y: '' });
-      await this.INDX_DOCK_CALIBRATE({ DOCK: String(cal.dock) }); this.keep('calibrate_aside', 1);
+      await this.INDX_DOCK_CALIBRATE({ DOCK: String(cal.dock) }); this.asideNote(true);
     });
     this._CAL_DOCK_ASK();
   },
@@ -267,7 +273,7 @@ Object.assign(SimPrinter.prototype, {
     const dock = this.o.indx_toolchanger.calibrating ?? G(this).dock;
     this.calAsk(`Push the head into dock ${dock}`, [`The motors are off. Push the head straight into dock ${dock} by hand until it stops. Docks are numbered from the left, starting at 0.`, 'Then let go. The motors start as soon as you press Measure.'], [], ['Measure|_CAL_DOCK_MEASURE|primary', 'Skip dock|_CAL_DOCK_SKIP|secondary', 'Stop|_CAL_STOP|error'], false);
   },
-  async _CAL_DOCK_MEASURE() { await this.calStep('docks', async () => { await this.INDX_DOCK_ACCEPT({}); this.keep('calibrate_aside', 0); }); await this._CAL_DOCK_ON(); },
+  async _CAL_DOCK_MEASURE() { await this.calStep('docks', async () => { await this.INDX_DOCK_ACCEPT({}); this.asideNote(false); }); await this._CAL_DOCK_ON(); },
   async _CAL_DOCK_SKIP() { await this.calStep('docks', () => this.INDX_DOCK_ABORT({})); G(this).skipped = true; this._CAL_ASK_ASIDE(); },
   _CAL_ASK_ASIDE() {
     this.o.toolhead.homed_axes = '';
@@ -275,7 +281,7 @@ Object.assign(SimPrinter.prototype, {
   },
   async _CAL_DOCK_ASIDE() {
     const cal = G(this); if (cal.step === 'none') throw new Error('No calibration waits for an answer');
-    this._CAL_FREE(); this.end(); if (this.o.indx_toolchanger.calibrating == null) this.keep('calibrate_aside', 0);
+    this._CAL_FREE(); this.end(); if (this.o.indx_toolchanger.calibrating == null) await this.asideNote(false);
     const skipped = cal.skipped; cal.skipped = false;
     if (skipped && cal.step === 'docks') return this._CAL_DOCK_ON();
     await this._CAL_SHOW();

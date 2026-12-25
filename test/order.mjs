@@ -10,10 +10,12 @@
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
 //   node --experimental-websocket test/order.mjs 4711 --short       ... and looks for the fewest events that fail
+//   ... --next, --414                                         with the port as it is to become, or on the printer now (app/sim/next.js)
 // A seed that fails says so with its events, so that they can be run again and become a test in run.mjs.
 //
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
-// port so far), and every fourth seed one that can not.
+// port so far), and every fourth seed one that can not.  And a third, for some of the fixed seeds: the one
+// that also knows in which dock the head was left, and whose tools it has.
 import { open, sleep } from './drive.mjs';
 
 // What it has found, as the fewest events that show it (each fails in Dockside 01f58f9), and the printer it was
@@ -26,9 +28,9 @@ const STORIES = [
   ['a home with the head in a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,late home 700ms'],
   ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
 ];
-const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], LENGTH = 16;
+const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_NEXT = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
-const short = args.includes('--short'), seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+const short = args.includes('--short'), ahead = ['next', '414'].find((x) => args.includes(`--${x}`)) || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
 // (mulberry32: the same numbers for the same seed, on every machine)
 const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -66,7 +68,8 @@ const JUDGE = `(() => {
     const t = document.querySelector('#screen').innerText.replace(/\\u00a0/g, ' '), w = [], st = sim.o.stepper_enable.steppers, off = st.stepper_x === false && st.stepper_y === false, push = /Push the printhead into dock (\\d)/.exec(t);
     if (push && (!off || tc().busy || +push[1] !== tc().calibrating)) w.push('asks to push the printhead into dock ' + push[1] + (off ? '' : ', with a motor on'));
     if (/The X and Y motors are off\\./.test(t) && !off) w.push('says that the motors are off');
-    if (truth.head !== null && tc().calibrating === null && sim.o['gcode_macro PRINT_AFTER'].file) w.push('a print is scheduled with the printhead in dock ' + truth.head);
+    // (one that keeps the dock itself starts nothing then, and there is time to move the head)
+    if (truth.head !== null && tc().calibrating === null && tc().head_in_dock === undefined && sim.o['gcode_macro PRINT_AFTER'].file) w.push('a print is scheduled with the printhead in dock ' + truth.head);
     if (truth.job && truth.job.map !== map()) w.push('the print of ' + truth.job.who + ' has other tools');
     if (truth.job && truth.job.heat.join() !== [sim.o.extruder.target, sim.o.heater_bed.target].join()) w.push('the print of ' + truth.job.who + ' has lost its heat');
     const stop = document.querySelector('nav .stop'); if (!stop || (stop.disabled && dockside.s.link === 'up' && dockside.s.klippy !== 'shutdown')) w.push('STOP can not be pressed');
@@ -79,7 +82,7 @@ const JUDGE = `(() => {
 // [how often, when it can happen (in the page), what happens (in the page)].  What a person does at this
 // screen happens only where its button is there and can be pressed: that is part of what is tested
 const button = (label) => `[...document.querySelectorAll('button')].find((b)=>!b.disabled&&!b.closest('[inert]')&&b.innerText.replace(/\\u00a0/g,' ').startsWith(${JSON.stringify(label)}))`;
-const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null`;
+const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null&&sim.o.indx_toolchanger.head_in_dock==null`;
 const other = (js) => `sim.script(${JSON.stringify(js)}).catch(()=>{})`;
 // (a print, or other tools, come in the order of the printer's commands: after what it is at, and only if it is free then)
 const inTurn = (js) => `sim.mutex=sim.mutex.then(()=>{if(${AT_REST}){${js}}})`;
@@ -111,9 +114,9 @@ const EVENTS = {
   'other aborts': [2, 'sim.o.indx_toolchanger.calibrating!==null&&!sim.o.indx_toolchanger.busy', other('INDX_DOCK_ABORT')],
   'other measures dock 5': [1, `sim.o.indx_toolchanger.calibrating!==null&&!sim.o.indx_toolchanger.busy&&truth.head===null`, other('INDX_DOCK_ABORT\nINDX_DOCK_CALIBRATE DOCK=5')],
   'other sets tools': [2, AT_REST, inTurn(`truth.tools='other';Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[0,2,1,3,4,5,6,7],joins:[]});sim.publish()`)],
-  'other prints': [4, AT_REST, inTurn(`truth.tools='job';Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[0,2,1,3,4,5,6,7],joins:[[1,3]]});sim.o.extruder.target=215;sim.o.heater_bed.target=60;sim.o.print_stats.filename='${FILE}';sim.o.print_stats.state='printing';jobStarts('another screen');sim.publish()`)],
+  'other prints': [4, AT_REST, inTurn(`sim.toolsTaken?.();truth.tools='job';Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[0,2,1,3,4,5,6,7],joins:[[1,3]]});sim.o.extruder.target=215;sim.o.heater_bed.target=60;sim.o.print_stats.filename='${FILE}';sim.o.print_stats.state='printing';jobStarts('another screen');sim.publish()`)],
   'computer prints': [3, AT_REST, inTurn(`sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true);jobStarts('a computer');sim.publish()`)],
-  'other ends': [6, '!!truth.job', `truth.job=null;sim.host=false;sim.o.print_stats.state=sim.o.print_stats.state==='printing'?'complete':'standby';sim.o.extruder.target=0;sim.o.heater_bed.target=0;sim.changerJob();sim.publish()`],
+  'other ends': [6, '!!truth.job', `truth.job=null;sim.toolsOver?.();sim.host=false;sim.o.print_stats.state=sim.o.print_stats.state==='printing'?'complete':'standby';sim.o.extruder.target=0;sim.o.heater_bed.target=0;sim.changerJob();sim.publish()`],
   'print ends': [4, `sim.printing&&!truth.job`, `truth.tools='none';sim.finish('complete');sim.publish()`],
   // the connection
   lost: [2, 'sim.up', `sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),700)`],
@@ -127,8 +130,8 @@ const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 
 // --- one sequence --------------------------------------------------------
 // events: names with a pause behind each ("abort 250"), or null: drawn from the seed as they become possible
-async function play(seed, events) {
-  const roll = dice(seed), log = [], skipped = [], p = await open('speed=8'), blind = seed % 4 === 0; let wrong = '';
+async function play(seed, events, next = ahead) {
+  const roll = dice(seed), log = [], skipped = [], p = await open(`speed=8${next ? `&port=${next}` : ''}`), blind = !next && seed % 4 === 0; let wrong = '';
   const js = (x) => p.js(`(async()=>{${x}})()`), said = async () => (await p.js('JSON.stringify(truth.bad)').then(JSON.parse));
   try {
     await p.js(JUDGE); if (blind) await p.js(`sim._SCREEN_CHECK=undefined;dockside.s.cmds.delete('_SCREEN_CHECK')`);
@@ -148,7 +151,7 @@ async function play(seed, events) {
     if (!wrong) { for (const n of ['loud', 'record back']) if (await p.js(EVENTS[n][1])) { log.push(`${n} 0ms`); await js(EVENTS[n][2]); } await sleep(2500); wrong = (await said())[0] || await stays(p); }
     if (!wrong && p.problems.length) wrong = p.problems[0];
     if (wrong) await p.shot(`order-${seed}`).catch(() => {});
-    return { wrong, log, skipped, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind };
+    return { wrong, log, skipped, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind, next };
   } finally { await p.close(); }
 }
 // What the screen shows wrong counts when it stays so for longer than a notice, a question or a cancel
@@ -166,16 +169,16 @@ async function shorten(seed, log) {
 }
 
 let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
-const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events]) => ({ name, seed, events: list(events) })), ...FIXED.map((seed) => ({ seed }))];
-for (const { seed, events = null, name = '' } of run) {
-  const called = name || `order ${seed}`; let r; try { r = await play(seed, events); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
+const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events]) => ({ name, seed, events: list(events) })), ...FIXED.map((seed) => ({ seed })), ...FIXED_NEXT.map((seed) => ({ seed, next: 'next' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
+for (const { seed, events = null, name = '', next = ahead } of run) {
+  const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
   // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
   // in a recorded one every event counts)
   if (!r.wrong && events && (name ? r.skipped.length : !r.log.length)) r.wrong = `not possible when its turn came: ${r.skipped.join(', ')}`;
   const left = r.skipped.length ? `; not possible, left out: ${r.skipped.join(', ')}` : '';
   if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}`); continue; }
   bad++; const l = short && r.log.length ? await shorten(seed, r.log) : r.log;
-  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed} --events '${l.join(',')}'`);
+  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
 }
 if (!given) console.log(`${run.length} sequences, ${bad} failed`);
 process.exit(bad ? 1 : 0);

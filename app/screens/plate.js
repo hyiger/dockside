@@ -22,10 +22,10 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn } from '../store.js';
+import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
-import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, fileOf } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
 
 const st = () => s.p.print_stats || {};
@@ -67,6 +67,8 @@ export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').tr
 // not look gets nothing sent unasked, and the print is taken off it instead: see late)
 let putBack = 0;
 export const canTidy = () => !!s.cmds?.has('_SCREEN_CHECK');
+// (a printer that notes for which print the tools were set puts them back itself when that one is over)
+export const tidiesUp = () => s.p.indx_tool_mapping?.job !== undefined;
 // The printer starts nothing after a print that ended with an error, before that one is closed (virtual_sdcard:
 // not in state 'error').  Whoever says that the plate is clear and starts another one is done with it.  (Only
 // behind a line that is refused in a print: it would end that print)
@@ -106,7 +108,7 @@ export function watchPlate() {
   // here: nothing is known of the plate then, and the printer's own check
   // stays as it is.
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
-  if (!s.plate.unread) named();
+  if (!s.plate.unread) { named(); if (file) confirmed(file, id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
@@ -122,7 +124,7 @@ export function watchPlate() {
   else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
 }
-// One that was set with tools of its own has begun: does it print with them?  The printer does not say what it had
+// One that was set with tools of its own has begun: does it print with them?  Not every printer says what it has
 // kept, and somebody can have made it keep something else since.  (Not when its beginning was not seen here)
 let theirs = null;
 function begun(file, id) {
@@ -174,6 +176,12 @@ function named() {
   note(numbered(a.d, m.id), a.old);
   // (one whose tools are in doubt is canceled again.  Has it waited for the plate, it waits on)
   if (sameWait(waiting(), a.d) && !a.d.plan?.lost) unwaited(a.d);
+}
+// Its setting was cut off, and now the printer says that it has the tools that were chosen: it is set as every
+// other one, and waits for no plate any more
+function confirmed(file, id) {
+  const d = itsDue(file, id), f = fileOf(file); if (!d?.plan?.lost || !f || !keptAs(f, d)) return;
+  setPlate({ due: { ...d, plan: { ...d.plan, lost: undefined } } }, (x) => !x || (sameWait(x, d) && x.id === d.id)); if (sameWait(waiting(), d)) unwaited(d);
 }
 // While this screen was away nobody told it that the file was sent again, and the new one can have the
 // time and the size of the old one.  So on every connection it is read anew, until there is an answer:
@@ -234,8 +242,9 @@ const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null,
 // right until shortly before its time (SOONEST), and is said until then (tell).  A sensor can be silent for
 // a moment, too: what is wrong with the tools has to last
 // The head was put into a dock, and the calibration given up there: the printer does not know that any more, and
-// would home for the print.  Nobody can tell when somebody will move it away, so the print is not kept
-const DOCK = 'dock', dockLeft = () => givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
+// would home for the print.  Nobody can tell when somebody will move it away, so the print is not kept.  (One
+// that keeps the dock itself starts nothing: there is time to move the head until shortly before.  See outdated)
+const DOCK = 'dock', dockLeft = () => !keepsDock() && givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
 // The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
 // that is known here is kept until shortly before (outdated)
 const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS].includes(k) ? k : ''; };
@@ -263,14 +272,15 @@ function outdated(d, file, id, tell) {
   if (!f) return 'was deleted';
   if (d.rev === 'replaced' || (typeof d.rev === 'string' && revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
   // (nothing puts that right again)
-  if (d.plan?.lost) return LOST; if (d.plan && s.p.indx_tool_mapping?.kept === false) return KEPT;
+  // (a printer that says which tools it keeps knows it better than the connection that was lost)
+  const as = keptAs(f, d); if (as === false || (d.plan && s.p.indx_tool_mapping?.kept === false)) return KEPT; if (d.plan?.lost && !as) return LOST;
   // (which commands the printer has is asked for again until it says so: for as long as there is time)
   if (nearly(d) && othersSet() && !canTidy() && (s.cmds || d.at - Date.now() < 20000)) return 'other tool assignments are set';
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
-  if (!tell && d.at - Date.now() < SOONEST && [SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)) return hand.k;
+  if (!tell && d.at - Date.now() < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
   return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
 }
 const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
@@ -387,11 +397,11 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
   // since, which can be newer than that answer.  Without an answer nobody knows, and nothing is sent.
   // (ids: the numbers there were.  The printer gives a new one each time, and not the next one: it counts
   // its other questions with them)
-  const ids = [], free = async () => {
+  let last = null; const ids = [], free = async () => {
     const m = await armed(), now = macro('PRINT_AFTER'); if (s.era !== e) return false;   // STOP or a stop of the printer since it was asked
     if (m?.file || now.file) { toast('A print was scheduled on another screen meanwhile. No command was sent.'); return false; }
     if (!m) { addError('Couldn’t check whether another print is scheduled. No command was sent. Try again.', 'Print wasn’t scheduled'); return false; }
-    ids.push(...[m.id, now.id].filter((x) => x != null)); return true;
+    const known = [m.id, now.id].filter((x) => x != null); ids.push(...known); last = known.length ? Math.max(...known) : null; return true;
   };
   if (!(await free())) return false;
   // (what is noted of one before goes first: it is about another version of the file, maybe)
@@ -407,7 +417,8 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
   // so it notes again, what was looked at here.)
   const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
-  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n'));
+  // (what it refuses is said below, once)
+  const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n'));
   // (cut off: the printer can have set it all the same.  It says so when it answers again)
   // (with tools of its own, and without an answer to them: the lines after the first may not have been done, and
   // nobody can ask for that)
@@ -432,11 +443,14 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
     if (isOwn(m, it) || (!plan && m.file === file && d().rev !== 'replaced' && Math.abs(Date.now() + m.delay * 1000 - until) < 30000)) return numbered(d(), m.id);
     toast(m.file ? 'The scheduled print was changed on another screen. Check it on the Home page.' : occupied() ? 'The scheduled print already started' : 'The scheduled print was canceled'); return false;
   }
+  // (its first line was refused, so nothing was set, and what waits is another screen's: maybe this same print)
+  const none = /^PRINT_AFTER\b/.test(no);
+  if (none && m?.file && isOwn(m, it)) { toast('Another screen has scheduled this print meanwhile. Check it on the Home page.'); return false; }
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
   // somebody else.  What the printer has now says which line it was, and only this one is taken back
-  const mine = isOwn(m, it);
+  const mine = !none && isOwn(m, it);
   // (what it did set of them is not for the next print)
-  if (plan && canTidy()) await tidyUp();
+  if (plan && !none && canTidy()) await tidyUp();
   if (mine) { await refusal(cancelOf(m.id)); m = await told(); if (m && !isOwn(m, it)) { addError(`The printer refused to set the tools for it, so the scheduled print was canceled. ${no}`, 'Print wasn’t scheduled'); return false; } }
   if (!m || mine) addError(`${file.replace(/\.gcode$/i, '')} may still start by itself, and with the wrong tools. Cancel it on the Home page, or restart Klipper. ${no}`, 'Check the scheduled print');
   else addError(`The printer refused it. ${no}`, 'Print wasn’t scheduled');

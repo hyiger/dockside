@@ -28,13 +28,14 @@ export function handStep(n, { live, printing, waiting, busy, working, motors: m 
 // now or at its time, a tool, a calibration.  '' nothing, or:
 //   measuring  the printer waits for a hand at a dock (waiting)
 //   dock       the head was put into a dock (dock: the record of all screens), and nothing says it is out
+//              (told: the printer keeps that itself, and moves nothing until somebody has told it)
 //   setup      the same, by the printer's own setup (aside)
 //   screws     the docks are screwed tight: no tool may be fetched or put away (tools: is one?)
 //   record     that record can not be read (read: false), and X and Y are not homed
 // homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
-export function byHandFirst({ waiting = null, dock = null, homed, aside, screws, tools = true, read = true }) {
+export function byHandFirst({ waiting = null, dock = null, told = false, homed, aside, screws, tools = true, read = true }) {
   if (waiting !== null) return 'measuring';
-  if (homed !== true && dock !== null) return 'dock';
+  if (dock !== null && (told || homed !== true)) return 'dock';
   if (homed !== true && aside) return 'setup';
   if (tools && screws) return 'screws';
   return homed !== true && read === false ? 'record' : '';
