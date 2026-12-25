@@ -2498,21 +2498,20 @@ await test('72: a screen reader is told which choice holds, also when the printe
   await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
 });
 await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
-  const sw = 'Beep when the printer needs you', on = () => p.js(`[sim.o['gcode_macro BEEPER'].enabled,dockside.s.prefs.beep]`);
-  await ear(p); await p.tap('Settings'); await p.see(sw); await p.look('settings-beeper'); eq((await heard(p, 'switch', sw)).checked, 'true', 'the printer starts with it on');
-  await p.tap(sw); await sleep(400); eq([await on(), await ran(p, '/BEEPER/')], [[false, false], ['BEEPER ENABLE=0']], 'off, without a sound');
-  await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await on(), [false, false], 'told again after a start'); eq((await heard(p, 'switch', sw)).checked, 'false', 'and shown as off');
-  await p.js('ran.length=0'); await p.tap(sw); await sleep(400); eq([await on(), await ran(p, '/BEEPER/'), await p.js('sim.beeps')], [[true, true], ['BEEPER ENABLE=1', 'BEEPER TEST=1'], 1], 'on, and it is heard once');
-  // a start of the printer sends the choice at the most, never the sound
-  await p.js(`sim.db.prefs={...sim.db.prefs,beep:true};ran.length=0`); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq([await ran(p, '/BEEPER/'), await p.js('sim.beeps')], [[], 1], 'silent');
+  const sw = 'Beep when the printer needs you', is = () => p.js(`[sim.o.indx_beeper.enabled,sim.o.indx_beeper.needs_user]`), shown = async () => (await heard(p, 'switch', sw)).checked;
+  await ear(p); await p.tap('Settings'); await p.see(sw); await p.look('settings-beeper'); eq(await shown(), 'true', 'the printer starts with it on');
+  await p.tap(sw); await sleep(400); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[false, 0], ['BEEPER ENABLE=0'], 'false'], 'off, without a sound');
+  await p.js('ran.length=0;sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[false, 0], [], 'false'], 'the printer keeps it, and nothing is sent');
+  await p.tap(sw); await sleep(400); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[true, 1], ['BEEPER ENABLE=1 TEST=1'], 'true'], 'on, and it is heard');
+  // switched somewhere else
+  await p.js(`void sim.script('BEEPER ENABLE=0')`); await sleep(500); eq(await shown(), 'false', 'what the console did');
 });
-await test('beeper: switched on in a print it makes no sound', 'speed=4&beeper=1&scene=print', async (p) => {
-  await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim.o['gcode_macro BEEPER'].enabled=false;sim.publish();dockside.acts.go('settings')`); await p.see('Beep when the printer needs you'); await p.tap('Beep when the printer needs you'); await sleep(400);
-  eq([await ran(p, '/BEEPER/'), await p.js(`[sim.o['gcode_macro BEEPER'].enabled,sim.beeps??0,sim.o.print_stats.state]`)], [['BEEPER ENABLE=1'], [true, 0, 'printing']], 'only switched on');
+await test('beeper: in a print it can be switched too', 'speed=4&beeper=1&scene=print', async (p) => {
+  await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`dockside.acts.go('settings')`); await p.see('Beep when the printer needs you'); await p.tap('Beep when the printer needs you'); await sleep(400); await p.tap('Beep when the printer needs you'); await sleep(400);
+  eq([await ran(p, '/BEEPER/'), await p.js(`[sim.o.indx_beeper.enabled,sim.o.print_stats.state,dockside.s.errors.length]`)], [['BEEPER ENABLE=0', 'BEEPER ENABLE=1 TEST=1'], [true, 'printing', 0]], 'off and on');
 });
 await test('beeper: a printer that has none has no switch', 'speed=4', async (p) => {
-  await ear(p); await p.js(`sim.db.prefs={...sim.db.prefs,beep:false}`); await p.js('sim.restart()'); await p.see('is starting'); await p.ready('Settings'); await p.tap('Settings'); await p.see('Offer to load new filament'); await sleep(500);
-  eq([(await p.text()).includes('Beep when'), await ran(p, '/BEEPER/')], [false, []], 'not shown, and nothing sent');
+  await p.tap('Settings'); await p.see('Offer to load new filament'); await sleep(300); eq((await p.text()).includes('Beep when'), false, 'not shown');
 });
 await test('72: tabs, tools chosen together, and the choices of a page', 'speed=4&tools=8', async (p) => {
   const cards = async () => (await p.ax()).filter((x) => x.role === 'button' && x.pressed !== undefined && x.name !== 'Chamber light').map((x) => x.pressed).sort().join(' ');

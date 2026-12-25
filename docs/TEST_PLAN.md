@@ -318,7 +318,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle | Each asks first and does that. The display comes back by itself | R D | `160:` `127:` |
 | SET-9 | The same while a print runs | Not possible | S R | `160:` |
 | SET-10 | Change settings, restart the Raspberry Pi | They are kept | D | `185:` |
-| SET-11 | **Beep when the printer needs you** off, on, and Klipper restarted (`?beeper=1`, or a printer that has it) | Off is silent. On beeps once, but not in a print. It stays as chosen after the restart. Without a beeper there is no switch | S R | `beeper:` |
+| SET-11 | **Beep when the printer needs you** off, on, and Klipper restarted (`?beeper=1`, or a printer that has it) | Off is silent. On beeps three times, in a print too, and the print goes on. It stays as chosen after the restart. Without a beeper there is no switch | S R | `beeper:` |
 
 ### Your own filaments and Filament DB
 

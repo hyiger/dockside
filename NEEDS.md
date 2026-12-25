@@ -250,12 +250,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 ## A sound when somebody is needed
 
 36. **The beeper on the printer's own board.** Neither the Raspberry Pi 5 nor the display has a speaker. The xBuddy
-    has a buzzer (PA0 in Prusa's firmware), and the port doesn't use it yet. Dockside is ready for this:
-    `[gcode_macro BEEPER]` with `variable_enabled`, `BEEPER ENABLE=<0|1>`, and `BEEPER TEST=1` for one beep. It
-    shows a switch in Settings only if that object has `enabled`, and sends the choice again when Klipper
-    has started, as with `AUTOLOAD`. When it beeps is for the printer to decide, so that it also works with the
-    screen off: a print that stops by itself, and a scheduled print that asks if the plate is clear.
-    Only tried in the simulator (`?beeper=1`).
+    has a buzzer, and hyiger/coreone-indx-klipper#422 (not merged yet) lets the printer beep when it needs somebody:
+    `[indx_beeper]`, `BEEPER ENABLE=<0|1>` and `TEST=1`. The printer decides when, so it also beeps with the screen
+    off, and it keeps the switch itself. Dockside only shows `indx_beeper.enabled` as a switch in Settings, if the
+    printer has that object. Written from the code, tried in the simulator (`?beeper=1`). Nobody has heard it yet.
 
 ## For the Pi, when the display is there
 
