@@ -1,6 +1,6 @@
 // The port after #251 of hyiger/dockside, for the simulated printer.  Written after hyiger/coreone-indx-klipper#414
-// (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=415), both merged on 2026-12-24, and the
-// drafts #417 and #418 (loads, on top of both: ?port=next).  Dockside goes by the fields that are there, and by no
+// (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=415), both merged on 2026-12-24, and
+// #417 and #418 (loads, on top of both: ?port=next, the newest), merged on 2026-12-25.  Dockside goes by the fields that are there, and by no
 // version, so the printer without this file is the port before all of them.
 //   #417 and #418:
 //   - what a tool gets is noted when its load feeds, and not when it asks for the filament.  Aborted before that,

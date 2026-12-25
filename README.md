@@ -41,8 +41,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
-| `/app/?port=415` | the port since #415, as on the printer now: it also knows in which dock the head was left |
-| `/app/?port=next` | the port with its drafts #417 and #418: a load that is aborted before it feeds leaves the tool as it was, and the printer's own screen asks for the spool |
+| `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
+| `/app/?port=next` | the newest port, since #417 and #418: a load that is aborted before it feeds leaves the tool as it was, and the printer's own screen asks for the spool |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |

@@ -46,8 +46,8 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/` | 8 tools, the port before #414 |
 | `/app/?tools=4` | 4 tools |
 | `/app/?port=414` | knows whose tool assignments it has |
-| `/app/?port=415` | also knows in which dock the head was left (#415). It's on the printer now |
-| `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (drafts #417, #418) |
+| `/app/?port=415` | also knows in which dock the head was left (#415) |
+| `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418). The newest |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
 Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print`. The buttons
