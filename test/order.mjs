@@ -1,8 +1,11 @@
 // What must stay true, whatever comes first.  A person at this screen, another screen, a computer that
 // prints, a hand in the printer and the connection each do something, in an order that a number (the seed)
-// decides.  After each of it, and at every single command that this screen sends, the rules of
-// docs/SAFETY.md are held against the simulated printer.
-//   node --experimental-websocket test/order.mjs              the fixed seeds (part of npm test)
+// decides.  After each of it, and at every single command that this screen sends, these rules of
+// docs/SAFETY.md are held against the simulated printer: nothing moves and no print is scheduled with the
+// printhead in a dock; nobody is asked to push against a motor or into another dock; a print keeps its heat
+// and its tools; tools that somebody else has set stay; STOP can be pressed.  It does not know the others
+// (spools, sensors, offsets, what a page says of them): those are in run.mjs and rules.mjs.
+//   node --experimental-websocket test/order.mjs              what was found before, and the fixed seeds (part of npm test)
 //   node --experimental-websocket test/order.mjs 4711         this seed
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
@@ -13,9 +16,17 @@
 // port so far), and every fourth seed one that can not.
 import { open, sleep } from './drive.mjs';
 
-// (107, 206 and 213 found the tools of a later print put back, the heat of a print turned off and a print
-// scheduled with the printhead in a dock, in Dockside 01f58f9; 4, 8 and 207 a push against a motor that is on)
-const FIXED = [1, 2, 3, 4, 5, 6, 7, 8, 107, 206, 207, 213], LENGTH = 16;
+// What it has found, as the fewest events that show it (each fails in Dockside 01f58f9), and the printer it was
+// found with: an event that is added below changes what a seed draws, and not these
+const STORIES = [
+  ['a push against a motor', 4, 'dock 2 1500ms,motors unknown 700ms'],
+  ['the tools of a later print', 107, 'other prints 250ms,dock 2 40ms,other ends 40ms,other sets tools 700ms'],
+  ['the heat of a print', 206, 'computer prints 1500ms,other ends 1500ms,home 0ms,other prints 0ms,cool 700ms'],
+  ['a print scheduled with the head in a dock', 213, 'schedule 1500ms,dock 2 1500ms,push 0ms,abort 1500ms'],
+  ['a home with the head in a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,late home 700ms'],
+  ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
+];
+const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
 const short = args.includes('--short'), seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
@@ -29,7 +40,7 @@ const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5)
 const JUDGE = `(() => {
   const truth = window.truth = { head: null, job: null, tools: 'none', bad: [], sent: [] }, say = (x) => truth.bad.push(x);
   const o = sim.o, tc = () => sim.o.indx_toolchanger, map = () => { const m = sim.o.indx_tool_mapping; return JSON.stringify([m.enabled, m.gcode_to_tool, m.joins]); };
-  const free = () => !sim.occupied, MOVES = /^(G28|SCREEN_HOME|SCREEN_PICK|SCREEN_PARK|INDX_PICK_TOOL|INDX_DOCK_CALIBRATE|SDCARD_PRINT_FILE|LOAD_FILAMENT|UNLOAD_FILAMENT|CHANGE_FILAMENT|PURGE_FILAMENT|_PRINT_AFTER_CLEAR|G1|G0)\\b/;
+  const free = () => !sim.occupied, MOVES = /^(G28|SCREEN_HOME|SCREEN_PICK|SCREEN_PARK|INDX_PICK_TOOL|INDX_DOCK_CALIBRATE|SDCARD_PRINT_FILE|LOAD_FILAMENT|UNLOAD_FILAMENT|CHANGE_FILAMENT|PURGE_FILAMENT|_PRINT_AFTER_CLEAR|_COLD_PULL_PICK|SCREEN_MOVE|G1|G0)\\b/;
   window.jobStarts = (who) => { truth.job = { who, map: map(), heat: [sim.o.extruder.target, sim.o.heater_bed.target] }; };
   window.jobEnds = () => { truth.job = null; };
   // whose command it is
@@ -68,7 +79,7 @@ const JUDGE = `(() => {
 // [how often, when it can happen (in the page), what happens (in the page)].  What a person does at this
 // screen happens only where its button is there and can be pressed: that is part of what is tested
 const button = (label) => `[...document.querySelectorAll('button')].find((b)=>!b.disabled&&!b.closest('[inert]')&&b.innerText.replace(/\\u00a0/g,' ').startsWith(${JSON.stringify(label)}))`;
-const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null`;
+const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null`;
 const other = (js) => `sim.script(${JSON.stringify(js)}).catch(()=>{})`;
 // (a print, or other tools, come in the order of the printer's commands: after what it is at, and only if it is free then)
 const inTurn = (js) => `sim.mutex=sim.mutex.then(()=>{if(${AT_REST}){${js}}})`;
@@ -84,6 +95,11 @@ const EVENTS = {
   start: [4, REACH, `dockside.acts.go('files');dockside.acts.fopen('${FILE}');setTimeout(()=>{const b=${button('Start print')};if(b)dockside.acts.start('${FILE}',{tag:b.dataset.tag})},350)`],
   schedule: [5, REACH, `dockside.acts.go('files');dockside.acts.fopen('${FILE}');setTimeout(()=>{if(${button('Start later')}){dockside.acts.later('${FILE}');setTimeout(()=>{const b=${button('1 h')};if(b)dockside.acts.laterrun(b.dataset.arg,{tag:b.dataset.tag})},250)}},350)`],
   'plate clear': [2, ...tap('Plate is clear')], home: [2, REACH, 'dockside.acts.home()'], fetch: [2, REACH, `dockside.acts.pickup('1')`], cool: [4, REACH, 'dockside.acts.cooldown()'], 'bed off': [1, REACH, 'dockside.acts.bedoff()'],
+  // (a touch that comes as the page changes, or on a page that was left open: what it does looks for itself)
+  'late home': [2, 'sim.up', 'dockside.acts.home()'], 'late fetch': [2, 'sim.up', `dockside.acts.pickup('2')`], 'late move': [2, 'sim.up', `dockside.acts.jog('X 10')`],
+  // (a question of the printer lies over the page that says where the head is.  What is under it can be pressed only when it is gone)
+  'cold pull asks': [2, `${FREE}&&sim.up&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy`, other('COLD_PULL TOOL=1')],
+  answer: [4, ...tap('Continue')], 'answer stop': [4, ...tap('Stop')],
   'ok': [3, ...tap('OK')], 'go home': [1, REACH, `dockside.acts.go('home')`],
   // the hand: it pushes where the screen says so
   push: [8, `/Push the printhead into dock/.test(document.querySelector('#screen').innerText.replace(/\\u00a0/g,' '))&&truth.head===null&&sim.o.indx_toolchanger.calibrating!==null`, 'truth.head=sim.o.indx_toolchanger.calibrating'],
@@ -112,7 +128,7 @@ const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 // --- one sequence --------------------------------------------------------
 // events: names with a pause behind each ("abort 250"), or null: drawn from the seed as they become possible
 async function play(seed, events) {
-  const roll = dice(seed), log = [], p = await open('speed=8'), blind = seed % 4 === 0; let wrong = '';
+  const roll = dice(seed), log = [], skipped = [], p = await open('speed=8'), blind = seed % 4 === 0; let wrong = '';
   const js = (x) => p.js(`(async()=>{${x}})()`), said = async () => (await p.js('JSON.stringify(truth.bad)').then(JSON.parse));
   try {
     await p.js(JUDGE); if (blind) await p.js(`sim._SCREEN_CHECK=undefined;dockside.s.cmds.delete('_SCREEN_CHECK')`);
@@ -124,7 +140,7 @@ async function play(seed, events) {
         let x = roll() * all; name = l.find((n) => (x -= EVENTS[n][0]) < 0) || l.at(-1); pause = PAUSES[Math.floor(roll() * PAUSES.length)];
       }
       if (!EVENTS[name]) throw new Error(`No event "${name}".  There are: ${names.join(', ')}`);
-      if (events && !(await p.js(`(()=>{try{return !!(${EVENTS[name][1]})}catch{return false}})()`))) continue;   // (not possible here: when events were left out)
+      if (events && !(await p.js(`(()=>{try{return !!(${EVENTS[name][1]})}catch{return false}})()`))) { skipped.push(name); continue; }   // (not possible here: when events were left out)
       log.push(`${name} ${pause || 0}ms`); await js(EVENTS[name][2]); await sleep(+pause || 0);
       wrong = (await said())[0] || await stays(p);
     }
@@ -132,7 +148,7 @@ async function play(seed, events) {
     if (!wrong) { for (const n of ['loud', 'record back']) if (await p.js(EVENTS[n][1])) { log.push(`${n} 0ms`); await js(EVENTS[n][2]); } await sleep(2500); wrong = (await said())[0] || await stays(p); }
     if (!wrong && p.problems.length) wrong = p.problems[0];
     if (wrong) await p.shot(`order-${seed}`).catch(() => {});
-    return { wrong, log, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind };
+    return { wrong, log, skipped, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind };
   } finally { await p.close(); }
 }
 // What the screen shows wrong counts when it stays so for longer than a notice, a question or a cancel
@@ -145,16 +161,21 @@ const seen = (p) => p.js(`(!sim.up||dockside.s.link!=='up'||!dockside.s.synced||
 
 // The fewest events that still fail: one after the other is left out
 async function shorten(seed, log) {
-  let l = log; for (let i = l.length - 1; i >= 0; i--) { const less = l.filter((_, k) => k !== i); if ((await play(seed, less)).wrong) l = less; }
+  let l = log; for (let i = l.length - 1; i >= 0; i = Math.min(i, l.length) - 1) { const r = await play(seed, l.filter((_, k) => k !== i)); if (r.wrong) l = r.log; }   // (what was not possible any more goes, too)
   return l;
 }
 
-let bad = 0; const run = given ? [seeds[0] || 1] : seeds.length ? seeds : FIXED;
-for (const seed of run) {
-  let r; try { r = await play(seed, given); } catch (e) { bad++; console.log(`FAILED order ${seed}\n ${e.message}`); continue; }
-  if (!r.wrong) { console.log(`ok     order ${seed}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${given ? `: ${r.log.join(', ')}` : ''}`); continue; }
-  bad++; const l = short ? await shorten(seed, r.log) : r.log;
-  console.log(`FAILED order ${seed}\n ${r.wrong}\n events: ${l.join(', ')}\n sent:   ${r.sent.join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed} --events '${l.join(',')}'`);
+let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
+const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events]) => ({ name, seed, events: list(events) })), ...FIXED.map((seed) => ({ seed }))];
+for (const { seed, events = null, name = '' } of run) {
+  const called = name || `order ${seed}`; let r; try { r = await play(seed, events); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
+  // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
+  // in a recorded one every event counts)
+  if (!r.wrong && events && (name ? r.skipped.length : !r.log.length)) r.wrong = `not possible when its turn came: ${r.skipped.join(', ')}`;
+  const left = r.skipped.length ? `; not possible, left out: ${r.skipped.join(', ')}` : '';
+  if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}`); continue; }
+  bad++; const l = short && r.log.length ? await shorten(seed, r.log) : r.log;
+  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed} --events '${l.join(',')}'`);
 }
-if (!given) console.log(`${run.length} seeds, ${bad} failed`);
+if (!given) console.log(`${run.length} sequences, ${bad} failed`);
 process.exit(bad ? 1 : 0);

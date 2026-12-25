@@ -23,8 +23,9 @@ the instruction, the arrow in the picture and the button away.
 | No contact with the printer | the connection page | off |
 
 **What has to be done by hand before the head moves, or a print starts or is scheduled?** (`byHandFirst`)
-Home, tool changes, calibrations, loads, *Start print*, *Start later*, *Plate is clear* and the printer's own
-questions that lead to a move all ask this.
+Home, tool changes, calibrations, loads, *Start print*, *Start later*, *Plate is clear* and every answer to a
+question of the printer after which it moves all ask this. Only the ways out (*Stop*, *Abort*) and the answers
+within a print don't.
 
 | What is so | What is shown | Way out |
 | --- | --- | --- |
@@ -35,10 +36,14 @@ questions that lead to a move all ask this.
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
 
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
-Dockside never homes to find out where the head is.
+Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
+an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
 
-A print that is **already scheduled** is canceled when a dock is given up, whichever screen scheduled it. If the
-printer refuses to cancel it, the page says that the print may still start by itself, and tries again.
+A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
+it, and also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
+printer refuses to cancel it, the page says that the print may still start by itself, and tries again for as long
+as that reason holds. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
+record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.
 STOP and every *Cancel* stay available in all of these states.
 
 ## Commands, and who can still refuse them
@@ -48,8 +53,8 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 
 | Command | Checked here | Refused by the printer | Without that |
 | --- | --- | --- | --- |
-| Cool down, bed off, heaters off before a shutdown | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone | asked anew only. Unknown: nothing is sent |
-| Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
+| Cool down, bed off, heaters off before a shutdown, X and Y motors off at a dock | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone | asked anew only. Unknown: nothing is sent, and the page says that the heat or the motors stay on |
+| Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. It has no number and doesn't look at the motors (`NEEDS.md`, 34) | as before |
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
@@ -75,16 +80,16 @@ from a console. Only the printer can close that gap.
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
-| A spool of Filament DB | in one tool only: read right before it is written, and once more after | another tool has it: this one keeps name and color, without the weight |
+| A spool of Filament DB | in one tool only: read right before it is written, and once more after. Not read counts as unknown, not as free | another tool has it: this one keeps name and color, without the weight |
 
 ## How fresh is it?
 
 | Reading | Not known yet, or not any more | What depends on it |
 | --- | --- | --- |
-| Amounts in Filament DB | asked anew before a start. A change on its way counts as a change | *Start print* shows the page again |
+| Amounts in Filament DB | asked anew before a start, for 6 seconds at most. A change on its way counts as a change, and what was last read is shown as that | *Start print* shows the page again. A print that waits for the plate goes on waiting |
 | What the printer does with offsets that aren't measured | *Checking* or *Couldn't read the printer's offset setting* | a start with such a tool, or such a backup |
 | Filament sensors | the board doesn't answer: *Last: filament*. Read only when Klipper started: *At start: filament* | that tool can't hand over to a backup |
-| Which tool has a spool | the page says so, and keeps asking | the weight isn't tracked until it is known |
+| Which tool has a spool | the page says so. The spool is noted as *maybe* here, and whichever screen can read the record next settles it | the weight isn't tracked until it is known |
 | Trend of a temperature | *Collecting readings* after a change of tool or target | nothing |
 
 ## The benchmark
@@ -110,8 +115,8 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
-It looks at every command in the moment in which the printer runs it. Its fixed numbers find 232, 233, 234 and
-242 in `01f58f9`.
+It looks at every command in the moment in which the printer runs it. What it has found is kept there as the
+fewest events that show it: 232 (three ways), 233, 234 and 242 in `01f58f9`.
 
 ```bash
 node --experimental-websocket test/run.mjs 233:

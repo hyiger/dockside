@@ -217,6 +217,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      from outside or somebody says that the head is out), which `_SCREEN_CHECK`, the start of a file and
      `_PRINT_AFTER_START` refuse. The screens keep that among themselves until then and take a print
      that waits for its time back. With no screen connected nobody does.
+   - `_PRINT_AFTER_START` doesn't look at what the guided setup has left either (`calibrate_aside`,
+     `calibrate_screws`): it homes with the head in a dock, or fetches a tool with the screws tight.
+     `_SCREEN_CHECK` lets both through as well.
    - `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or Y is on.
      Without a number it measures whichever dock waits by then.
    - Turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a

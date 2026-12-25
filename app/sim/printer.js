@@ -315,24 +315,26 @@ export class SimPrinter {
   async T(t) { await this.pick(t); }
   async INDX_PICK_TOOL(a) { this.msg(`Picking T${a.TOOL}`); await this.pick(+a.TOOL); this.msg(); }
   // --- screen.cfg ---------------------------------------------------------
-  // What a screen sends in front of a script that is for a printer at rest
-  async _SCREEN_CHECK() {
-    const { state } = this.o.print_stats, tc = this.o.indx_toolchanger, step = (k) => !['none', '', undefined].includes(this.o[`gcode_macro ${k}`]?.step); this.changerJob();
+  // What a screen sends in front of a script that is for a printer at rest.  Its own commands look by
+  // themselves (LOST: a head that lost its nozzle in a print may get one in the pause)
+  async _SCREEN_CHECK(a) { this.screenCheck(a?.LOST); }
+  screenCheck(lost = false) {
+    const { state } = this.o.print_stats, tc = this.o.indx_toolchanger, gone = lost && !(tc.tool >= 0), step = (k) => !['none', '', undefined].includes(this.o[`gcode_macro ${k}`]?.step); this.changerJob();
     if (state === 'printing') throw new Error('Not while a print is running');
-    if (state === 'paused') throw new Error('Not while a print is paused: resume or cancel it first');
-    if (tc.print_active) throw new Error(tc.pause_without_print ? 'Not while the printer is paused (a pause with no print: CANCEL_PRINT or CLEAR_PAUSE ends it)' : 'Not while a print of a host is running or paused');
+    if (state === 'paused' && !gone) throw new Error('Not while a print is paused: resume or cancel it first');
+    if (state !== 'paused' && tc.print_active && !(gone && this.o.pause_resume.is_paused)) throw new Error(tc.pause_without_print ? 'Not while the printer is paused (a pause with no print: CANCEL_PRINT or CLEAR_PAUSE ends it)' : 'Not while a print of a host is running or paused');
     if (tc.calibrating != null) throw new Error(`Dock ${tc.calibrating} is being calibrated by hand: INDX_DOCK_ACCEPT or INDX_DOCK_ABORT first`);
     const lf = this.o['gcode_macro LOAD_FILAMENT']; if (lf.waiting || lf.check) throw new Error(`The load of tool ${lf.tool} waits for an answer: finish or abort it first`);
     if (this.o['gcode_macro CHANGE_FILAMENT'].waiting || this.o['gcode_macro _FILAMENT_QUEUE'].waiting) throw new Error('A filament change waits for an answer: finish or abort it first');
     if (step('COLD_PULL')) throw new Error('A cold pull waits for its next step: finish or abort it first');
     if (step('CALIBRATE_PRINTER')) throw new Error('The calibration waits for an answer: finish or stop it first');
   }
-  async SCREEN_HOME(a) { await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
-  async SCREEN_PICK(a) { await this.INDX_PICK_TOOL(a); }
-  async SCREEN_PARK() { await this.P0(); }
-  async SCREEN_MOVE(a) { const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
+  async SCREEN_HOME(a) { this.screenCheck(); await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
+  async SCREEN_PICK(a) { this.screenCheck(true); await this.INDX_PICK_TOOL(a); }
+  async SCREEN_PARK() { this.screenCheck(); await this.P0(); }
+  async SCREEN_MOVE(a) { this.screenCheck(); const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
   async SCREEN_FEED(a) {
-    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, this.fil(held)[0] - 30); this.refusePrint('SCREEN_FEED');
+    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, this.fil(held)[0] - 30); this.screenCheck();
     if (!mm || Math.abs(mm) > 10) throw new Error('SCREEN_FEED TOOL=<n> LENGTH=<mm>: 10 mm at the most, below 0 to pull');
     if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
     if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);

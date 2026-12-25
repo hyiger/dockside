@@ -3147,6 +3147,12 @@ await test('244: a trend belongs to the tool and the target that are shown', 'sp
   await p.js(`sim.hold(5);sim.o.extruder.temperature=235;sim.o.extruder.target=235;sim.publish();fill(5,235,235)`); await sleep(400); [t, says, aria] = await row(); eq([t, says], ['Nozzle T5', 'Steady at target'], 'when there is something to say');
 });
 // --- a second look at 232 to 244: the same faults, one step further on --------------------------------------
+await test('232: a home, a tool change and a move that come after a print has begun are refused by the printer', 'speed=4', async (p) => {
+  const no = (l) => p.js(`sim.script(${JSON.stringify(l)}).then(()=>'',(e)=>e.message)`), ALL = ['SCREEN_HOME', 'SCREEN_PICK TOOL=1', 'SCREEN_PARK', 'SCREEN_MOVE X=1', 'SCREEN_FEED TOOL=3 LENGTH=5'], all = async (re, what) => { for (const l of ALL) if (!re.test(await no(l))) throw new Error(`${what}: ${l} is not refused`); };
+  await p.js('sim.hostJob(true)'); await all(/print of a host/, 'a computer prints'); await p.js('sim.hostJob(false)'); await p.js(`void sim.script('COLD_PULL TOOL=1')`); await sleep(400); await all(/cold pull waits/, 'a cold pull'); await p.js(`void sim.script('_COLD_PULL_ABORT')`); await sleep(300);
+  // this screen sends one while its notices are late: what the printer says of it is shown, and the print keeps its heat
+  await quiet(p, `sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true)`); await p.js(`dockside.acts.pickup('1')`); await p.see('Not while a print of a host is running'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [230, 80], 'its heat');
+});
 const SYNC = `(async()=>{const m=await import('./store.js');await m.syncPlate()})()`, given = async (p) => { await p.js(`${GIVEN_UP};sim.publish()`); await p.js(SYNC); await sleep(500); }, soonDue = (p, ms = 80000) => p.js(`dockside.s.plate.due={...dockside.s.plate.due,at:Date.now()+${ms}};sim.db.plate={...sim.db.plate,due:{...sim.db.plate.due,at:Date.now()+${ms}}};dockside.set({})`), CLEAR = 'Is the printhead clear of the docks?';
 await test('232: no answer to a question of the printer brings the head out of a dock by a home', 'speed=4', async (p) => {
   await ear(p); for (const [ask, re] of [['COLD_PULL TOOL=1', '/_COLD_PULL_PICK/'], ['CHANGE_FILAMENT TOOL=1 FILAMENT=PLA', '/_CHANGE_FILAMENT_LOAD/']]) {
