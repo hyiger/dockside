@@ -1,6 +1,6 @@
 // Control: move, fans and light
-import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atRest, atWork, heldUp } from '../ui.js';
+import { s, gcode, motorsOff } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atWork, heldUp } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 
@@ -54,7 +54,7 @@ acts.sendto = async (_, { x, y, el }) => {
   set({ aim: null });
 };
 acts.home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
-acts.motors = () => (occupied() ? toast('Print in progress') : gcode(atRest('M84')));
+acts.motors = () => (occupied() ? toast('Print in progress') : gcode(motorsOff('M84')));
 acts.park = () => (occupied() ? toast('Print in progress') : heldUp() ? null : gcode('SCREEN_PARK'));
 acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp()) return; gcode(`SCREEN_PICK TOOL=${n}`); };
 

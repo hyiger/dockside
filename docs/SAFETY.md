@@ -54,25 +54,26 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | Command | Checked here | Refused by the printer | Without that |
 | --- | --- | --- | --- |
 | Cool down, bed off, heaters off before a shutdown | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone: heat that stays on is worse than a print that ends because it began in that moment | asked anew only. Unknown: nothing is sent, and the page says that the heat stays on |
-| X and Y motors off at a dock | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. It is never sent without it, and the page shows the printer's reason | same, for the motors |
+| X and Y motors off, at a dock or on Control | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. The page shows the printer's reason. While the printer itself knows a dock with the head in it (#415), that check refuses everything until the head is out, and the motors have to go off for that. They are sent without it then: `M84` and `SET_STEPPER_ENABLE` refuse a print themselves since #414 | same, for the motors |
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
-| `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. The number of the dock is sent along (`DOCK=<n>`), and this version doesn't read it, nor look at the motors | as before |
+| `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. Since #415 also another dock than the one that is sent along (`DOCK=<n>`), and motors that are on. Before, the number isn't read | as before |
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
 | Start later | same | a print runs | same |
-| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits. **Not a dock that was given up** | same |
+| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits, and since #415 a dock that was given up. **Not dock screws that are tight** | same |
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
 
-**Versions of the port.** `_SCREEN_CHECK` is the same in the version on the printer (`a6243b2e`) and in the
-ones before it (`17f52015`, `faa912e9`): it looks for prints of a file and of a computer, a pause, a dock that waits,
-a load, a change, a cold pull and a setup step. It doesn't know a dock that was given up. A printer without the
-macro is the second profile in the tests.
+**Versions of the port.** `_SCREEN_CHECK` looks for prints of a file and of a computer, a pause, a dock that waits,
+a load, a change, a cold pull and a setup step. It is the same up to #414 (`faa912e9`, `17f52015`, `a6243b2e`). Since
+#415 (`19ee83b9`) it also refuses while the head may be in a dock that was given up. A printer without the macro is
+one more profile in the tests.
 
-**What the port closes by itself**, where a page can't: the prints and their tools (hyiger/coreone-indx-klipper#414,
-on the printer since 2026-12-24), and the docks (#415, not on a printer yet). Dockside goes by the fields that are
-there, not by a version, so one page does for all of them:
+**What the port closes by itself**, where a page can't: the prints and their tools
+(hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24. Dockside goes by the fields that
+are there, not by a version, so one page does for all of them. (It asks for them all: Klipper answers a query that
+names a field it doesn't have with `null`, and that would look like "no dock".)
 
 | | The printer says | What it refuses then by itself | What Dockside does with it |
 | --- | --- | --- | --- |
@@ -84,10 +85,19 @@ there, not by a version, so one page does for all of them:
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with #414 at `?port=414`, and with both at `?port=next` (`app/sim/next.js`). The tests
-that begin with `251:` run with them. All others run with the version before both.
+that begin with `251:` always run with them. All others run with the version before both, or with the one that is asked for:
 
-**What stays open.** Until #415 is on the printer: with no screen connected, nobody cancels a
-scheduled print when a dock is given up from a console.
+```bash
+PRINTER=next node --experimental-websocket test/run.mjs
+```
+
+A check that is added to the printer can also close a way out that Dockside had. So when the port changes, all of them
+run with the new version before it goes on a printer.
+
+**What stays open**, with no screen connected:
+
+- A scheduled print whose time comes doesn't look at dock screws that the printer's setup has left tight.
+- Before #415, it doesn't look at a dock that was given up from a console either.
 
 ## Whose is it?
 
@@ -133,8 +143,10 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
-It looks at every command in the moment in which the printer runs it. What it has found is kept there as the
-fewest events that show it: 232 (three ways), 233, 234 and 242 in `01f58f9`.
+It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for
+a way on: the buttons that are there have to lead to a printer that homes. What it has found is kept there as the
+fewest events that show it: 232 (three ways), 233, 234 and 242 in `01f58f9`, and in `df8e348` motors at a dock that
+couldn't be turned off with #415.
 
 ```bash
 node --experimental-websocket test/run.mjs 233:

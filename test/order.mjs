@@ -3,8 +3,9 @@
 // decides.  After each of it, and at every single command that this screen sends, these rules of
 // docs/SAFETY.md are held against the simulated printer: nothing moves and no print is scheduled with the
 // printhead in a dock; nobody is asked to push against a motor or into another dock; a print keeps its heat
-// and its tools; tools that somebody else has set stay; STOP can be pressed.  It does not know the others
-// (spools, sensors, offsets, what a page says of them): those are in run.mjs and rules.mjs.
+// and its tools; tools that somebody else has set stay; STOP can be pressed.  And nobody is left without a way
+// on: whatever a sequence ends in, the buttons that are there lead to a printer that homes.  It does not know
+// the others (spools, sensors, offsets, what a page says of them): those are in run.mjs and rules.mjs.
 //   node --experimental-websocket test/order.mjs              what was found before, and the fixed seeds (part of npm test)
 //   node --experimental-websocket test/order.mjs 4711         this seed
 //   node --experimental-websocket test/order.mjs 100..160     these
@@ -18,8 +19,8 @@
 // that also knows in which dock the head was left, and whose tools it has.
 import { open, sleep } from './drive.mjs';
 
-// What it has found, as the fewest events that show it (each fails in Dockside 01f58f9), and the printer it was
-// found with: an event that is added below changes what a seed draws, and not these
+// What it has found, as the fewest events that show it (each fails in Dockside 01f58f9, unless it says another), and
+// the printer it was found with: an event that is added below changes what a seed draws, and not these
 const STORIES = [
   ['a push against a motor', 4, 'dock 2 1500ms,motors unknown 700ms'],
   ['the tools of a later print', 107, 'other prints 250ms,dock 2 40ms,other ends 40ms,other sets tools 700ms'],
@@ -27,6 +28,8 @@ const STORIES = [
   ['a print scheduled with the head in a dock', 213, 'schedule 1500ms,dock 2 1500ms,push 0ms,abort 1500ms'],
   ['a home with the head in a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,late home 700ms'],
   ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
+  // (in df8e348, with the port that keeps the dock itself)
+  ['motors that can not be turned off at a dock', 1, 'dock 2 1500ms,motor on 700ms,abort 1500ms', 'next'],
 ];
 const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_NEXT = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
@@ -40,7 +43,7 @@ const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5)
 // runs with which tools and which heat.  Commands of this screen are looked at in the moment in which the
 // printer runs them, since that is where a check that was right a second ago can be wrong
 const JUDGE = `(() => {
-  const truth = window.truth = { head: null, job: null, tools: 'none', bad: [], sent: [] }, say = (x) => truth.bad.push(x);
+  const truth = window.truth = { head: null, job: null, tools: 'none', bad: [], sent: [], homes: 0 }, say = (x) => truth.bad.push(x);
   const o = sim.o, tc = () => sim.o.indx_toolchanger, map = () => { const m = sim.o.indx_tool_mapping; return JSON.stringify([m.enabled, m.gcode_to_tool, m.joins]); };
   const free = () => !sim.occupied, MOVES = /^(G28|SCREEN_HOME|SCREEN_PICK|SCREEN_PARK|INDX_PICK_TOOL|INDX_DOCK_CALIBRATE|SDCARD_PRINT_FILE|LOAD_FILAMENT|UNLOAD_FILAMENT|CHANGE_FILAMENT|PURGE_FILAMENT|_PRINT_AFTER_CLEAR|_COLD_PULL_PICK|SCREEN_MOVE|G1|G0)\\b/;
   window.jobStarts = (who) => { truth.job = { who, map: map(), heat: [sim.o.extruder.target, sim.o.heater_bed.target] }; };
@@ -61,7 +64,7 @@ const JUDGE = `(() => {
       const at = dockside.ui.cal?.at; if (at !== tc().calibrating) say('measures dock ' + tc().calibrating + ', and shows ' + at);
       const x = await run(l); truth.head = null; return x;
     }
-    return run(l);
+    const x = await run(l); if (/^SCREEN_HOME/.test(l)) truth.homes++; return x;
   };
   // what is on the screen, held against what is so.  Notices take a moment: only what stays is wrong
   window.look = () => {
@@ -126,13 +129,15 @@ const EVENTS = {
   'record late': [1, '!window.answer1', `window.answer1=sim.answer;sim.answer=function(m,q){if(/^server.database.get_item/.test(m)&&/plate/.test(q?.key||''))return Promise.reject(new Error('Timeout'));return answer1.call(sim,m,q)}`],
   'record back': [3, '!!window.answer1', 'sim.answer=answer1;window.answer1=null'],
 };
+// What leads on from each page: the first of them that is there is pressed.  (Whoever says where the head is has moved it)
+const WAYS = { ...Object.fromEntries(['ok', 'answer stop', 'abort', 'motors off', 'in the middle', 'clear'].map((n) => [n, EVENTS[n]])), 'abort a cold pull': [0, ...tap('Abort')], home: EVENTS.home };
 const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 
 // --- one sequence --------------------------------------------------------
 // events: names with a pause behind each ("abort 250"), or null: drawn from the seed as they become possible
 async function play(seed, events, next = ahead) {
   const roll = dice(seed), log = [], skipped = [], p = await open(`speed=8${next ? `&port=${next}` : ''}`), blind = !next && seed % 4 === 0; let wrong = '';
-  const js = (x) => p.js(`(async()=>{${x}})()`), said = async () => (await p.js('JSON.stringify(truth.bad)').then(JSON.parse));
+  const js = (x) => p.js(`(async()=>{${x}})()`);
   try {
     await p.js(JUDGE); if (blind) await p.js(`sim._SCREEN_CHECK=undefined;dockside.s.cmds.delete('_SCREEN_CHECK')`);
     for (let i = 0; i < (events ? events.length : LENGTH) && !wrong; i++) {
@@ -145,11 +150,12 @@ async function play(seed, events, next = ahead) {
       if (!EVENTS[name]) throw new Error(`No event "${name}".  There are: ${names.join(', ')}`);
       if (events && !(await p.js(`(()=>{try{return !!(${EVENTS[name][1]})}catch{return false}})()`))) { skipped.push(name); continue; }   // (not possible here: when events were left out)
       log.push(`${name} ${pause || 0}ms`); await js(EVENTS[name][2]); await sleep(+pause || 0);
-      wrong = (await said())[0] || await stays(p);
+      wrong = (await said(p))[0] || await stays(p);
     }
     // and at the end everybody is heard again
-    if (!wrong) { for (const n of ['loud', 'record back']) if (await p.js(EVENTS[n][1])) { log.push(`${n} 0ms`); await js(EVENTS[n][2]); } await sleep(2500); wrong = (await said())[0] || await stays(p); }
+    if (!wrong) { for (const n of ['loud', 'record back']) if (await p.js(EVENTS[n][1])) { log.push(`${n} 0ms`); await js(EVENTS[n][2]); } await sleep(2500); wrong = (await said(p))[0] || await stays(p); }
     if (!wrong && p.problems.length) wrong = p.problems[0];
+    if (!wrong) wrong = await wayOn(p, js);
     if (wrong) await p.shot(`order-${seed}`).catch(() => {});
     return { wrong, log, skipped, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind, next };
   } finally { await p.close(); }
@@ -162,6 +168,19 @@ async function stays(p) {
 }
 const seen = (p) => p.js(`(!sim.up||dockside.s.link!=='up'||!dockside.s.synced||window.notify1||window.answer1?'':look()[0]||'')`);
 
+// Is there a way on?  The print is over by then, and the connection is there
+async function wayOn(p, js) {
+  await js(`if(truth.job){${EVENTS['other ends'][2]}}else if(sim.printing){${EVENTS['print ends'][2]}}`); const before = await p.js('truth.homes'), did = [];
+  for (const end = Date.now() + 40000; Date.now() < end; await sleep(400)) {
+    if (await p.js('truth.homes') > before) return (await said(p))[0] || '';
+    if (!(await p.js(`sim.up&&dockside.s.link==='up'&&dockside.s.synced&&!sim.o.indx_toolchanger.busy`))) continue;
+    let n = ''; for (const x of Object.keys(WAYS)) if (await p.js(`(()=>{try{return !!(${WAYS[x][1]})}catch{return false}})()`)) { n = x; break; }
+    if (!n) continue; if (did.at(-1) !== n) did.push(n); await js(`if(${WAYS[n][1]}){${WAYS[n][2]}}`);
+  }
+  return `no way on: ${did.length ? `pressed at last: ${did.slice(-6).join(', ')}` : 'nothing could be pressed'}, and the printer has not homed. The page: ${(await p.text()).replace(/\s+/g, ' ').slice(36, 200)}`;
+}
+const said = (p) => p.js('JSON.stringify(truth.bad)').then(JSON.parse);
+
 // The fewest events that still fail: one after the other is left out
 async function shorten(seed, log) {
   let l = log; for (let i = l.length - 1; i >= 0; i = Math.min(i, l.length) - 1) { const r = await play(seed, l.filter((_, k) => k !== i)); if (r.wrong) l = r.log; }   // (what was not possible any more goes, too)
@@ -169,7 +188,7 @@ async function shorten(seed, log) {
 }
 
 let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
-const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events]) => ({ name, seed, events: list(events) })), ...FIXED.map((seed) => ({ seed })), ...FIXED_NEXT.map((seed) => ({ seed, next: 'next' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
+const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next]) => ({ name, seed, events: list(events), next })), ...FIXED.map((seed) => ({ seed })), ...FIXED_NEXT.map((seed) => ({ seed, next: 'next' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
 for (const { seed, events = null, name = '', next = ahead } of run) {
   const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
   // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
