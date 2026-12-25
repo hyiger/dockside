@@ -1,6 +1,6 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -42,6 +42,8 @@ const other = (o) => box(o.job ? 'That print has ended' : 'A new print has start
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
 const SHEETS = {
+  // Before the first move, when nobody knows whether the head was left in a dock (see handFirst in ui.js)
+  head: () => { const h = headAsks(), wait = atWork(); return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${h?.k === 'dock' ? 'It may still be in a dock from a calibration that wasn’t finished.' : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p><p>${headHeld() ? 'The X and Y motors are on. Turn them off before you touch the printhead. ' : ''}If it’s in a dock, make sure the motors are off, then pull it straight out by hand and move it to the middle of the bed.</p>`, btn('Back', 'sheet') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }))); },
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   lfilter: () => filterSheet(box),

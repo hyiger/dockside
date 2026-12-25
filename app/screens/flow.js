@@ -1,10 +1,11 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp } from '../ui.js';
+import { rollIs } from '../rules.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst } from '../ui.js';
 import { goesOn } from './setup.js';
 
 const STEPS = {
@@ -49,7 +50,7 @@ export async function startFlow(flow, script) {
 async function follow(script) {
   const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow;
   // (a purge that fails has nothing that still wants the heat)
-  if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); s.errors = e; f = ui.flow; }
+  if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
   // (a question that is not of this flow does not keep it open)
   if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
@@ -162,16 +163,66 @@ const names = (n, to) => { past.delete(n); setSpool(n, to); };
 // At the end of a load or a change: the spool that was chosen here is in tool n now.  A roll of Filament
 // DB can have been given to another tool since it was chosen, also at another screen, and it can only be
 // in one of them: so what is kept is read anew first (not for long: the printer's own record is told
-// anyway).  Then this tool keeps which filament it is, and not the roll, and somebody is told.
+// anyway).  Has another tool got it, this one keeps which filament it is, and not the roll.  Could it not be
+// read, the roll is kept as one that is maybe in it (db.maybe, which counts as no roll), until somebody
+// knows: see findOut.  Both are said.
 const begins = [];   // by tool: how many loads and changes have begun
 const begun = (n, x) => { begins[n] = (begins[n] || 0) + 1; past.set(n, x); };
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 async function nameIn(n, { to, tools = [n] }) {
   if (!to?.db?.spool || tools.length > 1) return names(n, rollOf({ to, tools }, n));
-  const was = begins[n]; past.delete(n);
-  await Promise.race([readSpools(), new Promise((r) => setTimeout(r, 3000))]);
+  const was = begins[n], id = to.db.spool; past.delete(n);
+  // (an answer that does not come, or not in time, says nothing of where the roll is: then nobody knows)
+  const read = await Promise.race([readSpools(), nap(3000).then(() => false)]);
   if (begins[n] !== was) return;   // (another load of it has begun: this one is over)
-  const at = rollIn(to.db.spool, [n]); names(n, rollOf({ to, tools }, n));
-  if (at >= 0) addError(`The spool you chose for T${n} (${[to.name, to.label].filter(Boolean).join(', ')}) has been assigned to T${at} meanwhile. T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. Check which tool has the spool.`, `Check the spool in T${n}`);
+  const is = rollIs({ read, others: withRoll(n, id) });
+  if (is === 'free') return keepRoll(n, to, was);
+  names(n, { ...noRoll(to), db: { filament: to.db.filament, ...(is === 'unknown' ? { maybe: id } : {}) } }); doubtRoll(n, to, withRoll(n, id)[0], is === 'unknown');
+}
+// It is written, and then looked at once more.  Another screen can have said the same of another tool in this
+// very moment and found nothing either, or meanwhile, when this one could write it only later: the one that
+// looks last sees both, and then it is not this tool's.  So this look has to come, however long it takes
+// (mine: the record of all screens still says what was written here.  The printer's own slot can be behind it, and
+// a newer choice of another screen is nothing to take away)
+async function keepRoll(n, to, was) {
+  const id = to.db.spool, mine = () => begins[n] === was && !tool(n).empty && s.spools[n]?.db?.spool === id; await setSpool(n, to);
+  for (let wait = 500; mine(); wait = Math.min(2 * wait, 30000)) {
+    if (!unsavedSpool(n) && await readSpools() && !unsavedSpool(n)) {
+      if (!mine() || !withRoll(n, id).length) return;
+      const at = withRoll(n, id)[0]; setSpool(n, noRoll(to)); return doubtRoll(n, to, at);
+    }
+    await nap(wait);
+  }
+}
+// The rolls that are maybe in a tool.  They are in the record of all screens, so that this goes on when the
+// page is loaded anew, or its screen is off.  As soon as the record can be read again it is settled, as long
+// as the tool still has that (somebody can have named something else)
+const finding = new Map();   // the tools that it is looked for: { id }
+function findOut() {
+  if (!spoolsRead() || lookOnly()) return;
+  for (const n of tools$()) { const id = tool(n).db?.maybe; if (id && finding.get(n)?.id !== id) { const x = { id }; finding.set(n, x); find(n, id).finally(() => { if (finding.get(n) === x) finding.delete(n); }); } }
+}
+async function find(n, id) {
+  const was = begins[n], mine = () => begins[n] === was && !tool(n).empty && tool(n).db?.maybe === id;
+  for (let wait = 3000; ; wait = Math.min(2 * wait, 30000)) {
+    await nap(wait); if (!mine()) return settled(n);
+    if (unsavedSpool(n) || !(await readSpools())) continue; if (!mine()) return settled(n);
+    const { maybe, ...db } = s.spools[n].db, to = { ...s.spools[n], db }, at = withRoll(n, id)[0]; settled(n);
+    if (at === undefined) return keepRoll(n, { ...to, db: { ...db, spool: id } }, was);
+    setSpool(n, to); return doubtRoll(n, to, at);
+  }
+}
+const tools$ = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, i) => i);
+const rollAt = (n, id) => !tool(n).empty && [tool(n).db?.spool, s.p.filaments?.slots?.[n]?.spool_id].includes(id);
+// The other tools that have it, as far as is known
+const withRoll = (n, id) => tools$().filter((x) => x !== n && rollAt(x, id));
+const DOUBT = (n) => `Check the spool in T${n}`;
+// (what was said while nobody knew is over when it is known, or does not matter any more)
+const settled = (n) => { const l = s.errors.filter((x) => !(x.title === DOUBT(n) && x.keeps)); if (l.length !== s.errors.length) { s.errors = l; set({}); } };
+function doubtRoll(n, to, at, keeps = false) {
+  const what = [to.name, to.label].filter(Boolean).join(', '); settled(n);
+  addError(`${keeps ? `Dockside couldn’t check whether another tool has the spool you chose for T${n} (${what}).` : `The spool you chose for T${n} (${what}) has been assigned to T${at} meanwhile.`} T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. ${keeps ? 'Dockside keeps trying.' : 'Check which tool has the spool.'}`, DOUBT(n));
+  const e = s.errors.at(-1); if (keeps && e?.title === DOUBT(n)) e.keeps = true;
 }
 let lastLoad, lastSlots, load = false, era;   // load: this screen has seen one begin
 function watchLoad(first) {
@@ -188,10 +239,11 @@ function watchLoad(first) {
 // Several tools that were loaded with one choice have the same filament, and not the same roll:
 // which roll is in which tool nobody has said, so neither is what is left on it.
 // (nor of one that has got into another tool since it was chosen)
-export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => { if (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0)) return to; const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
+const noRoll = (to) => { const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
+export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0) ? to : noRoll(to));
 export function watchSpool() {
   seeNames(); const first = era !== s.era; era = s.era;
-  watchLoad(first); watchChange(first); forgetOver();
+  watchLoad(first); watchChange(first); forgetOver(); findOut();
 }
 function watchChange(first) {
   const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
@@ -264,12 +316,19 @@ function otherNozzle(p, g) {
 }
 // Why this answer is not sent now, or ''
 const barred = (p, g) => { const cmd = word(g); return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+// ... or what has to be done by hand before it
+const hands = (g) => { const cmd = word(g).toUpperCase(); return IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!goesOn(cmd)) : null; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up
 acts.prompt = async (g) => {
   const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
+  // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
+  // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
+  // setup asks for its hands itself)
+  const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = hands(g);
+  if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
@@ -294,7 +353,6 @@ acts.prompt = async (g) => {
   }
   // Any other question
   shown.sent = Date.now(); late++;
-  const cmd = word(g);
   if (cmd === '_AUTOLOAD_LOAD' && over()) ui.flow = null;   // a new load: the page of the last one is done with
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
@@ -314,10 +372,11 @@ const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.l
 // (said once, for the first of its buttons that is off.  The ways out stay)
 const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
-// macro that waits can be ended then, which leaves that print alone
+// macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
+// something that is done on another page, such as the screws of the docks
 const END = { load: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], change: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], cold: ['End cold pull', '_COLD_PULL_ABORT', 'PULL'] };
 function wayOut(f, p) {
-  const e = END[f.kind], all = buttons(p); if (!e || !occupied() || !all.every((b) => barred(p, b.gcode))) return [];
+  const e = END[f.kind], all = buttons(p), waits = (b) => ['setup', 'screws', 'measuring'].includes(hands(b.gcode)?.k); if (!e || !all.length || !all.every((b) => (occupied() ? barred(p, b.gcode) : waits(b)))) return [];
   const no = all.map((b) => new RegExp(`\\b${e[2]}=\\d+`).exec(b.gcode)?.[0]).find(Boolean);
   return [{ label: e[0], color: 'error', gcode: `${e[1]}${no ? ` ${no}` : ''}` }];
 }

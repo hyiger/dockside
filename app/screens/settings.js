@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, refusal, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
@@ -41,7 +41,9 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
   if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
-    const no = await refusal('TURN_OFF_HEATERS'); if (halted()) return; if (no !== null) return addError(`Couldn’t turn off the heaters. ${no}`, 'Restart or shutdown canceled');
+    // (not the heaters of a print that has begun in this moment: see turnOff)
+    const no = await turnOff('TURN_OFF_HEATERS'); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    if (no) return addError(`Couldn’t turn off the heaters. ${no.no || no.why || ''}`.trim(), 'Restart or shutdown canceled');
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }
   if (k !== 'klipper') set({ off: k });
@@ -55,7 +57,7 @@ export const touch = () => { touched = Date.now(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
-const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
+const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ui.sheet?.k === 'head' || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
   // (a print of a host leaves print_stats at standby: job() tells of its begin and its end)
   const st = `${s.p.print_stats?.state || ''} ${job()}`;

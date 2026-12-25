@@ -30,7 +30,7 @@ export const s = {
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
   runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
-  stalePolicy: null,    // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off' (null: not known)
+  stalePolicy: 'reading',   // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off', 'none' (this printer knows no such thing), or 'reading' and 'failed' as long as nobody knows
   limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
   limitsLate: false,    // ... and that the printer has not answered for it so far
   idle: null,           // after so many seconds without use the heaters go off
@@ -75,7 +75,7 @@ let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false; s.stalePolicy = null;   // (its configuration can be another one now)
+  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false; s.stalePolicy = 'reading';   // (its configuration can be another one now)
   // (and another screen can have said something else of the plate: what was read before is not known to
   // hold any more, until it is read again or somebody says so here)
   if (s.plate) s.plate = { ...s.plate, unread: true };
@@ -125,13 +125,14 @@ async function printerState(old) {
       late?.(); changed('klippy'); await new Promise((f) => setTimeout(f, 3000)); if (old()) return;
     }
   };
-  part('printer.gcode.help', {}, (r) => { s.cmds = r && new Set(Object.keys(r)); });
+  // (which commands there are decides what is sent, and whether the printer looks itself: so a refusal is asked again)
+  part('printer.gcode.help', {}, (r) => { s.cmds = new Set(Object.keys(r)); }, null, (r) => !!r && typeof r === 'object');
   // A prompt that was asked before this screen was there
   s.prompt = null; building = null; heard = [];
   part('server.gcode_store', { count: 100 }, (r) => { const now = heard; heard = null; if (r) replay(r.gcode_store || [], now); });
   // (what a heater may get is in it: without an answer nothing is heated, and one that names no limit is an answer)
   if (!have.has('configfile')) readConfig({});
-  else part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r.status.configfile.settings), () => { s.limitsLate = true; }, (r) => !!r?.status?.configfile?.settings);
+  else part('printer.objects.query', { objects: { configfile: ['settings'] } }, (r) => readConfig(r.status.configfile.settings), () => { s.limitsLate = true; if (s.stalePolicy === 'reading') s.stalePolicy = 'failed'; }, (r) => !!r?.status?.configfile?.settings);
   const shown = () => !old() && changed('klippy');
   loadSpools().then(shown); readOwn(); readFdb(); loadPrefs(); loadSys(); loadPlate(old).then(shown);
   loadFiles(); loadHistory(); loadCams();
@@ -141,7 +142,7 @@ function readConfig(cfg) {
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
-  s.stalePolicy = cfg.indx_nozzles ? String(cfg.indx_nozzles.stale_offsets ?? 'warn').toLowerCase() : null;
+  s.stalePolicy = cfg.indx_nozzles?.stale_offsets == null ? 'none' : String(cfg.indx_nozzles.stale_offsets).toLowerCase();
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
 }
 // The most that a heater may get, as the printer is configured.  If it did not say: what these heaters
@@ -196,12 +197,21 @@ function line(text) {
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a lost nozzle has a page of its own, from the status)
-    if (text.startsWith('!! ') && !/lost its nozzle/.test(text)) addError(text.slice(3));
+    if (text.startsWith('!! ') && !/lost its nozzle/.test(text)) heardError(text.slice(3));
   }
   for (const fn of lineListeners) fn(spoken(text));
   changed('line');
 }
 
+// What the printer refuses it says on the console, and only then as the answer to who has asked.  Some of what
+// is sent from here asks whether it may, and a no is nobody's trouble: see quietly.  So as long as one of
+// those is out an error waits for a moment, to see whether it is that no
+let mayFail = 0; const unsaid = [], knownNo = [];
+function heardError(text) {
+  const at = knownNo.findIndex((x) => x.text === text && Date.now() - x.at < 1000); if (at >= 0) return void knownNo.splice(at, 1);
+  if (!mayFail) return addError(text);
+  const x = { text }; unsaid.push(x); setTimeout(() => { const i = unsaid.indexOf(x); if (i >= 0) { unsaid.splice(i, 1); addError(text); } }, 500);
+}
 // Klipper says an error on the console and again as the answer to the
 // command: once is enough
 export function addError(text, title) {
@@ -268,6 +278,13 @@ export async function refusal(script) {
   catch (e) { return e.message; }
   finally { s.running--; changed('run'); }
 }
+// ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
+export async function quietly(script) {
+  mayFail++; const from = Date.now(), no = await refusal(script); mayFail--; if (no === null) return null;
+  const i = unsaid.findIndex((x) => x.text === no), k = i < 0 ? s.errors.findIndex((x) => x.text === no && x.at >= from) : -1;
+  if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
+  return no;
+}
 // ... the same, and what was refused is shown: true or false
 export async function gcode(script) {
   const no = await refusal(script);
@@ -330,21 +347,44 @@ export async function jobNow() {
     throw new Error('the print status keeps changing');
   } catch (e) { return { runs: null, why: e.message }; }
 }
+// A print can begin in the moment in which something is sent that is for a printer at rest, and this screen
+// hears of it only afterwards.  The printer looks itself: the first line of these is refused then, and the
+// rest of a script does not run.  (screen.cfg of the port; one without it takes the script as it is)
+export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
+// Turns something off, heat or motors, and never those of a print.  null: done, or { runs } a print has it, { why } nobody knows if
+// one does, { gone } STOP meanwhile, { no } the printer refused it.
+// The printer looks as it does it: a print can have begun since anybody asked.  But it refuses for more than
+// a print there, whatever waits for a hand, and heat has to go off then too.  So a refusal is looked into, and
+// without a print it goes out as it is.  A print that begins in just that moment loses its heat, and ends
+// (motors: never without the printer's own look.  Under a print they would lose the place of the head.  What
+// waits for a hand there has its own way out, and they go off after that)
+// (a printer that has not said yet if it can look is asked to.  One that can not says so, and goes on with the
+// rest: that is for when a print was just looked for, and not for when nobody knows)
+export async function turnOff(script, { motors = false } = {}) {
+  const gone = since(), asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
+  const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
+  if (asks) {
+    const said = await quietly(atRest(script)); if (said === null) return null;
+    const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
+  }
+  const no = await quietly(script); return no === null ? null : gone() ? { gone: true } : { no };
+}
 // Parts of the status, read anew: false if they can not be
 // What the printer said, or false.  Asked with the changer, it says enough
 // only with whether a print runs (jobKnown): an answer without it leaves
 // what was there before, which is no answer.
 export const jobKnown = (st) => !!st && (runs(st) || hostTold(st));
 // (what it told since it was asked is newer than the answer, and stays: here and in what is given back)
-export async function renew(names) {
-  const from = tick, e = s.era; s.running++; changed('run');
+// (aside: asked now and then beside everything else.  It is nothing that a button has to wait for)
+export async function renew(names, aside = false) {
+  const from = tick, e = s.era; if (!aside) { s.running++; changed('run'); }
   try {
     const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); if (!st || s.era !== e) return false;
     const now = {};
     for (const [k, v] of Object.entries(st)) { now[k] = { ...told(k, v), ...Object.fromEntries(Object.entries(s.p[k] || {}).filter(([f]) => news.get(`${k} ${f}`) > from)) }; s.p[k] = { ...s.p[k], ...now[k] }; }
     noteJob(); return now;
   } catch { return false; }
-  finally { s.running--; changed('run'); }
+  finally { if (aside) changed('status'); else { s.running--; changed('run'); } }
 }
 // Does the sensor of a tool work?  (as its module says it: "sensors" and "enabled", by tool, and "state" of
 // the board that reads them all.  startup_only: it was read when Klipper started, and never again)
@@ -371,14 +411,15 @@ export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[
 // off stays on.  So the heat that it asked for goes off here: the bed if it
 // has that target, the nozzle if its target is another one than before.
 // Not when a print has begun since or runs, also one of a host, and not
-// when the printer stopped.
+// when the printer stopped.  Heat that stays on is said, whatever the reason: also when nobody knows
+// what is on (then it goes by what the printer told last)
 export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
   if (!live()) return;
   const p = await statusNow({ heater_bed: ['target'], extruder: ['target'], ...jobAsk(), indx_toolchanger: ['tool', ...HOST] }).catch(() => null);
-  if (!p?.print_stats || !hostTold(p) || runs(p) || runs(s.p) || !live()) return;   // (or told of since)
-  const t = p.extruder?.target, n = p.indx_toolchanger?.tool;
-  const off = [...(bed && p.heater_bed?.target === bed ? ['M140 S0'] : []), ...(t > 0 && t !== nozzle && n >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=0`] : [])];
-  if (off.length) await gcode(off.join('\n'));
+  const knows = !!p?.print_stats && hostTold(p), at = knows ? p : s.p; if (!live() || runs(at) || runs(s.p)) return;   // (or told of since)
+  const t = at.extruder?.target, n = at.indx_toolchanger?.tool;
+  const off = [...(bed && at.heater_bed?.target === bed ? ['M140 S0'] : []), ...(t > 0 && t !== nozzle && n >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=0`] : [])];
+  if (off.length) { const no = await turnOff(off.join('\n')); if (no && !no.runs && !no.gone && live()) addError(no.no || `Couldn’t check whether a print is active (${no.why}). Tap Cool down on the Home page.`, 'Heaters weren’t turned off'); }
 }
 // Does the printer have this command?  When it did not say, let it refuse
 export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
@@ -745,14 +786,16 @@ const FDB = 'filament_db';
 // An answer about the inventory that was asked for before the bridge was
 // switched, or said another state, is older than what the screen knows: it
 // is not taken, and asked for again.  Of two reads the later one counts.
-let fdbAt = 0, fdbAsk = 0;
+let fdbAt = 0, fdbAsk = 0, fdbDone = 0, fdbSlow = 0;   // (fdbAsk: the read that was asked for last, fdbDone: the last one that is over, fdbSlow: the last one for which the bridge asks the computer first)
 // (the spools as they were read last: a bridge that is away does not make them weigh more.  None at all
 // is an inventory too, when Filament DB answers: off or not there yet, the empty list says nothing)
 const known = (f) => { if (f?.enabled && Array.isArray(f.items) && (f.items.length || f.state === 'answering')) s.fdbLast = f.items; return f; };
 export async function readFdb(refresh = false) {
-  const t = turn, was = fdbAt, mine = ++fdbAsk, r = await soon(api.call('server.extensions.request', { agent: FDB, method: 'inventory', arguments: { refresh } }), refresh ? 60000 : 15000).then((v) => v, (e) => ({ failed: e.message }));
+  const t = turn, was = fdbAt, mine = ++fdbAsk; if (refresh) fdbSlow = mine;
+  const r = await soon(api.call('server.extensions.request', { agent: FDB, method: 'inventory', arguments: { refresh } }), refresh ? 60000 : 15000).then((v) => v, (e) => ({ failed: e.message }));
   if (t !== turn || mine !== fdbAsk) return;
   if (was !== fdbAt) return readFdb();
+  fdbDone = mine;
   // (no such agent: a printer without the bridge, or a Moonraker without agents)
   if (r.failed) {
     s.fdb = /not connected|not found|method/i.test(r.failed) ? { none: true } : { ...(s.fdb?.none ? {} : s.fdb), failed: r.failed };
@@ -760,6 +803,21 @@ export async function readFdb(refresh = false) {
   }
   else s.fdb = known(r);
   changed('fdb');
+}
+// Is what this screen has of its spools older than something that it was told of?  (the answer is on its way)
+const fdbReads = () => !!s.fdb && !s.fdb.none && fdbDone !== fdbAsk;
+// ... and nobody has given up on that answer yet: until then what is shown is no "when last read" either
+export const fdbDue = () => fdbReads() && !s.fdb.unread;
+// For a start: what is on the spools now.  Not for long (till), and an answer that does not come leaves what
+// was known before as what it is: read before, and not now (see fdbNow in ui.js).  It is work, as every other
+// question before a start: the buttons wait for it.  A read that asks the computer first takes longer than
+// what the bridge has: that is asked for beside it
+export async function renewFdb(till) {
+  if (!s.fdb || s.fdb.none || s.fdb.enabled === false) return;
+  const t = turn, end = Math.min(till, Date.now() + (s.fdb.unread ? 1500 : 5000)); if (!fdbReads() || fdbAsk === fdbSlow) readFdb();
+  s.running++; changed('run');
+  try { while (fdbReads() && t === turn && Date.now() < end) await new Promise((r) => setTimeout(r, 40)); } finally { s.running--; changed('run'); }
+  if (fdbReads() && t === turn && !s.fdb.none) { s.fdb = { ...s.fdb, unread: true }; changed('fdb'); }
 }
 // What the bridge tells: its state comes with it, the inventory is read
 function agentEvent(e) {
@@ -868,7 +926,9 @@ async function loadPlate(old, first = true) {
 export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
 // plate wins: another screen may know more.  What was said since, while nobody could read it, is the later word)
+let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
+  dockOf = turn;
   const kept = { clear: true, ...value };
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
@@ -926,7 +986,12 @@ export function setPlate(o, only = null) {
 // forgets it when it restarts, and a page when it is loaded anew: so it is in this record too, for every
 // screen of the printer, and gone for all of them once one has seen the home or the hand
 export const putIn = () => s.plate?.dock ?? null;
-export const notePut = (n) => { if (putIn() !== n) setPlate({ dock: n }); };
+// ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
+// since this connection.  From then on this screen sees for itself which dock the printer waits for)
+export const dockRead = () => dockOf === turn;
+// (kept late, or after a lost connection, it is about the dock that was known here then, and not about another
+// one that somebody has noted since)
+export const notePut = (n) => { const was = putIn(); if (was !== n) setPlate({ dock: n }, (v) => v === null || v === was || v === n); };
 // What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
 // so what this screen has not read yet is not written over.  What was chosen here counts more than an
 // answer that can be older: until the printer has kept it, and no question from before is on its way.

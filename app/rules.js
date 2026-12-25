@@ -1,0 +1,81 @@
+// The rules that keep hands, tools and prints safe, each of them once, as a function of its facts and of
+// nothing else: no page decides them for itself, and test/rules.mjs goes through the cases of each one
+// without a browser.  What is not known is null or undefined, and never counts as good.  docs/SAFETY.md
+// has them as tables.
+
+// --- hands ---------------------------------------------------------------
+// The X and Y motors, by what Klipper says of its steppers ([stepper_x], and a second one of an axis is
+// [stepper_x1]).  'on' as soon as one is, 'off' only when it says so of both axes, else 'unknown'
+export function motors(steppers) {
+  const of = (axis) => Object.entries(steppers || {}).filter(([k]) => new RegExp(`^stepper_${axis}\\d*$`).test(k)).map(([, v]) => v), x = of('x'), y = of('y');
+  if ([...x, ...y].includes(true)) return 'on';
+  return [x, y].every((l) => l.length && l.every((v) => v === false)) ? 'off' : 'unknown';
+}
+// May somebody push the head into dock n by hand now, and may that be measured?  '' yes, or why not:
+//   contact  the printer is not there         other   it does not wait for this dock (any more)
+//   print    a print runs                     moving  something moves, or is about to
+//   job      not known whether one runs       on      a motor holds the head
+//                                             motors  not known whether one does
+// waiting: the dock that the printer waits for (null: none).  busy: the changer.  working: any command
+export function handStep(n, { live, printing, waiting, busy, working, motors: m }) {
+  if (!live) return 'contact';
+  if (printing !== false) return printing ? 'print' : 'job';
+  if (waiting !== n) return 'other';
+  if (busy !== false || working !== false) return 'moving';
+  return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
+}
+// What has to be done by hand before anything here moves the head, or lets it be moved later: a print,
+// now or at its time, a tool, a calibration.  '' nothing, or:
+//   measuring  the printer waits for a hand at a dock (waiting)
+//   dock       the head was put into a dock (dock: the record of all screens), and nothing says it is out
+//   setup      the same, by the printer's own setup (aside)
+//   screws     the docks are screwed tight: no tool may be fetched or put away (tools: is one?)
+//   record     that record can not be read (read: false), and X and Y are not homed
+// homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
+export function byHandFirst({ waiting = null, dock = null, homed, aside, screws, tools = true, read = true }) {
+  if (waiting !== null) return 'measuring';
+  if (homed !== true && dock !== null) return 'dock';
+  if (homed !== true && aside) return 'setup';
+  if (tools && screws) return 'screws';
+  return homed !== true && read === false ? 'record' : '';
+}
+// Has a dock been given up, so that a print which is due would start into it?  Not while the printer waits
+// at the dock (it refuses a start by itself then), and not in the middle of something: that may home
+export const givenUp = ({ waiting = null, dock = null, homed, working, printing }) => dock !== null && waiting === null && homed === false && working === false && printing === false;
+
+// --- tools ---------------------------------------------------------------
+// Offsets that are not measured for the nozzle of a tool.  policy: what the printer does with those,
+// 'error', 'warn' or 'off', 'none' (it knows no such thing), or 'reading' and 'failed': not known yet
+// '' it prints with them, 'stale' it refuses, 'reading' or 'failed' nobody knows
+export const offsetsHold = (stale, policy) => (!stale ? '' : policy === 'error' ? 'stale' : ['warn', 'off', 'none'].includes(policy) ? '' : policy === 'failed' ? 'failed' : 'reading');
+
+// Tools that take over for one another.  set: which tool each tool of the file had when the print was
+// sent, now: which it has.  joins: [tool, the one that goes on for it].  count: how many times one has
+// taken over since.  Do those explain what there is now?  (as INDX_SPOOL_JOIN of the printer does it: the
+// tool of the file gets the other one, and one that had that gets none, -1)
+export function tookOver({ set, now, joins, count }) {
+  if (!Array.isArray(set) || !Array.isArray(now) || set.length !== now.length || !(count >= 0) || count > 16) return false;
+  const key = (l) => l.map((x) => x ?? -1).join(); let can = new Map([[key(set), set.map((x) => x ?? -1)]]);
+  for (let i = 0; i < count; i++) {
+    const next = new Map();
+    for (const l of can.values()) for (const [a, b] of joins || []) { const g = l.indexOf(a); if (g < 0) continue; const to = l.map((x, j) => (j === g ? b : x === b ? -1 : x)); next.set(key(to), to); }
+    can = next;
+  }
+  return can.has(key(now));
+}
+
+// --- spools --------------------------------------------------------------
+// Whose is a roll that somebody chose for tool n?  read: was the record of all screens read, now and in
+// time?  others: the tools that have it by that.  A record that was not read says nothing of the others
+// either way: neither that they have it still, nor that they have not
+// 'free' it is this tool's, 'taken' another one has it, 'unknown'
+export const rollIs = ({ read, others }) => (read !== true ? 'unknown' : others.length ? 'taken' : 'free');
+
+// --- readings ------------------------------------------------------------
+// Of when is what the filament sensors say?  state: of the board that reads them all
+// 'now', 'last' it does not answer any more, 'start' it was read when Klipper started and never since
+export const BOARD = { last: 'No answer from the sensor board. Its last readings are shown.', start: 'Read only when Klipper started. Changes since then aren’t shown.' };
+export const boardSays = (state) => (state === 'no_answer' ? 'last' : state === 'startup_only' ? 'start' : 'now');
+// Is a sample of the nozzle one of what is shown now: of this tool, and with this target?  (a target that
+// is not reported is no other one)
+export const sameHeat = (x, { n, target }) => x.n === n && (x.target ?? null) === (target ?? null);

@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live, setSpool, renameSpools } from './store.js';
-import { ui, set, acts, icon, printing, occupied, esc, fault, toast } from './ui.js';
+import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -35,6 +35,7 @@ function view() {
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   const dead = fatal(); freshGuess();
   if (!dead) followDock();
+  if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
   if (ui.sleep) return asleep();
   if (!dead) { followPrompt(); watchPull(); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   sample();
@@ -56,7 +57,7 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : ''), '');
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)
