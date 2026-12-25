@@ -1,0 +1,423 @@
+# Test plan
+
+What to try before a version of Dockside counts as tested: every feature once, on the simulated printer, and
+what only a real printer can show, on a real one. It goes from what can break nothing to what can break
+something.
+
+- [SAFETY.md](SAFETY.md) says which rules keep hands, tools and prints safe. This plan doesn't repeat them.
+- [NEEDS.md](../NEEDS.md) says what each feature needs from the printer.
+- [#249](https://github.com/hyiger/dockside/issues/249) says when Dockside counts as stable. This plan supplies
+  its hardware part and its record.
+
+**Where it stands (2026-12-25).** On a real printer, from a browser, Dockside has homed once, moved the head twice
+and changed tools six times (2026-12-17). It has also been on the Raspberry Pi's display. No print, filament
+change or calibration has been run from it on a printer. Everything else is known from the simulator only.
+
+## Contents
+
+1. [Where a test runs](#1-where-a-test-runs)
+2. [Order, and when to stop](#2-order-and-when-to-stop)
+3. [Before a session at the printer](#3-before-a-session-at-the-printer)
+4. [Automated tests](#4-automated-tests)
+5. [Test cases](#5-test-cases)
+6. [The first session at the printer](#6-the-first-session-at-the-printer)
+7. [When a version passes](#7-when-a-version-passes)
+8. [What this plan can't show](#8-what-this-plan-cant-show)
+9. [Record of a run](#9-record-of-a-run)
+
+## 1. Where a test runs
+
+| Code | Where | Address | What it can show |
+| --- | --- | --- | --- |
+| **A** | automated | `npm test` | that the rules hold, also in odd orders. No printer, no finger |
+| **S** | simulator, by hand | `/app/?speed=4` | that a person finds the way, and that the words are right |
+| **L** | printer, looking only | `/app/?printer=<host>:7125` | that Dockside reads this printer correctly. Sends nothing that changes something |
+| **R** | printer, from a browser | the same with `&control=1`, or `http://<printer>.local/dockside/` | that the commands do what the page says |
+| **D** | printer, on the display | the Raspberry Pi's screen | touch, light, sleep, load on the processor |
+| **P** | phone | the [public demo](https://hyiger.github.io/dockside/app/), then `http://<printer>.local/dockside/` | one column, a real finger, a real phone browser |
+
+In the tables of part 5, *Where* lists every place where the case has to pass. **R** can be done at the display
+(**D**) instead, but not the other way round.
+
+**Printers to simulate.** Do the cases marked ◆ with each of these. All others: the first one is enough.
+
+| Address | Printer |
+| --- | --- |
+| `/app/` | 8 tools, the port before #414 |
+| `/app/?tools=4` | 4 tools |
+| `/app/?port=414` | knows whose tool assignments it has |
+| `/app/?port=next` | also knows in which dock the head was left (#415) |
+| `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
+
+Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print`. The buttons
+under *Things to try*, below the simulated screen, cause the faults.
+
+## 2. Order, and when to stop
+
+Each stage needs the one before it.
+
+| Stage | What | Passes when |
+| --- | --- | --- |
+| 1 | Automated tests (part 4) | all pass, or each failure has an issue that says why it may stay |
+| 2 | All **S** and **P** cases in the simulator | no way is blocked, no text is wrong |
+| 3 | All **L** cases | what is shown agrees with Mainsail and with the printer in front of you |
+| 4 | **R**, cold: STOP, home, moves, tools | the first session (part 6) passes from its first step to its last |
+| 5 | **R**, hot: heat, filament, cleaning | nothing unexpected moved or stayed hot |
+| 6 | **R**: calibration, one step at a time | the results agree with those from the printer's own screen |
+| 7 | **R**: prints, short and with one tool first | the prints are good |
+| 8 | **D**: the display, and a long print beside it | no restart of the page, no Klipper error |
+
+**Stop the session** and write an issue before going on when:
+
+- something moves or heats that the page didn't say, or that nobody held a button for;
+- STOP doesn't stop, or the page says that it did and it didn't;
+- the page asks for hands in the printer while something moves or a motor is on;
+- Klipper shuts down for a reason that you don't know.
+
+**Only in the simulator, never at the printer:** a nozzle that falls off, a dock measurement that fails, two
+screens that send at the same moment, a connection that is cut while something moves, a scheduled print whose
+time comes while hands are in the printer, and STOP during a tool change.
+
+## 3. Before a session at the printer
+
+- [ ] Stage 1 and 2 passed **for the version that is on the printer**. The port's image installs a fixed commit
+      of Dockside (`coreone/host/dockside-web.sh`), which can be older than `main`.
+- [ ] Versions noted: Dockside (**Settings**, **About and messages**), Klipper port, Moonraker, both boards.
+- [ ] Somebody stands at the printer for the whole session, the reset button within reach.
+- [ ] Mainsail is open on a second device, to compare and to stop.
+- [ ] Every nozzle is in its dock, the printhead is empty, the bed is clear.
+- [ ] `printer.cfg` and Klipper's saved values are backed up. A calibration from Dockside overwrites them.
+- [ ] A copy of the Moonraker database entry `dockside` is kept, if your own filaments are in it.
+- [ ] No print is scheduled, and nobody else sends one.
+- [ ] For stage 5 and later: filament that you can waste, an empty waste bin.
+
+## 4. Automated tests
+
+    node serve.mjs            # in another window
+    npm test
+
+| Part | What it holds |
+| --- | --- |
+| `node stamp.mjs --check` | every file of the app has the stamp of this version |
+| `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
+| `test/driver.mjs` | the test driver itself |
+| `test/run.mjs` | every page and flow, in the browser. `run.mjs 232: "cold pull"` runs only the tests with these words |
+| `test/order.mjs` | what stays true in any order of events. A failure prints its number, to run it again |
+| `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
+| `test/cache.mjs` | a new version reaches a browser that has the old one |
+| `pi/test_kiosk.py` | the program that runs the display |
+
+For a version to be released, also:
+
+- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414` and `--next`.
+- [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
+
+Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
+
+## 5. Test cases
+
+*Automated* names words for `test/run.mjs`, or another file of part 4. A dash means that nobody tests it but you.
+**Bold** words are on the screen. *Hold* is a press of 0.6 seconds.
+
+### Getting around
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| NAV-1 | Open each of **Home**, **Files**, **Control**, **Care**, **Settings** | The page opens at once, the bar shows where you are, nothing is cut off | S L D P | `home, 8 and 4 tools` |
+| NAV-2 | Open a window, close it with the ×, by pulling it down, and with a tap beside it | It closes each time, and nothing was sent | S D P | `abort, and back by a flick` |
+| NAV-3 | Pull a window down with a quick flick, and tap a button **right after it** | The tap counts. A tap that gets lost here is a known risk of Chromium on Linux | D | – |
+| NAV-4 | Tap a *Hold* button briefly, hold it and slide off, hold it to the end | Only the last one does something, and once | S D P | `every button that is held is tied to what it showed` |
+| NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape | Every button can be reached, the focus is visible, a held Enter is a hold | S | `with the keyboard` |
+| NAV-6 | Go through **Home**, a load and a print with a screen reader | Names, states and choices are read out. A question is announced | S | `72:` |
+| NAV-7 | Open the look-only address. Try each page and STOP | It says **View only**. Whatever would act is off, STOP too | L | `test/socket.mjs` |
+| NAV-8 | Load the page while the printer is switched off, then switch it on | It says that there is no connection, and goes on by itself when there is one | L D | `test/socket.mjs` |
+
+### Home
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| HOM-1 ◆ | Compare the cards with the printer: number, material, color, nozzle, empty, **Active** | All as it is. The active tool is the one in the head | S L | `home with 4 tools` |
+| HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree | L R | `temperatures, nozzle and bed each on its own` |
+| HOM-3 | Look for **Check offsets** on a tool that was measured and on one that wasn't | Only on the one that wasn't | S L | `215:` |
+| HOM-4 | Switch the light with the bulb at the top. Switch it in Mainsail | The light and the bulb follow, from both sides | R D | `the light and the switches do what they said` |
+| HOM-5 | Tap the camera, leave it open for a minute, close it | A moving picture of now. Fetched only while it is open | S L D | `the live camera` |
+| HOM-6 | Hold a card, tap others, **All loaded tools**, **All empty tools**, × | The right ones are ticked. Only what fits all of them is offered | S D P | `long press and sweep select several` |
+
+### Tools
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| TOOL-1 | *Hold* **Pick up tool**, for each tool in turn | The head fetches exactly that tool and puts the last one away. The card says **Active** when it is done | S R | `tool sheet` |
+| TOOL-2 | *Hold* **Park tool** | The tool is in its own dock, the head is empty | S R | `tool sheet` |
+| TOOL-3 | Set another nozzle under **Nozzle**, and hardened. Look in Mainsail. Set it back | The printer has size, kind and hardness. **Check offsets** appears where it should | S R | `79:` |
+| TOOL-4 | **Mark as empty** on a tool that has a name but no filament | The card is striped. Nothing moved or heated | S R | `a tool with no filament in it is marked as empty` |
+| TOOL-5 | **Manual feed** cold, then hot: **Extrude** and **Retract** at 2, 5 and 10 mm | Cold: refused, with the reason. Hot: this length, this way (mark the filament) | S R | `feed by hand` |
+| TOOL-6 | **Offsets** of a measured tool | The numbers of the printer's saved values | S L | `calibration: list, offsets, save` |
+
+### Filament
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| FIL-1 ◆ | Load an empty tool: material, color, *hold* **Load tool** | The steps come in order, each says what the hands have to do, the color comes out. The card has the filament | S R D P | `load of all empty tools` |
+| FIL-2 ◆ | Change the filament of a loaded tool, with another nozzle chosen in the same step | Old out, new in, no old color left. The printer knows the nozzle | S R D | `filament change` |
+| FIL-3 | In the push step: put filament in, pull it out, put it in | **Filament detected at the inlet** follows within a second or two | R D | – |
+| FIL-4 | At the look at the nozzle: **Feed again** twice, then **Yes** | Some more each time, then the tool is parked | S R | `filament change` |
+| FIL-5 | **Abort** a load at each step: before the push, while it heats, at the look | It ends, the heater goes off, the tool counts as empty, the head is out of the bin | S R | `a load that is aborted leaves the tool empty` |
+| FIL-6 | **Unload** one tool, then two together | The filament comes out by hand without force. Both cards are striped | S R | `unload and purge` |
+| FIL-7 | **Purge** one tool | Into the bin, brushed, parked, heater off | S R | `unload and purge` |
+| FIL-8 | Change two tools together, each with another filament | One after the other. Each step names its tool | S R | `change of several tools, 4 tools` |
+| FIL-9 | Push filament into an empty tool while nothing runs. Load from the question. Again, and **Not now** | It asks **Load it as**. Nothing moves before the hold. **Not now** leaves it | S R D | `autoload` |
+| FIL-10 | The same while a print runs | The question waits, or doesn't disturb the print | S R | `autoload: after a print` |
+| FIL-11 | A material whose temperature is lower than the one before it | It cools down first, or heats as the printer says. No burnt filament | R | – |
+| FIL-12 | A hardened-only filament for a nozzle that isn't hardened | It is said before the start | S | `79:` |
+
+### Heat
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| HEAT-1 | **Preheat**, **Bed only**. Then the bed and a tool | The temperatures shown are those of the printer for this material, and are what Mainsail then shows. **Bed only** fetches no tool | S R | `preheat` |
+| HEAT-2 | Set the nozzle and the bed with the slider, ±1 and the keypad | The target is the number shown. Nothing heats before the hold | S R D | `77:` |
+| HEAT-3 | Type more than the printer allows | Not possible, and the limit is the one in the printer's configuration | S R | `142:` |
+| HEAT-4 | **Cool down** | All targets are 0, in Mainsail too | S R | `234:` |
+| HEAT-5 | Heat, then touch nothing for 10 minutes | The printer switches the heaters off, and the page shows it | R | – |
+
+### Files
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| FILE-1 | Send a file from PrusaSlicer while **Files** is open | It appears by itself, with picture, time and material | L D | `48:` |
+| FILE-2 | **Newest**, **A–Z**, folders, **History** | The right order. The history says how each print ended, and which files are gone | S L D P | `files: folders, by name` `history` |
+| FILE-3 | Search, filter by material and by number of tools, both together | Only what fits, also among 300 files (**Add 300 files**). The list stays where it was after a look at a file | S D | `76:` |
+| FILE-4 | **Tile size**, by button and with two fingers | Readable at every size | S D P | `files: names and tools at every size` |
+| FILE-5 | Press a file long: **Open**, **Start later**, **Delete** | As named. Deleting asks first, and it isn't there in Mainsail either | S R D | `136:` |
+| FILE-6 ◆ | Open a file that fits, one with the wrong material, and one with more tools than there are | **Ready to print**, or exactly what is wrong. *Hold* **Print anyway** only where that is possible | S L | `tools of a file` |
+| FILE-7 ◆ | **Match tools**, change a row by hand, swap two rows, **Reset to sliced settings** | Each file tool has the printer tool that is shown. The reset is what the slicer said | S L | `tools of a file: match, swap` |
+| FILE-8 | Choose a backup tool. Then one with another nozzle, and one that is empty | The first is taken. The others are refused, or said before the start | S L | `238:` `239:` |
+| FILE-9 | Load and change a tool from the page of a file | Back on the file, with what was chosen | S R | `73:` |
+| FILE-10 | Send the file again with other settings while its page is open | The page shows the new one, or says that it was replaced. It never starts the old look at it | S L | `35:` `137:` |
+
+### Start later
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| LATE-1 ◆ | **Start later** in 5 minutes, with tools that were matched and a backup | Home says when. It starts then, with these tools. Mainsail shows the same assignments | S R | `246:` |
+| LATE-2 | **Set time**, one of today and one that has passed | The dialog names the day, and the clock is right | S D | `start later: at a time, today or tomorrow` |
+| LATE-3 | Schedule, close every screen, wait | It starts all the same | R | – |
+| LATE-4 | Schedule, then change the filament of one of its tools | Home says so. Put right: it starts. Not put right: canceled before its time, with the reason | S R | `again: a scheduled print whose tools have changed` |
+| LATE-5 | Schedule while the plate isn't clear | It asks for **Plate is clear** before it starts, and doesn't start without | S R | `the plate: a delayed print waits for it` |
+| LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
+
+### Printing
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| PRN-1 ◆ | *Hold* **Start print** with one tool (`first_layer` or the like) | It starts once. Tool, heat and mesh as in the file | S R D | `files, start, finish` |
+| PRN-2 ◆ | A print with two tools that were matched to other ones | The right colors in the right places | S R | `tools of a file: match, swap, take over, print` |
+| PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer | L R | `71:` |
+| PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
+| PRN-5 | **Adjust** speed, flow and part cooling, then back to 100 % | The printer has the numbers shown. Note whether the next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` |
+| PRN-6 | **Change filament on T**n in the middle of a print | The steps of a change, then the print goes on without a gap | S R | `69:` |
+| PRN-7 | A plate with several objects: *hold* **Skip this object** on one | That one is skipped and no other. The place on the screen is the place on the bed | S R | `243:` `221:` |
+| PRN-8 | **Cancel print**, **Keep printing**. Then **Cancel print** for good | First nothing. Then it ends, the heat goes off and the head is clear of the plate | S R | `107:` |
+| PRN-9 | The end: **Plate is clear** while it still moves, and after | Off while it moves. Until it is tapped, no print can start | S R D | `the plate: after a print, before the next` |
+| PRN-10 | **Print again** | The same file, with a new look at tools and filament | S R | `history: how it went, and again` |
+| PRN-11 | The next print, of a file with its own tools, after one with matched tools | It uses its own tools. Nothing of the last print is left | S R | `233:` |
+| PRN-12 | Enlarge the preview, two fingers, **Bed**, the camera | They follow the fingers. The print doesn't stutter | S D P | `pinch on the picture and the bed` |
+| PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
+
+### Filament runs out
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| RUN-1 | Cut the filament of the printing tool, no backup | It pauses while some is still in the tool. The steps lead to new filament, and it goes on | S R | `runout while on another page` |
+| RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
+| RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
+| RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It waits, then goes on. The count starts at zero | S R | `prompts: autoload and waste bin` |
+
+### Control
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| CTL-1 | *Hold* **Home** | X, Y, then Z. The page says **Homed** for each axis | S R | `control: home, map, arrows, fans` |
+| CTL-2 | Every arrow with 1 mm and 10 mm, measured or seen in Mainsail | The right direction and length. The bed moves the way the button says | S R | `control: home, map, arrows, fans` |
+| CTL-3 | Go to every edge with 50 mm | It stops at the limit, with a word, and touches nothing. **Not near the docks for the first time without a hand at STOP** | S R | `control: home, map, arrows, fans` |
+| CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
+| CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
+| CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
+
+### Maintenance
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| MNT-1 | **Clean the nozzle** | Heats first, purges, cools, wipes at the brush, parks, heater off | S R | `39:` `171:` |
+| MNT-2 | **Cold pull** to the end | Each of the steps can be done as it is written. The plug comes out. The heater is off after it | S R | `cold pull` |
+| MNT-3 | Start a cold pull, close its question in Mainsail | Home has **End cold pull**, and the printer is free after it | S R | `a cold pull whose question is gone can be ended` |
+| MNT-4 | **Stuck nozzle**, first with a nozzle that isn't stuck | The question names the right dock. The nozzle ends in it | S R | `stuck nozzle` |
+| MNT-5 | **Waste bin**, **Bin emptied** | The count is zero, also in the printer | S R | `prompts: autoload and waste bin` |
+| MNT-6 | **Tool changer**, before and after five tool changes | Five more | S R | `care: tool changer` |
+| MNT-7 | **Readings**: **Sensors** and **Temperatures**, compared with Mainsail | The same numbers. The curve follows a heater. When the connection goes, they aren't called live | S L | `readings` `228:` `240:` |
+
+### Calibration
+
+Each step once from Dockside, after the printer's own screen has done it once. Compare the results.
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| CAL-1 | **Self-test** | Nothing moves. The findings are true: unplug nothing, but compare with **Readings** | S R | `74: a question that is not on this screen` |
+| CAL-2 | **Filament sensors** | Filament in, filament out, for the tool that is named | S R | `calibration: sensors, homing, bin` |
+| CAL-3 | **Homing** | A result that is close to the last one | S R | `calibration: sensors, homing, bin` |
+| CAL-4 ◆ | **Docks**, one dock | It asks for the push only when the motors are off and nothing moves. The result is close to the last one | S R | `calibration: docks` `203:` |
+| CAL-5 ◆ | **Docks**: give up at the push, then **It's in the middle** | Until then nothing homes, moves or prints. After it, home works | S R | `again: after a dock is given up` `251:` |
+| CAL-6 | **Heater test** | Each heater that is named, and off at the end | S R | `calibration: heaters` |
+| CAL-7 | **Bin position** | The head finds the bin. A purge after it lands inside | S R | `calibration: sensors, homing, bin` |
+| CAL-8 | **Tool offsets**, one tool, then all | Close to the last ones. A two-color print fits together | S R | `calibration: list, offsets, save` |
+| CAL-9 | **Bed mesh** | The picture has the hills where a ruler or Mainsail shows them | S R | `calibration: bed` `115:` |
+| CAL-10 | **Vibrations** | A result for X and Y. No loose part rattles | S R | `calibration: vibrations` |
+| CAL-11 | **Pressure advance**, one tool | A number is kept for this tool and no other | S R | `calibration: pressure advance` `189:` |
+| CAL-12 | **Save** after a result. Again, and leave without it | Klipper restarts, and the value is there. Without it: the page says that it is lost | S R | `calibration: a result that is not saved is lost` |
+| CAL-13 | Stop a calibration in the middle, with **Stop** and once with STOP | It ends. No heat stays on | S R | `calibration: stop in the middle` `126:` |
+| CAL-14 ◆ | **Repeat setup** from the start to the end | Self-test, then nine steps. **Skip**, **Stop** and **Resume setup** do what they say, also after a restart in between | S R | `74:` |
+| CAL-15 | **New, uncalibrated printer** in the simulator, or a printer without saved values | It offers the setup by itself, and starts no print before it | S | `214:` |
+
+### When something goes wrong
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| FLT-1 | **STOP**, then **AGAIN**, idle and cold | Klipper is shut down. The page says so only when the printer has confirmed it | S R D | `faults: shutdown, stop, connection` |
+| FLT-2 | STOP once, and wait 5 seconds. STOP, and tap somewhere else | Nothing stops | S D P | `STOP with a key: held is one, twice is two` |
+| FLT-3 | STOP while something heats | All targets off, and the temperature falls | R | `111:` |
+| FLT-4 | STOP from the dark display | The first tap wakes it, the next two stop | D | `dark screen: sleeps, wakes` |
+| FLT-5 | STOP on every page, in every window and with the keyboard open | It can be seen and pressed everywhere | S D P | `stop works inside a flow` |
+| FLT-6 | *Hold* **Restart firmware** after a STOP | Ready in some seconds. Nothing moves or heats. The print of before is over | S R | `faults: shutdown, stop, connection` |
+| FLT-7 ◆ | **Nozzle falls off**, idle and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work | S | `faults: lost and unknown nozzle` `44:` |
+| FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free | S | `home: an unknown nozzle stays in sight` |
+| FLT-9 | **Connection lost**, on each page | It says so and shows no old number as live. It comes back by itself | S | `56:` `162:` |
+| FLT-10 | Idle: restart Moonraker. Then take the network off for a minute | The same, and nothing is sent twice after it | R D | `test/socket.mjs` |
+| FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` |
+| FLT-12 ◆ | **Simulate a dock measurement error** | Hands are asked for only when it is safe. No home and no print until the head is clear | S | `232:` `242:` |
+| FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
+
+### Settings
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| SET-1 | **Brightness**, lowest and highest | The light of the display follows. The lowest can still be read | D | `settings` `146:` |
+| SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never** | Dark, and the light is off. The tap that wakes it presses nothing | S D | `dark screen: sleeps, wakes` |
+| SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
+| SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
+| SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
+| SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
+| SET-7 | The address at the right, typed into a computer | Mainsail opens | L | `a network address that was not read is not` |
+| SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle | Each asks first and does that. The display comes back by itself | R D | `160:` `127:` |
+| SET-9 | The same while a print runs | Not possible | S R | `160:` |
+| SET-10 | Change settings, restart the Raspberry Pi | They are kept | D | `185:` |
+
+### Your own filaments and Filament DB
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| OWN-1 | **Filaments**: add one with the screen's keyboard, a color by swatch, slider and code | It is in the list to load from, with this color | S D P | `editor: a filament of your own` |
+| OWN-2 | Change it, copy an example, delete it, hide the examples | As named. A tool that has it loaded keeps what it has | S | `editor: the examples` |
+| OWN-3 | Add one from OpenPrintTag | Vendor, material and color are taken over | S R | `catalogue: a filament of your own` |
+| OWN-4 | Load it on the printer, look at a second screen | The same name and color there | R | `editor: in a filament change of a print` |
+| FDB-1 | Filament DB on, with a connection string, against your real one. Off again. Forget it | The spools are there, with their weights. The string is never shown or logged | S R | `Filament DB: off and on, a connection string, forgotten` |
+| FDB-2 | Load a spool, print something, compare the weight | It is less by about what the slicer said, once | S R | `Filament DB: the printer takes a print off its spool` |
+| FDB-3 | Give a spool that is in one tool to another | Not possible, or it says where it is | S | `168:` `241:` |
+| FDB-4 | Start a print with a spool that has too little | It says how much is missing before the start | S R | `stock: too little` |
+| FDB-5 | Switch Filament DB's computer off, then print | It says that the amounts are unknown. The print starts after some seconds | S R | `235:` |
+| FDB-6 | `?fdb=none`, or a printer without it | Nothing of it is in the way | S | `235: a spool that nothing changed` |
+
+### Two screens
+
+Display and browser, or two browsers, on the same printer. In the simulator, `test/socket.mjs` does this.
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| SCR-1 | A load: start it on one, answer on the other, on the printer's own screen and in Mainsail | The question is on all of them and goes away on all | R D | `test/socket.mjs` |
+| SCR-2 | **Plate is clear**, a scheduled print and your own filaments, set on one | The same on the other within seconds | R D | `test/socket.mjs` |
+| SCR-3 | Open a file on one. Start another print on the other. *Hold* **Start print** on the first | Refused, with the reason. The print that runs isn't touched | R D | `test/order.mjs` |
+| SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
+
+### On a phone
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` |
+| PHO-2 | A load, a print and a calibration step from the phone | What the hands have to do comes first. Every button can be reached | P | `66: on a phone the steps of a load` |
+| PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed | It scrolls, and nothing starts | P | `66: on a phone a finger scrolls the page` |
+| PHO-4 | Lock the phone for 10 minutes during a print, unlock it | The numbers are those of now, or it says that it is connecting | P | – |
+
+### On the Raspberry Pi's display
+
+| ID | Do | Expect | Where | Automated |
+| --- | --- | --- | --- | --- |
+| PI-1 | Install as [pi/README.md](../pi/README.md) says, without `--control` | The page comes up and only looks | D | `pi/test_kiosk.py` |
+| PI-2 | `--turn` as the display is mounted. Tap all four corners | The picture is upright, and the taps land where the finger is | D | – |
+| PI-3 | `--control`, then `--look-only`, then `--control` | It changes with the next start of the page | D | – |
+| PI-4 | Install during a print, a paused print and a print from a computer | It refuses | D | – |
+| PI-5 | Start the Raspberry Pi with and without the display | With: the page comes by itself. Without: no failed service | D | – |
+| PI-6 | End Chromium (`pkill chromium`), idle | The light goes on, the page is back by itself | D | `pi/test_kiosk.py` |
+| PI-7 | A print of some hours, once with the display on and once with it dark. Read `klippy.log` | No *Timer too close*, no lost bytes to a board, no pause in the print. Chromium stays on two cores | D | – |
+| PI-8 | The same with the camera open for 10 minutes | The same | D | – |
+| PI-9 | Leave it on for three days | No restart in `journalctl -t dockside`. Memory doesn't grow without end | D | – |
+| PI-10 | Update the files, `sudo systemctl restart dockside` | **About and messages** has the new version | D | `test/cache.mjs` |
+| PI-11 | `--remove` | The display is free again. Klipper, Moonraker and Mainsail are as before | D | – |
+| PI-12 | Wet, dirty and gloved fingers. Read it from a meter away, in daylight and in the dark | It can be used, and STOP can be pressed | D | – |
+
+## 6. The first session at the printer
+
+One after the other, cold, before anything else from stage 4. Each needs the one before it.
+
+1. NAV-7, HOM-1 and HOM-2 looking only. Everything shown is true.
+2. FLT-1 and FLT-6: STOP while nothing moves, then the restart. **Nothing else before STOP is proven.**
+3. CTL-1: home. A finger on the reset button.
+4. CTL-2 with 10 mm in the middle of the bed, each direction once.
+5. CTL-4 in the middle, then in each corner.
+6. TOOL-1 and TOOL-2 with one tool, then with all.
+7. HEAT-1 with the bed only, then HEAT-4, then FLT-3.
+8. TOOL-6, MNT-7: compare with Mainsail once more.
+
+Then stage 5 with one tool, and with filament that is easy to print.
+
+## 7. When a version passes
+
+- [ ] Stage 1 to 8 are done **with the same commit**. A change to the app starts at stage 1 again, and repeats the
+      cases at the printer that the change can reach.
+- [ ] No open issue of P1, and none of P2 where prints, tools or data can be wrong ([#249](https://github.com/hyiger/dockside/issues/249)).
+- [ ] Every case passed, or has an issue and a sentence that says why it may wait.
+- [ ] At the printer: at least one whole print each with one tool, with several matched tools, with a filament
+      change in the middle, with a backup that took over, and one that was scheduled.
+- [ ] README.md, NEEDS.md, SAFETY.md and the port's install guide say what has been tried, and with which version.
+
+A version that has done stages 1 to 3 only can be used to look, and may be called *tested in the simulator*.
+Nothing more.
+
+## 8. What this plan can't show
+
+- The simulator does what we believe the printer does. A case that passed there says nothing of the printer.
+- The cases that are only in the simulator (part 2) stay untried on a printer. When one happens by accident,
+  write down what the page said and what the printer did. It is worth more than a test.
+- One printer is one combination. 4 tools, 5 tools, other nozzles and an older port each need their own record.
+- Nobody has measured how well strangers find their way. Let somebody who has never seen Dockside do FIL-1, PRN-1
+  and FLT-7 in the demo, without help, and write down where they stop.
+
+## 9. Record of a run
+
+Copy this into an issue, one for each session. A case that isn't in it wasn't tried.
+
+    Date, who:
+    Dockside (commit), where it ran:
+    Port (commit), Moonraker, boards:
+    Printer: number of tools, nozzles, plate
+    Browser or display, phone:
+
+    | ID | Where | Result | What happened |
+    | --- | --- | --- | --- |
+    | NAV-7 | L | pass | |
+    | FLT-1 | R | fail | issue #..., the page said ..., the printer did ... |
+
+    Not tried, and why:
+    Stopped early, and why:
+
+*Result* is `pass`, `fail`, `blocked` (couldn't be tried, because of another failure) or `skipped`. With a
+failure, keep `klippy.log`, `moonraker.log`, a picture of the screen, and what was tapped last.
