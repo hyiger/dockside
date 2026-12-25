@@ -105,8 +105,8 @@ somebody at the printer.
    `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
    after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
    should reset it.
-18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), not on the printer
-   yet.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
+18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), and on the
+   printer.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
    the mapping back when it sends the delayed print, again right before its time, and when "Clear,
    start" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
    delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
@@ -228,24 +228,23 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    Moonraker lists must be one that the browser of the screen can reach: `klipper.local` from the
    Pi's own Chromium needs mDNS there.
    To be looked at on the Pi: what the moving picture costs beside the kiosk.
-34. **A dock that was given up, and a hand at the printer.** *The prints and their tools: on the
-   printer since 2026-12-24 (hyiger/coreone-indx-klipper#414). The docks: written for the port, not merged yet
-   (#415). Dockside uses each where it is there: see "What the port closes by itself" in `docs/SAFETY.md`.* What the screen can only check before it
-   sends, and the printer could check as it acts (`docs/SAFETY.md` has the whole list):
-   - After `INDX_DOCK_ABORT`, or a dock that was not found, the head can still stand in the dock with
-     the motors off, and nothing says so any more. A field for it (which dock, until X and Y are homed
-     from outside or somebody says that the head is out), which `_SCREEN_CHECK`, the start of a file and
-     `_PRINT_AFTER_START` refuse. The screens keep that among themselves until then and take a print
-     that waits for its time back. With no screen connected nobody does.
-   - `_PRINT_AFTER_START` doesn't look at what the guided setup has left either (`calibrate_aside`,
-     `calibrate_screws`): it homes with the head in a dock, or fetches a tool with the screws tight.
-     `_SCREEN_CHECK` lets both through as well.
-   - `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or Y is on.
-     Without a number it measures whichever dock waits by then.
-   - Turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a
+34. **A dock that was given up, and a hand at the printer.** *In the port since 2026-12-24: the prints and
+   their tools with hyiger/coreone-indx-klipper#414, the docks with #415. Dockside uses each where it is there:
+   see "What the port closes by itself" in `docs/SAFETY.md`. Two of these are still open: the tight screws, and
+   the heaters.* What the screen can only check before it sends, and the printer could check as it acts:
+   - *Done with #415 (`head_in_dock`, `INDX_DOCK_ASIDE`).* After `INDX_DOCK_ABORT`, or a dock that was not
+     found, the head can still stand in the dock with the motors off, and before #415 nothing says so any
+     more. The screens keep that among themselves then, and take a print that waits for its time back. With
+     no screen connected nobody does.
+   - **Open:** `_PRINT_AFTER_START` doesn't look at the screws that the guided setup has left tight
+     (`calibrate_screws`), and fetches a tool from a dock that can't give way. `_SCREEN_CHECK` and the start of
+     a file let that through as well. (The head in a dock, `calibrate_aside` before: done with #415.)
+   - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
+     Y is on. Without a number it measures whichever dock waits by then.
+   - **Open:** turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a
      load waits, too, so the screen asks a second time and sends `TURN_OFF_HEATERS` without a check.
-   - Putting the tools of a file back (`M863 R`, `M864 R`) only if they are still those of the print that
-     has ended: with its number, as `PRINT_AFTER CANCEL=1 ID=` has one.
+   - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
+     they are still those of the print that has ended.
 
 ## For the Pi, when the display is there
 

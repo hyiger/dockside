@@ -351,12 +351,16 @@ export async function jobNow() {
 // hears of it only afterwards.  The printer looks itself: the first line of these is refused then, and the
 // rest of a script does not run.  (screen.cfg of the port; one without it takes the script as it is)
 export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
+// The motors go off so that somebody can move the head.  A printer that keeps the dock that the head is in
+// (toldIn) lets nothing through that check until the head is out, and so not them either.  But it looks for a
+// print at the commands themselves (M84, SET_STEPPER_ENABLE), so they go there as they are
+export const motorsOff = (script) => (toldIn() !== null ? script : atRest(script));
 // Turns something off, heat or motors, and never those of a print.  null: done, or { runs } a print has it, { why } nobody knows if
 // one does, { gone } STOP meanwhile, { no } the printer refused it.
 // The printer looks as it does it: a print can have begun since anybody asked.  But it refuses for more than
 // a print there, whatever waits for a hand, and heat has to go off then too.  So a refusal is looked into, and
 // without a print it goes out as it is.  A print that begins in just that moment loses its heat, and ends
-// (motors: never without the printer's own look.  Under a print they would lose the place of the head.  What
+// (motors: never without the printer's own look, see motorsOff.  Under a print they would lose the place of the head.  What
 // waits for a hand there has its own way out, and they go off after that)
 // (a printer that has not said yet if it can look is asked to.  One that can not says so, and goes on with the
 // rest: that is for when a print was just looked for, and not for when nobody knows)
@@ -364,7 +368,7 @@ export async function turnOff(script, { motors = false } = {}) {
   const gone = since(), asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
   const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
   if (asks) {
-    const said = await quietly(atRest(script)); if (said === null) return null;
+    const said = await quietly(motors ? motorsOff(script) : atRest(script)); if (said === null) return null;
     const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
   }
   const no = await quietly(script); return no === null ? null : gone() ? { gone: true } : { no };

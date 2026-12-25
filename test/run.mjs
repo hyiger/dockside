@@ -4,9 +4,12 @@ import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
 const audits = {};
+// (PRINTER=next or PRINTER=414: all of them with that version of the printer, see app/sim/next.js, but for those
+// that are about another one: keep=0 is older than both)
+const AS = process.env.PRINTER;
 async function test(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
-  let p; try { p = await open(query); unopened = 0; }
+  let p; try { p = await open(AS && !/\b(port|keep)=/.test(query) ? `${query}&port=${AS}` : query); unopened = 0; }
   catch (e) { bad++; console.log('FAILED', name, '\n', e.message); if (++unopened > 2) { console.log('\nThe page does not come. Does the server run (node serve.mjs)?'); process.exit(1); } return; }
   p.look = async (shot) => { await p.shot(shot); const a = await p.audit(); if (a.length) audits[shot] = a; };
   try { await fn(p); if (p.problems.length) throw new Error(p.problems.join('\n')); console.log('ok    ', name); }
@@ -3292,6 +3295,17 @@ await test('251: a dock that was given up: the printer keeps it over a restart, 
 await test('251: ... and as long as the printer does not take that, the question stays', NEXT, async (p) => {
   await ear(p); await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await atScript(p, '/INDX_DOCK_ASIDE/', 'sim.xy(true)'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('the head could not be pushed out of dock 2. They are off now'); eq(await p.js(`[${IN},sim.o.stepper_enable.steppers.stepper_x]`), [2, false], 'the printer has turned them off'); await p.js('dockside.s.errors=[];dockside.set({})'); await p.see(AWAY); await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(800); eq([await moves(p), await p.js('sim.printing')], [[], false], 'no print');
   await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await till(p, `${IN}===null`); await p.gone('Move the printhead away');
+});
+await test('251: ... and motors that are on can be turned off first: the printer looks for a print there itself', NEXT, async (p) => {
+  const on = `${SHOWS}={...${SHOWS},stepper_x:true,stepper_y:true};sim.publish()`, held = () => p.js(`[${SHOWS}.stepper_x,${SHOWS}.stepper_y]`);
+  await ear(p); await dockHand(p); await p.js(on); await p.see('motors are on'); await p.tap('Cancel calibration'); await p.see(AWAY); await p.ready('Turn motors off'); await p.tap('Turn motors off'); await p.see('The X and Y motors are off'); eq([await held(), await p.js(IN), await p.js('dockside.s.errors.length')], [[false, false], 2, 0], 'off, and the head is where it was');
+  // from Control, too
+  await p.js(on); await sleep(300); await p.js('ran.length=0;dockside.acts.motors()'); await sleep(500); eq([await held(), await p.js('dockside.s.errors.length'), await ran(p, '/M84/')], [[false, false], 0, ['M84']], 'M84');
+  // a print that begins in that moment keeps them, however they are turned off
+  for (const [act, re] of [['dockfree', '/SET_STEPPER_ENABLE/'], ['motors', '/M84/']]) {
+    await p.js(on); await sleep(300); await atScript(p, re, `Object.defineProperty(sim,'occupied',{configurable:true,get:()=>true})`); await p.js(`dockside.acts.${act}()`); await sleep(700); eq(await held(), [true, true], `${act}: not under a print`); if (act === 'motors') await p.see('not while a print is running or paused'); else await p.see('Print in progress'); await p.js(`delete sim.occupied;dockside.s.errors=[];dockside.set({})`); await sleep(200);
+  }
+  await p.see(AWAY); await p.ready('Turn motors off'); await p.tap('Turn motors off'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await till(p, `${IN}===null`);
 });
 await test('251: a dock noted before the printer could keep it is asked for as before', NEXT, async (p) => {
   await ear(p); await p.js(GIVEN_UP); await p.js(`sim.up=false;sim.emit('close');sim.start()`); await p.see(AWAY, 20000); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await till(p, `!sim.db.plate.dock`); eq(await asideSent(p), [], 'the printer has nothing to be told');

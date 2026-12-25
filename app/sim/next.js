@@ -1,7 +1,6 @@
 // The port after #251 of hyiger/dockside, for the simulated printer.  Written after hyiger/coreone-indx-klipper#414
-// (the prints and their tools: ?port=414, on the printer since 2026-12-24) and #415 (the docks, too: ?port=next, not on
-// one yet).  Dockside goes by the fields that are there, and by no version, so the printer without this file is the
-// port before both.
+// (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=next), both merged on 2026-12-24.  Dockside
+// goes by the fields that are there, and by no version, so the printer without this file is the port before both.
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
