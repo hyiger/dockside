@@ -58,6 +58,9 @@ Tests (they press the screen in a headless Chrome): start the server, then `npm 
 every page go to `shots/`. What keeps hands, tools and prints safe, which test holds each rule, and
 how a failure of the random order is run again: [docs/SAFETY.md](docs/SAFETY.md).
 
+What a person has to try before a version counts as tested, in the simulator and at the printer:
+[docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
 The tests start the Chrome that is installed, without a window. While they run, the icon of Chrome
 in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) (`chrome-mac-arm64.zip`)
