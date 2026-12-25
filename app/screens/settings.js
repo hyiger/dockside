@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, heatOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, hm, printing, occupied, held, tool, head, macro, clock, timeLeft, leftText, fname, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 
@@ -41,8 +41,8 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
   if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
-    // (not the heaters of a print that has begun in this moment: see heatOff)
-    const no = await heatOff('TURN_OFF_HEATERS'); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    // (not the heaters of a print that has begun in this moment: see turnOff)
+    const no = await turnOff('TURN_OFF_HEATERS'); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
     if (no) return addError(`Couldn’t turn off the heaters. ${no.no || no.why || ''}`.trim(), 'Restart or shutdown canceled');
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }

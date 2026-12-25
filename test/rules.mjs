@@ -55,7 +55,7 @@ for (const [what, o, want] of [
 is('took over: eight tools, all of them', tookOver({ set: [0, 1, 2, 3, 4, 5, 6, 7], now: [7, -1, -1, -1, -1, -1, -1, -1], joins: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]], count: 7 }), true);
 
 // --- whose roll it is
-for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'taken'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);
+for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'unknown'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);
 
 // --- of when a reading is
 for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only', 'start'], [undefined, 'now']]) is(`board ${st}`, boardSays(st), want);

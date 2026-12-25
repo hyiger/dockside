@@ -100,16 +100,23 @@ acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, 
 // are left as they are, and so is a printer that can not look: every start from here sets its own tools.
 let before = '', had = '', tidying = 0;
 const map$ = () => { const m = s.p.indx_tool_mapping || {}; return JSON.stringify([s.era, m.enabled, m.gcode_to_tool, m.joins]); };
-const tools$ = () => JSON.stringify([map$(), mark(), s.p.print_stats?.filename]);
+// (its name goes when somebody closes it, and that is still the same print)
+const tools$ = () => JSON.stringify([map$(), mark()]), named = () => s.p.print_stats?.filename || '';
 export function afterPrint() {
   const st = s.p.print_stats?.state;
   if (['printing', 'paused'].includes(before) && over() && !hostJob() && mapped() && !lookOnly() && canTidy() && had === map$()) tidy(++tidying);
   before = st; if (['printing', 'paused'].includes(st)) had = map$();
 }
+//   The printer can be busy, not answer, or refuse it as a question of it waits for an answer.  So it is
+// tried again, less and less often, and given up after some refusals: every start from here sets its own
+// tools anyway, and each refusal is said on the screens that show what the printer says
 async function tidy(n) {
-  const was = tools$(), off = () => n !== tidying || occupied() || tools$() !== was;
-  while (atWork()) { await new Promise((r) => setTimeout(r, 500)); if (off()) return; }
-  if (await renew(['print_stats', 'indx_toolchanger', 'indx_tool_mapping']) && !off()) tidyUp();
+  const was = tools$(), file = named(), off = () => n !== tidying || occupied() || tools$() !== was || (!!named() && named() !== file);
+  for (let wait = 1000, no = 0; no < 6;) {
+    const busy = atWork() || !!s.prompt;
+    if (!busy) { if (await renew(['print_stats', 'indx_toolchanger', 'indx_tool_mapping'])) { if (off() || await tidyUp() === null) return; no++; } wait = Math.min(2 * wait, 60000); }
+    await new Promise((r) => setTimeout(r, busy ? 500 : wait)); if (off()) return;
+  }
 }
 // (the one that is shown, and none that was set since)
 acts.unlater = (id) => cancelLater(id === '' ? null : +id);

@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, heatOff, STOPPED, addError, session, putIn, notePut, dockRead } from './store.js';
-import { byHandFirst } from './rules.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, notePut, dockRead } from './store.js';
+import { byHandFirst, motors } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -180,9 +180,9 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
 // and until the last move of them is over)
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
-// Heat goes off, unless a print has it (heatOff in store.js), and what it was not turned off for is said
+// Heat goes off, unless a print has it (turnOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
-  const no = await heatOff(script); if (!no) return true;
+  const no = await turnOff(script); if (!no) return true;
   if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the heaters.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
   return false;
 }
@@ -204,18 +204,30 @@ export function homeDone() {
   if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
   return Date.now() - homedAt > (atWork() ? 90000 : 1500);
 }
+// (as long as a print that is over is shown there, that button is behind it)
+const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
   dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
-  setup: () => ['Printhead may be in a dock', 'The printhead may be in a dock. Tap Resume setup on the Home page first.'],
-  screws: () => ['Dock screws are tight', 'The dock screws are still tight. Tap Resume setup on the Home page first.'],
+  setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
+  screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
   record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
 };
 // Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
 // it was said at this screen since it was connected), or a dock that a question of the printer hides
 let looked = '';
 export const headAsks = () => { const h = handFirst(false); return ['dock', 'record'].includes(h?.k) ? h : null; };
-acts.headclear = () => { const h = headAsks(); if (h && !atWork()) { looked = session(); if (h.k === 'dock') notePut(null); } set({ sheet: null }); };
+// The motors of X and Y, 'on', 'off' or 'unknown'.  With them on nobody has moved the head out of a dock
+export const xy = () => motors(s.p.stepper_enable?.steppers);
+export const headHeld = () => headAsks()?.k === 'dock' && xy() === 'on';
+// (a dock that could not be measured leaves them on, and then nobody can move the head.  A question of the
+// printer can be open: it looks for those too, and they are no reason to keep the motors on: see turnOff)
+acts.dockfree = async () => {
+  if (occupied()) return toast('Print in progress');
+  const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0'); if (!no) return;
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Motors weren’t turned off');
+};
+acts.headclear = () => { const h = headAsks(); if (headHeld()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') notePut(null); } set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
 // tools: is one to be fetched or put away?  null, or { k, label, text }
 export function handFirst(tools = true) {

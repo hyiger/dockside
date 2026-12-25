@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbReads, nameThere, quote, senses, reads } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, nameThere, quote, senses, reads } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
 import { offsetsHold, tookOver } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -195,7 +195,8 @@ function better(f, uses) {
 // Why a file can not be started, the same wherever it is asked.  As long as
 // the printer has not said what is in the file, nobody knows if it fits.
 // After a lost connection the list is one of before, until it was read again.
-const notNow = (f) => (!s.listed ? (s.listed === false ? 'File details unavailable' : 'Reading file…') : !f ? 'File no longer available' : occupied() ? 'Print in progress' : !f.meta ? (f.failed ? 'File details unavailable' : 'Reading file…') : check(f).some((u) => u.none) ? 'Required tool unavailable' : cannot(f) || (plateClear() ? '' : 'Is the plate clear?'));
+// (m: with which tools, when it is not what is chosen on its page now)
+const notNow = (f, m) => (!s.listed ? (s.listed === false ? 'File details unavailable' : 'Reading file…') : !f ? 'File no longer available' : occupied() ? 'Print in progress' : !f.meta ? (f.failed ? 'File details unavailable' : 'Reading file…') : check(f, m).some((u) => u.none) ? 'Required tool unavailable' : cannot(f, m) || (plateClear() ? '' : 'Is the plate clear?'));
 // (a tool that the printer would not pick up or print with, or nobody knows if there is filament in it, and
 // what its setup has left to do by hand)
 // (what the printer does with offsets that are not measured is asked of it after every connection.  Until it
@@ -203,9 +204,10 @@ const notNow = (f) => (!s.listed ? (s.listed === false ? 'File details unavailab
 const barStale = (t) => offsetsHold(t.stale, s.stalePolicy) === 'stale';
 const POLICY = { reading: 'Checking the printer’s offset setting', failed: 'Couldn’t read the printer’s offset setting' };
 const policyAsked = (uses) => (uses.some((u) => u.stale || u.jstale || u.t?.stale) ? POLICY[offsetsHold(true, s.stalePolicy)] || '' : '');
-function cannot(f, m) {
+const cannot = (f, m) => byHand() || unready(f, m);
+function unready(f, m) {
   const uses = check(f, m), dock = uses.find((u) => u.undock), blind = uses.find((u) => u.blind), stale = uses.find((u) => u.t && barStale(u.t));
-  return byHand() || (dock ? `T${dock.t.n}’s dock isn’t measured` : blind ? `No reading from T${blind.t.n}’s sensor` : stale ? `T${stale.t.n}’s offsets aren’t measured` : policyAsked(uses));
+  return dock ? `T${dock.t.n}’s dock isn’t measured` : blind ? `No reading from T${blind.t.n}’s sensor` : stale ? `T${stale.t.n}’s offsets aren’t measured` : policyAsked(uses);
 }
 // ... and why not later
 export function notLater(f) {
@@ -220,21 +222,24 @@ export function notLater(f) {
 // then.  now: the file as it is there.  plate: could its record be read?
 // (and the temperatures of two names of one material, where the file and a tool have different ones of them:
 // without those the two pass for the same)
-const namesDiffer = (f) => (f?.meta ? check(f) : []).some((u) => u.t && !u.t.empty && u.type && u.type.toUpperCase() !== u.t.type.toUpperCase() && sameAs(u.type, u.t.type));
+const namesDiffer = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t && !u.t.empty && u.type && u.type.toUpperCase() !== u.t.type.toUpperCase() && sameAs(u.type, u.t.type));
 // (the spools of Filament DB are part of it: what is on them is asked for anew when one of them has a part in
 // the print, and once more when the bridge has told of a change meanwhile.  Without an answer they show what
 // was read last as that, and the page says so before anything is printed by it)
-const rolls = (f) => (f?.meta ? check(f) : []).some((u) => u.t?.db?.spool || (u.join != null && tool(u.join).db?.spool));
-async function askAll(p) {
-  const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && namesDiffer(fileOf(p)) && readProfiles()]);
-  let st; for (let i = 0; i < 3; i++) { if (rolls(fileOf(p))) await renewFdb(); st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!rolls(fileOf(p)) || !fdbReads()) break; }
+const rolls = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t?.db?.spool || (u.join != null && tool(u.join).db?.spool));
+// (sliced: for a print that goes as it is sliced, whatever tools are chosen on its page)
+async function askAll(p, sliced = false) {
+  const m = (f) => (sliced && f?.meta ? asSliced(f) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f)), till = Date.now() + 6000;
+  const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && differ(fileOf(p)) && readProfiles()]);
+  let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
-        : !s.profiles && can('LIST_FILAMENTS') && namesDiffer(f) ? `Couldn’t check whether the printer treats these materials alike${s.profilesNote && s.profilesNote !== 'reading' ? ` (${s.profilesNote})` : ''}. Try again, or change the tool’s material to the one in the file.`
-          : rolls(f) && fdbReads() ? 'The filament amounts are still being updated. Try again.' : '';
+        : !s.profiles && can('LIST_FILAMENTS') && differ(f) ? `Couldn’t check whether the printer treats these materials alike${s.profilesNote && s.profilesNote !== 'reading' ? ` (${s.profilesNote})` : ''}. Try again, or change the tool’s material to the one in the file.`
+          : uses() && fdbDue() ? UPDATING : '';
   return { now, plate, why };
 }
+export const UPDATING = 'The filament amounts are still being updated. Try again.';
 const NOPOLICY = 'Couldn’t check whether the printer accepts tools whose offsets aren’t measured. Try again.';
 const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. Try again.';
 // Why a delayed print that waited for the plate is not set again (no).  It was
@@ -244,29 +249,34 @@ const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. T
 // fault of the print.  A tool with such a spool shows that there was a bridge to it, also when none answers
 // now.  Is it switched off, or does it answer without that spool, then nothing more will be known)
 // (the same for what is to be done by hand first, and for what the printer has not said yet: it goes on waiting)
-export const unsure = (no) => { const hand = handFirst(); if (no && no === hand?.label) return hand.text; if (Object.values(POLICY).includes(no)) return NOPOLICY; const n = /^T(\d+): remaining filament unknown$/.exec(no)?.[1]; return n && tool(+n).away && s.fdb?.enabled !== false ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
+export const unsure = (no) => { const hand = handFirst(); if (no && no === hand?.label) return hand.text; if (Object.values(POLICY).includes(no)) return NOPOLICY; const n = /^T(\d+): (?:remaining filament unknown|filament amount not up to date)$/.exec(no)?.[1]; return n && tool(+n).away && s.fdb?.enabled !== false ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
 export async function notAgain(w) {
-  const sent = sentAgain(w.file), { now, plate, why } = await askAll(w.file);
+  const sent = sentAgain(w.file), { now, plate, why } = await askAll(w.file, true);
   if (why || !plate) return { blind: why || NOPLATE };
   const no = unlike(w, now, sent), blind = unsure(no); return blind ? { blind } : { no };
 }
 // What does not fit a file that prints as it is sliced, for each tool.  What somebody has seen of that
 // and scheduled all the same is noted with the delayed print (seen)
 export const faultsOf = (f) => check(f, asSliced(f)).flatMap((u) => (!u.t ? [] : [u.bad, u.vacant && 'no filament at its sensor', u.short && 'low filament', u.gone && 'remaining filament unknown', u.stale && 'offsets not measured'].filter(Boolean).map((x) => `T${u.t.n}: ${x}`)));
+// (an amount that is one of before: Filament DB does not answer.  Its page says so, and so it has been seen
+// there.  It is no fault of the tool, and no reason to take a print back)
+export const oldAmounts = (f) => check(f, asSliced(f)).filter((u) => u.t?.away && u.t.left != null).map((u) => `T${u.t.n}: filament amount not up to date`);
+// Is what is on its spools on its way at this moment?
+export const weighing = (f) => { const x = fileOf(f); return rolls(x, x?.meta ? asSliced(x) : undefined) && fdbDue(); };
 // ... as far as this screen knows by now (sent: how often the file had been sent when it was looked at)
 export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   if (!f) return 'The file was deleted';
   // (one kept before the size was: its time alone does not say it)
   if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
   if (revOf(f) !== w.rev || sentAgain(w.file) !== sent || (w.need && f.meta && needOf(f.meta) !== w.need)) return 'The file has changed since you scheduled it';
-  return { 'File details unavailable': 'Couldn’t read the file details' }[notNow(f)] || notNow(f) || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || faultsOf(f).find((x) => !w.seen?.includes(x)) || '';
+  const no = notNow(f, f.meta ? asSliced(f) : undefined); return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || [...faultsOf(f), ...oldAmounts(f)].find((x) => !w.seen?.includes(x)) || '';
 }
 // What is wrong with the tools of one that the printer has set, and nobody has seen when it was set, or ''.
 // (grave: only what it must not start with.  Too little filament ends in a pause, as ever)
 export function unfitNow(d, f, grave) {
   if (!f?.meta) return '';
-  const no = cannot(f, asSliced(f)); if (Object.values(POLICY).includes(no)) return '';   // (it says so in a moment)
-  return no || faultsOf(f).find((x) => !d.seen?.includes(x) && !(grave && /low filament|unknown$|not measured$/.test(x))) || '';
+  const no = unready(f, asSliced(f));   // (what it does with offsets, it says in a moment: that hides nothing else)
+  return (Object.values(POLICY).includes(no) ? '' : no) || faultsOf(f).find((x) => !d.seen?.includes(x) && !(grave && /low filament|unknown$|not measured$/.test(x))) || '';
 }
 function one(f) {
   if (!f) return `<header>${back('file')}<h1>${fname(ui.file)}</h1></header>${s.files && s.listed ? '<p class="empty">This file is no longer available.</p>' : '<p class="empty">Loading…</p>'}`;
@@ -355,7 +365,10 @@ acts.start = async (p, { tag } = {}) => {
   // (changed while the button was held, and not drawn yet)
   if (tag !== undefined && tag !== tagOf(p)) { set({ view: 'files', file: p, sheet: null }); return toast('The print settings changed. Review them before continuing.'); }
   // Somebody may have changed a tool in this moment, sent another version of the file, or named another spool
+  // (it can take some seconds, and who has gone to something else meanwhile does not wait for a print)
+  const page = () => JSON.stringify([ui.view, ui.file]), from = page();
   const { plate, why } = await askAll(p); if (stopped(e)) return;
+  if (page() !== from) return addError(`${p.replace(/\.gcode$/i, '')} didn’t start because you left the page while Dockside was checking it.`, 'Print didn’t start');
   if (why) return addError(why, 'Print didn’t start');
   // (the record of the plate can not be read, and nobody has said it at this screen since it was connected)
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
@@ -403,7 +416,7 @@ acts.laterrun = async (m) => {
   const { now, plate, why: blind } = await askAll(f); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (blind || !plate) return set({ sheet: null }), addError(blind || NOPLATE, 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
-  const rev = revOf(now), need = needOf(now.meta), seen = faultsOf(now);
+  const rev = revOf(now), need = needOf(now.meta), seen = [...faultsOf(now), ...oldAmounts(now)];
   // Is it still what was looked at?  Asked here, and once more right before it goes to the printer:
   // whatever is asked in between takes its time
   const halt = () => {
@@ -411,7 +424,7 @@ acts.laterrun = async (m) => {
     if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled'), true;
     if (no) return set(macro('PRINT_AFTER').file ? { view: 'home', file: null, sheet: null } : { sheet: null }), toast(no), true;
     // (what is on the spools has changed, and is on its way: nobody has seen that)
-    if (says(f) !== was || (rolls(fileOf(f)) && fdbReads())) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.'), true;
+    if (says(f) !== was || (rolls(fileOf(f)) && fdbDue())) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.'), true;
     return false;
   };
   if (halt()) return;

@@ -67,8 +67,9 @@ export function tookOver({ set, now, joins, count }) {
 // --- spools --------------------------------------------------------------
 // Whose is a roll that somebody chose for tool n?  read: was the record of all screens read, now and in
 // time?  others: the tools that have it by that.  A record that was not read says nothing of the others
+// either way: neither that they have it still, nor that they have not
 // 'free' it is this tool's, 'taken' another one has it, 'unknown'
-export const rollIs = ({ read, others }) => (others.length ? 'taken' : read === true ? 'free' : 'unknown');
+export const rollIs = ({ read, others }) => (read !== true ? 'unknown' : others.length ? 'taken' : 'free');
 
 // --- readings ------------------------------------------------------------
 // Of when is what the filament sensors say?  state: of the board that reads them all

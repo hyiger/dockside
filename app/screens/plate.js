@@ -23,9 +23,10 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn } from '../store.js';
-import { set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
-import { notAgain, unlike, unsure, unfitNow, revOf, passed, PAST } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, passed, PAST } from './files.js';
+import { setup } from './setup.js';
 
 const st = () => s.p.print_stats || {};
 export const over = () => ['complete', 'cancelled', 'error'].includes(st().state);
@@ -108,9 +109,10 @@ export function watchPlate() {
   if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
   if (s.plate.unread || occupied() || lookOnly()) return;
   // (whoever has set it: it would home with the head in there)
-  if (dockLeft()) { if (dropping !== key && lasts(key, DOCK, 1500)) { dropping = key; dropLate(file, id, key, DOCK); } return; }
+  const hand = dockLeft() ? DOCK : !itsDue(file, id) && setupLeft() ? SETUP : ''; if (hand) { if (dropping !== key && lasts(key, hand, hand === DOCK ? 1500 : 5000)) { dropping = key; dropLate(file, id, key); } return; }
+  askSoon(file, id, key);
   if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
-  else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key, why); }
+  else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
 }
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
@@ -207,6 +209,16 @@ const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null,
 // The head was put into a dock, and the calibration given up there: the printer does not know that any more, and
 // would home for the print.  Nobody can tell when somebody will move it away, so the print is not kept
 const DOCK = 'dock', dockLeft = () => givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
+// The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
+// that is known here is kept until shortly before (outdated)
+const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => !occupied() && !atWork() && !['waits', 'runs'].includes(setup().k) && handFirst()?.k === SETUP;
+// Whether the head was left in a dock can not be read: that is no reason to take a print back, and somebody
+// can look before it is due.  Asked once, where nothing else is open
+let askedHead = '';
+function askSoon(file, id, key) {
+  const d = itsDue(file, id); if (!d || askedHead === key || d.at - Date.now() > 600000 || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length || handFirst()?.k !== 'record') return;
+  askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
+}
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
   if (!why || REASON[why]) return doubt = null, why;
@@ -219,18 +231,25 @@ function outdated(d, file, id, tell) {
   const f = s.files?.find((x) => x.path === file);
   if (!f) return 'was deleted';
   if (d.rev === 'replaced' || (typeof d.rev === 'string' && revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
-  if (nearly(d) && othersSet() && s.cmds && !canTidy()) return 'other tool assignments are set';
+  // (which commands the printer has is asked for again until it says so: for as long as there is time)
+  if (nearly(d) && othersSet() && !canTidy() && (s.cmds || d.at - Date.now() < 20000)) return 'other tool assignments are set';
+  // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
+  // start by itself, and a dock that was given up is looked at before all of this)
+  const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
+  if (!tell && d.at - Date.now() < SOONEST && [SETUP, SCREWS].includes(hand?.k)) return hand.k;
   return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
 }
-const late = (file, id) => (dockLeft() ? DOCK : outdated(s.plate.due, file, id));
+const late = (file, id) => (dockLeft() ? DOCK : !itsDue(file, id) && setupLeft() ? SETUP : outdated(s.plate.due, file, id));
 // (what the messages say of it)
 const REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''] };
-const reason = (x) => (x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
-async function dropLate(file, id, key, why, tries = 0) {
-  const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, why, tries + 1), t), name = file.replace(/\.gcode$/i, '');
+const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
+const reason = (x) => (x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
+// (why: as it is by then, and not as it was when it began.  Is there no reason any more, it stays)
+async function dropLate(file, id, key, tries = 0) {
+  const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, tries + 1), t), name = file.replace(/\.gcode$/i, '');
   // (another screen can have looked at the new file and set it again)
-  const read = await syncPlate(); if (s.era !== e) { dropping = ''; return; }
-  if (!isSet(file, id) || occupied() || (read && !late(file, id))) { dropping = ''; return set({}); }
+  await syncPlate(); if (s.era !== e) { dropping = ''; return; }
+  const why = late(file, id); if (!isSet(file, id) || occupied() || !why) { dropping = ''; return set({}); }
   const d = itsDue(file, id), [what, then] = reason(why), no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
   if (now && (now.file !== file || now.id !== id)) {
     dropping = ''; forget(file, id, d);
@@ -284,7 +303,7 @@ async function setAgain(e, seen, said) {
   if (!(await syncPlate()) || s.era !== e || !still()) return s.era === e && !waiting() ? elsewhere(null) : undefined;
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const halt = () => { if (printed()) return full(), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
+  const halt = () => { if (printed()) return full(), true; if (weighing(w.file)) return addError(UPDATING, 'Print wasn’t scheduled'), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
   if (halt()) return;
   const old = s.plate.due, d = await later(w, { at: w.at, e, sent, halt });
   if (!d) return void syncPlate();

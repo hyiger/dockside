@@ -110,7 +110,8 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
-It looks at every command in the moment in which the printer runs it.
+It looks at every command in the moment in which the printer runs it. Its fixed numbers find 232, 233, 234 and
+242 in `01f58f9`.
 
 ```bash
 node --experimental-websocket test/run.mjs 233:

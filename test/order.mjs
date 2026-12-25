@@ -13,7 +13,9 @@
 // port so far), and every fourth seed one that can not.
 import { open, sleep } from './drive.mjs';
 
-const FIXED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], LENGTH = 16;
+// (107, 206 and 213 found the tools of a later print put back, the heat of a print turned off and a print
+// scheduled with the printhead in a dock, in Dockside 01f58f9; 4, 8 and 207 a push against a motor that is on)
+const FIXED = [1, 2, 3, 4, 5, 6, 7, 8, 107, 206, 207, 213], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
 const short = args.includes('--short'), seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 

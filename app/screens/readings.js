@@ -28,7 +28,7 @@ const DOCK = { has_filament: ['Filament detected', 'good'], no_filament: ['Empty
 const WAS = { has_filament: 'filament', no_filament: 'empty' };
 function dock(t) {
   const f = has('indx_filament_sensors') && s.p.indx_filament_sensors, st = f?.sensors?.[t.n], of = f ? boardSays(f.state) : 'now';
-  if (of !== 'now' && WAS[st]) return `<div class="dk"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong class="no">${of === 'last' ? 'Last' : 'At start'}: ${WAS[st]}</strong></span></div>`;
+  if (of !== 'now' && WAS[st]) return `<div class="dk"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong class="no">${of === 'last' ? 'Last' : 'At start'}: ${WAS[st]}</strong><small>${t.active ? 'in printhead' : ''}</small></span></div>`;
   const [text, cls] = !f ? ['Not reported', 'no'] : DOCK[st] || (st == null ? ['No reading', 'no'] : [st, 'w']);
   // what is written down for the tool, where the sensor says otherwise
   // (a mismatch is a warning; that the tool is in the printhead is not)
