@@ -101,7 +101,7 @@ time comes while hands are in the printer, and STOP during a tool change.
 | `node stamp.mjs --check` | every file of the app has the stamp of this version |
 | `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
 | `test/driver.mjs` | the test driver itself |
-| `test/run.mjs` | every page and flow, in the browser. `run.mjs 232: "cold pull"` runs only the tests with these words |
+| `test/run.mjs` | every page and flow, in the browser. `node --experimental-websocket test/run.mjs 232: "cold pull"` runs only the tests with these words |
 | `test/order.mjs` | what stays true in any order of events. A failure prints its number, to run it again |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
 | `test/cache.mjs` | a new version reaches a browser that has the old one |
@@ -114,6 +114,13 @@ For a version to be released, also:
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
 
+**Known on Linux** (Chrome for Testing 159, 2026-12-25). These fail there now and then, or always:
+
+| Test | Why |
+| --- | --- |
+| `tool sheet: pick up, nozzle, drag down`, `settings`, `abort, and back by a flick` | The browser drops a tap that comes about a quarter of a second after a drag. With one second between them, all three pass. NAV-3 shows whether a person notices it |
+| `test/socket.mjs`: `again: a dock that the head was put into is not forgotten` | The page is loaded anew 0.3 seconds after the home, and sometimes the note of the dock is still kept then. With 3 seconds it passed each time |
+
 ## 5. Test cases
 
 *Automated* names words for `test/run.mjs`, or another file of part 4. A dash means that nobody tests it but you.
@@ -125,7 +132,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | --- | --- | --- | --- | --- |
 | NAV-1 | Open each of **Home**, **Files**, **Control**, **Care**, **Settings** | The page opens at once, the bar shows where you are, nothing is cut off | S L D P | `home, 8 and 4 tools` |
 | NAV-2 | Open a window, close it with the ×, by pulling it down, and with a tap beside it | It closes each time, and nothing was sent | S D P | `abort, and back by a flick` |
-| NAV-3 | Pull a window down with a quick flick, and tap a button **right after it** | The tap counts. A tap that gets lost here is a known risk of Chromium on Linux | D | – |
+| NAV-3 | Pull a window down with a quick flick, and tap a button **right after it**. The same after a drag on the **Brightness** bar | The tap counts. In Chromium 159 on Linux it can get lost for a moment after a drag (see part 4), and the display runs Chromium on Linux | D | – |
 | NAV-4 | Tap a *Hold* button briefly, hold it and slide off, hold it to the end | Only the last one does something, and once | S D P | `every button that is held is tied to what it showed` |
 | NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape | Every button can be reached, the focus is visible, a held Enter is a hold | S | `with the keyboard` |
 | NAV-6 | Go through **Home**, a load and a print with a screen reader | Names, states and choices are read out. A question is announced | S | `72:` |
