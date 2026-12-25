@@ -182,8 +182,10 @@ async function nameIn(n, { to, tools = [n] }) {
 // It is written, and then looked at once more.  Another screen can have said the same of another tool in this
 // very moment and found nothing either, or meanwhile, when this one could write it only later: the one that
 // looks last sees both, and then it is not this tool's.  So this look has to come, however long it takes
+// (mine: the record of all screens still says what was written here.  The printer's own slot can be behind it, and
+// a newer choice of another screen is nothing to take away)
 async function keepRoll(n, to, was) {
-  const id = to.db.spool, mine = () => begins[n] === was && rollAt(n, id); await setSpool(n, to);
+  const id = to.db.spool, mine = () => begins[n] === was && !tool(n).empty && s.spools[n]?.db?.spool === id; await setSpool(n, to);
   for (let wait = 500; mine(); wait = Math.min(2 * wait, 30000)) {
     if (!unsavedSpool(n) && await readSpools() && !unsavedSpool(n)) {
       if (!mine() || !withRoll(n, id).length) return;
