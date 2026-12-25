@@ -8,13 +8,14 @@ const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
 
 export function settings() {
-  const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, off = occupied();
+  const p = s.prefs, net = addresses(), auto = macro('AUTOLOAD').enabled, beep = s.p.indx_beeper?.enabled, off = occupied();
   return head('Settings', prefsUnsaved() ? '<span class="w" role="status">Changes aren’t saved on the printer yet</span>' : '', (prefsUnsaved() ? btn('Save again', 'prefsave', { cls: 'slim primary' }) : '') + btn('Sleep now', 'dark', { cls: 'slim' })) + `<div class="set"><div class="card">
     ${slider('bright', 'Brightness', p.bright, { min: 10, step: 10 })}
     <div class="srow"><span>Sleep after (min)</span>${seg('Minutes before the screen sleeps', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
     <div class="srow"><span>During a print</span>${seg('During a print', 'pprint', p.print, [['show', 'Show progress'], ['dark', 'Screen off'], ['on', 'Stay on']])}</div>
     <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
-    <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts and errors also wake it.</p></div>
+    <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts and errors also wake it.</p>
+    ${beep === undefined ? '' : `<button class="trow tog" data-act="pbeep" data-arg="${beep ? 0 : 1}" role="switch" aria-checked="${!!beep}"><span>Beep when the printer needs you</span><i class="sw2 ${beep ? 'on' : ''}"></i></button>`}</div>
    <div class="col"><div class="card"><button class="trow tog" data-act="pauto" data-arg="${auto ? 0 : 1}" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load new filament</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
      <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools ${fdbNow() ? 'in Filament DB' : 'last read'}` : s.own.list.length ? `${s.own.list.length} saved` : 'Add filament'}</b>${icon('right', 30)}</button>
      <button class="trow" data-act="sheet" data-arg="about"><span>About and messages</span><b>${s.log.length ? `Messages (${s.log.length})` : ''}</b>${icon('right', 30)}</button></div>
@@ -27,6 +28,9 @@ acts.pprint = (v) => setPref({ print: v });
 acts.ph24 = (v) => setPref({ h24: v === 'true' });
 acts['slide-bright'] = (v) => setPref({ bright: v });
 acts.pauto = (v) => { const on = v === '1'; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
+// (the printer keeps this one itself.  Switched on, it beeps, so that one hears what to listen for: that does
+// not hold up a print)
+acts.pbeep = (v) => gcode(`BEEPER ENABLE=${v === '1' ? '1 TEST=1' : 0}`);
 const POWER = {
   klipper: ['Restart Klipper?', 'Restarting Klipper clears unsaved calibration results. You’ll need to home the printer again.', 'Restart Klipper', 'printer.firmware_restart'],
   reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],

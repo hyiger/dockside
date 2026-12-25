@@ -1,5 +1,6 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
+import { readFileSync, readdirSync } from 'node:fs';
 import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, rollIs, boardSays, sameHeat } from '../app/rules.js';
 
 let bad = 0, n = 0;
@@ -62,5 +63,19 @@ for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only',
 for (const [x, o, want] of [[{ n: 3, target: 210 }, { n: 3, target: 210 }, true], [{ n: 3, target: 210 }, { n: 5, target: 210 }, false], [{ n: 3, target: 210 }, { n: 3, target: 235 }, false], [{ n: 3, target: 0 }, { n: 3, target: 210 }, false], [{ n: 3, target: null }, { n: 3, target: undefined }, true], [{ n: -1, target: 0 }, { n: -1, target: 0 }, true]]) is(`heat ${JSON.stringify([x, o])}`, sameHeat(x, o), want);
 
 for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+// --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
+// that only looks goes by it: without it the button looks usable there, and a tap ends in an error
+{
+  const file = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), 'utf8'), code = [file('app.js'), ...readdirSync(new URL('../app/screens', import.meta.url)).map((f) => file(`screens/${f}`))];
+  const listed = new Set([.../const SENDS = new Set\(\[([\s\S]*?)\]\)/.exec(file('ui.js'))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])), SAYS = /\b(gcode|rpc|turnOff|startFlow)\(/;
+  let seen = 0; const open = [];
+  for (const text of code) for (const m of text.matchAll(/^acts\.(\w+) = /gm)) {
+    const rest = text.slice(m.index + 1), end = rest.search(/^(acts|export|const|let|function|async|\/\/ ---)/m), name = m[1];
+    if (!SAYS.test(end < 0 ? rest : rest.slice(0, end))) continue;
+    seen++; if (listed.has(name)) continue;
+    for (const t of code) for (const b of t.matchAll(new RegExp(`(\\bbtn\\([^\\n]{0,160}?, '${name}'|data-act="${name}")([^\\n]{0,160})`, 'g'))) if (!/^(?:(?!\bbtn\().)*(hold: true|data-hold=)/.test(b[2])) open.push(name);
+  }
+  is('buttons that send something: found in the code', seen > 40, true); is('... and each is on the list, or is held', [...new Set(open)], []);
+}
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);

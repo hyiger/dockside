@@ -253,6 +253,14 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    keeps it (`filaments.slots`), and this screen doesn't show it yet: the tool has "No color set" here until
    somebody chooses it here, too. The screen shows its own record only, and tells the printer of it.
 
+## A sound when somebody is needed
+
+36. **The beeper on the printer's own board.** Neither the Raspberry Pi 5 nor the display has a speaker. The xBuddy
+    has a buzzer, and hyiger/coreone-indx-klipper#422 (not merged yet) lets the printer beep when it needs somebody:
+    `[indx_beeper]`, `BEEPER ENABLE=<0|1>` and `TEST=1`. The printer decides when, so it also beeps with the screen
+    off, and it keeps the switch itself. Dockside only shows `indx_beeper.enabled` as a switch in Settings, if the
+    printer has that object. Written from the code, tried in the simulator (`?beeper=1`). Nobody has heard it yet.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

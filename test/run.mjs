@@ -2366,7 +2366,7 @@ await test('66: held sideways the pages are at the left, and a window of the dis
   await p.size(1280, 720, false); await sleep(600); eq((await shape(p))[0], '', 'as wide as the display'); await p.size(1024, 600, true); await sleep(600); eq((await shape(p))[0], '', '1024 x 600 is the wide screen, made to fit');
 });
 // (every other page: through its own action, and the steps of a load as somebody goes through them)
-await test('66: on a phone, Control, Care, the calibrations, Settings, the filaments and the keyboard are one column too', 'page&narrow&speed=6', async (p) => {
+await test('66: on a phone, Control, Care, the calibrations, Settings, the filaments and the keyboard are one column too', 'page&narrow&speed=6&beeper=1', async (p) => {
   await p.size(390, 844, true); await sleep(600); const A = (js) => p.js('dockside.acts.' + js);
   await p.tap('Control'); await A(`ctab('move')`); await p.see('Not homed'); await fine(p, 'control'); eq((await shape(p))[0], 'narrow', 'Control is narrow'); await p.tap('Fans and light'); await p.see('Part cooling'); await fine(p, 'control-air');
   await p.tap('Care'); await p.see('Cold pull'); await fine(p, 'care'); await p.tap('Calibration'); await p.see('Pressure advance'); await fine(p, 'cal-list');
@@ -2497,6 +2497,37 @@ await test('72: a screen reader is told which choice holds, also when the printe
   await p.js(`sim.AUTOLOAD({ENABLE:'1'})`); await sleep(800); eq((await heard(p, 'switch', sw)).checked, 'true', 'switched on from somewhere else');
   eq(await p.js(`[...document.querySelectorAll('nav [aria-current]')].map((b)=>b.getAttribute('aria-current')+' '+b.innerText.trim())`), ['page Settings'], 'the page at the left');
   await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
+});
+// The prompts of hyiger/coreone-indx-klipper#420 and #421, line by line as the printer sends them
+const STUCK = { stuck: ['begin Filament stuck, tool 1', 'text The extruder pulls, but no filament comes from the spool of tool 1. The print is paused.', 'text Free the filament where it is tangled, and check that the spool turns.', 'text Then close this message and resume the print, or change the filament.', 'footer_button Close|_FILAMENT_STUCK_CLOSE|primary', 'show'],
+  empty: ['begin No filament from tool 1', 'text The extruder of tool 1 turned, but it did not pull any filament. The print is paused.', 'text The filament may be broken or worn away at the gears, or it was not pushed in far enough.', 'text Load again takes it out and asks for it. Cut off a worn end first.', 'footer_button Load again|M600 TOOL=1|primary', 'footer_button Close|_FILAMENT_STUCK_CLOSE|secondary', 'show'] };
+const stuck = async (p, k) => { await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim._FILAMENT_STUCK_CLOSE=async()=>{sim.end()};void sim.script('PAUSE')`); await till(p, 'sim.o.pause_resume.is_paused', 20000); await p.js(`(()=>{for(const x of ${JSON.stringify(STUCK[k])})sim.respond('// action:prompt_'+x)})()`); await sleep(600); };
+await test('420: a stuck filament says so over the paused print, and Close leaves the pause to be resumed', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.see('Free the filament where it is tangled'); await p.look('stuck-filament'); await p.tap('Close'); await p.gone('Free the filament where it is tangled');
+  eq([(await ran(p, '/STUCK|RESUME|M600|CANCEL/')), await p.js('[sim.o.pause_resume.is_paused,dockside.s.errors.length]')], [['_FILAMENT_STUCK_CLOSE'], [true, 0]], 'closed, and still paused'); await p.ready('Resume');
+});
+await test('420: that prompt ends by itself when the print goes on', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.js(`void sim.script('RESUME')`); await sleep(200); await p.js('sim.end()'); await p.gone('Free the filament where it is tangled'); await till(p, `sim.o.print_stats.state==='printing'`, 20000); eq(await ran(p, '/STUCK/'), [], 'nobody closed it');
+});
+await test('421: no filament from a tool: Load again starts the filament change of that tool in the paused print', 'speed=4&scene=print', async (p) => {
+  await stuck(p, 'empty'); await p.see('No filament from tool 1'); await p.see('Cut off a worn end first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.includes('M600 TOOL=1')`, 5000); await p.gone('Cut off a worn end first');
+  eq([await ran(p, '/STUCK|RESUME|CANCEL/'), await p.js('dockside.s.errors.map(e=>e.text)')], [[], []], 'nothing else, and no error'); await p.look('no-filament-load-again');
+});
+await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
+  const sw = 'Beep when the printer needs you', is = () => p.js(`[sim.o.indx_beeper.enabled,sim.o.indx_beeper.needs_user]`), shown = async () => (await heard(p, 'switch', sw)).checked;
+  await ear(p); await p.tap('Settings'); await p.see(sw); await p.look('settings-beeper'); eq(await shown(), 'true', 'the printer starts with it on');
+  await p.tap(sw); await sleep(400); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[false, 0], ['BEEPER ENABLE=0'], 'false'], 'off, without a sound');
+  await p.js('ran.length=0;sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[false, 0], [], 'false'], 'the printer keeps it, and nothing is sent');
+  await p.tap(sw); await sleep(400); eq([await is(), await ran(p, '/BEEPER/'), await shown()], [[true, 1], ['BEEPER ENABLE=1 TEST=1'], 'true'], 'on, and it is heard');
+  // switched somewhere else
+  await p.js(`void sim.script('BEEPER ENABLE=0')`); await sleep(500); eq(await shown(), 'false', 'what the console did');
+});
+await test('beeper: in a print it can be switched too', 'speed=4&beeper=1&scene=print', async (p) => {
+  await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`dockside.acts.go('settings')`); await p.see('Beep when the printer needs you'); await p.tap('Beep when the printer needs you'); await sleep(400); await p.tap('Beep when the printer needs you'); await sleep(400);
+  eq([await ran(p, '/BEEPER/'), await p.js(`[sim.o.indx_beeper.enabled,sim.o.print_stats.state,dockside.s.errors.length]`)], [['BEEPER ENABLE=0', 'BEEPER ENABLE=1 TEST=1'], [true, 'printing', 0]], 'off and on');
+});
+await test('beeper: a printer that has none has no switch', 'speed=4', async (p) => {
+  await p.tap('Settings'); await p.see('Offer to load new filament'); await sleep(300); eq((await p.text()).includes('Beep when'), false, 'not shown');
 });
 await test('72: tabs, tools chosen together, and the choices of a page', 'speed=4&tools=8', async (p) => {
   const cards = async () => (await p.ax()).filter((x) => x.role === 'button' && x.pressed !== undefined && x.name !== 'Chamber light').map((x) => x.pressed).sort().join(' ');

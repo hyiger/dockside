@@ -349,6 +349,8 @@ says what each step does and how long it takes.
   that a computer sends it shows only that there is one, as the printer doesn't know how far it is.
 - **Clock:** 24 hours, or AM and PM.
 - **Offer to load new filament:** the question when filament is pushed into an empty tool.
+- **Beep when the printer needs you:** only there if the printer can do it. When you switch it on, it beeps,
+  so you know what to listen for.
 - **Filaments:** filaments of your own, with their names and colors.
 - **About and messages:** about Dockside, and what the printer said lately.
 - On the right is the printer's name and its address in the network, for Mainsail on a computer.

@@ -304,6 +304,8 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` |
 | FLT-12 ◆ | **Simulate a dock measurement error** | Hands are asked for only when it is safe. No home and no print until the head is clear | S | `232:` `242:` |
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
+| FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Filament stuck** says which tool. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
+| FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **No filament from tool** names it. Then the filament change of that tool, step by step | S R | `421:` |
 
 ### Settings
 
@@ -319,6 +321,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle | Each asks first and does that. The display comes back by itself | R D | `160:` `127:` |
 | SET-9 | The same while a print runs | Not possible | S R | `160:` |
 | SET-10 | Change settings, restart the Raspberry Pi | They are kept | D | `185:` |
+| SET-11 | **Beep when the printer needs you** off, on, and Klipper restarted (`?beeper=1`, or a printer that has it) | Off is silent. On beeps three times, in a print too, and the print goes on. It stays as chosen after the restart. Without a beeper there is no switch | S R | `beeper:` |
 
 ### Your own filaments and Filament DB
 
