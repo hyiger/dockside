@@ -1247,7 +1247,8 @@ await test('autoload: a material in the offer leads on to its vendor and color, 
   await p.tap('Back'); await p.see('Load it as'); await p.tap('PLA'); await p.see('Which filament is in tool 6?'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq([await ran(p, '/LOAD_FILAMENT TOOL|AUTOLOAD_LOAD/'), await p.js('sim.spoolsKept[6].name')], [['_AUTOLOAD_LOAD TOOL=6 OFFER=41 FILAMENT=PLA'], 'Teal'], 'loaded once, with its color');
 });
-await test('a load that is aborted leaves the tool empty', 'speed=3', async (p) => {
+// (with a printer from before #417, which notes the material when the load begins: see 417 for the newer one)
+await test('a load that is aborted leaves the tool empty', 'speed=3&port=before', async (p) => {
   const has = (n) => p.js(`[sim.o.filaments.loaded[${n}],sim.spoolsKept[${n}]??null]`), clears = () => ran(p, '/CLEAR_FILAMENT/'); await ear(p);
   // from the printer's offer, with the filament still at the sensor: the offer does not come back by itself
   await p.sim('push'); await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); eq((await has(6))[0], 'PLA', 'noted when the load begins');
@@ -1261,7 +1262,7 @@ await test('a load that is aborted leaves the tool empty', 'speed=3', async (p) 
   // ... and that Abort is over with: another load of that tool, begun and aborted elsewhere, clears nothing here
   await p.js(`sim._LOAD_FILAMENT_ABORT=A;dockside.set({flow:null})`); for (const pause of [0, 3500]) { await sleep(pause); await p.js(`sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Load PLA into tool 6'); await sleep(400); await p.js(`sim.script('_LOAD_FILAMENT_ABORT')`); await sleep(1200); eq([(await has(6))[0], await clears()], ['PLA', []], 'aborted elsewhere, ' + pause); }
 });
-await test('an abort of a load that began elsewhere, in a tool with filament, clears nothing', 'speed=4', async (p) => {
+await test('an abort of a load that began elsewhere, in a tool with filament, clears nothing', 'speed=4&port=before', async (p) => {
   await ear(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(900);
   // (the material stays.  Which spool it is is not known any more: the printer forgets that when a load begins, and so do the screens)
   eq([await p.js('sim.o.filaments.loaded[1]'), await p.js('sim.spoolsKept[1]'), await ran(p, '/CLEAR_FILAMENT/')], ['PLA', null, []], 'its material');
@@ -1758,7 +1759,7 @@ await test('187: a load that began elsewhere has nothing of the spool that was c
   eq(await p.js('[dockside.ui.flow.tool,dockside.ui.flow.tools,dockside.ui.flow.to??null]'), [1, [1], null], 'the steps are of tool 1'); await p.look('load-elsewhere'); await done(1); eq([await told(), await slot(1), await kept(1)], [[], null, null], 'tool 1 has no name');
   // the same tool once more, and another material where the printer gives no numbers
   await p.js(`sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); const nr = await loadNr(p); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].load>${nr}`, 20000); await done(6); eq([await told(), await slot(6)], [[], null], 'the other load of tool 6');
-  await p.js(`Object.defineProperty(sim,'loadNo',{get:()=>''});sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PETG'); await till(p, `sim.o.filaments.loaded[6]==='PETG'`, 20000); await done(6); eq([await told(), await slot(6)], [[], null], 'PETG is not the PLA');
+  await p.js(`Object.defineProperty(sim,'loadNo',{get:()=>''});sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PETG'); await p.see('Load PETG into tool 6', 20000); await done(6); eq(await p.js('sim.o.filaments.loaded[6]'), 'PETG', 'the material'); eq([await told(), await slot(6)], [[], null], 'PETG is not the PLA');
   // and once it is named, the next load of it is another one
   await p.js(`sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await done(6); eq([(await told()).length, await slot(6), await kept(6)], [1, 'Teal', 'Teal'], 'the one that was chosen');
 });
