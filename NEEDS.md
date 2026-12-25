@@ -247,6 +247,16 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
      they are still those of the print that has ended.
 
+## A sound when somebody is needed
+
+36. **The beeper on the printer's own board.** Neither the Raspberry Pi 5 nor the display has a speaker. The xBuddy
+    has a buzzer (PA0 in Prusa's firmware), and the port doesn't use it yet. Dockside is ready for this:
+    `[gcode_macro BEEPER]` with `variable_enabled`, `BEEPER ENABLE=<0|1>`, and `BEEPER TEST=1` for one beep. It
+    shows a switch in Settings only if that object has `enabled`, and sends the choice again when Klipper
+    has started, as with `AUTOLOAD`. When it beeps is for the printer to decide, so that it also works with the
+    screen off: a print that stops by itself, and a scheduled print that asks if the plate is clear.
+    Only tried in the simulator (`?beeper=1`).
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

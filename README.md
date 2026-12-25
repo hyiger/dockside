@@ -45,6 +45,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=next` | the port since #415: it also knows in which dock the head was left |
+| `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (`NEEDS.md`): be at the printer |
@@ -340,7 +341,8 @@ Placeholder:
   later" says so (`/app/?keep=0`).
 - **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that
   the head has stood in the same place for a second. No answer is not a stand still.
-- **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
+- **Settings**: brightness, when the screen goes dark, the clock, autoload, the printer's beeper (if it has one that Dockside can
+  switch: `NEEDS.md`, 36), the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:

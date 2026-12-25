@@ -36,7 +36,8 @@ export class SimPrinter {
   // fdb: the bridge to Filament DB, switched 'off' (with a connection kept)
   // or 'on'; 'none': the printer has none.  slots=0: a printer from before
   // [filaments] kept which filament each tool has (no SET_FILAMENT_SPOOL)
-  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true } = {}) {
+  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true, beeper = false } = {}) {
+    this.beeper = beeper; if (!beeper) this.BEEPER = null;
     if (!keep) this.INDX_TOOL_MAPPING = null;
     if (!slots) this.SET_FILAMENT_SPOOL = null;
     this.hasSlots = slots;
@@ -102,6 +103,7 @@ export class SimPrinter {
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
+    if (this.beeper) this.o['gcode_macro BEEPER'] = { enabled: true };
     this.applyCalibration();
   }
 
@@ -562,6 +564,8 @@ export class SimPrinter {
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
   }
   async EXCLUDE_OBJECT(a) { const e = this.o.exclude_object; if (!e.excluded_objects.includes(a.NAME)) e.excluded_objects = [...e.excluded_objects, a.NAME]; }
+  // The beeper on the printer's board (?beeper=1: the port does not have it yet).  beeps: how often it was heard
+  async BEEPER(a) { const b = this.o['gcode_macro BEEPER']; if (a.ENABLE !== undefined) { b.enabled = a.ENABLE === '1'; this.respond(echo(`The beeper is ${b.enabled ? 'on' : 'off'}`)); } if (a.TEST === '1') this.beeps = (this.beeps || 0) + 1; }
   async AUTOLOAD(a) { this.o['gcode_macro AUTOLOAD'].enabled = a.ENABLE === '1'; this.respond(echo(`Autoload is ${a.ENABLE === '1' ? 'on' : 'off'}`)); }
   // (the printer looks at the mapping with each tool change: what comes in one script with the start is in
   // time for the first line of the file)

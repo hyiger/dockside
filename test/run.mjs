@@ -2365,7 +2365,7 @@ await test('66: held sideways the pages are at the left, and a window of the dis
   await p.size(1280, 720, false); await sleep(600); eq((await shape(p))[0], '', 'as wide as the display'); await p.size(1024, 600, true); await sleep(600); eq((await shape(p))[0], '', '1024 x 600 is the wide screen, made to fit');
 });
 // (every other page: through its own action, and the steps of a load as somebody goes through them)
-await test('66: on a phone, Control, Care, the calibrations, Settings, the filaments and the keyboard are one column too', 'page&narrow&speed=6', async (p) => {
+await test('66: on a phone, Control, Care, the calibrations, Settings, the filaments and the keyboard are one column too', 'page&narrow&speed=6&beeper=1', async (p) => {
   await p.size(390, 844, true); await sleep(600); const A = (js) => p.js('dockside.acts.' + js);
   await p.tap('Control'); await A(`ctab('move')`); await p.see('Not homed'); await fine(p, 'control'); eq((await shape(p))[0], 'narrow', 'Control is narrow'); await p.tap('Fans and light'); await p.see('Part cooling'); await fine(p, 'control-air');
   await p.tap('Care'); await p.see('Cold pull'); await fine(p, 'care'); await p.tap('Calibration'); await p.see('Pressure advance'); await fine(p, 'cal-list');
@@ -2496,6 +2496,23 @@ await test('72: a screen reader is told which choice holds, also when the printe
   await p.js(`sim.AUTOLOAD({ENABLE:'1'})`); await sleep(800); eq((await heard(p, 'switch', sw)).checked, 'true', 'switched on from somewhere else');
   eq(await p.js(`[...document.querySelectorAll('nav [aria-current]')].map((b)=>b.getAttribute('aria-current')+' '+b.innerText.trim())`), ['page Settings'], 'the page at the left');
   await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
+});
+await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
+  const sw = 'Beep when the printer needs you', on = () => p.js(`[sim.o['gcode_macro BEEPER'].enabled,dockside.s.prefs.beep]`);
+  await ear(p); await p.tap('Settings'); await p.see(sw); await p.look('settings-beeper'); eq((await heard(p, 'switch', sw)).checked, 'true', 'the printer starts with it on');
+  await p.tap(sw); await sleep(400); eq([await on(), await ran(p, '/BEEPER/')], [[false, false], ['BEEPER ENABLE=0']], 'off, without a sound');
+  await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await on(), [false, false], 'told again after a start'); eq((await heard(p, 'switch', sw)).checked, 'false', 'and shown as off');
+  await p.js('ran.length=0'); await p.tap(sw); await sleep(400); eq([await on(), await ran(p, '/BEEPER/'), await p.js('sim.beeps')], [[true, true], ['BEEPER ENABLE=1', 'BEEPER TEST=1'], 1], 'on, and it is heard once');
+  // a start of the printer sends the choice at the most, never the sound
+  await p.js(`sim.db.prefs={...sim.db.prefs,beep:true};ran.length=0`); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq([await ran(p, '/BEEPER/'), await p.js('sim.beeps')], [[], 1], 'silent');
+});
+await test('beeper: switched on in a print it makes no sound', 'speed=4&beeper=1&scene=print', async (p) => {
+  await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim.o['gcode_macro BEEPER'].enabled=false;sim.publish();dockside.acts.go('settings')`); await p.see('Beep when the printer needs you'); await p.tap('Beep when the printer needs you'); await sleep(400);
+  eq([await ran(p, '/BEEPER/'), await p.js(`[sim.o['gcode_macro BEEPER'].enabled,sim.beeps??0,sim.o.print_stats.state]`)], [['BEEPER ENABLE=1'], [true, 0, 'printing']], 'only switched on');
+});
+await test('beeper: a printer that has none has no switch', 'speed=4', async (p) => {
+  await ear(p); await p.js(`sim.db.prefs={...sim.db.prefs,beep:false}`); await p.js('sim.restart()'); await p.see('is starting'); await p.ready('Settings'); await p.tap('Settings'); await p.see('Offer to load new filament'); await sleep(500);
+  eq([(await p.text()).includes('Beep when'), await ran(p, '/BEEPER/')], [false, []], 'not shown, and nothing sent');
 });
 await test('72: tabs, tools chosen together, and the choices of a page', 'speed=4&tools=8', async (p) => {
   const cards = async () => (await p.ax()).filter((x) => x.role === 'button' && x.pressed !== undefined && x.name !== 'Chamber light').map((x) => x.pressed).sort().join(' ');

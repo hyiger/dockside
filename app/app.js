@@ -163,7 +163,7 @@ if (q.get('printer')) {
   const { SimPrinter } = await part(import('./sim/printer.js'));
   await part(import('./sim/calibrations.js'));
   await part(import('./sim/setup.js'));
-  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0' });
+  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1' });
   // (?port=414: the port on the printer now, ?port=next: with what it does not have yet, see there)
   const port = q.get('port'); if (['414', 'next'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port === 'next');
   s.simulated = true;

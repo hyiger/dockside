@@ -17,7 +17,7 @@ export const s = {
   files: null,          // [{ path, size, modified, meta, failed }]: no meta, not read yet
   listed: null,         // "files" is what this connection has said (null: not yet, false: it did not)
   sys: null,            // the Raspberry Pi: hostname, network, versions
-  prefs: { bright: 100, sleep: 10, print: 'show', h24: true, autoload: null },   // of this screen
+  prefs: { bright: 100, sleep: 10, print: 'show', h24: true, autoload: null, beep: null },   // of this screen
   have: null,           // the names of all objects of this printer
   shaper: null,         // [input_shaper] of the configuration
   meshCfg: null,        // [bed_mesh]: mesh_min, mesh_max, probe_count
@@ -46,7 +46,7 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_nozzle_cleaner', 'indx_pressure_advance',
-  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'gcode_macro CALIBRATE_PRINTER'];
+  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'gcode_macro BEEPER', 'gcode_macro CALIBRATE_PRINTER'];
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -1051,11 +1051,13 @@ async function loadPrefs() {
   if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
-  if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
-  // The printer forgets this one at every start.  (What was chosen before, maybe, is no reason to change
-  // it: another screen can have said something else since)
-  const auto = s.p['gcode_macro AUTOLOAD'];
-  if (!lookOnly() && auto && (r.read || chosen.has('autoload')) && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  if (lookOnly()) try { const { autoload, beep, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
+  // The printer forgets these at every start.  (What was chosen before, maybe, is no reason to change
+  // one: another screen can have said something else since)
+  for (const [k, name] of [['autoload', 'AUTOLOAD'], ['beep', 'BEEPER']]) {
+    const now = s.p[`gcode_macro ${name}`]?.enabled, want = s.prefs[k];
+    if (!lookOnly() && now !== undefined && (r.read || chosen.has(k)) && want != null && now !== want) gcode(`${name} ENABLE=${want ? 1 : 0}`);
+  }
   changed('ui');
 }
 // Who the printer is, and where.  What it did not say is asked again: an address that was not read is not "none"
