@@ -2240,7 +2240,7 @@ await test('76: a file is found by a part of its name among 310, and the list is
 });
 await test('76: only files of a material or a number of tools, files that are not read yet, and 310 of them without a wait', 'speed=4', async (p) => {
   await p.tap('Files'); await p.js('sim.library(300)'); await p.see('310 on printer', 20000); await p.js(`(async()=>{while(dockside.s.files.some((f)=>!f.meta&&!f.failed))await new Promise((r)=>setTimeout(r,200))})()`);
-  await p.tap('Filter files by material or number of tools'); await p.see('Filter files'); await p.look('find-filter'); await p.tap('TPU'); await p.tap('Done'); await p.see(/TPU/); const n = await p.js(`dockside.s.files.filter((f)=>f.meta.uses.some((u)=>u.type==='TPU')).length`);
+  await p.tap('Filter files by material or number of tools'); await p.see('Filter files'); eq(await p.js(`[...document.querySelectorAll('.dlg .srow>span')].map((e)=>e.textContent)`), ['Material', 'Tools'], 'what each row chooses'); await p.look('find-filter'); await p.tap('TPU'); await p.tap('Done'); await p.see(/TPU/); const n = await p.js(`dockside.s.files.filter((f)=>f.meta.uses.some((u)=>u.type==='TPU')).length`);
   await p.see(`${n} of 310`); eq(await p.js(`document.querySelectorAll('.files .f').length`), n, 'as many as have it');
   await p.tap('Filter files by material or number of tools'); await p.tap('One tool'); await p.tap('Done'); await p.see('one tool'); eq(await p.js(`[...document.querySelectorAll('.files .f')].length===dockside.s.files.filter((f)=>f.meta.uses.length===1&&f.meta.uses[0].type==='TPU').length`), true, 'both at once');
   // what the printer has not told of is not left out, and not taken for a match
