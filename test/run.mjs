@@ -4,9 +4,9 @@ import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
 const audits = {};
-// (PRINTER=next or PRINTER=414: all of them with that version of the printer, see app/sim/next.js, but for those
+// (PRINTER=415, 414 or next: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
-// do or refuse themselves, see the tests that begin with 251.  keep=0: a printer from before that)
+// do or refuse themselves, see the tests that begin with 251 and 417.  keep=0: a printer from before that)
 const AS = process.env.PRINTER;
 async function test(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
@@ -125,7 +125,7 @@ await test('autoload: filament pushed in while its load is being chosen here doe
   await p.js(`sim.lines=[]; const run=sim.run.bind(sim); sim.run=(l)=>(sim.lines.push(l), run(l))`);
   await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq(await p.js('[sim.o.filaments.loaded[6],sim.o.indx_nozzles.nozzles[6].diameter,sim.spoolsKept[6].name]'), ['PLA', .6, 'Teal'], 'loaded as chosen, with its nozzle');
-  eq((await p.js('sim.lines')).slice(0, 2), [await p.js('`_AUTOLOAD_DISMISS TOOL=6 OFFER=${sim.asked}`'), 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
+  eq((await p.js('sim.lines')).slice(0, 2), [await p.js('`_AUTOLOAD_DISMISS TOOL=6 OFFER=${sim.offer}`'), 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
 });
 await test('autoload: an answer that the printer refuses leaves the offer to be answered again', 'speed=3', async (p) => {
   await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That offer to load tool ' + a.TOOL + ' is over: LOAD_FILAMENT TOOL=' + a.TOOL + ' loads it'); }`);
@@ -615,7 +615,7 @@ await test('a question of something else while a step is open', 'speed=6', async
   // ... and one before that: the load still waits when it is answered
   await other(); await p.see('Look at it.'); await sleep(550); await p.look('covered'); await p.tap('Seen'); await p.gone('Look at it.'); await p.see('Push the filament'); await p.tap('Continue'); await p.see('can’t be paused'); await other('While it works'); await p.see('While it works'); await p.tap('Seen'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded');
   await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await p.tap('Not now'); await p.gone('Load it as:'); await p.see('Tool 6 is loaded');
-  await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await p.tap('PLA'); await p.see('Which filament is in tool 7?'); await p.tap('Any PLA'); await p.tap('Load tool 7'); await p.see('into tool 7'); await sleep(900); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 7 is loaded'); eq(await p.js('[dockside.s.spools[6].name,dockside.s.spools[7].name]'), ['Teal', 'No color set'], 'the colour of the one before'); await p.tap('Done');
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[7]=true;sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await p.tap('PLA'); await p.see('Which filament is in tool 7?'); await p.tap('Any PLA'); await p.tap('Load tool 7'); await p.see('into tool 7'); await sleep(900); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 7 is loaded'); eq(await p.js('[dockside.s.spools[6].name,dockside.s.spools[7].name]'), ['Teal', 'No color set'], 'the colour of the one before'); await p.tap('Done');
   // a question that is open when the work ends does not keep the page
   await p.tap('0 PLA'); await p.tap('Purge'); await p.tap('Purge tool 0'); await p.see('can’t be paused'); await other('At the end'); await p.see('At the end'); await p.js('sim.mutex'); await sleep(300); await p.tap('Seen'); await p.gone('At the end'); await p.gone('can’t be paused');
 });
@@ -902,6 +902,7 @@ await test('long questions can be read and answered', 'speed=4', async (p) => {
 // The calls that a test wants to see, and those that are to fail (a regular
 // expression on the method or the script, and what the printer says)
 const spy = (p) => p.js(`(()=>{window.calls=[];window.fail=[];const c=sim.call.bind(sim);sim.call=(m,q)=>{const t=q?.script||m;calls.push(t);const x=fail.find(([r])=>new RegExp(r).test(t));return x?Promise.reject(new Error(x[1])):c(m,q)}})()`), calls = (p, re) => p.js(`calls.filter(c=>${re}.test(c))`);
+const loadNr = (p) => p.js(`sim.o['gcode_macro LOAD_FILAMENT'].load`);   // (one count for every question the printer asks, not 1, 2, 3)
 // Another client replaces a file: the list says so, and what is in it is new
 const replace = (p, path, meta, wait = 0) => p.js(`(()=>{const a=sim.answer.bind(sim),P=${JSON.stringify(path)};sim.answer=async(m,q)=>{if(m==='server.files.list')return(await a(m,q)).map(f=>f.path===P?{...f,modified:f.modified+60}:f);if(m==='server.files.metadata'&&q.filename===P){await new Promise(r=>setTimeout(r,${wait}));const M=${JSON.stringify(meta)};if(!M)throw new Error('Metadata not available');return{...await a(m,q),...M}}return a(m,q)};sim.notify('notify_filelist_changed',{})})()`);
 await test('35: a file that is replaced while its tools are chosen', 'speed=4', async (p) => {
@@ -1732,7 +1733,7 @@ await test('186: the steps of a load do not go on in a print', 'speed=8', async 
   await noPrint186(p, 'Continue'); await p.tap('Continue'); await p.see('Did filament come out', 20000);
   // this question has no way out of its own.  The print keeps its heat
   await inPrint186(p, ['Yes', 'Feed again'], ['_LOAD_FILAMENT_DONE', '_LOAD_FILAMENT_AGAIN'], 'load-in-print-check'); await p.js('sim.o.extruder.target=210;sim.publish()');
-  await p.tap('End load'); await p.gone('Did filament come out'); eq([await calls(p, '/_LOAD/'), await p.js('sim.o.extruder.target'), await p.js(`sim.o['gcode_macro LOAD_FILAMENT'].check`), await p.js('dockside.ui.flow')], [['_LOAD_FILAMENT_ABORT LOAD=1'], 210, false, null], 'ended');
+  await p.tap('End load'); await p.gone('Did filament come out'); eq([await calls(p, '/_LOAD/'), await p.js('sim.o.extruder.target'), await p.js(`sim.o['gcode_macro LOAD_FILAMENT'].check`), await p.js('dockside.ui.flow')], [[`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`], 210, false, null], 'ended');
   // an Abort is one all the same
   await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([1]);dockside.acts.pick('change')`); await p.tap('Teal'); await p.tap('Change tool 1'); await p.see('Pull the old filament out', 20000);
   await inPrint186(p, ['Continue'], ['_CHANGE_FILAMENT_LOAD']); await noPrint186(p, 'Continue'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await p.tap('Abort'); await p.gone('Pull the old filament out'); eq(await calls(p, '/_CHANGE/'), ['_CHANGE_FILAMENT_ABORT'], 'aborted');
@@ -1756,7 +1757,7 @@ await test('187: a load that began elsewhere has nothing of the spool that was c
   await begin(); await run('UNLOAD_FILAMENT TOOL=1'); await till(p, `sim.o.filaments.loaded[1]==='---'`, 20000); await run('LOAD_FILAMENT TOOL=1 FILAMENT=PLA'); await p.see('into tool 1', 20000); await sleep(400);
   eq(await p.js('[dockside.ui.flow.tool,dockside.ui.flow.tools,dockside.ui.flow.to??null]'), [1, [1], null], 'the steps are of tool 1'); await p.look('load-elsewhere'); await done(1); eq([await told(), await slot(1), await kept(1)], [[], null, null], 'tool 1 has no name');
   // the same tool once more, and another material where the printer gives no numbers
-  await p.js(`sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].load===4`, 20000); await done(6); eq([await told(), await slot(6)], [[], null], 'the other load of tool 6');
+  await p.js(`sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); const nr = await loadNr(p); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].load>${nr}`, 20000); await done(6); eq([await told(), await slot(6)], [[], null], 'the other load of tool 6');
   await p.js(`Object.defineProperty(sim,'loadNo',{get:()=>''});sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await run('LOAD_FILAMENT TOOL=6 FILAMENT=PETG'); await till(p, `sim.o.filaments.loaded[6]==='PETG'`, 20000); await done(6); eq([await told(), await slot(6)], [[], null], 'PETG is not the PLA');
   // and once it is named, the next load of it is another one
   await p.js(`sim.o.filaments.loaded[6]='---';sim.publish()`); await sleep(300); await begin(); await done(6); eq([(await told()).length, await slot(6), await kept(6)], [1, 'Teal', 'Teal'], 'the one that was chosen');
@@ -2087,10 +2088,10 @@ await test('55: one answer for each question', 'speed=4', async (p) => {
   // refused: the same answer again
   await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=false;sim.hand=()=>{}`); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true'); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out', 30000);
   // the command is done, and that the question is closed comes a second later
-  await p.js(`(()=>{const n=sim.notify.bind(sim),e=sim.end.bind(sim);sim.late=[];sim.notify=(m,...a)=>m==='notify_gcode_response'?void setTimeout(()=>n(m,...a),1500):n(m,...a)})()`); await sleep(600); await p.js('calls.length=0'); await p.tap('Yes'); await sleep(900); await dead(p, 'Yes'); await p.see('Tool 1 is loaded', 20000); eq(await calls(p, '/_LOAD_FILAMENT/'), ['_LOAD_FILAMENT_DONE LOAD=2'], 'late'); await p.js('delete sim.notify'); await p.tap('Done');
+  await p.js(`(()=>{const n=sim.notify.bind(sim),e=sim.end.bind(sim);sim.late=[];sim.notify=(m,...a)=>m==='notify_gcode_response'?void setTimeout(()=>n(m,...a),1500):n(m,...a)})()`); await sleep(600); await p.js('calls.length=0'); await p.tap('Yes'); await sleep(900); await dead(p, 'Yes'); await p.see('Tool 1 is loaded', 20000); eq(await calls(p, '/_LOAD_FILAMENT/'), [`_LOAD_FILAMENT_DONE LOAD=${await loadNr(p)}`], 'late'); await p.js('delete sim.notify'); await p.tap('Done');
 });
 await test('55: giving up while the printer is busy', 'speed=4', async (p) => {
-  await spy(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(550); await hold(p); await p.tap('Abort'); await sleep(400); await dead(p, 'Abort'); await dead(p, 'Continue'); await release(p); await p.see('Ready'); eq([await p.js('dockside.ui.flow'), await calls(p, '/_LOAD/')], [null, ['_LOAD_FILAMENT_ABORT LOAD=1']], 'given up');
+  await spy(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(550); await hold(p); await p.tap('Abort'); await sleep(400); await dead(p, 'Abort'); await dead(p, 'Continue'); await release(p); await p.see('Ready'); eq([await p.js('dockside.ui.flow'), await calls(p, '/_LOAD/')], [null, [`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`]], 'given up');
   // the question of a print
   await p.sim('print'); await p.see('Printing'); await p.sim('m600').catch(() => {}); await p.js(`sim.o['gcode_macro M600'].step||sim.script('M600')`); await p.see('Filament change, tool', 40000); await sleep(4000); await sleep(550); await p.ready('Continue'); await p.tap('Continue'); await p.see('Does it come out clean', 40000); await sleep(550); await p.js('calls.length=0'); await hold(p); await p.tap('Resume print'); await sleep(500); await dead(p, 'Resume print'); await dead(p, 'Purge more'); await p.js(`dockside.acts.prompt('_PRINT_CHANGE_RESUME')`); await release(p); await p.see('Printing', 20000); eq(await calls(p, '/_PRINT_CHANGE/'), ['_PRINT_CHANGE_RESUME'], 'resumed once');
 });
@@ -3318,7 +3319,7 @@ await test('240: the calibration of the sensors does not speak of now when the r
 });
 // === hyiger/dockside#251: the port as it is to become (app/sim/next.js) =========
 // The same pages with a printer that looks for itself.  What the port of today does with them is above
-const NEXT = 'speed=4&port=next', PORTS = [[NEXT, ''], ['speed=4&port=414', ' (#414 alone)']], IN = `sim.o.indx_toolchanger.head_in_dock`, asideSent = (p) => ran(p, '/INDX_DOCK_ASIDE/');
+const NEXT = `speed=4&port=${AS === 'next' ? AS : '415'}`, PORTS = [[NEXT, ''], ['speed=4&port=414', ' (#414 alone)']], IN = `sim.o.indx_toolchanger.head_in_dock`, asideSent = (p) => ran(p, '/INDX_DOCK_ASIDE/');
 await test('251: a dock that was given up: the printer keeps it over a restart, and is told when the head is out', NEXT, async (p) => {
   await ear(p); await dockHand(p); eq(await p.js(IN), 2, 'the printer knows it'); await p.tap('Cancel calibration'); await p.see(AWAY); eq(await p.js(`sim.db.plate?.dock??null`), null, 'no second note of it');
   await p.js('sim.restart()'); await sleep(5000); await p.see(AWAY, 20000); await p.ready('It’s in the middle'); await p.look('dock-next-aside'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); eq([await asideSent(p), await p.js(IN)], [['INDX_DOCK_ASIDE DOCK=2'], null], 'told');
@@ -3578,12 +3579,68 @@ await test('235: Filament DB is switched off while a print waits for the plate',
   await withRoll(p); await waitsPlate(p); await p.js(`void dockside.acts.fdbswitch('0')`); await till(p, `dockside.s.fdb.enabled===false`, 15000); await sleep(1500); await p.js(`dockside.s.errors=[];dockside.acts.go('home')`); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file==='m600_test.gcode'`, 15000);
 });
 await test('232: a load that waits behind tight screws has a way out', 'speed=4', async (p) => {
-  await ear(p); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(800); await p.js(`void sim.script('LOAD_FILAMENT TOOL=0 FILAMENT=PLA')`); await till(p, '!!dockside.s.prompt', 40000); await sleep(800); await p.js(`void sim.script('_LOAD_FILAMENT_RUN LOAD=1')`); await p.see('Feed again', 60000); await p.look('load-behind-screws'); await p.tap('End load'); await p.gone('Feed again'); eq(await ran(p, '/_LOAD_FILAMENT_(DONE|AGAIN)/'), [], 'nothing is parked');
+  await ear(p); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(800); await p.js(`void sim.script('LOAD_FILAMENT TOOL=0 FILAMENT=PLA')`); await till(p, '!!dockside.s.prompt', 40000); await sleep(800); await p.js(`void sim.script('_LOAD_FILAMENT_RUN LOAD='+sim.o['gcode_macro LOAD_FILAMENT'].load)`); await p.see('Feed again', 60000); await p.look('load-behind-screws'); await p.tap('End load'); await p.gone('Feed again'); eq(await ran(p, '/_LOAD_FILAMENT_(DONE|AGAIN)/'), [], 'nothing is parked');
 });
 // Every hold says what it is about, so that one that means something else since does not go off
 await test('every button that is held is tied to what it showed', 'speed=1', async (p) => {
   const src = await p.js(`(async()=>{const list=performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/\\/app\\/(screens\\/)?[a-z]+\\.js/.test(n));const out=[];for(const u of list){const t=await(await fetch(u)).text();for(const l of t.split('\\n'))for(const m of l.matchAll(/hold: true/g)){const a=l.lastIndexOf('btn(',m.index),part=l.slice(Math.max(0,a),l.indexOf('})',m.index)+2);if(!/\\btag\\b/.test(part))out.push(u.split('/').at(-1).split('?')[0]+': '+part.slice(0,110))}}return out})()`);
   eq(src, [], 'holds without a tag');
+});
+// --- the port that notes a load when it feeds (hyiger/coreone-indx-klipper#417, #418) ---------------------
+const FED = 'speed=5&port=next', OLD417 = `{type:'PLA',name:'Old Red',vendor:'Example',color:'#aa0000'}`, there417 = (p, n) => p.js(`[sim.o.filaments.loaded[${n}],sim.o.filaments.slots[${n}]?.name??null,sim.spoolsKept[${n}]?.name??null,dockside.s.spools[${n}]?.name??null]`);
+const named417 = async (p) => { await ear(p); await p.js(`dockside.setSpool(1,${OLD417})`); await till(p, `sim.o.filaments.slots[1]?.name==='Old Red'&&sim.spoolsKept[1]?.name==='Old Red'`); await p.js('ran.length=0'); };
+const asks417 = async (p, n = 1, type = 'PETG') => { await p.js(`void sim.script('LOAD_FILAMENT TOOL=${n} FILAMENT=${type}')`); await p.see(`Load ${type} into tool ${n}`, 20000); await till(p, `sim.o.indx_filament_sensors.filament_detected[${n}]`); await sleep(500); };
+const forgets = (p) => ran(p, '/^(CLEAR_FILAMENT|SET_FILAMENT_SPOOL)/');
+await test('417: a load that is aborted before it feeds leaves the tool its spool', FED, async (p) => {
+  await named417(p); await asks417(p); eq(await there417(p, 1), ['PLA', 'Old Red', 'Old Red', 'Old Red'], 'while it waits'); await p.tap('Abort'); await p.see('Ready'); await sleep(1200);
+  eq([await there417(p, 1), await forgets(p)], [['PLA', 'Old Red', 'Old Red', 'Old Red'], []], 'aborted here'); await asks417(p); await p.js(`void sim.script('_LOAD_FILAMENT_ABORT')`); await p.gone('into tool 1'); await sleep(1200); eq([await there417(p, 1), await forgets(p)], [['PLA', 'Old Red', 'Old Red', 'Old Red'], []], 'aborted elsewhere');
+});
+await test('417: ... and an empty tool empty, with what the printer knows of it', FED, async (p) => {
+  await ear(p); await p.js('sim.removed[6]=true'); await p.sim('push'); await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(1500);
+  eq([(await there417(p, 6)).slice(0, 2), await p.js('sim.removed[6]'), await forgets(p)], [['---', null], true, []], 'nothing was fed');
+});
+await test('417: what was in the tool is over when the load feeds', FED, async (p) => {
+  await named417(p); await asks417(p); await p.tap('Continue'); await p.see('Did filament come out', 20000); await sleep(900); eq(await there417(p, 1), ['PETG', null, null, null], 'fed'); await p.js(`void sim.script('_LOAD_FILAMENT_ABORT')`); await sleep(1500); eq(await there417(p, 1), ['PETG', null, null, null], 'aborted after that');
+});
+await test('418: a spool that the printer names itself stays named there, and what was here is over', `${FED}&fdb=on`, async (p) => {
+  const JUNGLE = ['PLA', 'Prusament PLA Jungle Green', null, null], load = `LOAD_FILAMENT TOOL=1 SPOOL=sp-3`; await named417(p); await p.js(`void sim.script('${load}')`); await p.see('Load PLA into tool 1', 20000); await till(p, `sim.o.indx_filament_sensors.filament_detected[1]`); await sleep(500); eq((await there417(p, 1))[1], 'Old Red', 'it waits');
+  await p.tap('Continue'); await p.see('Did filament come out', 20000); await sleep(1200); eq([await there417(p, 1), await forgets(p)], [JUNGLE, []], 'fed');
+  // nobody was there when it was fed
+  await p.js(`void sim.script('_LOAD_FILAMENT_DONE')`); await p.see('Ready', 20000); await named417(p); await p.js(`sim.up=false;sim.emit('close');void sim.script('${load}')`); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].waiting&&sim.o.indx_filament_sensors.filament_detected[1]`, 20000); await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].check`, 20000);
+  await p.js('sim.start()'); await till(p, 'dockside.s.synced'); await sleep(1500); eq([await there417(p, 1), await forgets(p)], [JUNGLE, []], 'fed while nobody was there');
+});
+await test('417: ... also for a page that came while the load waited', FED, async (p) => {
+  await named417(p); await p.js(`sim.up=false;sim.emit('close');void sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PETG')`); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].waiting&&sim.o.indx_filament_sensors.filament_detected[1]`, 20000); await p.js('sim.start()'); await till(p, 'dockside.s.synced'); await sleep(900); eq(await there417(p, 1), ['PLA', 'Old Red', 'Old Red', 'Old Red'], 'it waits still');
+  await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await p.see('Did filament come out', 20000); await sleep(1200); eq(await there417(p, 1), ['PETG', null, null, null], 'the old spool is not the new filament');
+});
+await test('417: ... and for one that came when it had been fed', FED, async (p) => {
+  await named417(p); await p.js(`sim.up=false;sim.emit('close');void sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PETG')`); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].waiting&&sim.o.indx_filament_sensors.filament_detected[1]`, 20000); await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await till(p, `sim.o['gcode_macro LOAD_FILAMENT'].check`, 20000); eq((await there417(p, 1))[2], 'Old Red', 'nobody was there'); await p.js('sim.start()'); await till(p, 'dockside.s.synced'); await sleep(1500); eq(await there417(p, 1), ['PETG', null, null, null], 'forgotten now');
+});
+// (another screen, or the printer's own, does the whole load, and this one was not there at the end, or not at all)
+const elsewhere = async (p, script) => { await p.js(`void sim.script('${script}')`); await till(p, `${LOAD417}.waiting&&sim.o.indx_filament_sensors.filament_detected[1]`, 20000); }, LOAD417 = `sim.o['gcode_macro LOAD_FILAMENT']`;
+const finishes = async (p) => { await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await till(p, `${LOAD417}.check`, 20000); await p.js(`void sim.script('_LOAD_FILAMENT_DONE')`); await till(p, `!${LOAD417}.check&&sim.o.indx_toolchanger.tool!==1`, 20000); };
+const gone417 = (p) => p.js(`sim.up=false;sim.emit('close')`), back417 = async (p) => { await p.js('sim.start()'); await till(p, 'dockside.s.synced'); await sleep(1500); };
+await test('417: ... and for one that was away until it was over', `${FED}&fdb=on`, async (p) => {
+  // it saw the load wait, and lost its connection
+  await named417(p); await elsewhere(p, 'LOAD_FILAMENT TOOL=1 FILAMENT=PETG'); await sleep(500); await gone417(p); await finishes(p); await back417(p); eq([await there417(p, 1), await forgets(p)], [['PETG', null, null, null], []], 'the end was missed');
+  // it saw nothing of it, and the printer has a spool
+  await named417(p); await gone417(p); await elsewhere(p, 'LOAD_FILAMENT TOOL=1 SPOOL=sp-3'); await finishes(p); await back417(p); eq([await there417(p, 1), await forgets(p)], [['PLA', 'Prusament PLA Jungle Green', null, null], []], 'all of it was missed');
+  // what is named after that load stays, however often the page comes back
+  await named417(p); for (const what of ['again', 'and again']) { await gone417(p); await sleep(300); await back417(p); eq(await there417(p, 1), ['PLA', 'Old Red', 'Old Red', 'Old Red'], what); }
+});
+await test('418: the record of the very spool that the printer loads stays', `${FED}&fdb=on`, async (p) => {
+  const JUNGLE = `{type:'PLA',name:'Prusament PLA Jungle Green',vendor:'Prusament',color:'#2e7d4f',db:{filament:'fdb-pla-2',spool:'sp-3'}}`, is = ['PLA', ...Array(3).fill('Prusament PLA Jungle Green')];
+  await ear(p); await p.js(`dockside.setSpool(1,${JUNGLE})`); await till(p, `sim.o.filaments.slots[1]?.spool_id==='sp-3'&&sim.spoolsKept[1]?.name`); await elsewhere(p, 'LOAD_FILAMENT TOOL=1 SPOOL=sp-3'); await finishes(p); await sleep(1200); eq(await there417(p, 1), is, 'seen');
+  await gone417(p); await elsewhere(p, 'LOAD_FILAMENT TOOL=1 SPOOL=sp-3'); await finishes(p); await back417(p); eq(await there417(p, 1), is, 'and not seen');
+});
+await test('417: a load that stops with an error is taken once', FED, async (p) => {
+  await named417(p); await p.js(`sim.feed=async()=>{throw new Error('Extrude below minimum temp')}`); await elsewhere(p, 'LOAD_FILAMENT TOOL=1 FILAMENT=PETG'); await p.js(`void sim.script('_LOAD_FILAMENT_RUN')`); await till(p, `${LOAD417}.fed`); await sleep(1200); eq([await there417(p, 1), await p.js(`${LOAD417}.active`)], [['PETG', null, null, null], true], 'fed, and not over for the printer');
+  for (const what of [`{type:'PETG',name:'Roll',vendor:'Example',color:'#0000aa',db:{filament:'x',spool:'y'}}`, `{type:'PETG',name:'Own Blue',vendor:'Example',color:'#0000aa'}`]) { await p.js(`dockside.setSpool(1,${what})`); await sleep(1200); } eq(await there417(p, 1), ['PETG', 'Own Blue', 'Own Blue', 'Own Blue'], 'what is named then stays');
+});
+await test('418: the questions of the printer’s own screen, seen from here', `${FED}&fdb=on`, async (p) => {
+  await ear(p); await p.sim('push'); await p.see('Load it as'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which PLA from Prusament is it?'); await p.look('418-which'); eq(await p.js(`[...document.querySelectorAll('.dlg button')].map(b=>b.innerText.trim())`), ['Galaxy Black 853 g', 'Galaxy Black 1000 g', 'Jungle Green', 'Not listed', 'Back', 'Not now'], 'its buttons');
+  await sleep(550); await p.tap('Back'); await p.see('Load it as'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which PLA from Prusament is it?'); await sleep(550); await p.tap('Jungle Green'); await p.see('Load PLA into tool 6', 20000); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await sleep(1500);
+  eq([(await there417(p, 6)).slice(0, 2), await forgets(p)], [['PLA', 'Prusament PLA Jungle Green'], []], 'the printer keeps the spool');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
