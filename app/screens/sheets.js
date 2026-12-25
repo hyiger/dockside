@@ -1,10 +1,11 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, VERSION } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, VERSION } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
+import { scanned, scanNo, scans } from './scan.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
@@ -74,7 +75,7 @@ const SHEETS = {
     const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
     const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
     return box(`Which spool are you loading into tool ${f.tool}?`, `<p>Keep the same material (${esc(t.type || 'the current type')}). Select a spool so Dockside can show its color and remaining filament when available.</p>
-      <div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+      ${scans() ? '<p>Or hold the spool to the reader.</p>' : ''}${ui.sheet.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(ui.sheet.note)}</span></p>` : ''}<div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
@@ -177,7 +178,7 @@ acts.phgo = () => {
 acts.forget = (n) => {
   const t = tool(+n), seen = sensed(+n); if (t.empty || occupied()) return;
   set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
-    text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${s.spools[+n]?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
+    text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${spoolNow(+n)?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
     // (a load that began elsewhere meanwhile needs the material that it has noted)
     // (nor another spool of the same name, nor filament that the sensor sees since)
     run: () => { const lf = macro('LOAD_FILAMENT'), is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]); return lf.waiting || lf.check || is(tool(+n)) !== is(t) || sensed(+n) !== seen ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
@@ -208,7 +209,15 @@ export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet))
 acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));
 acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
-acts.spoolask = () => { set({ sheet: { k: 'spoolin' }, guess: null }); readOwn(); };
+acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanNo() }, guess: null }); readOwn(); };
+// (a spool that is held to the printer's reader while this is asked: the same as a tap on it.  Called while the page is drawn)
+export function scanIn(covered) {
+  const o = ui.sheet, f = ui.flow, no = scanNo(); if (o?.k !== 'spoolin' || no === o.scan) return;
+  o.scan = no; if (!no || covered || f?.kind !== 'm600') return;
+  const { note, spool } = scanned([f.tool]), type = tool(f.tool).type; if (note) return void (o.note = note);
+  if (!sameAs(spool.type, type)) return void (o.note = `That spool is ${spool.type ? `${spool.type}` : 'of an unknown material'}. Keep the same material (${type}) during a print.`);
+  f.to = spool; nameSpool(f.tool, f.to); ui.sheet = null;
+}
 acts.spoolin = (a) => {
   const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
   const at = rollIn(choice(a)?.db?.spool, [f.tool]); if (at >= 0) { set({}); return toast(`This spool is in T${at}`); }

@@ -1,6 +1,7 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
 import { LOOK_ONLY } from './api/moonraker.js';
+import { spoolKey, spoolNote, spoolBy } from './rules.js';
 
 export const VERSION = '0.2';
 export const s = {
@@ -109,6 +110,8 @@ async function printerState(old) {
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   // (all of configfile is a lot: only whether something waits to be saved)
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
+  // (and the whole inventory in [filament_stock]: only what is held to its reader)
+  if (have.has('filament_stock')) want.filament_stock = ['reader', 'scan'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
@@ -605,7 +608,7 @@ async function askProfiles() {
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
 // Which spool is in which tool.  Every naming has a key of its own ("tool_spools.<tool>_<when>":
-// { at, spool }), and what is forgotten is deleted by the keys that were known when that was decided.
+// { at, spool, there }: there is what the printer had for the tool then, see spoolNow), and what is forgotten is deleted by the keys that were known when that was decided.
 // Moonraker sets or deletes one field of a record in one step, so whatever comes late to it, and from
 // whichever screen: a forgetting can not take away what was named since, and nothing that is said of
 // one tool touches another.  Of two that are there the later one counts.
@@ -614,14 +617,14 @@ async function askProfiles() {
 // not count for that tool.
 async function storedSpools() {
   const [each, all] = await Promise.all([stored('tool_spools'), stored('spools')]); if (!each.read || !all.read) return { read: false };
-  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [];
+  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [], before = [];
   const list = Object.entries(each.value && typeof each.value === 'object' ? each.value : {});
   for (const [k] of list) if (/^\d+$/.test(k)) { value[+k] = null; keys[+k] = []; }
   for (const [k, x] of list) {
     const n = +(/^(\d+)_/.exec(k)?.[1] ?? NaN); if (!(n >= 0) || !x?.spool) continue;
-    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; }
+    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; before[n] = x.there || null; }
   }
-  return { read: true, value, keys, at };
+  return { read: true, value, keys, at, before };
 }
 // The keys that a tool has as far as this screen knows, and the time of the last one
 const toolKeys = [], know = (n) => (toolKeys[n] ||= { keys: new Set(), at: 0 });
@@ -636,7 +639,7 @@ async function takeSpools() {
   const t = turn, n = ++asks, w = wrote, r = await storedSpools(); if (t !== turn || !r.read) return false;
   if (n < answered) return true;
   if (w !== wrote) return takeSpools();
-  answered = n; spoolsOf = s.era; learn(r); s.spools = spoolList(r.value); return true;
+  answered = n; spoolsOf = s.era; learn(r); hadThen = r.before; s.spools = spoolList(r.value); return true;
 }
 async function loadSpools() {
   const t = turn, ok = await takeSpools(); if (t !== turn) return;
@@ -646,7 +649,7 @@ async function loadSpools() {
 }
 // What was said here and is not kept yet stays on top of what is read; one
 // write after the other, so that two from here keep their order.
-// { spool, still, untold, key, at, before }.  still: for how long it holds: a choice of a moment (an
+// { spool, still, untold, key, at, before, there }.  still: for how long it holds: a choice of a moment (an
 // unload in M600) is asked again before every try, and dropped once it is over.  untold: kept over a
 // lost connection before the printer was told of it.  key and at: its own.  before: the keys it ends:
 // those that this screen knew then, and those that it finds at the write, as another screen can have
@@ -654,7 +657,7 @@ async function loadSpools() {
 // be older than itself, see unnamed)
 const unkept = new Map();
 const holds = (x) => !x.still || x.still(), drop = (n, x) => { if (unkept.get(n) === x) unkept.delete(n); };
-const choice = (n, spool, still) => { const k = know(n), since = spool ? null : still?.early ? still : unnamed(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, made: Date.now(), before: new Set(since ? since.keys : k.keys), early: since?.early }; };
+const choice = (n, spool, still) => { const k = know(n), since = spool ? null : still?.early ? still : unnamed(n), at = Math.max(Date.now(), k.at + 1); return { spool, still, key: spool ? `${n}_${at.toString(36)}${Math.random().toString(36).slice(2, 6)}` : '', at, made: Date.now(), before: new Set(since ? since.keys : k.keys), early: since?.early, there: spoolNote(s.p.filaments?.slots?.[n]) }; };
 let spoolLine = Promise.resolve();
 // (every list that is shown or written: a pending choice that no longer holds goes first)
 const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x); const list = Array.from({ length: s.p.indx_toolchanger?.tool_count || 8 }, (_, i) => from?.[i] || null); for (const [n, x] of unkept) list[n] = x.spool; return list; };
@@ -664,10 +667,12 @@ const spoolList = (from) => { for (const [n, x] of [...unkept]) if (!holds(x)) d
 // and has one again when it is given one.  So its new names are counted, for each tool.  A printer that
 // keeps no names tells nothing: there it holds until it is saved, and as it deletes only what is older,
 // what was named since comes out from under it then.
-const SPOOL = ['vendor', 'name', 'color', 'filament_id', 'spool_id'], given = [], lastName = [];
-export const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? (SPOOL.some((k) => x[k]) ? JSON.stringify(SPOOL.map((k) => x[k])) : '') : null; };
+// (goneHere: what the printer had for a tool when its spool was forgotten here.  It is over although the printer still
+// has it: a page that only looks does not tell it, and it can refuse)
+const given = [], lastName = [], goneHere = [];
+export const nameThere = (n) => { const x = s.p.filaments?.slots?.[n]; return x ? spoolKey(x) : null; };
 export function seeNames() {
-  (s.p.filaments?.slots || []).forEach((_, n) => { const x = nameThere(n), was = lastName[n]; lastName[n] = x; if (x && was !== undefined && was !== x) given[n] = (given[n] || 0) + 1; });
+  (s.p.filaments?.slots || []).forEach((_, n) => { const x = nameThere(n), was = lastName[n]; lastName[n] = x; if (goneHere[n] && x !== null && x !== goneHere[n].spool) goneHere[n] = null; if (x && was !== undefined && was !== x) given[n] = (given[n] || 0) + 1; });
 }
 // (early: what the database has for the tool is from before this.  A new spool is only named when its
 // load or change is over, and the line that says so comes to every screen before the name can be read.
@@ -682,7 +687,7 @@ export const unnamed = (n) => {
 };
 export const unsavedSpool = (n) => unkept.has(n);
 export function setSpool(tool, spool, still) {
-  const x = choice(tool, spool, still);
+  const x = choice(tool, spool, still); goneHere[tool] = spool || still?.there ? null : x.there;
   unkept.set(tool, x); s.spools = spoolList(s.spools); changed('spools');
   if (lookOnly()) { drop(tool, x); return Promise.resolve(); }   // (on this screen only: it sends nothing)
   const t = turn;
@@ -726,9 +731,9 @@ async function write(n, x) {
     else if (x.early && early()) return false;   // (what is to be forgotten is not known yet)
   }
   const k = know(n);
-  if (x.key) { k.keys.add(x.key); k.at = Math.max(k.at, x.at); if (!(await put(x.key, { at: x.at, spool: x.spool }))) return false; }
+  if (x.key) { k.keys.add(x.key); k.at = Math.max(k.at, x.at); if (!(await put(x.key, { at: x.at, spool: x.spool, ...(x.there ? { there: x.there } : {}) }))) return false; }
   for (const key of x.before) { if (!(await (key === String(n) ? put(key, { none: true }) : away(key)))) return false; know(n).keys.delete(key); }
-  return true;
+  hadThen[n] = x.there; return true;
 }
 function unsaved() {
   if (!failing) addError('Couldn’t save the filament choice in the printer’s database. Dockside keeps it and tries again.', 'Filament not saved');
@@ -767,12 +772,42 @@ function toPrinter(tool, spool) {
   if (!spool) {
     const has = s.p.filaments?.loaded?.[tool];
     if (!has || has === '---' || !nameThere(tool)) return;
-    return void refusal(`SET_FILAMENT_SPOOL TOOL=${tool}`).then((no) => no && console.warn(`the printer did not forget the spool of tool ${tool}:`, no));
+    return tell(tool, `SET_FILAMENT_SPOOL TOOL=${tool}`, 'forget');
   }
-  const c = /^#?([0-9a-f]{6})$/i.exec(spool.color || '')?.[1], db = spool.db || {}, id = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
+  const { filament_id: filament, spool_id: roll } = asKept(spool), c = hex6(spool.color);
   const script = `SET_FILAMENT_SPOOL TOOL=${tool}${spool.vendor ? ` VENDOR=${quote(spool.vendor)}` : ''}${spool.name ? ` NAME=${quote(spool.name)}` : ''}${c ? ` COLOR=${c}` : ''}`
-    + `${id(db.filament) ? ` FILAMENT_ID=${db.filament}` : ''}${id(db.spool) ? ` SPOOL_ID=${db.spool}` : ''}`;
-  refusal(script).then((no) => no && console.warn(`the printer did not take the spool of tool ${tool}:`, no));
+    + `${filament ? ` FILAMENT_ID=${filament}` : ''}${roll ? ` SPOOL_ID=${roll}` : ''}`;
+  tell(tool, script, 'take', spoolKey(asKept(spool)));
+}
+// (until its status says something else than before, or than what it was told before, what it has is nothing new: was)
+const telling = new Map(), isTold = (n) => telling.has(n) && (!nameThere(n) || telling.get(n).was.includes(nameThere(n)));
+function tell(tool, script, what, is = '') {
+  const last = telling.get(tool), x = { is, was: [nameThere(tool), ...(last ? [...last.was, last.is] : [])] }; telling.set(tool, x);
+  refusal(script).then((no) => {
+    if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no);
+    setTimeout(() => { if (telling.get(tool) === x) { telling.delete(tool); changed('spools'); } }, no ? 0 : 1500);
+  });
+}
+// A spool as the printer writes it down: names without what G-code can not carry, and no longer than it keeps
+const hex6 = (c) => /^#?([0-9a-f]{6})$/i.exec(c || '')?.[1] || '', idOf = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
+const wordsOf = (v) => [...String(v ?? '').replace(/[\x00-\x1f\x7f"'\\;%]/g, '').trim().split(/\s+/).join(' ')].slice(0, 80).join('');
+const asKept = (x) => ({ vendor: wordsOf(x.vendor), name: wordsOf(x.name), color: hex6(x.color) && `#${hex6(x.color).toLowerCase()}`, filament_id: idOf(x.db?.filament), spool_id: idOf(x.db?.spool) });
+// The spool that a tool has, for everything that shows or counts it (null: nobody has said).  s.spools is the
+// record of the screens alone.  The printer has another one if a load was led from its own screen, or somebody
+// named it there: see spoolBy in rules.js
+let hadThen = [];
+export const keyOf = (spool) => spoolKey(asKept(spool));
+// Is it the printer's, and not in the record?
+export const ofPrinter = (n) => !!nameThere(n) && spoolNow(n) !== (s.spools[n] || null);
+const counts = (n, record, before, ours) => spoolBy({ record: record && asKept(record), there: s.p.filaments?.slots?.[n], before, ours }) === 'record';
+export function spoolNow(n) {
+  const record = s.spools[n] || null, x = unkept.get(n);
+  // (what is forgotten because the printer noted a new one: that is the new one)
+  if (counts(n, record, x ? x.there : record ? hadThen[n] : goneHere[n], isTold(n) || (!!x && !!(x.spool || !x.still?.there)))) return record;
+  if (!nameThere(n)) return null;
+  const { material: type, vendor, name, color, filament_id, spool_id } = s.p.filaments.slots[n];
+  return { type, vendor: vendor || '', name: name || [vendor, type].filter(Boolean).join(' '), color: color || '#8fa6ad', left: null,
+    ...(filament_id || spool_id ? { db: { ...(filament_id ? { filament: filament_id } : {}), ...(spool_id ? { spool: spool_id } : {}) } } : {}) };
 }
 // One of your own filaments was changed: the tools that have it show what it
 // is now.  Which tools those are is asked of the database at that moment and
@@ -789,7 +824,8 @@ export function renameSpools(one) {
   return (spoolLine = spoolLine.then(async () => {
     const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r);
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n)) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x) === true) toPrinter(n, x.spool); if (t !== turn) return; }
+    // (nor one that has another spool by now, as the printer says)
+    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n) && counts(n, sp, r.before[n], isTold(n))) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x) === true) toPrinter(n, x.spool); if (t !== turn) return; }
     // (another screen can have said something else since that list was read)
     if (!(await readSpools()) && t === turn) { s.spools = spoolList(r.value); changed('spools'); }
   }));

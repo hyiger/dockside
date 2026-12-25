@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, rollIs, boardSays, sameHeat } from '../app/rules.js';
+import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -57,6 +57,21 @@ is('took over: eight tools, all of them', tookOver({ set: [0, 1, 2, 3, 4, 5, 6, 
 
 // --- whose roll it is
 for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'unknown'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);
+
+// --- which spool a tool has: the record of the screens, or what the printer keeps
+{
+  const none = { vendor: null, name: null, color: null, filament_id: null, spool_id: null }, red = { vendor: 'Example', name: 'Old Red', color: '#aa0000', filament_id: '', spool_id: '' }, green = { ...none, vendor: 'Example', name: 'Green', color: '#00aa00', filament_id: 'f', spool_id: 's' };
+  for (const [what, o, want] of [
+    ['nobody has one', { record: null, there: none }, 'record'], ['a printer that keeps none', { record: red, there: undefined }, 'record'], ['only the record', { record: red, there: none }, 'record'], ['only the printer', { record: null, there: green }, 'printer'],
+    ['both the same', { record: red, there: { ...none, ...red, filament_id: null, spool_id: null } }, 'record'], ['the printer has another one', { record: red, there: green }, 'printer'], ['... the one from before the record', { record: red, there: green, before: spoolNote(green) }, 'record'], ['... another one than before the record', { record: red, there: green, before: spoolNote(red) }, 'printer'],
+    ['the same one as before, and nothing was set since', { record: red, there: { ...green, changes: 4 }, before: spoolNote({ ...green, changes: 4 }) }, 'record'], ['... set there once more since', { record: red, there: { ...green, changes: 6 }, before: spoolNote({ ...green, changes: 4 }) }, 'printer'], ['... and Klipper has started since', { record: red, there: { ...green, changes: 0 }, before: spoolNote({ ...green, changes: 4 }) }, 'record'], ['... and it was set after that start', { record: red, there: { ...green, changes: 1 }, before: spoolNote({ ...green, changes: 4 }) }, 'printer'],
+    ['the printer was not told of the roll', { record: green, there: { ...green, filament_id: null, spool_id: null } }, 'record'], ['the printer has forgotten it since', { record: green, there: { ...none, changes: 6 }, before: spoolNote({ ...red, changes: 4 }) }, 'printer'], ['... from none before', { record: green, there: { ...none, changes: 6 }, before: spoolNote({ ...none, changes: 4 }) }, 'printer'], ['the printer never took it', { record: green, there: { ...none, changes: 4 }, before: spoolNote({ ...none, changes: 4 }) }, 'record'], ['... and nobody knows whether', { record: green, there: { ...none, changes: 4 } }, 'record'],
+    ['the same without its roll, said there since', { record: green, there: { ...green, spool_id: null, changes: 6 }, before: spoolNote({ ...none, changes: 4 }) }, 'printer'], ['forgotten here, and not there', { record: null, there: { ...green, changes: 4 }, before: spoolNote({ ...green, changes: 4 }) }, 'record'], ['... and set there once more since', { record: null, there: { ...green, changes: 6 }, before: spoolNote({ ...green, changes: 4 }) }, 'printer'],
+    ['only the printer knows the roll', { record: { ...green, spool_id: '' }, there: green }, 'printer'], ['another roll of the same', { record: green, there: { ...green, spool_id: 'other' } }, 'printer'],
+    ['said here, and on its way there', { record: red, there: green, ours: true }, 'record'], ['forgotten here, and on its way there', { record: null, there: green, ours: true }, 'record'],
+  ]) is(`spool: ${what}`, spoolBy(o), want);
+  is('the key of no spool', [spoolKey(null), spoolKey(undefined), spoolKey(none)], ['', '', '']); is('the key of a spool goes by its fields only', spoolKey({ material: 'PLA', changes: 3, ...green }), spoolKey(green)); is('what is noted of no spool', [spoolNote({ ...none, changes: 3 }), spoolNote(none), spoolNote(undefined)], [{ spool: '', changes: 3 }, { spool: '' }, null]);
+}
 
 // --- of when a reading is
 for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only', 'start'], [undefined, 'now']]) is(`board ${st}`, boardSays(st), want);

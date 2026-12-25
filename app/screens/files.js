@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, quote, senses, reads } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
 import { offsetsHold, tookOver } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -110,7 +110,7 @@ const changedMap = (m) => m.to.some((t, i) => t !== i), own = (m) => changedMap(
 // that was to be put right, and what is wrong with it then is looked at anyway.  Without a plan it is as sliced
 //   (the filament's own number where it has one: its name can be corrected.  A tool of which nobody has said
 // which filament it is can be named later)
-const has = (n) => { const t = tool(n); return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', look: s.spools[n] ? [t.vendor, t.name, t.color].join('|') : '' }; };
+const has = (n) => { const t = tool(n); return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', look: spoolNow(n) ? [t.vendor, t.name, t.color].join('|') : '' }; };
 const holds = (n, was) => { const is = has(n); return !!is && is.type === was?.type && (is.id && was.id ? is.id === was.id : !is.look || !was.look || is.look === was.look); };
 const planned = (f, m) => (own(m) ? { to: m.to, join: m.join, has: Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...(u.join != null ? [u.join] : [])] : [])).map((n) => [n, has(n)])) } : null);
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });

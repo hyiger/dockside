@@ -35,8 +35,10 @@ export class SimPrinter {
   // (the port since 2026-12-18).  Without it: a printer from before.
   // fdb: the bridge to Filament DB, switched 'off' (with a connection kept)
   // or 'on'; 'none': the printer has none.  slots=0: a printer from before
-  // [filaments] kept which filament each tool has (no SET_FILAMENT_SPOOL)
-  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true, beeper = false } = {}) {
+  // [filaments] kept which filament each tool has (no SET_FILAMENT_SPOOL).
+  // reader: with an NFC reader, on the newest port (next.js)
+  constructor({ tools = 8, speed = 1, runout = 'join', keep = true, fdb = 'off', slots = true, beeper = false, reader = false } = {}) {
+    this.reader = reader;
     this.beeper = beeper; if (!beeper) this.BEEPER = null;
     if (!keep) this.INDX_TOOL_MAPPING = null;
     if (!slots) this.SET_FILAMENT_SPOOL = null;
@@ -124,7 +126,7 @@ export class SimPrinter {
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
       case 'printer.objects.query': this.profile(); this.changerJob(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x] ?? null])) : o[k]])) };
-      case 'printer.objects.subscribe': this.sent = structuredClone(o); return { eventtime: 0, status: o };
+      case 'printer.objects.subscribe': this.sent = structuredClone(o); if (o.filament_stock && p.objects.filament_stock) { const { spools, ...rest } = o.filament_stock; return { eventtime: 0, status: { ...o, filament_stock: rest } }; } return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
       case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
@@ -214,6 +216,8 @@ export class SimPrinter {
     if (!this.hasSlots) return;
     const f = this.o.filaments; f.slots ||= [];
     f.loaded.forEach((m, i) => { if (f.slots[i]?.material !== m) f.slots[i] = { material: m, vendor: null, name: null, color: null, filament_id: null, spool_id: null }; });
+    // (how often each was set or forgotten since Klipper started: a newer port, see next.js)
+    if (this.counts) f.slots.forEach((x, i) => { const c = (this.counts[i] ||= { n: 0, is: null }), is = ['vendor', 'name', 'color', 'filament_id', 'spool_id'].map((k) => x[k] || '').join('|'); if (c.is !== null && c.is !== is) c.n++; c.is = is; x.changes = c.n; });
   }
   SET_FILAMENT_SPOOL(a) {
     const t = +a.TOOL, f = this.o.filaments; this.slots();
@@ -223,7 +227,7 @@ export class SimPrinter {
     if (a.COLOR && !/^#?[0-9a-f]{6}$/i.test(a.COLOR)) throw new Error('COLOR: not a colour (rrggbb) or an id (letters, digits, - and _)');
     const slot = { material: f.loaded[t], vendor: null, name: null, color: null, filament_id: null, spool_id: null };
     for (const k of given) slot[keys[k]] = k === 'COLOR' ? '#' + a.COLOR.replace('#', '').toLowerCase() : a[k] || null;
-    f.slots[t] = slot;
+    f.slots[t] = slot; this.slots();
     this.respond(say(`Tool ${t}: ${f.loaded[t]}${slot.name || slot.vendor ? ` -- ${[slot.vendor, slot.name].filter(Boolean).join(' ')}` : ', no spool named'}`));
   }
 

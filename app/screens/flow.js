@@ -1,10 +1,10 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
-import { rollIs } from '../rules.js';
+import { rollIs, spoolKey } from '../rules.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst } from '../ui.js';
 import { goesOn } from './setup.js';
 
@@ -30,8 +30,10 @@ const CMD = {
 const word = (g) => g.trim().split(/\s+/)[0];
 const buttons = (p) => [...p.groups.flat(), ...p.footer];
 export const known = (p) => p && buttons(p).map((b) => CMD[word(b.gcode)]).find(Boolean);
-// The printer's offer to load filament that was pushed into an empty tool: which tool (-1: not one)
-export const offerOf = (p) => { const g = p && buttons(p).find((b) => word(b.gcode).toUpperCase() === '_AUTOLOAD_LOAD')?.gcode, m = g && /\bTOOL=(\d+)/i.exec(g); return m ? +m[1] : -1; };
+// The printer's offer to load filament that was pushed into an empty tool: which tool (-1: not one).  It is
+// the same one, with its number, when it says which spool was held to the reader since (SCAN=)
+const ofScan = (g) => /^_AUTOLOAD_SPOOL\b.*\bSCAN=/i.test(g.trim());
+export const offerOf = (p) => { const g = p && buttons(p).find((b) => word(b.gcode).toUpperCase() === '_AUTOLOAD_LOAD' || ofScan(b.gcode))?.gcode, m = g && /\bTOOL=(\d+)/i.exec(g); return m ? +m[1] : -1; };
 // Which offer it is.  The printer numbers them (OFFER=, in every button), and refuses an answer to one
 // that is over: so the number goes with every answer that is put together here, too.  One without a
 // number is told from the next one of the same tool by when it came
@@ -184,10 +186,10 @@ async function nameIn(n, { to, tools = [n] }) {
 // It is written, and then looked at once more.  Another screen can have said the same of another tool in this
 // very moment and found nothing either, or meanwhile, when this one could write it only later: the one that
 // looks last sees both, and then it is not this tool's.  So this look has to come, however long it takes
-// (mine: the record of all screens still says what was written here.  The printer's own slot can be behind it, and
-// a newer choice of another screen is nothing to take away)
+// (mine: the record of all screens still says what was written here, and the printer has no newer one.  Its own slot
+// can be behind the record, and a newer choice, of another screen or at the printer, is nothing to take away)
 async function keepRoll(n, to, was) {
-  const id = to.db.spool, mine = () => begins[n] === was && !tool(n).empty && s.spools[n]?.db?.spool === id; await setSpool(n, to);
+  const id = to.db.spool, mine = () => begins[n] === was && !tool(n).empty && [s.spools[n], spoolNow(n)].every((x) => x?.db?.spool === id); await setSpool(n, to);
   for (let wait = 500; mine(); wait = Math.min(2 * wait, 30000)) {
     if (!unsavedSpool(n) && await readSpools() && !unsavedSpool(n)) {
       if (!mine() || !withRoll(n, id).length) return;
@@ -242,8 +244,8 @@ function watchFed(lf, first) {
   lastFed = nth;
   // (seen only now, and the tool has a name that isn't the load's own: named since.  And the record of the very spool
   // that the printer has loaded is no old one)
-  if (!id && (first || !lf.active) && nameThere(t)) return;
-  begun(t, { always: !first, still: Object.assign(unnamed(t), { there: true }), but: () => !!id && s.spools[t]?.db?.spool === id });
+  if (!id && (first || !lf.active) && nameThere(t) && nameThere(t) !== spoolKey(lf.spool)) return;
+  begun(t, { always: !first, still: Object.assign(unnamed(t), { there: true }), but: () => !!s.spools[t] && (id ? s.spools[t].db?.spool === id : first && keyOf(s.spools[t]) === nameThere(t)) });
 }
 function watchLoad(first) {
   const lf = macro('LOAD_FILAMENT'), n = lf.waiting ? lf.tool : -1, was = lastLoad; lastLoad = n;
@@ -271,7 +273,8 @@ function watchChange(first) {
   lastStep = now;
   if (!(n >= 0) || !(first ? m.step && m.step !== 'unloading' : was !== now && m.step === 'unloaded')) return;
   if (!first && /^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
-  begun(n, { always: !first, first: () => { if (s.spools[n]) out[n] = tool(n); }, still: unnamed(n) });
+  // (a screen that comes now, and the printer has a spool that no screen has noted: it can be the new one already)
+  begun(n, { always: !first, first: () => { if (spoolNow(n)) out[n] = tool(n); }, still: unnamed(n), but: () => first && ofPrinter(n) });
 }
 
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
@@ -390,9 +393,10 @@ acts.prompt = async (g) => {
   set({});
 };
 const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
-// Answers that start a print or send the head into a dock are held, as on a page
-const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/;
-const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || !!barred(p, b.gcode) }); };
+// Answers that start a print or send the head into a dock are held, as on a page.  So is the load of a spool
+// that was held to the reader, or chosen from the printer's own list: nothing is asked after it
+const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN)$/, LOADS = /^\s*_AUTOLOAD_SPOOL\b.*\b(SCAN|SPOOL)=/i;
+const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)) || LOADS.test(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || !!barred(p, b.gcode) }); };
 // (said once, for the first of its buttons that is off.  The ways out stay)
 const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
@@ -438,7 +442,7 @@ function finished(f) {
   if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
   if (f.kind === 'clean') return `<h2>Cleaning complete</h2><p>The printer purged the nozzle, wiped it on the brush while the filament was soft, and parked the tool.</p><p>Burnt-on plastic can stay on. Clean that off by hand.</p>`;
   if (f.kind === 'purge') return `<h2>Purge complete</h2><p>The printer purged 25 mm of filament into the waste bin, wiped the nozzle, and parked the tool.</p>`;
-  return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([f.to?.vendor, t.type, t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets for this nozzle before printing with multiple tools.</span></p>` : ''}`;
+  return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([...[f.to?.vendor || t.vendor, t.type].filter((x) => x && !` ${t.name} `.toLowerCase().includes(` ${x.toLowerCase()} `)), t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets for this nozzle before printing with multiple tools.</span></p>` : ''}`;
 }
 const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>Check the printer before trying again.</p>`;
 acts.flowend = () => set({ flow: null });
@@ -452,7 +456,7 @@ export function closeOver() {
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {
