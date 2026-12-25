@@ -1,16 +1,16 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, fname, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill } from './care.js';
-import { mapSheet, filterSheet, check, faultsOf, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
-import { dayText } from './plate.js';
+import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { dayText, pending } from './plate.js';
 import { pickSheet, pickable } from './problem.js';
-import { joinsItself } from './plate.js';
+import { joinsItself, keepsPlan } from './plate.js';
 
 // (with what it is about: the print there is, and for the cleaning the tool in the head and its filament)
 acts.sheet = (k) => set({ sheet: k ? { k, job: job(), ...(k === 'clean' ? inHead() : {}) } : null, guess: null });
@@ -119,17 +119,24 @@ const SHEETS = {
     const g = s.p.gcode_move || {}, sp = Math.round(g.speed_factor * 100), fl = Math.round(g.extrude_factor * 100), row = (bar, act, on) => `<div class="arow">${bar}${btn('100%', act, { arg: 100, off: on })}</div>`;
     return box('Adjust this print', row(slider('speed', 'Speed', sp, { min: 50, max: 150 }), 'slide-speed', sp === 100) + row(slider('flow', 'Flow', fl, { min: 80, max: 120, step: 1 }), 'slide-flow', fl === 100) + slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }), btn('Done', 'sheet', { cls: 'primary' }), 'wide');
   },
-  fmenu: ({ file }) => box(fname(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
+  fmenu: ({ file }) => box(titled(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, tag: seen(t.type, t.name, job()), sub: 'Hold to start' })); },
   later: ({ file, at }) => {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
-    // (all that is noted as seen has to be said here: faultsOf is what is noted)
-    const more = why ? [] : faultsOf(fileOf(file)).filter((x) => /unknown$|not measured$/.test(x));
+    // (all that is noted as seen has to be said here: faultsOf and oldAmounts are what is noted)
+    const more = why ? [] : [...faultsOf(fileOf(file)), ...oldAmounts(fileOf(file))].filter((x) => /unknown$|not measured$|up to date$|^Backup/.test(x));
     const lines = why ? [esc(why)] : [bad.length && `Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}.`, few.length && `Insufficient filament — ${few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : `T${u.t.n} has ${u.t.left} g left and needs ${u.weight.toFixed(1)} g`)).join(', ')}.`, more.length && `Check before it starts — ${esc(more.join(', '))}.`].filter(Boolean), note = lines.length ? `<p class="w">${lines.join(' ')}</p>` : '', off = !!why || s.running > 0;
+    const f = fileOf(file), tools$ = !why && chosen(f) ? planBrief(f) : '';
     if (at) { const d = new Date(at), old = passed(at);
-      return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p>${note}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
-        btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', tag: tagOf(file), cls: 'primary', ico: 'clock', off: off || old })); }
-    return box('Start later', `<p>Clear the plate before scheduling ${fname(file)}. It starts by itself if the printer is free then. If another print is still running at that time, this one is dropped. If another print ran before it, you’ll need to confirm that the plate is clear.</p>${note}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'));
+      return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p><p>${titled(file)} starts by itself if the printer is free then.</p>${note}${tools$}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
+        btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', tag: tagOf(file), cls: 'primary', ico: 'clock', off: off || old }), tools$ ? 'wide times' : ''); }
+    return box('Start later', `<p>Clear the plate before scheduling ${titled(file)}. It starts by itself if the printer is free then. If another print is still running at that time, this one is dropped. If another print ran before it, you’ll need to confirm that the plate is clear.</p>${note}${tools$}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'), tools$ ? 'wide times' : '');
+  },
+  pending: () => {
+    const p = pending(); if (!p) return box('Scheduled print', '<p>No print is scheduled anymore.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+    const f = fileOf(p.file), in_ = allOf(p.file);
+    return box(titled(p.file), `<p>${esc(p.text)}</p>${p.warn ? `<p class="w">${esc(p.warn)}</p>` : ''}${in_ ? `<p class="path"><span>Folder</span> ${esc(in_).replace(/\//g, '/<wbr>')}</p>` : ''}${p.d ? planList(f, p.d) : keepsPlan() ? '<p>It uses the tool assignments that were set when it was scheduled.</p>' : ''}`,
+      btn('Back', 'sheet') + btn('Cancel print', 'pendno', { arg: p.plate ? 'wait' : p.id ?? '', cls: 'bad', ico: 'close' }), 'wide');
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
   // abrasive filament).  All of it is chosen first and then set at once;
@@ -141,7 +148,7 @@ const SHEETS = {
   pullopen: () => { const o = pullOpen(); return !o ? box('Cold pull', '<p>The cold pull has ended.</p>', btn('Close', 'sheet', { cls: 'primary' })) : box(`The cold pull of T${o.tool} isn’t finished`, `<p>The printer is waiting for an answer, but its question is no longer available, so the cold pull can’t continue. Until it ends, the printer refuses to print or to load filament.</p><p>Ending it turns off the nozzle heater. The tool stays where it is, along with any filament in it.</p>`, btn('Back', 'sheet') + btn('End cold pull', 'pullend', { cls: 'primary' })); },
   cold: () => box('Select a tool for the cold pull', `<p>Unload the tool first and have light-colored PLA ready. Stay at the printer for the entire process, about 15 minutes.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: occupied() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
   clean: ({ tool: n }) => box('Clean the nozzle', n < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(n).empty ? `<p class="w">Load filament into T${n} before purging.</p>` : `<p>T${n} heats up over the waste bin and purges 25 mm of ${esc(tool(n).type)}. The nozzle cools until the filament is soft, is wiped along the brush, and is wiped once more when it is cooler. Then the heater turns off and the tool is parked. This takes a few minutes.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { arg: n, cls: 'primary', hold: true, tag: seen(n >= 0 && tool(n).type), off: n < 0 || tool(n).empty || occupied() || s.running > 0, sub: 'Hold' })),
-  notset: ({ file, why }) => box(`${fname(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
+  notset: ({ file, why }) => box(`${titled(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
   bin: () => box('Waste bin', `<p>The bin is about ${Math.round(binFill() * 100)}% full. The printer estimates this from purges and tool changes.</p>`, btn('Back', 'sheet') + btn('Bin emptied', 'emptied', { cls: 'primary' })),
   changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed changes</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Retries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Nozzle drops</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply voltage</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Printhead board temperature</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Heat break fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Fan fault' : h.heatbreak_fan_ok === true ? 'OK' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counts reset when Klipper starts. Retries include additional attempts to park or pick up a tool.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div></dl><pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),

@@ -126,7 +126,38 @@ export function timeLeft() {
 }
 export const leftText = (l) => (l ? (l.about ? 'about ' : '') + hm(l.sec) : '--');
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
-export const fname = (p) => esc((p || '').split('/').pop().replace(/\.gcode$/i, ''));
+const bare = (p) => (p || '').split('/').pop().replace(/\.gcode$/i, '');
+export const fname = (p) => esc(bare(p));
+// Files of one name in several folders look the same.  Where there is another one, as much of its folder goes
+// with the name as tells it from all of them ('' where there is none: the folder says nothing then)
+let read = null, names = new Map();
+const namesakes = (p) => {
+  if (read !== s.files) { read = s.files; names = new Map(); for (const f of s.files || []) { const n = bare(f.path); if (names.has(n)) names.get(n).push(f.path); else names.set(n, [f.path]); } }
+  return (names.get(bare(p)) || []).filter((x) => x !== p);
+};
+const dirs = (p) => (p || '').split('/').slice(0, -1);
+// (more: other files that are shown beside it, such as those of the history that are deleted since)
+export function folder(p, max = Infinity, more = []) {
+  const others = [...new Set([...namesakes(p), ...more.filter((x) => x !== p && bare(x) === bare(p))])].map(dirs), mine = dirs(p); if (!others.length) return '';
+  for (let k = 1; k <= mine.length; k++) {
+    const t = mine.slice(-k).join('/'), o = others.map((x) => x.slice(-k).join('/'));
+    if (k === mine.length || !o.includes(t)) return cutAt(k < mine.length ? `…/${t}` : t === TOP ? `${t}/` : t, o.map((x) => (k < mine.length ? `…/${x}` : x)), max);
+  }
+  return TOP;
+}
+// Too long for its place: what is left of it has to be what the others do not have, so it is shown from
+// shortly before the first letter that differs, and where the most similar one differs only later, there too
+function cutAt(t, others, max) {
+  if (t.length <= max) return t;
+  const at = others.map((o) => { let i = 0; while (i < t.length && t[i] === o[i]) i++; return Math.min(i, t.length - 1); }), a = Math.max(0, Math.min(...at) - 5), b = Math.max(...at);
+  const part = (from, n) => { const x = Math.max(0, Math.min(from, t.length - n)); return `${x ? '…' : ''}${t.slice(x, x + n)}${x + n < t.length ? '…' : ''}`; };
+  return b < a + max - 2 ? part(a, max - 2) : `${part(a, Math.floor(max / 2) - 2)}${part(b - 3, Math.ceil(max / 2) - 2)}`.replace('……', '…');
+}
+const TOP = 'top folder';
+// The name in a line or a sentence, and the whole folder, where somebody asks for it
+export const plainName = (p, max) => { const w = folder(p, max); return w === TOP ? `${bare(p)} (${TOP})` : w ? `${w.replace(/\/$/, '')}/${bare(p)}` : bare(p); };
+export const titled = (p) => esc(plainName(p));
+export const allOf = (p) => dirs(p).join('/') || (folder(p) ? TOP : '');
 
 // One tool, from the five objects that know something about it
 export function tool(n) {

@@ -238,7 +238,9 @@ Placeholder:
   Filament DB on, there is no catalogue: Filament DB is then the only list.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.
-- **Files** are shown newest first, or from A to Z by folder. "History" lists the past prints with
+- **Files** are shown newest first, or from A to Z by folder. Where files of several folders stand side
+  by side each one names its folder, so that two files of the same name can be told apart; their page,
+  the dialogs about them and a print that waits name it too. "History" lists the past prints with
   how they ended. A tap opens the file with all its checks, a file that was deleted stays readable.
   The glass at the top right searches: part of a name or of a folder, several words in any order,
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
@@ -319,11 +321,19 @@ Placeholder:
   said last counts, and is marked so.
 - **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
   and if that does not work either the screen says that the print may still start.
+- **A schedule keeps the tools that were chosen for it**, and the tools that take over (`plan` in
+  `files.js`), where the printer notes them with the print (`INDX_TOOL_MAPPING KEEP=1`). A tap on it on
+  Home shows which tool prints what. It is canceled when the printer lost what it had noted, when the
+  connection broke while it was sent, and shortly before its time when one of its tools has another
+  filament by then: another roll, not another name for the same one. What was wrong with a tool when it
+  was scheduled can be put right until then. If the printer does not start it after all, its tools are
+  not left for the next print. An older printer can only start a file as it was sliced, and "Start
+  later" says so (`/app/?keep=0`).
 - **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that
   the head has stood in the same place for a second. No answer is not a stand still.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
-  far it is. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
+  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

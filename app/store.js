@@ -29,7 +29,7 @@ export const s = {
   cmds: null,           // the names of all commands and macros of this printer
   history: null,        // { jobs, none, failed }: what Moonraker has of past prints
   plate: null,          // see screens/plate.js
-  runout: null,         // what [indx_filament_sensors] runs when a filament ends (null: not known)
+  runout: undefined,    // what [indx_filament_sensors] runs when a filament ends (null: this printer has no such section, undefined: not read yet)
   stalePolicy: 'reading',   // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off', 'none' (this printer knows no such thing), or 'reading' and 'failed' as long as nobody knows
   limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
   limitsLate: false,    // ... and that the printer has not answered for it so far

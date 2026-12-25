@@ -23,9 +23,9 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, fname, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
-import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, passed, PAST } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, fileOf } from './files.js';
 import { setup } from './setup.js';
 
 const st = () => s.p.print_stats || {};
@@ -43,7 +43,7 @@ export const waiting = () => s.plate?.wait || null;
 // What goes with "Plate is clear", wherever that button is: the print that waits for it is set again by it
 export const plateTag = () => seen(waiting()?.file ?? null, waiting()?.at ?? null);
 const brief = (x) => (x.length > 16 ? `${x.slice(0, 15)}…` : x);
-export const plateSub = () => { const w = waiting(); return !w ? '' : due(w) ? `Schedules ${brief(w.file.split('/').pop().replace(/\.gcode$/i, ''))} again` : ''; };
+export const plateSub = () => { const w = waiting(); return !w ? '' : due(w) ? `Schedules ${brief(plainName(w.file, 12))} again` : ''; };
 const due = (w) => w.at && w.at - Date.now() > 60000;
 
 // Which tool does the work of which is for one print.  A delayed one is as
@@ -56,6 +56,8 @@ const due = (w) => w.at && w.at - Date.now() > 60000;
 export const AS_SLICED = 'M863 R\nM864 R';
 export const mapped = () => { const m = s.p.indx_tool_mapping; return !!(m?.enabled || m?.joins?.length); };
 export const canMap = () => !!s.have?.has('indx_tool_mapping');
+// (does it say so itself?  Only then can one be set with other tools than it was sliced for)
+export const keepsPlan = () => canMap() && typeof s.p.indx_tool_mapping?.kept === 'boolean';
 export const keeps = () => canMap() && (s.p.indx_tool_mapping?.kept !== undefined || !!s.cmds?.has('INDX_TOOL_MAPPING'));
 // Does the printer go on with a joined tool by itself when one is empty?
 // The mapping alone does not say so: if the filament sensors have a
@@ -65,6 +67,10 @@ export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').tr
 // not look gets nothing sent unasked, and the print is taken off it instead: see late)
 let putBack = 0;
 export const canTidy = () => !!s.cmds?.has('_SCREEN_CHECK');
+// The printer starts nothing after a print that ended with an error, before that one is closed (virtual_sdcard:
+// not in state 'error').  Whoever says that the plate is clear and starts another one is done with it.  (Only
+// behind a line that is refused in a print: it would end that print)
+export const closeFirst = () => (st().state === 'error' && canTidy() ? 'SDCARD_RESET_FILE\n' : '');
 export const tidyUp = () => quietly(atRest(AS_SLICED));
 const nearly = (d) => !!d && d.at - Date.now() < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
 function beforeDue(file) {
@@ -101,6 +107,7 @@ export function watchPlate() {
   // stays as it is.
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
   if (!s.plate.unread) named();
+  begun(file, id);
   if (cutOff) cutBack(file, id);
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
   if (file) beforeDue(file);
@@ -114,6 +121,23 @@ export function watchPlate() {
   if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
   else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
+}
+// One that was set with tools of its own has begun: does it print with them?  The printer does not say what it had
+// kept, and somebody can have made it keep something else since.  (Not when its beginning was not seen here)
+let theirs = null;
+function begun(file, id) {
+  const count = s.p.indx_tool_mapping?.join_count, d = itsDue(file, id);
+  // (while another print runs, also one of this same file, what comes of it is no beginning: the printer drops it)
+  if (file) { theirs = d?.plan && !occupied() ? { file, plan: d.plan, count, era: s.era } : null; return; }
+  if (!theirs) return;
+  const f = fileOf(theirs.file), is = printing() && st().filename === theirs.file, now = Date.now();
+  if (!f || theirs.era !== s.era || (occupied() && !is) || (is && (asMapped(planMap(f, theirs)) || count !== theirs.count))) { theirs = null; return; }
+  const k = is ? 'odd' : 'over'; if (!theirs[k]) { theirs[k] = now; setTimeout(() => set({}), 2200); return; }
+  if (now - theirs[k] < 2000) return;
+  if (is) addError(`${theirs.file.replace(/\.gcode$/i, '')} started with other tool assignments than you chose. Check which tools it uses, or cancel it.`, 'Check the print');
+  // (its time came, and the printer has put its tools back and then not started it: they are not for the next print)
+  else if (canTidy() && !lookOnly() && asMapped(planMap(f, theirs))) tidyUp();
+  theirs = null;
 }
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
 // another screen took it back, as the plate is not clear.  Nobody tells which, and what the other one notes
@@ -147,7 +171,9 @@ function named() {
   if (d && d.delay != null && d.id == null && m.id != null && isIt(m, d)) setPlate({ due: numbered(d, m.id) }, (x) => !x || (sameWait(x, d) && x.id == null));
   if (!adrift || !live() || s.era === adrift.era) return;
   const a = adrift; adrift = null; if (!isOwn(m, a)) return;
-  note(numbered(a.d, m.id), a.old); if (sameWait(waiting(), a.d)) unwaited(a.d);
+  note(numbered(a.d, m.id), a.old);
+  // (one whose tools are in doubt is canceled again.  Has it waited for the plate, it waits on)
+  if (sameWait(waiting(), a.d) && !a.d.plan?.lost) unwaited(a.d);
 }
 // While this screen was away nobody told it that the file was sent again, and the new one can have the
 // time and the size of the old one.  So on every connection it is read anew, until there is an answer:
@@ -166,7 +192,7 @@ const itsDue = (file, id) => { const d = s.plate?.due; return d?.file === file &
 const forget = (file, id, d) => { const it = (x) => !x || (x.id == null || id == null ? sameWait(x, d) : x.file === file && x.id === id); return it(s.plate?.due) ? setPlate({ due: null }, it) : Promise.resolve(true); };
 // d is noted, unless another screen has noted a newer one since (or this same one).  old: the note that was
 // there when it was set, whatever its number is: the printer counts from the beginning when it starts anew
-export const note = (d, old) => setPlate({ due: d }, (x) => !x || (sameWait(x, old) && x.id === old.id) || (d.id != null && (x.id == null || x.id < d.id)));
+export const note = (d, old) => setPlate({ due: d }, (x) => !x || (sameWait(x, old) && x.id === old.id) || (d.id != null && (x.id == null || x.id < d.id || (x.id === d.id && x.file === d.file && d.plan && !x.plan))));
 const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
@@ -199,7 +225,8 @@ function cutBack(file, id) {
   if (file || occupied() || lookOnly() || waiting() || was !== JSON.stringify(mark()) || (d && !sameWait(s.plate.due, d))) return;
   setPlate({ wait: waitOf(it.file, it.id, d) }); if (d) forget(it.file, it.id, d);
 }
-const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(id == null ? {} : { id }) });
+// (whether the printer got its tools does not matter any more: they are sent again with it)
+const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(d?.plan ? { plan: { ...d.plan, lost: undefined } } : {}), ...(id == null ? {} : { id }) });
 // The file that it is set for was replaced since somebody looked at it.  Nobody has seen what is in the
 // new one, so it is canceled, and set again only after another look.  dropping: which one it is about,
 // so that it is said once
@@ -225,7 +252,7 @@ function askSoon(file, id, of) {
 }
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
-  if (!why || REASON[why]) return doubt = null, why;
+  if (!why || (REASON[why] && why !== KEPT)) return doubt = null, why;   // (a delayed print is told of a moment before what is kept with it)
   if (doubt?.key !== key || doubt.why !== why) { doubt = { key, why, at: Date.now() }; setTimeout(() => set({}), ms + 200); }
   return Date.now() - doubt.at > ms ? why : '';
 };
@@ -235,6 +262,8 @@ function outdated(d, file, id, tell) {
   const f = s.files?.find((x) => x.path === file);
   if (!f) return 'was deleted';
   if (d.rev === 'replaced' || (typeof d.rev === 'string' && revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
+  // (nothing puts that right again)
+  if (d.plan?.lost) return LOST; if (d.plan && s.p.indx_tool_mapping?.kept === false) return KEPT;
   // (which commands the printer has is asked for again until it says so: for as long as there is time)
   if (nearly(d) && othersSet() && !canTidy() && (s.cmds || d.at - Date.now() < 20000)) return 'other tool assignments are set';
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
@@ -246,9 +275,10 @@ function outdated(d, file, id, tell) {
 }
 const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
-const REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''] };
+const LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
 const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
-const reason = (x) => (x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
+// (one that has waited for the plate waits on, and is set again behind that answer)
+const reason = (x) => (x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
 // (why: as it is by then, and not as it was when it began.  Is there no reason any more, it stays)
 async function dropLate(file, id, key, tries = 0) {
   const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, tries + 1), t), name = file.replace(/\.gcode$/i, '');
@@ -265,7 +295,8 @@ async function dropLate(file, id, key, tries = 0) {
   again(tries ? 60000 : 5000);
 }
 let setting = false;
-const sameWait = (a, b) => !!a && !!b && ['file', 'at', 'rev'].every((k) => (a[k] ?? null) === (b[k] ?? null));
+const sameWait = (a, b) => !!a && !!b && ['file', 'at', 'rev'].every((k) => (a[k] ?? null) === (b[k] ?? null)) && samePlan(a.plan, b.plan);
+const samePlan = (a, b) => (!a && !b) || (!!a && !!b && ['to', 'join', 'has'].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k])));
 acts.plateok = async () => {
   const e = s.era, seen = waiting();
   if (setting) return;
@@ -274,7 +305,7 @@ acts.plateok = async () => {
   const said = { clear: true, job: over() ? job() : null, mark: mark() }; if (occupied()) return toast('Print in progress'); if (atWork()) return toast(MOVES); vouch = session();
   // (a delayed print that another screen has taken back is not known here: it is shown then)
   if (!seen) { setPlate(said); return void syncPlate(); }
-  setting = true; try { await setAgain(e, seen, said); } finally { setting = false; }
+  setting = true; try { await setAgain(e, seen, said); } finally { setting = false; set({}); }
 };
 const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
 const elsewhere = (w) => toast(w ? 'The scheduled print was changed on another screen. Check it, then confirm the plate again.' : 'Another screen already canceled or started the scheduled print');
@@ -291,7 +322,8 @@ async function setAgain(e, seen, said) {
   const kept = setPlate(said); if (!w) return elsewhere(null);
   // Its time is over: somebody starts it, or not.  And so it is when the
   // file is not any more what was looked at when it was set.
-  const open = (sheet = null) => { unwaited(waiting() || w); set({ view: 'files', file: w.file, sheet }); };
+  // (with the tools that were chosen for it, to be looked at again.  They are for that version of the file)
+  const open = (sheet = null) => { const f = fileOf(w.file), x = waiting() || w; unwaited(x); set({ view: 'files', file: w.file, sheet, map: f && w.plan && sameFile(x, f) ? planMap(f, w) : null }); };
   if (!due(w)) return open();
   // (the same one, also when this screen has just found out that its file was replaced)
   const still = () => sameWait(waiting(), w) || sameWait(waiting(), { ...w, rev: 'replaced' });
@@ -308,7 +340,7 @@ async function setAgain(e, seen, said) {
   if (!(await syncPlate()) || s.era !== e || !still()) return s.era === e && !waiting() ? elsewhere(null) : undefined;
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const halt = () => { if (printed()) return full(), true; if (weighing(w.file)) return addError(UPDATING, 'Print wasn’t scheduled'), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
+  const halt = () => { if (printed()) return full(), true; if (weighing(w)) return addError(UPDATING, 'Print wasn’t scheduled'), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
   if (halt()) return;
   const old = s.plate.due, d = await later(w, { at: w.at, e, sent, halt });
   if (!d) return void syncPlate();
@@ -349,7 +381,7 @@ export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysT
 // all, right before it goes out; it says itself why not.
 // { file, at, rev, need, seen, id }: what the printer has set now, to be noted (due).  Or false
 const MAYBE = (file) => `${file.replace(/\.gcode$/i, '')} may still start by itself. Check the Home page. If it’s listed there and you don’t want it, cancel it.`;
-export async function later({ file, rev, need, seen }, { minutes, at, e = s.era, sent = sentAgain(file), halt } = {}) {
+export async function later({ file, rev, need, seen, plan }, { minutes, at, e = s.era, sent = sentAgain(file), halt } = {}) {
   // The printer has one delayed print, and another one takes its place without a question.  So one that
   // another screen has set since is looked for: in the answer of the printer, and in what it has told
   // since, which can be newer than that answer.  Without an answer nobody knows, and nothing is sent.
@@ -373,11 +405,13 @@ export async function later({ file, rev, need, seen }, { minutes, at, e = s.era,
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:
   // so it notes again, what was looked at here.)
-  const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), delay: secs });
+  const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
-  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : [])].join('\n'));
+  const no = await refusal([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n'));
   // (cut off: the printer can have set it all the same.  It says so when it answers again)
-  const cut = () => { adrift = { ...it, d: d() }; if (own === it) own = null; return false; };
+  // (with tools of its own, and without an answer to them: the lines after the first may not have been done, and
+  // nobody can ask for that)
+  const cut = () => { adrift = { ...it, d: plan && no !== null ? { ...d(), plan: { ...plan, lost: true } } : d() }; if (own === it) own = null; return false; };
   if (s.era !== e || !live()) return cut();
   // Which one it is says the printer, in its answer or by itself.  It is asked some times: what is not
   // known is not guessed
@@ -395,27 +429,38 @@ export async function later({ file, rev, need, seen }, { minutes, at, e = s.era,
     // (this answer can come late, and by now there is one that another screen has set, before this one or
     // since.  It is noted here only when all that is noted is true of that one too: the same version of the
     // file for the same time, as when two screens have set the same one again)
-    if (isOwn(m, it) || (m.file === file && d().rev !== 'replaced' && Math.abs(Date.now() + m.delay * 1000 - until) < 30000)) return numbered(d(), m.id);
+    if (isOwn(m, it) || (!plan && m.file === file && d().rev !== 'replaced' && Math.abs(Date.now() + m.delay * 1000 - until) < 30000)) return numbered(d(), m.id);
     toast(m.file ? 'The scheduled print was changed on another screen. Check it on the Home page.' : occupied() ? 'The scheduled print already started' : 'The scheduled print was canceled'); return false;
   }
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
   // somebody else.  What the printer has now says which line it was, and only this one is taken back
   const mine = isOwn(m, it);
+  // (what it did set of them is not for the next print)
+  if (plan && canTidy()) await tidyUp();
   if (mine) { await refusal(cancelOf(m.id)); m = await told(); if (m && !isOwn(m, it)) { addError(`The printer refused to set the tools for it, so the scheduled print was canceled. ${no}`, 'Print wasn’t scheduled'); return false; } }
   if (!m || mine) addError(`${file.replace(/\.gcode$/i, '')} may still start by itself, and with the wrong tools. Cancel it on the Home page, or restart Klipper. ${no}`, 'Check the scheduled print');
   else addError(`The printer refused it. ${no}`, 'Print wasn’t scheduled');
   return false;
 }
-const lateWhy = (x) => (x === 'was replaced' ? 'was replaced and may still start' : x === 'was deleted' ? 'was deleted, so its scheduled print is being canceled' : `scheduled, but ${/^T\d/.test(x) ? x : x[0].toLowerCase() + x.slice(1)}`);
+const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was replaced' ? 'was replaced and may still start' : x === 'was deleted' ? 'was deleted, so its scheduled print is being canceled' : `scheduled, but ${/^T\d/.test(x) ? x : x[0].toLowerCase() + x.slice(1)}`);
 // The delayed print that the printer has, and when, if this screen set it
 // (two lines: a long name is cut, and not the time)
-export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<span class="late"><span>${fname(f)}</span> <span${outdated(d, f, id, true) ? ` class="w">${esc(lateWhy(outdated(d, f, id, true)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></span>`; };
-export const waitText = () => { const w = waiting(); return !w ? '' : due(w) ? `${fname(w.file)} is due at ${timeText(w.at)} and needs a clear plate` : `${fname(w.file)} needs a clear plate`; };
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${outdated(d, f, id, true) ? ` class="w">${esc(lateWhy(outdated(d, f, id, true)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></button>`; };
+export const waitText = () => { const w = waiting(); return !w ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(w.file, 24))}</span> <span class="w">${due(w) ? `due ${timeText(w.at)}, needs a clear plate` : 'needs a clear plate'}</span></button>`; };
+
+// The delayed print that there is, for the dialog about it: { file, d: what is noted of it, id, text, plate: does it wait for that }
+export function pending() {
+  const w = waiting(); if (w) return { file: w.file, d: w, id: null, plate: true, text: due(w) ? `Due at ${timeText(w.at)}. It needs a clear plate.` : 'It needs a clear plate.' };
+  const m = macro('PRINT_AFTER'), d = itsDue(m.file, m.id); if (!m.file) return null;
+  const no = outdated(d, m.file, m.id, true);
+  return { file: m.file, d, id: m.id ?? null, plate: false, warn: no ? `It ${lateWhy(no)}.`.replace('It scheduled, but ', 'It’s scheduled, but ') : '', text: m.asking ? 'It needs a clear plate.' : d ? `Starts at ${timeText(d.at)} if the printer is free then.` : 'Scheduled outside Dockside, so its start time isn’t known here.' };
+}
 
 // On the page of a print that is over
 export function plateRow() {
-  const bed = s.p.heater_bed?.temperature, ok = plateClear();
+  // (it was said, and the print that waits for it could not be set then: that is tried again with the same button)
+  const bed = s.p.heater_bed?.temperature, once = plateClear(), again = once && !!waiting() && !setting, ok = once && !again;
   // (a print that is over or canceled still parks its tool, and can move the bed and the vent)
   if (!ok && atWork()) return `<div class="plate">${icon('clock', 52)}<span><strong>The printer is still moving</strong><em>Keep your hands out until it stops.</em></span></div>`;
-  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: s.running > 0 })}</div>`;
+  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : again ? 'Confirm the plate again' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: s.running > 0 })}</div>`;
 }
