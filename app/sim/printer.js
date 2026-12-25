@@ -544,6 +544,7 @@ export class SimPrinter {
   // --- a print -----------------------------------------------------------
   async SDCARD_PRINT_FILE(a) {
     if (this.printing) throw new Error('SD busy');
+    if (this.o.print_stats.state === 'error') throw new Error("Cannot load a file while the previous print is in state 'error'. Use SDCARD_RESET_FILE (or CANCEL_PRINT) first.");
     const f = FILES.find((x) => x.path === a.FILENAME); if (!f) throw new Error('Unable to open file');
     this.begin(f, 0);
   }

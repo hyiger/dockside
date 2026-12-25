@@ -2,11 +2,11 @@
 import { backs } from './files.js';
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, plateClear, plateTag, mapped, over, mark, canTidy, tidyUp } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, fname, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast, atRest, atWork, coolDown } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast, atRest, atWork, coolDown } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -38,7 +38,7 @@ function status() {
   if (pullOpen()) return `<span class="w">The cold pull of T${pullOpen().tool} isn’t finished</span>`;
   if (p.display_status?.message) return esc(p.display_status.message);
   if (says) return says;
-  if (waiting()) return `<span class="w">${fname(waiting().file)} needs a clear plate</span>`;
+  if (waiting()) return waitText();
   if (late) return lateText();
   const bed = p.heater_bed;
   if (bed?.target > 0 && bed.temperature < bed.target - 2) return 'Heating bed';
@@ -76,7 +76,7 @@ function print() {
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
-  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : fname(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
@@ -119,6 +119,7 @@ async function tidy(n) {
   }
 }
 // (the one that is shown, and none that was set since)
+acts.pendno = (a) => { set({ sheet: null }); return a === 'wait' ? acts.unwait() : acts.unlater(a); };
 acts.unlater = (id) => cancelLater(id === '' ? null : +id);
 acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a

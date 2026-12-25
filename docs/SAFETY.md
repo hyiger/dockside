@@ -80,6 +80,7 @@ from a console. Only the printer can close that gap.
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
+| The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). The printer says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
 | A spool of Filament DB | in one tool only: read right before it is written, and once more after. Not read counts as unknown, not as free | another tool has it: this one keeps name and color, without the weight |
 

@@ -114,8 +114,21 @@ somebody at the printer.
    before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
    noted. For such a printer the screen sends `INDX_TOOL_MAPPING KEEP=1` once more after its own
    `M863 R` and `M864 R`: `PRINT_AFTER` has noted what was there before them, which can be the mapping
-   of somebody else. Right before the start it leaves the tools alone then. It still offers "Start
-   later" only for a print as sliced; with a mapping it could now, too.
+   of somebody else. Right before the start it leaves the tools alone then. *Since then the
+   screen uses this for the tools that somebody chose for a delayed print, too.* What would make it safer:
+   - `kept` says only that something is noted. With what is noted (the mapping and the joins) and the
+     `ID` of the delayed print that it belongs to, a screen could show it and compare it. Now it
+     believes its own record, takes the print back when `kept` is false, and looks at the mapping when
+     the print has begun.
+   - `PRINT_AFTER` with the tools in the same command (`MAP=1,0,2 JOIN=1:3`): now they are lines of their
+     own, and when the connection breaks between them nobody knows which of them were done.
+   - *A delayed start that is refused.* `_PRINT_AFTER_START` puts the tools back (`RESTORE=1`) and only
+     then sends `SDCARD_PRINT_FILE`. If that is refused, the tools stay set for whatever prints next.
+     It is always refused after a print that ended with an error and that nobody has closed
+     (`print_stats.state` is `error`): `virtual_sdcard` wants `SDCARD_RESET_FILE` first, and neither
+     `PRINT_AFTER` nor `_PRINT_AFTER_CLEAR` looks at that state. The screen sends `SDCARD_RESET_FILE`
+     behind `PRINT_AFTER` in that case, and puts the tools back when the print did not begin. With the
+     screen off, or for a print set at a console, only the port can.
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not

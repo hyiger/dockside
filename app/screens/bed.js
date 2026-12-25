@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, job, quote } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, fname, ink, pressed, scale } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb } from './home.js';
@@ -44,7 +44,7 @@ export function viewer() {
   // (opened from Home, the camera has no file beside it: its page is the camera alone)
   const cam = cams().length > 0, tab = v.tab === 'cam' ? (cam ? 'cam' : 'pic') : live ? v.tab : 'pic', tabs = [...(live ? ['pic', 'bed'] : cam && v.file ? ['pic'] : []), ...(cam && (v.file || live) ? ['cam'] : [])];
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
-  return `<header>${back('unview')}<h1>${v.file ? fname(v.file) : 'Camera'}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
+  return `<header>${back('unview')}<h1>${v.file ? titled(v.file) : 'Camera'}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
    ${tab === 'cam' ? camStage() + camBar() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
    ${tab === 'bed' ? nowhere(objs, ex) : ''}
    ${tab === 'bed' ? `<div class="obar">${o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, tag: ui.objectOf, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? `${objs.every((x) => !placed(x)) ? 'Tap a name' : objs.some((x) => !placed(x)) ? 'Tap a loose object or a name' : 'Tap a loose object'} to select it, then hold Skip this object.` : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;

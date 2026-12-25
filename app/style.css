@@ -339,3 +339,14 @@ html.low .move{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 120px}html.lo
 html.low .v-keys{min-height:0}html.low .key{height:64px}html.low .keys{gap:6px}html.low .typed{min-height:68px}html.low .typed b{font-size:30px}html.low .hints{min-height:0;max-height:64px}
 /* (a camera on a phone: as high as its picture, not more) */
 html.narrow:not(.low) .stage.cam{height:auto;aspect-ratio:16/9}html.narrow:not(.low) .stage.cam.upright{aspect-ratio:9/16;max-height:calc(70dvh/var(--kn,1))}
+/* the folder of a file that is not the only one with its name */
+.f .pic{overflow:hidden}.f .in{color:var(--dim);font-size:20px;line-height:1.2;text-align:left;overflow-wrap:anywhere}
+.path{background:var(--card);border-radius:var(--r);padding:10px 18px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;flex:none;max-height:112px;overflow:auto}.path span{color:var(--dim);margin-right:12px}
+/* a print of a computer: words in place of the percentage */
+.night.host b{font-size:76px;letter-spacing:0;line-height:1.1;text-align:center;padding:0 24px}html.narrow .night.host b{font-size:44px}
+/* the scheduled print: what the headline says of it opens the dialog about it, with the tools that it prints with */
+button.late{display:inline-grid;align-content:center;min-height:64px;margin:-2px 0;min-width:0;text-decoration:underline;text-decoration-color:#3f5a63;text-underline-offset:5px}
+.plan{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:8px 16px;max-height:172px;font-size:22px}.plan li{display:flex;align-items:center;gap:12px;min-width:0}.plan .nums{display:flex;align-items:center;gap:4px;flex:none}.plan .num{width:40px;height:40px;font-size:22px}.plan small{display:block;color:var(--dim);font-size:20px}
+/* ... and only what was changed, beside the times to choose from */
+.brief{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;flex:none}.brief .nums{display:flex;align-items:center;gap:6px}.brief .num{width:36px;height:36px;font-size:20px}.brief small{color:var(--dim);font-size:20px;margin:0 4px}
+.dlg.times{gap:14px}.dlg.times .body{gap:12px}.dlg.times .btn{min-height:68px;padding-top:8px;padding-bottom:8px}

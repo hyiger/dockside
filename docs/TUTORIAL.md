@@ -152,7 +152,7 @@ Tap **Files** in the bar on the left, or **Print a file** on Home. You get the f
 ![Files: a card for each file, with its picture, its time and the number of tools](tutorial/files.png)
 
 At the top: **Newest**, **A–Z**, and **History** for the prints of the past. The magnifier finds a
-file by a part of its name. The button next to it shows only some files, for example those for one
+file by a part of its name or of its folder. Under **Newest**, a file in a folder shows which one. The button next to it shows only some files, for example those for one
 material. **Tile size** makes the cards bigger or smaller (two fingers apart or together work too).
 
 Tap a file:
@@ -165,9 +165,10 @@ print* means that everything fits. **Hold** **Start print**.
 
 **Start later** starts the print after 5 minutes to 12 hours, or at a time you choose with
 **Set time**, within the next 24 hours. A time that has passed today is tomorrow's, and the dialog says
-which day it is. Home then says when the print starts, and has a button to cancel it. If you change
-the filament in one of its tools after that, Home says so. Put it right, or Dockside cancels the print
-shortly before its time.
+which day it is. The print uses the tools you chose for it, and the dialog lists them if they aren't the
+file's own. Home then says when the print starts, and has a button to cancel it. Tap the name of the print
+there to see its tools. If you change the filament in one of them after that, Home says so. Put it right,
+or Dockside cancels the print shortly before its time.
 
 After a print, both buttons are off until you tap **Plate is clear**. Wait until the printer has
 stopped moving: the button only works then.
@@ -344,7 +345,8 @@ says what each step does and how long it takes.
 - **Brightness**, and **Sleep after**: when nobody has touched the display for that long, it goes
   dark. Tap it to wake it. A question or a problem of the printer wakes it too. **Sleep now** makes
   it dark at once.
-- **During a print:** the display shows how far the print is, goes dark, or stays as it is.
+- **During a print:** the display shows how far the print is, goes dark, or stays as it is. For a print
+  that a computer sends it shows only that there is one, as the printer doesn't know how far it is.
 - **Clock:** 24 hours, or AM and PM.
 - **Offer to load new filament:** the question when filament is pushed into an empty tool.
 - **Filaments:** filaments of your own, with their names and colors.
