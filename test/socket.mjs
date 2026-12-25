@@ -1,6 +1,7 @@
 // The client for the real Moonraker, against a websocket on this machine
 import { open, sleep } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
+import { next } from '../app/sim/next.js';
 import { relay } from './fake-go2rtc.mjs';
 const PORT = +(process.env.FAKE_PORT || 7199), only = process.argv.slice(2); let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
@@ -443,6 +444,20 @@ await test('66: a real printer on a phone: every page one column, STOP in the wi
   await p.js(`dockside.acts.go('home')`); await sleep(500); eq((await is())[0], 'narrow', 'and Home');
   await p.size(844, 390, true); await sleep(700); eq((await is()).slice(0, 2), ['narrow low', true], 'held sideways');
 });
+// --- 417: a load that a page was not there for ----------------------------------------
+// (the printer notes what a tool gets when it feeds, and keeps that and the number of the load until the next one)
+const until = async (is, what) => { for (const end = Date.now() + 20000; !is(); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); };
+await test('417: a page that is loaded anew after a load, and a second page', 'control=1', async (p, { s }) => {
+  const { sim } = s, lf = () => sim.o['gcode_macro LOAD_FILAMENT'], shown = (x) => x.js(`dockside.s.spools[1]?.name??null`), is = async (x, want, what) => { await sleep(1500); eq([await shown(x), sim.o.filaments.slots[1]?.name ?? null, sim.spoolsKept[1]?.name ?? null], [want, want, want], what); };
+  const name = async (x, n) => { await x.js(`dockside.setSpool(1,{type:'PETG',name:'${n}',vendor:'Example',color:'#aa0000'})`); await until(() => sim.o.filaments.slots[1]?.name === n && sim.spoolsKept[1]?.name === n, n); };
+  const loads = async () => { sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PETG').catch(() => {}); await until(() => lf().waiting && sim.o.indx_filament_sensors.filament_detected[1], 'waits'); sim.script('_LOAD_FILAMENT_RUN').catch(() => {}); await until(() => lf().check, 'asks'); await sim.script('_LOAD_FILAMENT_DONE'); };
+  await p.see('Galaxy Black'); await name(p, 'Old Red'); await p.js(`location.href='about:blank'`); await sleep(500); await loads(); await sleep(500);
+  const q = await open(`printer=localhost:${PORT}&control=1`); try {
+    await q.see('Ready'); await is(q, null, 'loaded while no page was there');
+    await name(q, 'New Blue'); await q.reload(); await q.see('Ready'); await is(q, 'New Blue', 'named since, and the page is loaded anew'); sim.restart(); await sleep(2500); await q.see('Ready'); await is(q, 'New Blue', 'and after a restart of Klipper');
+    const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready'); await is(r, 'New Blue', 'a second page'); await loads(); await is(r, null, 'both saw this one'); await is(q, null, 'both saw this one'); await name(r, 'Third'); await is(q, 'Third', 'named at one of them'); } finally { await r.close(); }
+  } finally { await q.close(); }
+}, { before: (sim) => next(sim, true, true) });
 // --- the camera of a printer that is reached by another name ------------------------
 // Moonraker lists a camera with one name of the printer, such as klipper.local.  A page that came by another one,
 // from another network, must ask by its own.  (The browser takes every name that ends in .localhost for this

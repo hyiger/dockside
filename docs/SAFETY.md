@@ -84,10 +84,12 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #415 | motors that are on when `INDX_DOCK_ACCEPT` or `INDX_DOCK_ASIDE` comes, or another dock | the command. The motors go off, and the question stays | shows what the printer says, and asks once more |
 | #414 | `indx_tool_mapping.job`: whose the tool assignments are | another one's assignments, motors off and closing the file, in a print | sends nothing after a print: they end with it |
 | #414 | `kept_tools`, `kept_joins`: what a scheduled print will have | | compares them with what was chosen. Others: canceled, with the reason. The same after a lost connection: the print stays |
+| #417 | `gcode_macro LOAD_FILAMENT.fed`: whether a load has fed anything | nothing. It notes the material and the spool when it feeds, not when it asks for the filament | forgets the tool's old spool at that moment, too. Aborted before it, the tool keeps what it had, and Dockside sends no `CLEAR_FILAMENT`. A page that wasn't there takes it when it comes back, by the number of the load (`load`), once |
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
-The simulator has the printer with #414 at `?port=414`, and with both at `?port=next` (`app/sim/next.js`). The tests
-that begin with `251:` always run with them. All others run with the version before both, or with the one that is asked for:
+The simulator has the printer with #414 at `?port=414`, with both at `?port=415`, and with all four at
+`?port=next` (`app/sim/next.js`). The tests that begin with `251:` and `417:` always run with them. All others run with
+the version before both, or with the one that is asked for:
 
 ```bash
 PRINTER=next node --experimental-websocket test/run.mjs

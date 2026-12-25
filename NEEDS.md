@@ -85,7 +85,9 @@ somebody at the printer.
 12. **The layer.** Comes from `SET_PRINT_STATS_INFO` in the slicer's layer change g-code. Without it
    the screen shows "--" for the current layer, and works out the total from height and layer height.
 13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
-   was to be. Better: tool into its dock, filament cleared. The change in a print (`M600`) has no
+   was to be. Better: tool into its dock, filament cleared. *Both done: the dock in the port on the printer, the
+   filament with hyiger/coreone-indx-klipper#417, which notes it only when the load feeds. The screen goes
+   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has no
    way out at all except STOP.
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
    another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
@@ -246,6 +248,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      load waits, too, so the screen asks a second time and sends `TURN_OFF_HEATERS` without a check.
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
      they are still those of the print that has ended.
+
+35. **The spool that was chosen on the printer's own screen** (hyiger/coreone-indx-klipper#418). The printer
+   keeps it (`filaments.slots`), and this screen doesn't show it yet: the tool has "No color set" here until
+   somebody chooses it here, too. The screen shows its own record only, and tells the printer of it.
 
 ## For the Pi, when the display is there
 
