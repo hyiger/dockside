@@ -220,13 +220,13 @@ export const headAsks = () => { const h = handFirst(false); return ['dock', 'rec
 // The motors of X and Y, 'on', 'off' or 'unknown'.  With them on nobody has moved the head out of a dock
 export const xy = () => motors(s.p.stepper_enable?.steppers);
 export const headHeld = () => !!headAsks() && xy() === 'on';
-// (a dock that could not be measured leaves them on, and then nobody can move the head.  A question of the
-// printer can be open: it looks for those too, and they are no reason to keep the motors on: see turnOff)
+// (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
+// printer open they stay on, and it says which: see turnOff)
 const MOTORS = 'Motors weren’t turned off';
 acts.dockfree = async () => {
   if (occupied()) return toast('Print in progress');
   s.errors = s.errors.filter((x) => x.title !== MOTORS);   // (tried again: what the last try said is over)
-  const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0'); if (!no) return;
+  const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0', { motors: true }); if (!no) return;
   if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
 };
 acts.headclear = () => { const h = headAsks(); if (headHeld()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') notePut(null); } set({ sheet: null }); };

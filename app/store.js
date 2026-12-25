@@ -355,15 +355,17 @@ export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${scri
 // one does, { gone } STOP meanwhile, { no } the printer refused it.
 // The printer looks as it does it: a print can have begun since anybody asked.  But it refuses for more than
 // a print there, whatever waits for a hand, and heat has to go off then too.  So a refusal is looked into, and
-// without a print it goes out as it is
+// without a print it goes out as it is.  A print that begins in just that moment loses its heat, and ends
+// (motors: never without the printer's own look.  Under a print they would lose the place of the head.  What
+// waits for a hand there has its own way out, and they go off after that)
 // (a printer that has not said yet if it can look is asked to.  One that can not says so, and goes on with the
 // rest: that is for when a print was just looked for, and not for when nobody knows)
-export async function turnOff(script) {
+export async function turnOff(script, { motors = false } = {}) {
   const gone = since(), asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
   const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
   if (asks) {
     const said = await quietly(atRest(script)); if (said === null) return null;
-    const then = await look(); if (then) return then.why ? { ...then, no: said } : then;   // (what the printer says of it is more than that nobody knows)
+    const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
   }
   const no = await quietly(script); return no === null ? null : gone() ? { gone: true } : { no };
 }

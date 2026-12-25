@@ -53,7 +53,8 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 
 | Command | Checked here | Refused by the printer | Without that |
 | --- | --- | --- | --- |
-| Cool down, bed off, heaters off before a shutdown, X and Y motors off at a dock | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone | asked anew only. Unknown: nothing is sent, and the page says that the heat or the motors stay on |
+| Cool down, bed off, heaters off before a shutdown | asked anew whether a print runs | `_SCREEN_CHECK` in a print. If it refuses for another reason, such as a load that waits, Dockside asks again and sends it alone: heat that stays on is worse than a print that ends because it began in that moment | asked anew only. Unknown: nothing is sent, and the page says that the heat stays on |
+| X and Y motors off at a dock | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. It is never sent without it, and the page shows the printer's reason | same, for the motors |
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. It has no number and doesn't look at the motors (`NEEDS.md`, 34) | as before |
