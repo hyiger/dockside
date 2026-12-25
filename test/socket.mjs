@@ -28,6 +28,11 @@ await test('look only: nothing is sent', '', async (p, { s }) => { const sent = 
   // something that is not on the list still sends nothing, and the screen says whose word that is
   await p.js(`dockside.s.errors=[];dockside.acts.closejob()`); await p.see('View-only mode'); await p.see('No command was sent.'); eq((await p.text()).includes('rejected'), false, 'not the printer'); await p.tap('OK');
   if (sent.n) throw new Error(sent.n + ' calls got through'); if (s.sim.o.webhooks.state !== 'ready') throw new Error('stopped'); });
+await test('75: buttons that are only tapped say so too: the beeper, a heater off, the sensors', '', async (p, { s }) => { const sent = sendsOf(s);
+  const says = async (label) => { await p.gone(LOOKS, 6000); eq(await p.js(`(()=>{const b=[...document.querySelectorAll('#screen button')].filter(x=>x.innerText.trim()===${JSON.stringify(label)});return b.map(x=>[x.dataset.look,x.disabled])})()`), [['1', false]], `${label}: marked`); await p.tap(label); await p.see(LOOKS); eq(await p.js('dockside.s.errors.length'), 0, `${label}: no error`); };
+  await p.tap('Settings'); await p.see('Beep when the printer needs you'); await says('Beep when the printer needs you'); eq(s.sim.o.indx_beeper.enabled, true, 'as it was');
+  await p.js(`dockside.acts.go('care');dockside.acts.cal('sensors')`); await says('All tools empty'); await says('All tools loaded');
+  if (sent.n) throw new Error(sent.n + ' calls got through'); }, { beeper: true });
 await test('75: the screen\'s own settings are kept in the browser when it only looks', '', async (p, { s }) => { const sent = sendsOf(s);
   await p.js(`dockside.acts.ph24('false');dockside.acts.psleep(30)`); await sleep(300); eq([sent.n, s.sim.db.prefs?.sleep === 30], [0, false], 'nothing to the printer');
   await p.reload(); await p.see('View only'); await sleep(600); eq(await p.js('[dockside.s.prefs.h24,dockside.s.prefs.sleep]'), [false, 30], 'kept here'); eq(sent.n, 0, 'still nothing');
