@@ -456,6 +456,13 @@ await test('camera: listed by the home name, played by the name that the page ca
     await p.see('Galaxy Black'); byName(s, 'http://klipper.local:7311/stream.html?src=testcam'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); eq([r.open(), r.asked.length], [1, 1], 'one connection, to the printer as this page knows it'); await p.shot('camera-away');
   } finally { r.stop(); }
 }, { at: AWAY });
+// (and the page of the camera is open already when the printer says what it is called)
+await test('camera: open before the name of the printer is known, and it plays by itself when it is', '', async (p, { s }) => {
+  const r = relay(7331); try {
+    await p.ready('Camera', 15000); await p.tap('Camera'); await p.see('The camera isn’t responding', 15000); eq(r.asked.length, 0, 'asked by a name that nothing answers to'); s.sim.said = true;
+    await p.see('Live', 20000); eq([r.open(), await p.js('dockside.s.cams.length'), (await p.text()).includes('isn’t responding')], [1, 1, false], 'one camera, one connection, nothing to choose');
+  } finally { r.stop(); }
+}, { at: AWAY, before: (sim) => { sim.cams = [{ ...CAM, stream_url: 'http://klipper.local:7331/stream.html?src=testcam' }]; const call = sim.call.bind(sim); sim.call = async (m, a) => { if (m === 'printer.info' && !sim.said) throw new Error('Not now'); return call(m, a); }; } });
 await test('camera: every name of the printer itself, and no other computer', '', async (p, { s }) => {
   await p.see('Galaxy Black'); await p.js(`(async()=>{for(let i=0;i<50&&!dockside.s.sys?.network;i++)await new Promise(r=>setTimeout(r,100))})()`);
   for (const own of ['klipper.local', 'klipper', 'KLIPPER.local', 'klipper.local.', 'localhost', '127.0.0.1', '[::1]', '192.0.2.42']) { byName(s, `http://${own}:1984/stream.html?src=a`, `http://${own}/webcam/?action=snapshot`); await asksFor(p, [[`http://${AWAY}:1984/stream.html?src=a`, `ws://${AWAY}:1984/api/ws?src=a`, `http://${AWAY}/webcam/?action=snapshot`]], own); }
