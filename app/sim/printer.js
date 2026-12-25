@@ -441,12 +441,11 @@ export class SimPrinter {
     this.refusePrint('LOAD_FILAMENT'); this.nozzle(a);
     if (!a.QUEUED) this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
     this.msg(`Loading T${t}`); await this.pick(t, true); await this.wait(.8);
-    this.notesLoad(t, type); Object.assign(lf, { tool: t, waiting: true, check: false, load: this.asked = (this.asked || 0) + 1 }); this.msg('Insert the filament');
+    this.notesLoad(t, type); Object.assign(lf, { tool: t, waiting: true, check: false, load: this.question() }); this.msg('Insert the filament');
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], [`Continue|_LOAD_FILAMENT_RUN${this.loadNo}|primary`, `Abort|_LOAD_FILAMENT_ABORT${this.loadNo}|error`]);
     this.hand(t, true);
   }
-  // (asked: a restart does not begin the numbers anew.
-  // What the tool gets is noted when its load asks for the filament.  A newer port notes it when it is fed: next.js)
+  // (what the tool gets is noted when its load asks for the filament.  A newer port notes it when it is fed: next.js)
   notesLoad(t, type) { const f = this.o.filaments; f.loaded[t] = type; if (this.hasSlots) f.slots[t] = null; this.slots(); }
   feeds() {}
   nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === undefined ? this.o.indx_nozzles.nozzles[+a.TOOL].hardened : a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }

@@ -125,7 +125,7 @@ await test('autoload: filament pushed in while its load is being chosen here doe
   await p.js(`sim.lines=[]; const run=sim.run.bind(sim); sim.run=(l)=>(sim.lines.push(l), run(l))`);
   await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq(await p.js('[sim.o.filaments.loaded[6],sim.o.indx_nozzles.nozzles[6].diameter,sim.spoolsKept[6].name]'), ['PLA', .6, 'Teal'], 'loaded as chosen, with its nozzle');
-  eq((await p.js('sim.lines')).slice(0, 2), [await p.js('`_AUTOLOAD_DISMISS TOOL=6 OFFER=${sim.asked}`'), 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
+  eq((await p.js('sim.lines')).slice(0, 2), [await p.js('`_AUTOLOAD_DISMISS TOOL=6 OFFER=${sim.offer}`'), 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
 });
 await test('autoload: an answer that the printer refuses leaves the offer to be answered again', 'speed=3', async (p) => {
   await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That offer to load tool ' + a.TOOL + ' is over: LOAD_FILAMENT TOOL=' + a.TOOL + ' loads it'); }`);

@@ -271,7 +271,8 @@ Placeholder:
   `.../stream.html?src=<name>`), has no single pictures: its page shows the moving picture at once,
   as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`, the only part of go2rtc it needs), and
   says "Live" while it moves. Home has a camera button whenever the printer lists a camera, so it can
-  be looked at without a print. Tried once with the printer's own Buddy3D camera through its go2rtc
+  be looked at without a print. If the camera is listed at the printer's own name (`klipper.local`), and
+  the page has reached the printer by another one, from another network, the camera is asked by that one. Tried once with the printer's own Buddy3D camera through its go2rtc
   (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
   picture. Not measured on the Pi: the Pi 5 has no hardware for H.264, so the moving picture is
   decoded by its processor while the page is open.

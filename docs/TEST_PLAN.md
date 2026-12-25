@@ -148,7 +148,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree | L R | `temperatures, nozzle and bed each on its own` |
 | HOM-3 | Look for **Check offsets** on a tool that was measured and on one that wasn't | Only on the one that wasn't | S L | `215:` |
 | HOM-4 | Switch the light with the bulb at the top. Switch it in Mainsail | The light and the bulb follow, from both sides | R D | `the light and the switches do what they said` |
-| HOM-5 | Tap the camera, leave it open for a minute, close it | A moving picture of now. Fetched only while it is open | S L D | `the live camera` |
+| HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`, `camera: listed by the home name` |
 | HOM-6 | Hold a card, tap others, **All loaded tools**, **All empty tools**, × | The right ones are ticked. Only what fits all of them is offered | S D P | `long press and sweep select several` |
 
 ### Tools

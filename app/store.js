@@ -508,7 +508,24 @@ export async function fileNow(path) {
 // The cameras that Moonraker knows, those that are switched on.  Their
 // addresses are whole, or begin at the web server of the printer
 // (/webcam/...), which is not Moonraker's own port.
-export const camUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : api.host ? `http://${api.host.replace(/:\d+$/, '')}${u.startsWith('/') ? '' : '/'}${u}` : u);
+//
+// A whole one can name the printer as only its own network knows it (klipper.local),
+// or as only the printer itself does (localhost).  This page has reached it by a name
+// that does work from here: that one is asked, at the same port and path.  Another
+// computer's address stays as it is, and so does https: its certificate is for the name.
+const reached = () => api.host?.replace(/:\d+$/, '') || '';
+function ownName(host) {
+  const h = host.toLowerCase().replace(/\.$/, ''), name = (s.sys?.hostname || '').toLowerCase(), short = name.split('.')[0];
+  return /^(localhost|127(\.\d+){3}|\[::1\])$/.test(h) || (!!name && [name, short, `${short}.local`].includes(h))
+    || Object.values(s.sys?.network || {}).some((n) => (n.ip_addresses || []).some((a) => a.address?.toLowerCase() === h.replace(/^\[|\]$/g, '')));
+}
+export function camUrl(u) {
+  if (!u || /^data:/.test(u) || !reached()) return u || '';
+  if (!/^https?:/.test(u)) return `http://${reached()}${u.startsWith('/') ? '' : '/'}${u}`;
+  let at; try { at = new URL(u); } catch { return u; }
+  if (at.protocol !== 'http:' || !ownName(at.hostname)) return u;
+  at.hostname = reached(); return at.href;
+}
 // A camera behind go2rtc (Mainsail's service "webrtc-go2rtc", its address
 // .../stream.html?src=<name>): its moving picture comes over go2rtc's websocket,
 // /api/ws?src=<name>, which is all of go2rtc that this screen needs.
@@ -517,18 +534,20 @@ export const relayOf = (u) => { const m = /^(https?):\/\/([^/?#]+)((?:\/[^?#]*?)
 // come.  And none at all counts when there is nothing newer to wait for.
 const inTurn = () => { let asks = 0, taken = 0; return () => { const c = conn, n = ++asks; return (ok) => { if (c !== conn || n < taken || (!ok && n < asks)) return false; taken = n; return true; }; }; };
 const camTurn = inTurn(), pastTurn = inTurn();
+let camsSaid = [];   // the cameras as Moonraker has them: what the printer calls itself can be known later than they are (loadSys)
+const camList = () => camsSaid.map((w) => {
+  const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
+  return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
+});
 export async function loadCams() {
   let list = [], ok = true, none = false; const mine = camTurn(), c = conn;
   try {
-    list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url)).map((w) => {
-      const stream = camUrl(w.stream_url), relay = /go2rtc/i.test(w.service || '') || /stream\.html\?/.test(stream) ? relayOf(stream) : '';
-      return { name: w.name || 'Camera', service: w.service || '', snap: camUrl(w.snapshot_url), stream, relay, flipH: !!w.flip_horizontal, flipV: !!w.flip_vertical, rot: +w.rotation || 0 };
-    });
+    list = ((await soon(api.call('server.webcams.list'), 10000)).webcams || []).filter((w) => w.enabled !== false && (w.snapshot_url || w.stream_url));
   }
   catch (e) { ok = false; none = /not found/i.test(e.message); /* (a Moonraker without cameras.  A screen that only looks may ask: it is in the list of api/moonraker.js) */ }
   if (!mine(ok)) return;
   // (no answer is not "none": those that there were stay, and it is asked again)
-  if (ok || none) { s.cams = list; changed('cams'); } else setTimeout(() => c === conn && loadCams(), 3000);
+  if (ok || none) { camsSaid = list; s.cams = camList(); changed('cams'); } else setTimeout(() => c === conn && loadCams(), 3000);
 }
 export async function loadHistory() {
   const mine = pastTurn(); let got;
@@ -1045,6 +1064,7 @@ async function loadSys() {
   const t = turn, [host, sys, srv] = await Promise.all(['printer.info', 'machine.system_info', 'server.info'].map((m) => soon(api.call(m), 10000).catch(() => null))); if (t !== turn) return;
   const net = sys?.system_info?.network;
   s.sys = { ...s.sys, ...(host ? { hostname: host.hostname, klipper: host.software_version } : {}), ...(srv ? { moonraker: srv.moonraker_version } : {}), ...(net ? { network: net } : {}), late: !net };
+  if (s.cams) { const now = camList(); if (JSON.stringify(now) !== JSON.stringify(s.cams)) { s.cams = now; changed('cams'); } }
   if (!host || !net || !srv) setTimeout(() => t === turn && loadSys(), 5000);
   changed('ui');
 }

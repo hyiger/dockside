@@ -226,9 +226,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    address that begins with `/` is asked of the printer's web server on port 80, as Mainsail does.
    A camera behind go2rtc (Mainsail's `webrtc-go2rtc`) is played over go2rtc's websocket
    (`/api/ws?src=<name>`, MSE), which go2rtc must let through (`allow_paths` with `/api/ws`, as on
-   the printer now) and answer for this page's origin (`origin: "*"`, as now). The address that
-   Moonraker lists must be one that the browser of the screen can reach: `klipper.local` from the
-   Pi's own Chromium needs mDNS there.
+   the printer now) and answer for this page's origin (`origin: "*"`, as now). An `http` address that
+   Moonraker lists with a name or an address of the printer itself (`klipper.local`, `localhost`) is asked by
+   the name that the page has reached Moonraker by, at the same port, so that port must be open there too. One
+   of another computer must be reachable from the browser as it is.
    To be looked at on the Pi: what the moving picture costs beside the kiosk.
 34. **A dock that was given up, and a hand at the printer.** *In the port since 2026-12-24: the prints and
    their tools with hyiger/coreone-indx-klipper#414, the docks with #415. Dockside uses each where it is there:
