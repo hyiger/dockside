@@ -4,7 +4,9 @@ Rules that hold on every page of Dockside, and how each of them is tested. A rul
 [`app/rules.js`](../app/rules.js): it takes facts, asks nobody, and says what is allowed or why not. No page
 decides any of this for itself. What is not known never counts as good.
 
-All of this is tested against the simulated printer. None of it has been tried on a real one.
+All of this is tested against the simulated printer. On a real one, only the printer's own part of the first
+rule has been tried (#415 below: once, at one dock, on 2026-12-25, without Dockside). Dockside's pages for a
+hand at a dock have not.
 
 ## Hands in the printer
 
