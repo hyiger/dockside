@@ -22,10 +22,13 @@ This is a **prototype**, and advice is what it is here for:
 **[give feedback](https://github.com/hyiger/dockside/issues/new?template=feedback.yml)**. What did you
 look for and not find? What is in the way? Is it right for a printer with 4 tools, or 5?
 
-On a real printer it has homed, moved the head and changed tools so far (2026-12-17, from a browser).
-No print, no filament and no calibration has been run from it there, and it has not been on the display
-yet. "Dockside" is a working name. This is a private project, not connected with Prusa Research or
-Bondtech.
+It is in use on one real printer, on the display and in a browser, with 8 tools and PLA. From it, that
+printer has homed, moved the head, changed tools, loaded filament, cleaned a nozzle, measured its tool
+offsets and printed: with tools mapped to other docks, with a spool that took over from another, and
+with a print that started later (2026-12-17 to 23). Much of the rest has only run against the simulated
+printer, so be at the printer when you try something for the first time.
+
+"Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 
 ## Run it yourself
 
@@ -44,7 +47,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=next` | the port since #415: it also knows in which dock the head was left |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
-| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |
+| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (`NEEDS.md`): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
@@ -85,15 +88,15 @@ Real:
 Placeholder:
 - The printer (`app/sim/`). Times and temperatures are shortened. A "hand" pulls filament out and
   pushes it in some seconds after it is asked to.
-- Colours, names and vendors of the filaments, and the list to choose from (`app/library.js`).
+- Colors, names and vendors of the filaments, and the list to choose from (`app/library.js`).
   With `?fdb=on` the simulated printer has Filament DB switched on, with spools that are made up
   (`app/sim/data.js`); `?fdb=none` a printer without the bridge to it. Switched on in its page, a
   print the simulated printer ends is taken off the spools of its tools, as the file's grams say.
-  The catalogue is the real one; `?catalogue=/test/opt` gives it the invented files of the tests.
+  The catalog is the real one; `?catalogue=/test/opt` gives it the invented files of the tests.
 - The files and their pictures.
 - The macros that the screen moves the printer with (`SCREEN_HOME` and the others, `SCREEN_FEED`,
   `INDX_RELEASE_NOZZLE`): the printer has them since 2026-12-16. Home, moves and tool changes have run
-  there, the others not yet, see `NEEDS.md`.
+  there, `SCREEN_FEED` and `INDX_RELEASE_NOZZLE` not yet, see `NEEDS.md`.
 - What is left on the spools, and the list of past prints.
 
 ## How it behaves
@@ -123,7 +126,7 @@ Placeholder:
 - **A file can be started, now or later, only when the printer has said what is in it.** Until then
   the page says "Reading file…"; without an answer, "Couldn’t read this file" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
-  stays on Home, Print and Control, and the next loss asks again. "Put it back by hand" is only said
+  stays on Home, Print and Control, and the next loss asks again. To put it back by hand is only asked
   when the print has paused and the head has stood still for a second.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
@@ -154,13 +157,13 @@ Placeholder:
   is otherwise. A setup that was stopped is named on Home with the step that is next and a button
   to go on, and if the head was left at a dock with the motors off, Home says to push it to the
   middle first. The same stands under the nine steps of Care, with the self-test by itself. While
-  the printer's setup asks or works, the nine steps of Care are greyed out and the screen's own
+  the printer's setup asks or works, the nine steps of Care are grayed out and the screen's own
   page for a dock stays away, so that nothing is measured behind the setup's back. A printer
   whose firmware has none of this shows the nine steps only, and promises no self-test.
 - **Calibration** is the second tab of Care: nine steps in the order that a new printer needs them,
   each with what it is for, what has to be ready, the run, and a picture of the result. What is
   measured and not saved yet is named at the bottom. What a printer has no section for in its
-  configuration is greyed out.
+  configuration is grayed out.
 
   | | Command | Shows |
   |---|---|---|
@@ -174,14 +177,14 @@ Placeholder:
   | 8 Vibrations | `SHAPER_CALIBRATE` | what each shaper leaves |
   | 9 Pressure advance | `INDX_PA_CALIBRATE` | a value for each tool |
 - **The tools of a file.** A file names its tools by number. Its page shows what each of them wants
-  and which tool of the printer gets it, with the filament and the nozzle that are there. "Match for
-  me" leaves what fits and gives the others the free tool that fits with the nearest colour; a tap
-  on a row chooses one by hand. A tool prints one colour, so choosing one that is taken swaps the two.
+  and which tool of the printer gets it, with the filament and the nozzle that are there. "Match
+  tools" leaves what fits and gives the others the free tool that fits with the nearest color; a tap
+  on a row chooses one by hand. A tool prints one color, so choosing one that is taken swaps the two.
   The same sheet says who goes on when a tool runs empty, if the printer can do that (`NEEDS.md`, 30).
   If somebody puts other filament or another nozzle into that tool, it does not count any more, and
   the page says why. What does not fit can be put right from that sheet: "Load", "Change" or
-  "Unload" lead through the steps for the tool with the file's material offered first, and "Another
-  nozzle is on" says which nozzle it has. After the steps, or if they are left again, the page of
+  "Unload" lead through the steps for the tool with the file's material offered first, and "Update
+  nozzle settings" says which nozzle it has. After the steps, or if they are left again, the page of
   the file is back with what was chosen on it. If the slicer sent the file again in the meantime,
   that choice was for another file: it is dropped, and the screen says so. Sent before the start:
   `M863`, `M864`.
@@ -209,7 +212,7 @@ Placeholder:
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
   when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the printer's own setup has left the dock screws tight, no tool is fetched.
-- **Is the plate clear?** The printer can not see it. After every print, also a cancelled one,
+- **Is the plate clear?** The printer can not see it. After every print, also a canceled one,
   somebody has to press "Plate is clear" before a file can be started here, now or later: until then
   "Start later" and "Start print" are there and off, and say why. If a
   delayed print is due after another one, the screen takes it back from the printer and sets it
@@ -222,25 +225,25 @@ Placeholder:
   sheet says which entry they are from. If the printer does not say them, nothing is taken in their place.
 - **Materials** are those that the printer reports, the usual ones first; a material that it knows under
   several names (TPU, its FLEX) has one button. Every one can be loaded without a spool from the list.
-- **Your own filaments.** Settings, "Filaments": a list of material, name, vendor and colour that you
+- **Your own filaments.** Settings, "Filaments": a list of material, name, vendor and color that you
   add to, change and delete from. A word is typed on the screen (the display has no keyboard; one that
-  is there works too), a colour is taken from a row of usual ones, set with three bars, or typed as its
+  is there works too), a color is taken from a row of usual ones, set with three bars, or typed as its
   code. The material is one of the printer's or a name of your own, and the screen says which
   temperatures the printer has for it. When a tool is loaded, your own come first, and "Add filament"
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
   database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
   read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
-- **The OpenPrintTag catalogue.** A new filament of your own can come from the
-  [OpenPrintTag database](https://github.com/OpenPrintTag/openprinttag-database): "From the
-  catalogue", a brand, then one of its filaments, and the editor has its material, name, vendor and
-  colour, to change before it is added. It remembers where it is from, and the temperatures the
-  catalogue gives are shown as what it says; the printer heats with its own. The screen fetches the
+- **The OpenPrintTag catalog.** A new filament of your own can come from the
+  [OpenPrintTag database](https://github.com/OpenPrintTag/openprinttag-database): "From
+  catalog", a brand, then one of its filaments, and the editor has its material, name, vendor and
+  color, to change before it is added. It remembers where it is from, and the temperatures the
+  catalog gives are shown as what it says; the printer heats with its own. The screen fetches the
   files that database.openprinttag.org builds for its own pages (`app/catalogue.js`): the list of
   brands, then a brand when it is opened. They are not offered as an API and may change, so only that
   file knows what is in them. What was fetched is kept at the printer (`dockside`, `catalogue`), for
   every screen and for a printer without the internet; a copy older than a week is fetched again when
   the net answers, and "Refresh" does it now. A screen that only looks can browse it. With
-  Filament DB on, there is no catalogue: Filament DB is then the only list.
+  Filament DB on, there is no catalog: Filament DB is then the only list.
 - **A nozzle** has a size, can be for a high flow, and can be hardened for abrasive filament. All three
   are shown in the sheet of the tool and set there at once.
 - **Files** are shown newest first, or from A to Z by folder. Where files of several folders stand side
@@ -250,9 +253,9 @@ Placeholder:
   The glass at the top right searches: part of a name or of a folder, several words in any order,
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
-  last and says "Not read yet". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file the list is where it was. The simulated printer has "300
-  more files" under the screen to try it with. The past prints are not searched.
+  last and says "Details pending". The headline says how many of how many are shown, the arrow shows
+  all again, and after a look at a file the list is where it was. The simulated printer has "Add
+  300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
   usual materials and a bar in steps of 5. Between them the number itself can be tapped to type it
   on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
@@ -273,10 +276,10 @@ Placeholder:
   picture. Not measured on the Pi: the Pi 5 has no hardware for H.264, so the moving picture is
   decoded by its processor while the page is open.
 - **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
-  filament moves. What the printer has no command for is grey, with the reason.
+  filament moves. What the printer has no command for is gray, with the reason.
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
   fault and a lost connection have a button to them, and the arrow leads back. "Not reported by this
-  printer", "No reading now" and "not live" are three different things. "Temperatures" there has the
+  printer", "No current reading" and "not live" are three different things. "Temperatures" there has the
   nozzle, the bed and the chamber over the last ten minutes, with their targets and whether each one
   is heating, cooling or steady. The page notes them itself while it is open, and a lost connection
   is a gap in the line.
@@ -387,9 +390,9 @@ service that starts again by itself, on two of the four cores and with a low pri
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)
-    app/catalogue.js    the OpenPrintTag catalogue: fetched, and kept at the printer
+    app/catalogue.js    the OpenPrintTag catalog: fetched, and kept at the printer
     app/gestures.js     long press, slide, pinch, flick
-    app/style.css       all of the look; the colours are at the top
+    app/style.css       all of the look; the colors are at the top
     pi/                 the display of the Raspberry Pi: service, light, installer
     stamp.mjs           the version number of the files, for the cache of the browser
 
@@ -400,5 +403,5 @@ Dockside is free software under the [GNU General Public License, version 3](LICE
 The fonts have their own licences: Archivo, the typeface of the screen, is under the SIL Open Font
 License (`app/fonts/Archivo-OFL.txt`). Those of the first drafts are in `directions/fonts/`.
 
-The filaments of the catalogue are from the OpenPrintTag database, under the MIT licence; the screen
+The filaments of the catalog are from the OpenPrintTag database, under the MIT license; the screen
 fetches them, and none is in this repository.
