@@ -985,13 +985,18 @@ export function setPlate(o, only = null) {
 // The dock that the head was put into by hand, until a home or somebody has brought it out.  The printer
 // forgets it when it restarts, and a page when it is loaded anew: so it is in this record too, for every
 // screen of the printer, and gone for all of them once one has seen the home or the hand
-export const putIn = () => s.plate?.dock ?? null;
+//   A printer that keeps it itself (head_in_dock) refuses to move until that dock is measured or somebody has
+// told it that the head is out.  Then its word counts, and nothing new is noted here.  What was noted before the
+// printer could do that is asked for as ever
+export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
+export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
+export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
-export const dockRead = () => dockOf === turn;
+export const dockRead = () => keepsDock() || dockOf === turn;
 // (kept late, or after a lost connection, it is about the dock that was known here then, and not about another
 // one that somebody has noted since)
-export const notePut = (n) => { const was = putIn(); if (was !== n) setPlate({ dock: n }, (v) => v === null || v === was || v === n); };
+export const notePut = (n) => { const was = s.plate?.dock ?? null; if (was !== n && !(n !== null && keepsDock())) setPlate({ dock: n }, (v) => v === null || v === was || v === n); };
 // What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
 // so what this screen has not read yet is not written over.  What was chosen here counts more than an
 // answer that can be older: until the printer has kept it, and no question from before is on its way.

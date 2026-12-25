@@ -4,8 +4,8 @@
 // here as every question of the printer does.  What this screen adds is the
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
-import { s, gcode } from '../store.js';
-import { acts, btn, esc, icon, toast, occupied, inDock } from '../ui.js';
+import { s, gcode, toldIn } from '../store.js';
+import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -21,7 +21,7 @@ export function setup() {
   const v = s.p.save_variables?.variables || {}, order = cal.order, name = (x) => cal.names?.[x] || x, nr = (x) => `${order.indexOf(x) + 1} of ${order.length}`;
   if (cal.step && cal.step !== 'none') return { k: cal.running ? 'runs' : 'waits', name: name(cal.step), nr: cal.only || !order.includes(cal.step) ? '' : nr(cal.step) };
   const next = order.includes(v.calibrate_next) ? v.calibrate_next : null;
-  if (v.calibrate_aside || v.calibrate_screws || v.calibrate_resume || (next && next !== order[0])) return { k: 'stopped', name: next ? name(next) : '', aside: inDock(), screws: !!v.calibrate_screws, resumes: !!v.calibrate_resume };
+  if (asideNoted() || v.calibrate_screws || v.calibrate_resume || (next && next !== order[0])) return { k: 'stopped', name: next ? name(next) : '', aside: inDock(), screws: !!v.calibrate_screws, resumes: !!v.calibrate_resume };
   // (a changer that says nothing of its docks is not one that has none)
   const docks = s.p.indx_toolchanger?.docks; return { k: !Array.isArray(docks) ? 'absent' : docks.some(Boolean) ? 'done' : 'new' };
 }
@@ -56,7 +56,8 @@ export function setupBar() {
 // All three only bring a question of the printer up: nothing moves before
 // that is answered
 // (and nothing of it is for a printer that prints, whoever sends the print)
-acts.setup = (what) => (occupied() ? toast('Print in progress') : gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER'));
+// (the calibration asks for a head that was left in a dock.  The two others are refused before that is answered)
+acts.setup = (what) => (occupied() ? toast('Print in progress') : what !== 'go' && toldIn() !== null ? acts.headask() : gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER'));
 // The answers to its questions that go on with it: not while a print runs.  The ways out stay open.
 const OUT = /^(_CAL_STOP|_CAL_CLOSE|_ST_CLOSE|_SETUP_LATER|_SETUP_NEVER)$/;
 export const goesOn = (cmd) => /^_(CAL|ST|SETUP)_/.test(cmd) && !OUT.test(cmd);

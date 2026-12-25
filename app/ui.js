@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, notePut, dockRead } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode } from './store.js';
 import { byHandFirst, motors } from './rules.js';
 export { atRest } from './store.js';
 
@@ -220,12 +220,18 @@ export async function coolDown(script) {
 // What somebody has to do by hand before the head is moved from here, or a print is started, now or later.
 // Which of it holds is a rule (byHandFirst in rules.js); here are its facts and its words.
 //   The printer's own setup notes two of them and asks for them when it goes on: the head can stand in a dock
-// with the motors off, or the screws of the docks are tight.  A dock that was calibrated from here and given
+// with the motors off (a printer that knows the dock itself has no note of the setup for that), or the screws
+// of the docks are tight.  A dock that was calibrated from here and given
 // up is in the record of all screens (putIn), since the printer forgets that one
 const homed = () => ['x', 'y'].every((k) => (s.p.toolhead?.homed_axes || '').includes(k));
 const left = () => { const cal = s.p['gcode_macro CALIBRATE_PRINTER'], v = s.p.save_variables?.variables || {}; return Array.isArray(cal?.order) && cal.order.length ? v : {}; };
 export const lostHome = () => !homed();
-export const inDock = () => !!left().calibrate_aside && lostHome();
+// The dock that the head may be in now.  A home has brought it out, except where the printer says otherwise
+export const leftIn = () => toldIn() ?? (lostHome() ? putIn() : null);
+// (the note of the setup: one that is left over from before the printer kept the dock itself is no word of now,
+// and nothing takes it away any more)
+export const asideNoted = () => !keepsDock() && !!left().calibrate_aside;
+export const inDock = () => toldIn() !== null || (asideNoted() && lostHome());
 // (Klipper says that X and Y are homed as soon as a home begins, and takes it back when that fails.  So it
 // counts when it stays: with the printer at rest, or for longer than a home takes)
 let homedAt = 0, homedIn = '';
@@ -260,16 +266,22 @@ acts.dockfree = async () => {
   const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0', { motors: true }); if (!no) return;
   if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
 };
-acts.headclear = () => { const h = headAsks(); if (headHeld()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') notePut(null); } set({ sheet: null }); };
+// Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
+// refuse it: another dock by now, or motors that are on
+export async function headOut() {
+  const n = toldIn(); if (n !== null && !(await gcode(`INDX_DOCK_ASIDE DOCK=${n}`))) return false;
+  notePut(null); if (n !== null) await renew(['indx_toolchanger']); return true;
+}
+acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
 // tools: is one to be fetched or put away?  null, or { k, label, text }
 export function handFirst(tools = true) {
-  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, homed: homeDone(), aside: !!left().calibrate_aside, screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
 export const byHand = (tools = true) => handFirst(tools)?.label || '';
-// (true: said, and nothing is sent)
-export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record') acts.headask(); else toast(h.text); return true; };
+// (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
+export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

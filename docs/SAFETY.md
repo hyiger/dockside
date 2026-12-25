@@ -57,21 +57,37 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | X and Y motors off at a dock | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. It is never sent without it, and the page shows the printer's reason | same, for the motors |
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
-| `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. It has no number and doesn't look at the motors (`NEEDS.md`, 34) | as before |
+| `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. The number of the dock is sent along (`DOCK=<n>`), and this version doesn't read it, nor look at the motors | as before |
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
 | Start later | same | a print runs | same |
-| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits. **Not a dock that was given up** (`NEEDS.md`, 34) | same |
+| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits. **Not a dock that was given up** | same |
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
 
-**Versions of the port.** `_SCREEN_CHECK` is the same in the version on the printer (`faa912e9`) and in the
-newer one (`17f52015`): both look for prints of a file and of a computer, a pause, a dock that waits, a load, a
-change, a cold pull and a setup step. Neither knows a dock that was given up. A printer without the macro
-is the second profile in the tests.
+**Versions of the port.** `_SCREEN_CHECK` is the same in the version on the printer (`a6243b2e`) and in the
+ones before it (`17f52015`, `faa912e9`): it looks for prints of a file and of a computer, a pause, a dock that waits,
+a load, a change, a cold pull and a setup step. It doesn't know a dock that was given up. A printer without the
+macro is the second profile in the tests.
 
-**What stays open.** With no screen connected, nobody cancels a scheduled print when a dock is given up
-from a console. Only the printer can close that gap.
+**What the port closes by itself**, where a page can't: the prints and their tools (hyiger/coreone-indx-klipper#414,
+on the printer since 2026-12-24), and the docks (#415, not on a printer yet). Dockside goes by the fields that are
+there, not by a version, so one page does for all of them:
+
+| | The printer says | What it refuses then by itself | What Dockside does with it |
+| --- | --- | --- | --- |
+| #415 | `indx_toolchanger.head_in_dock`: the dock that the head was put into by hand, over a restart too | homing, tools, parking, a start, and a scheduled print whose time comes | asks for the head as before, and passes the answer on (`INDX_DOCK_ASIDE DOCK=<n>`). The question stays until the printer takes it. No note of its own, and a scheduled print is kept until 90 seconds before its time, as the head can be moved until then |
+| #415 | the same, in its own setup | every step before the answer | leaves the question to the setup, which asks for the head itself |
+| #415 | motors that are on when `INDX_DOCK_ACCEPT` or `INDX_DOCK_ASIDE` comes, or another dock | the command. The motors go off, and the question stays | shows what the printer says, and asks once more |
+| #414 | `indx_tool_mapping.job`: whose the tool assignments are | another one's assignments, motors off and closing the file, in a print | sends nothing after a print: they end with it |
+| #414 | `kept_tools`, `kept_joins`: what a scheduled print will have | | compares them with what was chosen. Others: canceled, with the reason. The same after a lost connection: the print stays |
+| #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
+
+The simulator has the printer with #414 at `?port=414`, and with both at `?port=next` (`app/sim/next.js`). The tests
+that begin with `251:` run with them. All others run with the version before both.
+
+**What stays open.** Until #415 is on the printer: with no screen connected, nobody cancels a
+scheduled print when a dock is given up from a console.
 
 ## Whose is it?
 
@@ -80,7 +96,7 @@ from a console. Only the printer can close that gap.
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
-| The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). The printer says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
+| The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). A printer before #414 says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
 | A spool of Filament DB | in one tool only: read right before it is written, and once more after. Not read counts as unknown, not as free | another tool has it: this one keeps name and color, without the weight |
 

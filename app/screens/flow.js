@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
 import { rollIs } from '../rules.js';
@@ -316,8 +316,9 @@ function otherNozzle(p, g) {
 }
 // Why this answer is not sent now, or ''
 const barred = (p, g) => { const cmd = word(g); return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
-// ... or what has to be done by hand before it
-const hands = (g) => { const cmd = word(g).toUpperCase(); return IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!goesOn(cmd)) : null; };
+// ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
+// setup, and goes on with nothing before: an answer to that is the one that it waits for)
+const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up

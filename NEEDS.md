@@ -128,7 +128,12 @@ somebody at the printer.
      (`print_stats.state` is `error`): `virtual_sdcard` wants `SDCARD_RESET_FILE` first, and neither
      `PRINT_AFTER` nor `_PRINT_AFTER_CLEAR` looks at that state. The screen sends `SDCARD_RESET_FILE`
      behind `PRINT_AFTER` in that case, and puts the tools back when the print did not begin. With the
-     screen off, or for a print set at a console, only the port can.
+     screen off, or for a print set at a console, only the port can. *(Not in #414 either: a start that is
+     refused by the file or by that state leaves the tools set.)*
+   - *With #414* the printer says what it keeps (`kept_tools`, `kept_joins`), and the screen compares
+     that. It sends its `KEEP=1` without an `ID`, as it can't know the new number inside the same script,
+     and that empties `kept_id`. A `KEEP=1` without one could leave the number that `PRINT_AFTER` has
+     just given.
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
@@ -223,7 +228,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    Moonraker lists must be one that the browser of the screen can reach: `klipper.local` from the
    Pi's own Chromium needs mDNS there.
    To be looked at on the Pi: what the moving picture costs beside the kiosk.
-34. **A dock that was given up, and a hand at the printer.** What the screen can only check before it
+34. **A dock that was given up, and a hand at the printer.** *The prints and their tools: on the
+   printer since 2026-12-24 (hyiger/coreone-indx-klipper#414). The docks: written for the port, not merged yet
+   (#415). Dockside uses each where it is there: see "What the port closes by itself" in `docs/SAFETY.md`.* What the screen can only check before it
    sends, and the printer could check as it acts (`docs/SAFETY.md` has the whole list):
    - After `INDX_DOCK_ABORT`, or a dock that was not found, the head can still stand in the dock with
      the motors off, and nothing says so any more. A field for it (which dock, until X and Y are homed

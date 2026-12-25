@@ -164,6 +164,8 @@ if (q.get('printer')) {
   await part(import('./sim/calibrations.js'));
   await part(import('./sim/setup.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0' });
+  // (?port=414: the port on the printer now, ?port=next: with what it does not have yet, see there)
+  const port = q.get('port'); if (['414', 'next'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port === 'next');
   s.simulated = true;
   // (?catalogue=<path>: the tests' own files of the OpenPrintTag catalogue)
   if (q.get('catalogue')) (await import('./catalogue.js')).useSource(q.get('catalogue'));

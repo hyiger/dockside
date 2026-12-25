@@ -40,6 +40,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
+| `/app/?port=414` | the port on the printer now: it knows whose tool assignments it has (`docs/SAFETY.md`) |
+| `/app/?port=next` | the port as it is to become: it also knows in which dock the head was left |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |
@@ -161,7 +163,7 @@ Placeholder:
   |---|---|---|
   | 1 Filament sensors | `INDX_FILAMENT_SENSOR_CALIBRATE` | what each sensor says now |
   | 2 Homing | `COREXY_HOME_CALIBRATE` | |
-  | 3 Docks | `INDX_DOCK_CALIBRATE`, `_ACCEPT`, `_ABORT` | one dock after another, the hand in between |
+  | 3 Docks | `INDX_DOCK_CALIBRATE`, `_ACCEPT`, `_ABORT`, and `_ASIDE` where the printer has it | one dock after another, the hand in between |
   | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time |
   | 5 Bin position | `INDX_CLEANER_CALIBRATE` | how far the bin is off |
   | 6 Tool offsets | `INDX_TOOL_OFFSET_CALIBRATE` | every nozzle in X and Y, and a table |
