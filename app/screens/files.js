@@ -229,9 +229,10 @@ const namesDiffer = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t && !u
 const rolls = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t?.db?.spool || (u.join != null && tool(u.join).db?.spool));
 // (sliced: for a print that goes as it is sliced, whatever tools are chosen on its page)
 async function askAll(p, sliced = false) {
-  const m = (f) => (sliced && f?.meta ? asSliced(f) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f)), till = Date.now() + 6000;
+  const m = (f) => (sliced && f?.meta ? asSliced(f) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f));
   const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && differ(fileOf(p)) && readProfiles()]);
-  let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
+  // (the time for the spools counts from here: a slow list of the files takes nothing of it)
+  const till = Date.now() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
@@ -259,7 +260,8 @@ export async function notAgain(w) {
 // and scheduled all the same is noted with the delayed print (seen)
 export const faultsOf = (f) => check(f, asSliced(f)).flatMap((u) => (!u.t ? [] : [u.bad, u.vacant && 'no filament at its sensor', u.short && 'low filament', u.gone && 'remaining filament unknown', u.stale && 'offsets not measured'].filter(Boolean).map((x) => `T${u.t.n}: ${x}`)));
 // (an amount that is one of before: Filament DB does not answer.  Its page says so, and so it has been seen
-// there.  It is no fault of the tool, and no reason to take a print back)
+// there.  It is no fault of the tool, and no reason to take a print back.  Switched off, it will say nothing
+// more, and that is no reason to wait for it either: see unlike)
 export const oldAmounts = (f) => check(f, asSliced(f)).filter((u) => u.t?.away && u.t.left != null).map((u) => `T${u.t.n}: filament amount not up to date`);
 // Is what is on its spools on its way at this moment?
 export const weighing = (f) => { const x = fileOf(f); return rolls(x, x?.meta ? asSliced(x) : undefined) && fdbDue(); };
@@ -269,7 +271,7 @@ export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   // (one kept before the size was: its time alone does not say it)
   if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
   if (revOf(f) !== w.rev || sentAgain(w.file) !== sent || (w.need && f.meta && needOf(f.meta) !== w.need)) return 'The file has changed since you scheduled it';
-  const no = notNow(f, f.meta ? asSliced(f) : undefined); return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || [...faultsOf(f), ...oldAmounts(f)].find((x) => !w.seen?.includes(x)) || '';
+  const no = notNow(f, f.meta ? asSliced(f) : undefined); return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || [...faultsOf(f), ...(s.fdb?.enabled === false ? [] : oldAmounts(f))].find((x) => !w.seen?.includes(x)) || '';
 }
 // What is wrong with the tools of one that the printer has set, and nobody has seen when it was set, or ''.
 // (grave: only what it must not start with.  Too little filament ends in a pause, as ever)
@@ -358,7 +360,13 @@ export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + 
 // (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again.
 // Has the printer itself stopped, then no print goes on)
 const stopped = (e, sent) => { if (s.era === e) return false; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError('The connection was lost while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
-acts.start = async (p, { tag } = {}) => {
+// (one at a time: a second press while the first one is still being checked would find its print running)
+let starting = false;
+acts.start = async (p, o) => {
+  if (starting) return toast('Dockside is still checking the print');
+  starting = true; try { await begin(p, o); } finally { starting = false; }
+};
+async function begin(p, { tag } = {}) {
   const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
@@ -368,7 +376,7 @@ acts.start = async (p, { tag } = {}) => {
   // (it can take some seconds, and who has gone to something else meanwhile does not wait for a print)
   const page = () => JSON.stringify([ui.view, ui.file]), from = page();
   const { plate, why } = await askAll(p); if (stopped(e)) return;
-  if (page() !== from) return addError(`${p.replace(/\.gcode$/i, '')} didn’t start because you left the page while Dockside was checking it.`, 'Print didn’t start');
+  if (page() !== from) return occupied() ? toast('Print in progress') : addError(`${p.replace(/\.gcode$/i, '')} didn’t start because you left the page while Dockside was checking it.`, 'Print didn’t start');
   if (why) return addError(why, 'Print didn’t start');
   // (the record of the plate can not be read, and nobody has said it at this screen since it was connected)
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
@@ -390,7 +398,7 @@ acts.start = async (p, { tag } = {}) => {
   // (one message is shown at a time: this one says why it did not start, too)
   if (!read) { const why = s.errors.at(-1)?.text; return addError(`The print didn’t start${why ? ` (${why})` : ''}, and Dockside couldn’t check which tools are assigned now. Start the next print from this screen, or restart Klipper to clear them.`, 'Check the tool assignments'); }
   if (asMapped(m, true)) await gcode(atRest(AS_SLICED));
-};
+}
 // Is it set at the printer as it was sent?  (part: or some of the tools that go on for others)
 function asMapped(m, part = false) {
   const { enabled, gcode_to_tool: to, joins } = s.p.indx_tool_mapping || {}, own = changedMap(m);

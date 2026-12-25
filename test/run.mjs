@@ -927,8 +927,8 @@ const bedLevel = async (p) => { await cal(p, '7 Bed mesh'); }, heat = (p) => p.j
 await test('38: no heat stays on after a bed level that failed', 'speed=8', async (p) => {
   for (const [what, js] of [['Probe failed', `sim.BED_MESH_CALIBRATE=async()=>{throw new Error('Probe failed')}`], ['Purge failed', `sim.INDX_CLEAN_NOZZLE=async()=>{sim.o.extruder.target=sim.o.indx_toolchanger.targets[3]=215;throw new Error('Purge failed')}`]]) {
     await p.js(js); await bedLevel(p); await p.tap('Start'); await p.see('No result', 40000); await p.see(what); await p.see('The heaters are off'); eq(await heat(p), [0, 0, 0], what); await p.look('cal-bed-failed'); await p.tap('Back to calibration'); }
-  // it can not be confirmed: then the page says what is still hot
-  await p.js(`delete sim.INDX_CLEAN_NOZZLE`); await spy(p); await p.js(`sim.BED_MESH_CALIBRATE=async()=>{fail.push(['objects.query','Timeout']);throw new Error('Probe failed')}`); await bedLevel(p); await p.tap('Start'); await p.see('No result', 40000); await p.see('The nozzle is set to 170° and the bed is set to 60°'); await p.look('cal-bed-hot'); await p.tap('Cool down'); await p.see('The heaters are off'); eq(await heat(p), [0, 0, 0], 'cooled down');
+  // the printer neither says whether a print runs nor turns them off: then the page says what is still hot
+  await p.js(`delete sim.INDX_CLEAN_NOZZLE`); await spy(p); await p.js(`sim.BED_MESH_CALIBRATE=async()=>{for(let i=0;i<99;i++)fail.push(['objects.query','Timeout']);const run=sim.run;sim.run=function(l){if(l==='_SCREEN_CHECK')throw new Error('Busy');return run.call(this,l)};window.lets=()=>{fail.length=0;sim.run=run};throw new Error('Probe failed')}`); await bedLevel(p); await p.tap('Start'); await p.see('Heaters weren’t turned off', 40000); await sleep(600); await p.js('lets()'); await p.tap('OK'); await p.see('No result'); await p.see('The nozzle is set to 170° and the bed is set to 60°'); await p.look('cal-bed-hot'); await p.tap('Cool down'); await p.see('The heaters are off'); eq(await heat(p), [0, 0, 0], 'cooled down');
   // a print that began meanwhile keeps its heat, and a stopped printer is left alone
   await p.tap('Back to calibration'); await p.js(`fail.length=0;sim.BED_MESH_CALIBRATE=async()=>{sim.begin({path:'cable_clip_4x.gcode',meta:{filament_weights:[1],estimated_time:999,first_layer_bed_temp:60,object_height:1,layer_height:.2}},0);throw new Error('Probe failed')}`); await bedLevel(p); await p.tap('Start'); await p.see('No result', 40000); await sleep(300); eq((await heat(p)).slice(0, 2), [215, 60], 'a print');
   await p.js(`sim.script('CANCEL_PRINT');sim.restart()`); await p.see('is starting'); await p.see('Pressure advance', 20000); await p.js(`sim.BED_MESH_CALIBRATE=async()=>{sim.shutdown('Lost communication');throw new Error('Probe failed')};calls.length=0`); await bedLevel(p); await p.tap('Start'); await p.see('Lost communication', 40000); await sleep(400); eq(await calls(p, '/^M1[04]|TEMPERATURE/'), [], 'after a stop');
@@ -3271,6 +3271,44 @@ await test('242: the picture of a dock points nowhere unless somebody may push',
 await test('240: the calibration of the sensors does not speak of now when the readings are not', 'speed=4', async (p) => {
   const is = async (x) => { await p.js(`sim.o.indx_filament_sensors.state='${x}';sim.publish()`); await sleep(300); }; await p.js(`dockside.acts.go('care')`); await is('ok'); await cal(p, '1 Filament sensors'); await p.see('shows the current sensor readings'); await is('no_answer'); await p.see('has to answer again before the printer can calibrate'); await p.look('sensors-no-answer'); await is('startup_only'); await p.see('Then restart Klipper before you calibrate'); await p.gone('shows the current sensor readings'); await p.look('sensors-startup');
   await p.tap('All tools loaded'); await p.see('Filament sensors calibrated', 15000); await p.see('restart Klipper, and see that the sensor reads Empty'); await p.look('sensors-startup-done');
+});
+// --- a third look at 232 to 244 --------------------------------------------------
+const noRecord = async (p) => { await refuse(p, '/get_item.*"plate/'); await p.js(`sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),300)`); await again(p); };
+await test('232: the head is asked for in time also where nobody has said that the plate is clear', 'speed=4', async (p) => {
+  await sched157(p); await noRecord(p); await soonDue(p, 300000); await p.see(CLEAR, 15000); eq(await armed157(p), 'cable_clip_4x.gcode', 'it stays'); await p.tap('It’s clear'); await p.gone(CLEAR);
+  // a page that was loaded since: when that print is due can not be read either
+  await p.js(`dockside.s.plate={unread:true};dockside.s.era++;sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),300)`); await again(p); await p.see(CLEAR, 15000);
+});
+await test('232: ... not for a moment, right after a connection', 'speed=4', async (p) => {
+  await sched157(p); await noRecord(p); await soonDue(p, 300000); await sleep(1500); eq((await p.text()).includes(CLEAR), false, 'the answer may be on its way'); await p.js('no=false'); await sleep(7000); eq((await p.text()).includes(CLEAR), false, 'and came');
+});
+await test('232: that question wakes the screen', 'speed=4', async (p) => {
+  await sched157(p); await noRecord(p); await p.js(`dockside.acts.go('home');dockside.set({sleep:true})`); await sleep(300); eq(await p.js('dockside.ui.sleep'), true, 'asleep'); await soonDue(p, 500000); await p.see(CLEAR, 15000); await sleep(1200); eq(await p.js('dockside.ui.sleep'), false, 'and stays awake');
+});
+await test('232: with the record unread and the motors on, nobody is told to pull', 'speed=4', async (p) => {
+  await ear(p); await noRecord(p); await p.js('sim.xy(true);sim.publish();dockside.acts.headask()'); await p.see('The X and Y motors are on'); await p.ready('Turn motors off'); eq((await p.text()).includes('It’s clear'), false, 'not yet'); await p.tap('Turn motors off'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone(CLEAR);
+});
+await test('232: motors that do not go off are said in that question, where one of the printer is open', 'speed=4', async (p) => {
+  await ear(p); await given(p); await p.see(AWAY); await p.js(`sim.xy(true);sim.publish();void sim.script('COLD_PULL TOOL=1')`); await till(p, '!!dockside.s.prompt', 20000); await sleep(900); await p.tap('Continue'); await p.see(CLEAR); await p.js(`(()=>{const c=sim.SET_STEPPER_ENABLE.bind(sim);window.no=true;sim.SET_STEPPER_ENABLE=async(a)=>{if(no)throw new Error('Unknown stepper_x');return c(a)}})()`); await p.tap('Turn motors off'); await p.see('Unknown stepper_x'); await p.look('head-motors-refused'); await p.js('no=false'); await p.tap('Turn motors off'); await p.ready('It’s clear'); await p.gone('Unknown stepper_x');
+});
+await test('232: a print set at a console, and the screws of the docks are tight', 'speed=6', async (p) => {
+  await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(400); await p.js(`void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=3')`); await p.see('can’t start while the dock screws are tight', 15000); eq(await armed157(p), '', 'canceled');
+});
+await test('232: ... but not for a setup that goes on', 'speed=4', async (p) => {
+  await ear(p); await sched157(p); await p.js(`sim.keep('calibrate_screws',1);Object.assign(sim.o['gcode_macro CALIBRATE_PRINTER'],{step:'zoffset',running:false});sim.publish()`); await sleep(600); await soonDue(p, 80000); await sleep(8000); eq([await armed157(p), await ran(p, '/CANCEL/')], ['cable_clip_4x.gcode', []], 'it can be done in time');
+  await p.js(`sim.o['gcode_macro CALIBRATE_PRINTER'].step='none';sim.publish()`); await p.see('can’t start while the dock screws are tight', 12000);
+});
+await test('235: a slow list of the files takes no time from the spools', 'speed=4&fdb=on', async (p) => {
+  await withRoll(p); await openFile(p, 'm600_test.gcode'); await p.js(`(()=>{const c=sim.call;sim.call=async(m,q)=>{const w=/server\\.files\\.list/.test(m)?7000:m==='server.extensions.request'?400:0;if(w)await new Promise(f=>setTimeout(f,w));return c.call(sim,m,q)}})()`); await p.tap('Start print'); await p.see('Preparing', 20000); eq((await ran(p, '/SDCARD_PRINT_FILE/')).length, 1, 'it starts');
+});
+await test('244: Start held twice while the first is still being checked', 'speed=4', async (p) => {
+  await ear(p); await openFile(p, 'm600_test.gcode'); await p.js(`(()=>{const c=sim.call;sim.call=async(m,q)=>{if(/get_item/.test(m)&&/spools/.test(q?.key||''))await new Promise(f=>setTimeout(f,3000));return c.call(sim,m,q)}})()`); await p.tap('Start print'); await sleep(700); await p.tap('Start print'); await p.see('still checking the print'); await p.see('Preparing', 15000); await sleep(3500); eq([(await ran(p, '/SDCARD_PRINT_FILE/')).length, await p.js('dockside.s.errors.length')], [1, 0], 'one start, and nothing says that it did not');
+});
+await test('235: Filament DB is switched off while a print waits for the plate', 'speed=4&fdb=on', async (p) => {
+  await withRoll(p); await waitsPlate(p); await p.js(`void dockside.acts.fdbswitch('0')`); await till(p, `dockside.s.fdb.enabled===false`, 15000); await sleep(1500); await p.js(`dockside.s.errors=[];dockside.acts.go('home')`); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file==='m600_test.gcode'`, 15000);
+});
+await test('232: a load that waits behind tight screws has a way out', 'speed=4', async (p) => {
+  await ear(p); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(800); await p.js(`void sim.script('LOAD_FILAMENT TOOL=0 FILAMENT=PLA')`); await till(p, '!!dockside.s.prompt', 40000); await sleep(800); await p.js(`void sim.script('_LOAD_FILAMENT_RUN LOAD=1')`); await p.see('Feed again', 60000); await p.look('load-behind-screws'); await p.tap('End load'); await p.gone('Feed again'); eq(await ran(p, '/_LOAD_FILAMENT_(DONE|AGAIN)/'), [], 'nothing is parked');
 });
 // Every hold says what it is about, so that one that means something else since does not go off
 await test('every button that is held is tied to what it showed', 'speed=1', async (p) => {

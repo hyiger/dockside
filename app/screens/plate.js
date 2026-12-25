@@ -107,10 +107,10 @@ export function watchPlate() {
   if (!file || plateClear()) asked = '';
   if (!file) return;
   if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
-  if (s.plate.unread || occupied() || lookOnly()) return;
+  if (occupied() || lookOnly()) return;
+  askSoon(file, id, key); if (s.plate.unread) return;
   // (whoever has set it: it would home with the head in there)
-  const hand = dockLeft() ? DOCK : !itsDue(file, id) && setupLeft() ? SETUP : ''; if (hand) { if (dropping !== key && lasts(key, hand, hand === DOCK ? 1500 : 5000)) { dropping = key; dropLate(file, id, key); } return; }
-  askSoon(file, id, key);
+  const hand = dockLeft() ? DOCK : itsDue(file, id) ? '' : setupLeft(); if (hand) { if (dropping !== key && lasts(key, hand, hand === DOCK ? 1500 : 5000)) { dropping = key; dropLate(file, id, key); } return; }
   if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
   else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
@@ -211,12 +211,16 @@ const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null,
 const DOCK = 'dock', dockLeft = () => givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
 // The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
 // that is known here is kept until shortly before (outdated)
-const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => !occupied() && !atWork() && !['waits', 'runs'].includes(setup().k) && handFirst()?.k === SETUP;
+const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS].includes(k) ? k : ''; };
 // Whether the head was left in a dock can not be read: that is no reason to take a print back, and somebody
 // can look before it is due.  Asked once, where nothing else is open
-let askedHead = '';
-function askSoon(file, id, key) {
-  const d = itsDue(file, id); if (!d || askedHead === key || d.at - Date.now() > 600000 || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length || handFirst()?.k !== 'record') return;
+// (it can not be read, and so neither can when the print is due, on a page that was loaded since: then at once.
+// Right after a connection the answer is on its way)
+let askedHead = '', blindAt = 0;
+function askSoon(file, id, of) {
+  const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
+  if (askedHead === key || (d ? d.at - Date.now() > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
+  if (!blindAt) { blindAt = Date.now(); setTimeout(() => set({}), 5200); } if (Date.now() - blindAt < 5000) return;
   askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
 }
 let dropping = '', doubt = null;
@@ -236,10 +240,11 @@ function outdated(d, file, id, tell) {
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
-  if (!tell && d.at - Date.now() < SOONEST && [SETUP, SCREWS].includes(hand?.k)) return hand.k;
+  // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
+  if (!tell && d.at - Date.now() < SOONEST && [SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)) return hand.k;
   return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
 }
-const late = (file, id) => (dockLeft() ? DOCK : !itsDue(file, id) && setupLeft() ? SETUP : outdated(s.plate.due, file, id));
+const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
 const REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''] };
 const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };

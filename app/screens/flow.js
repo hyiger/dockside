@@ -314,6 +314,8 @@ function otherNozzle(p, g) {
 }
 // Why this answer is not sent now, or ''
 const barred = (p, g) => { const cmd = word(g); return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+// ... or what has to be done by hand before it
+const hands = (g) => { const cmd = word(g).toUpperCase(); return IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!goesOn(cmd)) : null; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up
@@ -323,7 +325,7 @@ acts.prompt = async (g) => {
   // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
   // setup asks for its hands itself)
-  const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null;
+  const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = hands(g);
   if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
@@ -368,10 +370,11 @@ const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)); return btn(b.l
 // (said once, for the first of its buttons that is off.  The ways out stay)
 const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
-// macro that waits can be ended then, which leaves that print alone
+// macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
+// something that is done on another page, such as the screws of the docks
 const END = { load: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], change: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], cold: ['End cold pull', '_COLD_PULL_ABORT', 'PULL'] };
 function wayOut(f, p) {
-  const e = END[f.kind], all = buttons(p); if (!e || !occupied() || !all.every((b) => barred(p, b.gcode))) return [];
+  const e = END[f.kind], all = buttons(p), waits = (b) => ['setup', 'screws', 'measuring'].includes(hands(b.gcode)?.k); if (!e || !all.length || !all.every((b) => (occupied() ? barred(p, b.gcode) : waits(b)))) return [];
   const no = all.map((b) => new RegExp(`\\b${e[2]}=\\d+`).exec(b.gcode)?.[0]).find(Boolean);
   return [{ label: e[0], color: 'error', gcode: `${e[1]}${no ? ` ${no}` : ''}` }];
 }

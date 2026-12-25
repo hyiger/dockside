@@ -57,7 +57,7 @@ export const touch = () => { touched = Date.now(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
-const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
+const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ui.sheet?.k === 'head' || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
   // (a print of a host leaves print_stats at standby: job() tells of its begin and its end)
   const st = `${s.p.print_stats?.state || ''} ${job()}`;
