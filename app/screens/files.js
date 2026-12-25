@@ -56,7 +56,7 @@ const kinds = () => { const n = new Map(); for (const f of s.files || []) for (c
 export function filterSheet(box) {
   const o = ui.only || {}, unread = (s.files || []).filter((f) => !f.meta).length, ks = kinds();
   return box('Filter files', `<div class="srow"><span>Material</span><div class="group tight" ${radios('Material')}>${btn('Any', 'only', { arg: 'type,', on: !o.type })}${ks.map((k) => btn(k, 'only', { arg: `type,${k}`, on: o.type === k })).join('')}</div></div>
-    <div class="srow"><span>need</span><div class="group tight" ${radios('Number of tools')}>${btn('Any', 'only', { arg: 'tools,0', on: !o.tools })}${btn('One tool', 'only', { arg: 'tools,1', on: o.tools === 1 })}${btn('Multiple tools', 'only', { arg: 'tools,2', on: o.tools === 2 })}</div></div>
+    <div class="srow"><span>Tools</span><div class="group tight" ${radios('Number of tools')}>${btn('Any', 'only', { arg: 'tools,0', on: !o.tools })}${btn('One tool', 'only', { arg: 'tools,1', on: o.tools === 1 })}${btn('Multiple tools', 'only', { arg: 'tools,2', on: o.tools === 2 })}</div></div>
     ${unread ? `<p class="dimt">${unread} file${unread === 1 ? ' has' : 's have'} no details yet. ${unread === 1 ? 'It stays' : 'They stay'} visible until the printer reports which materials and tools ${unread === 1 ? 'it requires' : 'they require'}.</p>` : ''}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
