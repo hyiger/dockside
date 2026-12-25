@@ -11,7 +11,7 @@
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
 //   node --experimental-websocket test/order.mjs 4711 --short       ... and looks for the fewest events that fail
-//   ... --next, --414                                         with the port as it is to become, or on the printer now (app/sim/next.js)
+//   ... --415, --414, --next                                  with the port on the printer now, the one before, or as it is to become (app/sim/next.js)
 // A seed that fails says so with its events, so that they can be run again and become a test in run.mjs.
 //
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
@@ -29,11 +29,11 @@ const STORIES = [
   ['a home with the head in a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,late home 700ms'],
   ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
   // (in df8e348, with the port that keeps the dock itself)
-  ['motors that can not be turned off at a dock', 1, 'dock 2 1500ms,motor on 700ms,abort 1500ms', 'next'],
+  ['motors that can not be turned off at a dock', 1, 'dock 2 1500ms,motor on 700ms,abort 1500ms', '415'],
 ];
-const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_NEXT = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], LENGTH = 16;
+const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
-const short = args.includes('--short'), ahead = ['next', '414'].find((x) => args.includes(`--${x}`)) || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+const short = args.includes('--short'), ahead = ['next', '415', '414'].find((x) => args.includes(`--${x}`)) || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
 // (mulberry32: the same numbers for the same seed, on every machine)
 const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -188,7 +188,7 @@ async function shorten(seed, log) {
 }
 
 let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
-const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next]) => ({ name, seed, events: list(events), next })), ...FIXED.map((seed) => ({ seed })), ...FIXED_NEXT.map((seed) => ({ seed, next: 'next' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
+const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next]) => ({ name, seed, events: list(events), next })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
 for (const { seed, events = null, name = '', next = ahead } of run) {
   const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
   // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and

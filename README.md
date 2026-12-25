@@ -41,7 +41,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
-| `/app/?port=next` | the port since #415: it also knows in which dock the head was left |
+| `/app/?port=415` | the port since #415, as on the printer now: it also knows in which dock the head was left |
+| `/app/?port=next` | the port with its drafts #417 and #418: a load that is aborted before it feeds leaves the tool as it was, and the printer's own screen asks for the spool |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Little of that is tried on a printer (`NEEDS.md`): be at the printer |
@@ -143,8 +144,8 @@ Placeholder:
   When the printer offers to load filament that was pushed into an empty tool, a tap on a material
   leads on to its vendor and color, as Load does; while a load of that tool is being chosen, the
   offer stays behind it and the load answers it. A load that is aborted here before anything was fed
-  leaves the tool empty again, and "Mark as empty" on a tool's page clears a filament that is
-  assigned but not there (both send `CLEAR_FILAMENT`: nothing moves or heats).
+  leaves the tool empty again (since #417 the printer sees to that itself: the tool keeps what it had), and "Mark as empty" on a tool's page clears a filament that is
+  assigned but not there (both by `CLEAR_FILAMENT`: nothing moves or heats).
 - **Setting up a new printer** is led by the printer itself, where its firmware can (the port's
   `SETUP_PRINTER`, `SELFTEST_PRINTER` and `CALIBRATE_PRINTER`): a self-test in which nothing moves,
   then every calibration in the order of what needs what, each with a question before anything

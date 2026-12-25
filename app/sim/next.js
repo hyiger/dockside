@@ -1,6 +1,12 @@
 // The port after #251 of hyiger/dockside, for the simulated printer.  Written after hyiger/coreone-indx-klipper#414
-// (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=next), both merged on 2026-12-24.  Dockside
-// goes by the fields that are there, and by no version, so the printer without this file is the port before both.
+// (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=415), both merged on 2026-12-24, and the
+// drafts #417 and #418 (loads, on top of both: ?port=next).  Dockside goes by the fields that are there, and by no
+// version, so the printer without this file is the port before all of them.
+//   #417 and #418:
+//   - what a tool gets is noted when its load feeds, and not when it asks for the filament.  Aborted before that,
+//     the load leaves the tool as it was: its material, its spool, and that filament was taken out of it
+//   - the offer to load asks for vendor and color too, if its own button was pressed (CHOOSE=1), with the spools
+//     that Filament DB gave the printer.  LOAD_FILAMENT SPOOL=<id> loads one of those
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -15,14 +21,15 @@ const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}, where it was pushed by hand. Push it to the middle of the bed, then INDX_DOCK_ASIDE`;
 
-export function next(sim, docks = true) {
+export function next(sim, docks = true, loads = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
   const put = (n) => { dock = n; tc().head_in_dock = n; };
   const free = () => { if (dock !== null) throw new Error(`T${WAITS(dock)}`); };
   const plain = () => ({ enabled: false, gcode_to_tool: map().gcode_to_tool.map((_, i) => i), joins: [] });
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
-  const fields = () => { if (docks) tc().head_in_dock = dock; map().job = null; drop(); };
+  const lf = () => sim.o['gcode_macro LOAD_FILAMENT'];
+  const fields = () => { if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done: that is for dock ${a.DOCK}, and it is dock ${n} that waits`); };
@@ -59,6 +66,66 @@ export function next(sim, docks = true) {
     sim._CAL_CLOSE = async (a = {}) => {
       if (a.DOCK !== undefined) { if (+a.DOCK !== dock) throw new Error(`Nothing was done: the head does not wait in dock ${a.DOCK}`); await sim.INDX_DOCK_ASIDE(a); }
       was('_CAL_CLOSE');
+    };
+  }
+
+  // (active: from its beginning to its end, also when it stops with an error.  Older than #415, and only here)
+  if (docks) {
+    sim.LOAD_FILAMENT = async (a) => { sim.refusePrint('LOAD_FILAMENT'); lf().active = true; return was('LOAD_FILAMENT', a); };
+    for (const k of ['_LOAD_FILAMENT_DONE', '_LOAD_FILAMENT_ABORT']) sim[k] = async (a) => { sim.ofLoad(a); lf().active = false; return was(k, a); };
+  }
+  if (loads) {
+    const { filaments } = sim.o, tools = () => sim.o.filaments, xy = () => /x/.test(sim.o.toolhead.homed_axes) && /y/.test(sim.o.toolhead.homed_axes);
+    // (a tool whose filament was taken out: the next print does not say what is in it, until somebody does)
+    sim.removed ||= filaments.loaded.map(() => false);
+    const label = (x) => x.name.split(' ').filter((w) => w !== x.vendor && w !== x.type).join(' ') || x.name;
+    const stock = (type) => (!sim.fdb?.on ? [] : sim.fdb.items.flatMap((x) => x.spools.map((r) => ({ spool_id: r.id, filament_id: x.id, type: x.type, vendor: x.vendor, name: x.name, color: x.color, left_g: r.left_g, label: label(x) }))))
+      .filter((x) => !type || (x.type === type && !tools().slots?.some((y) => y?.spool_id === x.spool_id)));
+    sim.notesLoad = () => {};
+    sim.LOAD_FILAMENT = async (a) => {
+      const spool = a.SPOOL === undefined ? null : stock().find((x) => x.spool_id === a.SPOOL), type = (a.FILAMENT || spool?.type || 'PLA').toUpperCase();
+      if (a.SPOOL !== undefined && !spool) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: no spool of the inventory. Without SPOOL the tool gets the material alone`);
+      if (spool && spool.type !== type) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: that spool is ${spool.type}, not ${type}`);
+      sim.refusePrint('LOAD_FILAMENT'); Object.assign(lf(), { active: true, material: type, spool: spool || {}, fed: false });
+      await was('LOAD_FILAMENT', { ...a, FILAMENT: type });
+    };
+    // (not when the feed is going to refuse: it feeds nothing then)
+    sim.feeds = (l) => {
+      if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true;
+      f.loaded[l.tool] = l.material; sim.removed[l.tool] = false; if (!sim.hasSlots) return;
+      f.slots[l.tool] = null; sim.slots(); if (spool_id) Object.assign(f.slots[l.tool], { vendor, name, color, filament_id, spool_id });
+    };
+    sim.feed = async (t) => { if (!xy()) throw new Error('X and Y are not homed any more (the prompt waited too long): start LOAD_FILAMENT again'); return was('feed', t); };
+    sim._LOAD_FILAMENT_ABORT = async (a) => {
+      const l = lf(); sim.ofLoad(a); if (!l.active) return was('_LOAD_FILAMENT_ABORT', a);
+      sim.end(); Object.assign(l, { waiting: false, check: false, active: false }); sim.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
+      const has = l.fed ? `[filaments] has what the load was to be: CLEAR_FILAMENT TOOL=${l.tool} if it has no filament.` : 'Nothing was fed: [filaments] has the tool as it was.';
+      if (sim.occupied) return sim.respond(`echo: Load of tool ${l.tool} ended. There is a print: its heaters are left alone. ${has}`);
+      sim.o.extruder.target = 0; sim.msg(); sim.respond(`echo: Load aborted. Tool ${l.tool} goes back into its dock. ${has}`); if (xy()) await sim.dock();
+    };
+    sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
+    // The printer's own questions after its offer
+    sim.choose = ' CHOOSE=1';
+    const offered = (a) => {
+      const t = +a.TOOL; if (!sim.offerIs(a)) throw new Error(`That offer to load tool ${t} is over: LOAD_FILAMENT TOOL=${t} loads it`);
+      if (sim.occupied) throw new Error(`The load of tool ${t}: ${PRINTS}`);
+      if (!sim.o.indx_filament_sensors.filament_detected[t]) throw new Error(`That offer to load tool ${t} is over: its sensor sees no filament any more. LOAD_FILAMENT TOOL=${t} loads it`);
+      if (tools().loaded[t] !== '---') throw new Error(`That offer to load tool ${t} is over: the tool has ${tools().loaded[t]} by now`);
+    };
+    sim._AUTOLOAD_LOAD = async (a) => {
+      offered(a); if (a.CHOOSE === '1' && stock(a.FILAMENT).length) return sim._AUTOLOAD_SPOOL({ TOOL: a.TOOL, FILAMENT: a.FILAMENT, OFFER: sim.offer });
+      sim.end(); await sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: a.FILAMENT });
+    };
+    sim._AUTOLOAD_SPOOL = async (a) => {
+      const t = +a.TOOL, type = a.FILAMENT, some = stock(type), key = (x) => x.vendor.toLowerCase().replace(/\W+/g, '_'), of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`; offered(a);
+      if (!type) return sim.offers(t);
+      if (a.SPOOL !== undefined) {
+        if (a.SPOOL !== 'none' && !some.some((x) => x.spool_id === a.SPOOL)) throw new Error(`The load of tool ${t}: that spool is not in the inventory any more, or another tool has it by now. Go back and choose again`);
+        sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, ...(a.SPOOL === 'none' ? {} : { SPOOL: a.SPOOL }) });
+      }
+      const vendors = [...new Set(some.map(key))], one = vendors.length === 1, mine = one || a.VENDOR ? some.filter((x) => key(x) === (a.VENDOR ?? vendors[0])) : [], twice = (x) => mine.filter((y) => y.label === x.label).length > 1;
+      const list = mine.length ? mine.map((x) => `${x.label}${twice(x) && x.left_g !== null ? ` ${x.left_g} g` : ''}|${of} FILAMENT=${type} SPOOL=${x.spool_id}|primary`) : vendors.map((v) => `${some.find((x) => key(x) === v).vendor}|${of} FILAMENT=${type} VENDOR=${v}|primary`);
+      sim.prompt(`${type} in tool ${t}`, [mine.length ? `Which ${type} from ${mine[0].vendor} is it?` : `Who makes the ${type}?`], [`Not listed|${of} FILAMENT=${type} SPOOL=none|secondary`, `Back|${of}${mine.length && !one ? ` FILAMENT=${type}` : ''}|secondary`, `Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`], list);
     };
   }
 

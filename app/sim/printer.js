@@ -79,7 +79,8 @@ export class SimPrinter {
       indx_toolchanger: { state: 'ready', tool: held, head_open: false, busy: false, notice: null, print_active: false, host_print: false, host_prints: 0, extruded_id: Math.random().toString(16).slice(2, 10), tool_count: n, targets: each(() => 0), calibrating: null,
         stats: { changes: 0, failed_changes: 0, park_retries: 0, pickup_retries: 0, lost_nozzles: 0 } },
       indx_head: { state: 'ready', faults: [], latched_faults: [], nozzle_present: held >= 0 ? 'present' : 'absent', heatbreak_fan_ok: true, heatbreak_fan_rpm: 0, print_fan_rpm: 0, voltage: 22.98, board_temp: 34 },
-      filaments: { active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
+      // (which spool a tool has is saved by the printer: a restart keeps it)
+      filaments: { ...(this.o?.filaments.slots ? { slots: this.o.filaments.slots } : {}), active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
       indx_filament_sensors: { state: 'ok', filament_detected: each((i) => loaded[i] !== '---'), runout_tool: null },
       indx_nozzles: nozzles,
       chamber_protection: { state: 'ok', temperature: 26.3, overheating_temp: 60, critical_temp: 65 },
@@ -396,6 +397,10 @@ export class SimPrinter {
   // after a start of Klipper: two delayed prints do not have numbers that follow each other)
   question() { return this.asked = (this.asked ?? 40) + 1; }
   offerIs(a) { return a.OFFER === undefined || +a.OFFER === this.offer; }   // (an answer to an earlier offer does nothing)
+  offers(t) {
+    const n = this.offer = this.question();
+    this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}${this.choose || ''}|primary`));
+  }
   async _AUTOLOAD_DISMISS(a = {}) { if (this.offerIs(a)) this.end(); }
   async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That offer to load tool ${a.TOOL} is over: LOAD_FILAMENT TOOL=${a.TOOL} loads it`); this.end(); await this.LOAD_FILAMENT(a); }
   async PRINT_AFTER(a) {
@@ -436,10 +441,14 @@ export class SimPrinter {
     this.refusePrint('LOAD_FILAMENT'); this.nozzle(a);
     if (!a.QUEUED) this.o['gcode_macro _FILAMENT_QUEUE'].loads = [];
     this.msg(`Loading T${t}`); await this.pick(t, true); await this.wait(.8);
-    this.o.filaments.loaded[t] = type; if (this.hasSlots) this.o.filaments.slots[t] = null; this.slots(); Object.assign(lf, { tool: t, waiting: true, check: false, load: lf.load + 1 }); this.msg('Insert the filament');
+    this.notesLoad(t, type); Object.assign(lf, { tool: t, waiting: true, check: false, load: this.asked = (this.asked || 0) + 1 }); this.msg('Insert the filament');
     this.prompt(`Load ${type} into tool ${t}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], [`Continue|_LOAD_FILAMENT_RUN${this.loadNo}|primary`, `Abort|_LOAD_FILAMENT_ABORT${this.loadNo}|error`]);
     this.hand(t, true);
   }
+  // (asked: a restart does not begin the numbers anew.
+  // What the tool gets is noted when its load asks for the filament.  A newer port notes it when it is fed: next.js)
+  notesLoad(t, type) { const f = this.o.filaments; f.loaded[t] = type; if (this.hasSlots) f.slots[t] = null; this.slots(); }
+  feeds() {}
   nozzle(a) { if (a.NOZZLE) { const hf = /HF$/.test(a.NOZZLE); this.o.indx_nozzles.nozzles[+a.TOOL] = { diameter: parseFloat(a.NOZZLE), high_flow: hf, hardened: a.HARDENED === undefined ? this.o.indx_nozzles.nozzles[+a.TOOL].hardened : a.HARDENED === '1' }; this.cal.stale[+a.TOOL] = this.saved.stale[+a.TOOL] = true; this.o.indx_nozzles.stale_offsets = [...this.cal.stale]; } }
   // (each of its buttons has the number of the load that it is about)
   get loadNo() { return ` LOAD=${this.o['gcode_macro LOAD_FILAMENT'].load}`; }
@@ -448,7 +457,7 @@ export class SimPrinter {
     const lf = this.o['gcode_macro LOAD_FILAMENT']; this.ofLoad(a);
     if (!lf.waiting) throw new Error('No load is waiting for its filament: start with LOAD_FILAMENT');
     if (!this.o.indx_filament_sensors.filament_detected[lf.tool]) throw new Error(`The filament sensor of tool ${lf.tool} sees no filament: push it in, then Continue again`);
-    this.end(); lf.waiting = false; await this.feed(lf.tool);
+    this.end(); lf.waiting = false; this.feeds(lf); await this.feed(lf.tool);
   }
   async feed(t) {
     this.msg(`Loading T${t}`); await this.heat(this.fil(t)[0]); await this.wait(3.5);
@@ -661,8 +670,7 @@ export class SimPrinter {
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),
     offline: () => { this.up = false; this.emit('close'); setTimeout(() => this.start(), 6000); },
     runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.o.indx_filament_sensors.runout_tool = t; if (/INDX_SPOOL_JOIN/.test(this.runoutGcode) && this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
-    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (!this.o['gcode_macro AUTOLOAD'].enabled) return; const n = this.offer = this.question();
-      this.prompt(`Filament in tool ${t}`, [`Filament was pushed into tool ${t}, which has none. Load it as:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}|primary`)); },
+    push: () => { const t = this.o.filaments.loaded.indexOf('---'); if (t < 0 || this.printing) return; this.o.indx_filament_sensors.filament_detected[t] = true; if (this.o['gcode_macro AUTOLOAD'].enabled) this.offers(t); },
     binfull: () => { this.bin(3000 - this.o.save_variables.variables.wastebin_fill);
       this.prompt('The waste bin is full', ['By count the waste bin is full (3000 of 3000 pellets). What does not fall into a full bin ends on the nozzle, and on the print.', 'Empty it, then press Emptied. A print that is running goes on.'], ['Emptied|_WASTEBIN_EMPTIED|primary', 'Later|RESPOND TYPE=command MSG=action:prompt_end|secondary']); },
   };

@@ -681,7 +681,7 @@ export function setSpool(tool, spool, still) {
     // the printer must not forget that)
     if (unkept.get(tool) !== x) return;
     if (!holds(x) || ok === OVER) { drop(tool, x); return readSpools(); }
-    toPrinter(tool, spool);
+    if (spool || !still?.there) toPrinter(tool, spool);
     if (!ok) return unsaved();
     drop(tool, x); if (!unkept.size) failing = false;
     if (!spool && know(tool).keys.size) return readSpools();   // (named since, and not shown until now)
@@ -727,7 +727,7 @@ function saveSpools() {
       const ok = await write(n, x); if (t !== turn) return;
       if (unkept.get(n) !== x) continue;
       if (!holds(x) || ok === OVER) { drop(n, x); continue; }
-      if (x.untold) { x.untold = false; toPrinter(n, x.spool); }
+      if (x.untold) { x.untold = false; if (x.spool || !x.still?.there) toPrinter(n, x.spool); }
       if (!ok) return unsaved();
       drop(n, x);
     }
@@ -741,7 +741,8 @@ function saveSpools() {
 // keeps the spool all the same.
 // A spool that nobody knows any more is forgotten there too (the command with
 // nothing but the tool), if the printer has one for a tool that has a material:
-// a material that changes forgets it by itself.
+// a material that changes forgets it by itself.  (still.there: it was the printer
+// that noted what is in the tool now, and what it has for it is the new one)
 function toPrinter(tool, spool) {
   if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
   if (!spool) {
