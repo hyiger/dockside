@@ -47,7 +47,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
 | `/app/?port=next` | the newest port, up to #436: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
-| `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37). **Hold a spool to the reader** beside the screen does that |
+| `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
@@ -343,7 +343,7 @@ Placeholder:
 - **A spool that is held to the printer's NFC reader** fills in material, vendor and color while a filament is
   being chosen. It sends nothing: the load is held as always. A spool that is in another tool, a tag that can't
   be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the
-  reader before the choice began does not count.
+  reader before the choice began does not count, also when the printer finds out only later which spool that was.
 - **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
   and if that does not work either the screen says that the print may still start.
 - **A schedule keeps the tools that were chosen for it**, and the tools that take over (`plan` in

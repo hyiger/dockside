@@ -188,6 +188,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-18 | Start a load, close the printer's question in Mainsail with the X, and wait. Then abort a load, a change and a row of loads on another screen | The question comes back after some seconds. An abort ends it on every screen | S R | `steps:` |
 | FIL-19 | Choose a spool on a phone and start the load. Lock the phone while you push the filament in, unlock it, and go on | The tool gets the spool that was chosen | S P | `steps: the spool that was chosen` |
 | FIL-20 | Load an empty tool, and **Abort** when it asks what came out of the nozzle (hyiger/coreone-indx-klipper#429). Tap its card, **Unload**, select the material | The card says **Empty** and *Filament in*. The nozzle is heated for that material, and the filament comes out | S R | `429:` |
+| FIL-21 | With a reader, and Filament DB slow to answer: hold a spool to the reader while the page for one tool is open, and go to the page for another tool before it is filled in (hyiger/coreone-indx-klipper#451) | The other tool doesn't get it. Held there again, it's filled in | S R | `451:` |
 
 ### Heat
 
