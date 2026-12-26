@@ -1,6 +1,6 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, VERSION } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork } from '../ui.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, VERSION } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -38,13 +38,13 @@ const gone = (o) => box(o.k === 'pick' ? 'No tool needs to be picked up' : o.gon
 // for no print at all.
 // (heat, the change and the adjustments too: they are for the print, or for the time without one, in
 // which they were opened.  The number keys come back to the same question)
-const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean', 'plate'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean', 'plate', 'takeout'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
 const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
 const SHEETS = {
   // Before the first move, when nobody knows whether the head was left in a dock (see handFirst in ui.js)
-  head: () => { const h = headAsks(), wait = atWork(); return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${h?.k === 'dock' ? 'It may still be in a dock from a calibration that wasn’t finished.' : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p><p>${headHeld() ? 'The X and Y motors are on. Turn them off before you touch the printhead. ' : ''}If it’s in a dock, make sure the motors are off, then pull it straight out by hand and move it to the middle of the bed.</p>`, btn('Back', 'sheet') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }))); },
+  head: () => { const h = headAsks(), wait = atWork(); return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${h?.k === 'dock' ? `It may still be in ${toldIn() !== null ? `dock ${toldIn()}` : 'a dock'}, after a calibration or a tool change that wasn’t finished.` : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p><p>${headHeld() ? 'The X and Y motors are on. Turn them off before you touch the printhead. ' : ''}If it’s in a dock, make sure the motors are off, then pull it straight out by hand and move it to the middle of the bed.</p>`, btn('Back', 'sheet') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }))); },
   // Before Z is homed (see plateFirst)
   plate: () => { const wait = atWork(); return box('Is the plate clear?', '<p>A print may still be on it. To home, the bed rises until the nozzle touches it, and the printhead crosses the plate. Both can hit a print.</p><p>Check the plate and remove anything on it.</p>', btn('Back', 'sheet') + btn('Plate is clear', 'platego', { cls: 'primary', ico: 'check', hold: true, tag: seen(job()), off: wait, sub: wait ? 'The printer is still moving' : 'Hold to continue' })); },
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
@@ -60,8 +60,10 @@ const SHEETS = {
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? 'Extrude or retract up to 10 mm' : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow"><span>If filament runs out</span>${((j, why) => (!j ? '<b>Prompt for filament</b>' : why ? `<b class="w">T${j[1]} can’t take over: ${esc(why)}</b>` : `<b>Switch to T${j[1]}</b>`))(...((j) => [j, j && declines(...j)])(joinsItself() && joinsNow().find((j) => j[0] === n)))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${x.why ? `Can’t take over: ${esc(x.why)}` : 'Ready'}</b></div>`).join('')}` : ''}</div></div>${printing() ? '<p>Print in progress. To change filament in the active tool, open the Print page.</p>' : ''}`,
-      occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
+      occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + (stuckIn(n) ? btn('Unload', 'takeout', { arg: n, off }) : '') + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
+  // Filament in a tool that has none by the printer's record (see stuckIn)
+  takeout: (o) => { const wait = atWork(); return box(`Which filament is in tool ${o.tool}?`, `<p>The sensor sees filament in this tool, but the printer has it recorded as empty. An aborted load can leave it like that. Select the material: the printer heats the nozzle for it, then retracts it.</p><div class="types many" ${radios('Material')}>${materials().filter(loadable).map((m) => `<button class="chip ${m === o.type ? 'on' : ''}" ${radio(m === o.type)} data-act="takeoutof" data-arg="${esc(m)}">${esc(m)}</button>`).join('')}</div>`, btn('Back', 'sheet') + btn(`Unload tool ${o.tool}`, 'takeoutgo', { cls: 'primary', hold: true, tag: seen(o.tool, o.type), off: !o.type || wait, sub: wait ? 'The printer is busy' : 'Hold to start. The printer will move and heat up.' }), 'wide'); },
   // One heater: the tile that was tapped
   pick: () => pickSheet(box),
   // In a filament change of a print: the spool that goes in.  The material stays
@@ -186,6 +188,16 @@ acts.forget = (n) => {
     // (a load that began elsewhere meanwhile needs the material that it has noted)
     // (nor another spool of the same name, nor filament that the sensor sees since)
     run: () => { const lf = macro('LOAD_FILAMENT'), is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]); return lf.waiting || lf.check || is(tool(+n)) !== is(t) || sensed(+n) !== seen ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
+};
+// Filament that is fed when a load is aborted stays in the tool, and a tool that was empty is empty again by the printer's
+// record (hyiger/coreone-indx-klipper#429; it says to unload it).  It has to know the material first, for the heat
+const stuckIn = (n) => tool(n).empty && sensed(n) === true && can('SET_FILAMENT') && !occupied();
+acts.takeout = (n) => set({ sheet: { k: 'takeout', tool: +n, type: null } });
+acts.takeoutof = (type) => { if (ui.sheet?.k === 'takeout') set({ sheet: { ...ui.sheet, type } }); };
+acts.takeoutgo = () => {
+  const o = ui.sheet, lf = macro('LOAD_FILAMENT'); if (o?.k !== 'takeout' || !o.type || changed(o) || atWork()) return set({});
+  const n = o.tool, t = tool(n); if (!stuckIn(n) || lf.waiting || lf.check) { set({ sheet: null }); return toast('This tool changed meanwhile. Nothing was sent.'); }
+  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, `SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`);
 };
 acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } }); };
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });

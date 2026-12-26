@@ -13,7 +13,7 @@ import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
-import { fatal, trouble, unstopped, freshGuess, watchChamber } from './screens/problem.js';
+import { fatal, trouble, unstopped, freshGuess, watchChamber, watchFan } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
@@ -31,7 +31,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchPlate, watchMap, watchSpool]) safely(w);
+  if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchFan, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   const dead = fatal(); safely(freshGuess);

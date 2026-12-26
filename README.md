@@ -45,7 +45,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
-| `/app/?port=next` | the newest port, since #417 and #418: a load that is aborted before it feeds leaves the tool as it was, and the printer's own screen asks for the spool |
+| `/app/?port=next` | the newest port, up to #436: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, and the fan of the heat break is watched |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
@@ -85,7 +85,7 @@ Real:
 - The pages, and all the steps and prompts. The wording of the prompts is that of the port's
   `coreone/macros/*.cfg`.
 - The commands it sends and the status objects it reads, as the port has them on 2026-12-25
-  (hyiger/coreone-indx-klipper `ca620540`).
+  (hyiger/coreone-indx-klipper `42638f51`).
 - The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
   with the simulated printer behind it. It connects again by itself.
 

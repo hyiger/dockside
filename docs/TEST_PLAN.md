@@ -175,7 +175,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-6 | **Unload** one tool, then two together | The filament comes out by hand without force. Both cards are striped | S R | `unload and purge` |
 | FIL-7 | **Purge** one tool | Into the bin, brushed, parked, heater off | S R | `unload and purge` |
 | FIL-8 | Change two tools together, each with another filament | One after the other. Each step names its tool | S R | `change of several tools, 4 tools` |
-| FIL-9 | Push filament into an empty tool while nothing runs. Load from the question. Again, and **Not now** | It asks **Load it as**. Nothing moves before the hold. **Not now** leaves it | S R D | `autoload` |
+| FIL-9 | Push filament into an empty tool while nothing runs. Load from the question. Again, and **Not now** | It asks for the material. Nothing moves before the hold. **Not now** leaves it | S R D | `autoload` |
 | FIL-10 | The same while a print runs | The question waits, or doesn't disturb the print | S R | `autoload: after a print` |
 | FIL-11 | A material whose temperature is lower than the one before it | It cools down first, or heats as the printer says. No burnt filament | R | – |
 | FIL-12 | A hardened-only filament for a nozzle that isn't hardened | It is said before the start | S | `79:` |
@@ -186,6 +186,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-17 | With a reader: hold the new spool to it in a filament change of a print, with the same material and with another | The same one is taken. The other one is refused in words | S R | `nfc: the new spool` |
 | FIL-18 | Start a load, close the printer's question in Mainsail with the X, and wait. Then abort a load, a change and a row of loads on another screen | The question comes back after some seconds. An abort ends it on every screen | S R | `steps:` |
 | FIL-19 | Choose a spool on a phone and start the load. Lock the phone while you push the filament in, unlock it, and go on | The tool gets the spool that was chosen | S P | `steps: the spool that was chosen` |
+| FIL-20 | Load an empty tool, and **Abort** when it asks what came out of the nozzle (hyiger/coreone-indx-klipper#429). Tap its card, **Unload**, select the material | The card says **Empty** and *Filament in*. The nozzle is heated for that material, and the filament comes out | S R | `429:` |
 
 ### Heat
 
@@ -316,11 +317,14 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` |
 | FLT-12 ◆ | **Simulate a dock measurement error** | Hands are asked for only when it is safe. No home and no print until the head is clear | S | `232:` `242:` |
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
-| FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Filament stuck** says which tool. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
-| FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **No filament from tool** names it. Then the filament change of that tool, step by step | S R | `421:` |
+| FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Tool** n**'s filament is stuck** names it. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
+| FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **Tool** n **isn't feeding** names it. Then the filament change of that tool, step by step | S R | `421:` |
 | FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little | It counts, each time | D P | `STOP` |
 | FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost | R D | `silence:` |
 | FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
+| FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
+| FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns | S | `434: the fan` |
+| FLT-21 | Only in the simulator: in a filament change of a print, **Nozzle falls off** (hyiger/coreone-indx-klipper#435). Not on the printer: the nozzle is hot, and in the waste bin | Dockside says which tool it was. **Pick up T**n **from its dock**, held, brings the question of the change back | S | `435:` |
 
 ### Settings
 

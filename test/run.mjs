@@ -52,7 +52,7 @@ await test('load of all empty tools', 'speed=4&tools=8', async (p) => {
 });
 await test('change of several tools, 4 tools', 'speed=4&tools=4', async (p) => {
   await p.press('1 Active'); await p.tap('2 PLA'); await p.look('home-4-select'); await p.tap('Change filament (2)'); await p.tap('PETG'); await p.tap('Jet Black'); await p.tap('Change 2 tools');
-  await p.see('Change the filament of tools 1, 2'); await p.look('change-several'); await p.tap('Continue');
+  await p.see('Change the filament in tools 1, 2'); await p.look('change-several'); await p.tap('Continue');
   for (const n of [1, 2]) { await p.see(`into tool ${n}`); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); }
   await p.see('Tools 1, 2 are loaded'); eq(await p.js('sim.o.filaments.loaded.slice(0,4)'), ['PLA', 'PETG', 'PETG', 'PETG'], 'loaded');
 });
@@ -77,7 +77,7 @@ await test('temperatures, nozzle and bed each on its own', 'speed=4', async (p) 
 await test('print, pause, adjust, change, cancel', 'speed=2&scene=print', async (p) => {
   await p.see('cable_clip_4x'); await p.see(/4\d\s*%/); await p.look('print'); await p.tap('Pause'); await p.see('Paused'); await p.look('print-paused'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');   // (in a pause there is no speed to set)
   await p.tap('Adjust'); await p.slide('speed', .2); await p.see('120%'); await sleep(300); eq(await p.js('sim.o.gcode_move.speed_factor'), 1.2, 'speed'); await p.look('print-adjust'); await p.tap('100%'); await p.tap('Done');
-  await p.tap('Change filament on T'); await p.look('print-change'); await p.tap('Change filament'); await p.see('55 mm back'); await p.look('m600-swap'); await p.see('No filament detected at the inlet'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(500); await p.look('m600-check'); await p.tap('Resume print');
+  await p.tap('Change filament on T'); await p.look('print-change'); await p.tap('Change filament'); await p.see('55 mm back'); await p.look('m600-swap'); await p.see('No filament detected at the inlet'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(500); await p.look('m600-check'); await p.tap('Resume print');
   await p.see('Printing'); await p.tap('Cancel print'); await p.look('print-cancel'); await p.tap('Cancel print'); await p.see('Canceled'); await sleep(400); await p.tap('Close'); await p.see('Ready');
 });
 await test('pinch on the picture and the bed, skip an object', 'speed=2&scene=print', async (p) => {
@@ -93,13 +93,13 @@ await test('files, start, finish', 'speed=3', async (p) => {
   await p.tap('Print a file'); await p.tap('cable_clip_4x'); await p.tap('Start print'); await p.see('Preparing'); await p.look('print-heating'); await p.see('Printing', 40000); for (let i = 0; i < 5; i++) { await p.sim('skip'); await sleep(250); } await p.see('Finished'); await p.look('print-finished'); await p.tap('Print again'); await p.see('Start print');
 });
 await test('prompts: autoload and waste bin', 'speed=3', async (p) => {
-  await p.sim('push'); await p.see('Load it as'); await p.look('prompt-autoload'); await sleep(500); await p.tap('PC'); await p.see('Which filament is in tool 6?'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
+  await p.sim('push'); await p.see('Choose the material'); await p.look('prompt-autoload'); await sleep(500); await p.tap('PC'); await p.see('Which filament is in tool 6?'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   await p.sim('binfull'); await p.see('The waste bin is full'); await p.look('prompt-bin'); await sleep(500); await p.tap('Later'); await p.see('Ready'); await p.sim('binfull'); await p.see('waste bin is full'); await sleep(500); await p.tap('Emptied'); await p.see('Ready'); eq(await p.js('sim.o.save_variables.variables.wastebin_fill'), 0, 'fill');
 });
 await test('autoload: filament pushed into an empty tool gets its vendor and color too', 'speed=3', async (p) => {
-  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.look('prompt-autoload-choose'); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
-  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the picker');
-  await p.tap('Back'); await p.see('Load it as');   // (the offer waits: back to it)
+  await p.sim('push'); await p.see('Choose the material'); await sleep(500); await p.look('prompt-autoload-choose'); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
+  if ((await p.text()).includes('Choose the material')) throw new Error('the offer is drawn over the picker');
+  await p.tap('Back'); await p.see('Choose the material');   // (the offer waits: back to it)
   await p.tap('Another material'); await p.tap('PETG'); await sleep(200);
   const pick = await p.js(`(()=>{const b=document.querySelector('.spools .sp:not(.add)');return [b.dataset.arg,b.querySelector('strong').innerText,b.querySelector('span').innerText,getComputedStyle(b.querySelector('i')).backgroundColor]})()`);
   await p.tap(pick[1]); await p.see('Hold to start'); await p.see('Make sure the filament reaches the drive gears'); await p.look('autoload-review');
@@ -110,7 +110,7 @@ await test('autoload: filament pushed into an empty tool gets its vendor and col
   const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
   eq([!!kept.vendor && (pick[1].startsWith(kept.vendor) || pick[2].includes(kept.vendor)), rgb(kept.color)], [true, pick[3]], 'with its vendor and color');
   // Another offer while the page of that load is still up: the choice is shown, not that page
-  await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=7|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+  await p.js(`sim.prompt('Filament in tool 7',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS TOOL=7|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Choose the material:'); await sleep(500);
   await p.tap('Another material'); await p.see('Which filament is in tool 7?'); eq(await p.js('dockside.ui.flow'), null, 'the page of the load that is over is put away');
   // The offer goes away, here because the printer ends it: so does the choice
   await p.js('sim.end()'); await sleep(600);
@@ -120,45 +120,45 @@ await test('autoload: filament pushed into an empty tool gets its vendor and col
 await test('autoload: filament pushed in while its load is being chosen here does not ask again', 'speed=3', async (p) => {
   await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?');
   await p.sim('push'); await sleep(1200); eq(await p.js('dockside.s.prompt?.title'), 'Filament in tool 6', 'the printer offers');
-  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the load that is being chosen');
-  await p.tap('Back'); await p.see('Load it as');   // (backed out of the choice: the offer is there)
+  if ((await p.text()).includes('Choose the material')) throw new Error('the offer is drawn over the load that is being chosen');
+  await p.tap('Back'); await p.see('Choose the material');   // (backed out of the choice: the offer is there)
   await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?'); await sleep(300);
-  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the load that is chosen again');
+  if ((await p.text()).includes('Choose the material')) throw new Error('the offer is drawn over the load that is chosen again');
   await p.tap('PLA'); await p.tap('Teal'); await p.see('Make sure the filament reaches the drive gears'); await p.tap('0.6 HF'); await p.look('autoload-while-choosing');
-  if ((await p.text()).includes('Load it as')) throw new Error('the offer is drawn over the review');
+  if ((await p.text()).includes('Choose the material')) throw new Error('the offer is drawn over the review');
   await p.js(`sim.lines=[]; const run=sim.run.bind(sim); sim.run=(l)=>(sim.lines.push(l), run(l))`);
   await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq(await p.js('[sim.o.filaments.loaded[6],sim.o.indx_nozzles.nozzles[6].diameter,sim.spoolsKept[6].name]'), ['PLA', .6, 'Teal'], 'loaded as chosen, with its nozzle');
   eq((await p.js('sim.lines')).slice(0, 2), [await p.js('`_AUTOLOAD_DISMISS TOOL=6 OFFER=${sim.offer}`'), 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA NOZZLE=0.6HF'], 'the offer is answered, then the load chosen here runs');
 });
 await test('autoload: an answer that the printer refuses leaves the offer to be answered again', 'speed=3', async (p) => {
-  await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That offer to load tool ' + a.TOOL + ' is over: LOAD_FILAMENT TOOL=' + a.TOOL + ' loads it'); }`);
-  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('Another material'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
+  await p.js(`sim._AUTOLOAD_LOAD = async (a) => { throw new Error('That prompt to load tool ' + a.TOOL + ' has expired. To load the tool, run LOAD_FILAMENT TOOL=' + a.TOOL); }`);
+  await p.sim('push'); await p.see('Choose the material'); await sleep(500); await p.tap('Another material'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
   await p.see('Operation failed'); await sleep(3600);
   eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false, false, false, false, false], 'every button of the offer can be pressed again');
   await p.tap('Not now'); await p.see('Operation failed'); await p.tap('Close'); await p.see('Ready');
   // The same through a load that was being chosen when the filament came
   await p.js(`sim.end(); sim._AUTOLOAD_DISMISS = async () => { throw new Error('Refused') }`); await p.js(`dockside.ui.sel=new Set([6]); dockside.acts.pick('load')`); await p.see('Which filament should go in tool 6?');
-  await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await sleep(600);
+  await p.js(`sim.prompt('Filament in tool 6',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await sleep(600);
   await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Operation failed'); await sleep(3600);
   eq(await p.js(`[...document.querySelectorAll('.dlg button')].map((b)=>b.disabled)`), [false, false, false], 'and here');
 });
 await test('autoload: after a print, the choice for the offer comes in front of its summary', 'speed=3', async (p) => {
   for (const state of ['complete', 'cancelled', 'error']) {
     await p.js(`sim.end(); sim.o.print_stats.state=${JSON.stringify(state)}; sim.publish()`); await sleep(400); eq(await p.js(`!!dockside.ui.picker`), false, 'no choice yet');
-    await p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await sleep(500);
+    await p.js(`sim.prompt('Filament in tool 6',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Choose the material:'); await sleep(500);
     await p.tap('Another material'); await p.see('Which filament is in tool 6?'); await p.look(`autoload-after-${state}`);
-    await p.tap('Back'); await p.see('Load it as:');
+    await p.tap('Back'); await p.see('Choose the material:');
   }
 });
 await test('autoload: the choice for the offer comes in front of the editor and a preview, which wait behind it', 'speed=3', async (p) => {
-  const offer = () => p.js(`sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`);
+  const offer = () => p.js(`sim.prompt('Filament in tool 6',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS TOOL=6|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`);
   await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.tap('Name'); await p.key('x');
-  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?'); await p.look('autoload-over-editor');
-  await p.tap('Back'); await p.see('Load it as:'); await p.tap('Not now'); await sleep(600);
+  await offer(); await p.see('Choose the material:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?'); await p.look('autoload-over-editor');
+  await p.tap('Back'); await p.see('Choose the material:'); await p.tap('Not now'); await sleep(600);
   eq([await p.js('dockside.ui.keys?.value'), await p.js('dockside.ui.view')], ['x', 'settings'], 'the editor is back with what was typed');
   // A new filament made from the choice opens on top of it; the editor from before waits until that is closed
-  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
+  await offer(); await p.see('Choose the material:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
   await p.tap('Add filament'); await sleep(400); if ((await p.text()).includes('Which filament is in tool 6?')) throw new Error('the new filament is not drawn over the choice');
   eq(await p.js('dockside.ui.keys?.value ?? null'), null, 'the editor of the new filament is empty');
   await p.js('sim.end()'); await sleep(600); eq(await p.js('dockside.ui.picker'), null, 'the offer is over, and so is the choice');
@@ -166,13 +166,13 @@ await test('autoload: the choice for the offer comes in front of the editor and 
   await p.js('dockside.set({keys:null,fil:null})'); await sleep(400); eq(await p.js('dockside.ui.keys?.value'), 'x', 'then the editor from before is back');
   // A preview of a file
   await p.js('dockside.set({keys:null,fil:null,fils:null,view:"files"})'); await p.js(`dockside.acts.view('cable_clip_petg.gcode')`); await sleep(500);
-  await offer(); await p.see('Load it as:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
-  await p.tap('Back'); await p.see('Load it as:'); eq(await p.js('dockside.ui.viewer?.file'), 'cable_clip_petg.gcode', 'the preview is back');
+  await offer(); await p.see('Choose the material:'); await sleep(500); await p.tap('Another material'); await p.see('Which filament is in tool 6?');
+  await p.tap('Back'); await p.see('Choose the material:'); eq(await p.js('dockside.ui.viewer?.file'), 'cable_clip_petg.gcode', 'the preview is back');
 });
-await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Load it as'); });
+await test('a prompt from before the screen started', 'speed=2', async (p) => { await p.js(`sim.up=false; sim.scenarios.push(); sim.emit('close'); sim.start()`); await p.see('Choose the material'); });
 await test('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.tap('Cold pull'); await p.look('cold-pick'); await p.tap('T1'); await p.see('Unload the tool'); await p.look('cold-1'); await sleep(500);
-  for (const w of ['Remove the PTFE', 'Filament check', 'Flush next', 'Did melted PLA', 'Ready to pull', 'Remove the filament manually', 'successfully completed']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); if (/Ready to pull/.test(w)) await p.look('cold-pull'); }
+  for (const w of ['Remove the PTFE', 'Filament check', 'Ready to flush', 'Did melted PLA', 'Ready to pull', 'Remove the filament by hand', 'Cold pull complete']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); if (/Ready to pull/.test(w)) await p.look('cold-pull'); }
   await p.tap('Finish'); await p.see('Clean the nozzle');
 });
 await test('faults: lost and unknown nozzle', 'speed=3&scene=print', async (p) => {
@@ -301,7 +301,7 @@ await test('Filament DB: the printer takes a print off its spool', 'speed=4&fdb=
   eq(await p.js('!!dockside.ui.keys'), false, 'no keyboard for it'); await p.tap('OK');
 });
 await test('Filament DB: in a filament change of a print, another roll of the same filament is told apart', 'speed=4&fdb=on', async (p) => {
-  const change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(400); };
+  const change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(400); };
   const tiles = () => p.js(`[...document.querySelectorAll('.spin button')].map((b)=>b.innerText.replace(/\\s+/g,' ').trim())`);
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), kept = () => p.js(`sim.spoolsKept[${n}]`), slot = () => p.js(`sim.o.filaments.slots[${n}]`);
   // the tool prints from roll 1 of Galaxy Black, as Filament DB has it
@@ -358,13 +358,13 @@ await test('Filament DB: off and on, a connection string, forgotten', 'speed=4&f
 });
 await test('settings', 'speed=4', async (p) => {
   await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
-  await p.tap('Offer to load new filament'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Load it as')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
+  await p.tap('Offer to load new filament'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Choose the material')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
   await p.tap('About and messages'); await p.look('about'); await p.tap('Close');
   await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart Pi'); await p.see('Restarting the Raspberry Pi'); await p.see('Brightness', 20000); await p.tap('Shut down Pi'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('Raspberry Pi shutting down'); await p.look('switched-off');
 });
 await test('dark screen: sleeps, wakes, shows the print', 'speed=3', async (p) => {
   await p.tap('Settings'); await p.tap('Sleep now'); await p.gone('Brightness'); await p.look('dark-idle'); await p.touch(640, 360); await p.see('Brightness'); await p.js('dockside.s.prefs.sleep=.03'); await p.gone('Brightness', 6000); await p.touch(64, 640); await p.see('Brightness'); eq(await p.js('dockside.ui.armed'), 0, 'the tap that wakes is no STOP');
-  await p.sim('push'); await sleep(200); await p.see('Load it as'); await sleep(3500); await p.see('Load it as'); await p.tap('Not now'); await p.gone('Brightness', 6000); await p.sim('print'); await p.see('Settings'); await p.see('left', 6000); await p.look('dark-print'); await p.sim('runout'); await p.see('Filament change, tool');
+  await p.sim('push'); await sleep(200); await p.see('Choose the material'); await sleep(3500); await p.see('Choose the material'); await p.tap('Not now'); await p.gone('Brightness', 6000); await p.sim('print'); await p.see('Settings'); await p.see('left', 6000); await p.look('dark-print'); await p.sim('runout'); await p.see('Filament change, tool');
 });
 await test('care: tool changer', 'speed=6', async (p) => { await p.tap('Care'); await p.look('care'); await p.tap('Tool changer'); await p.look('changer'); });
 // --- what the first review found ---------------------------------------
@@ -383,7 +383,7 @@ await test('faults: later, and back to it', 'speed=3&scene=print', async (p) => 
   await p.ready('Pick up T'); await p.tap('Pick up T'); await p.gone('fell off'); await p.tap('Print'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused'); await sleep(400); await p.js('sim.hold(1)'); await sleep(400); await p.sim('lost'); await p.see('Tool 1 fell off'); await p.tap('Later');
   await p.js(`sim.hold(1);sim.o.indx_toolchanger.notice=null`); await sleep(500); await p.sim('lost'); await p.see('Tool 1 fell off');
 });
-await test('faults: which tool it was is not known', 'speed=3&scene=print', async (p) => {
+await test('faults: which tool it was is not known', 'speed=3&scene=print&port=before', async (p) => {
   await p.see('Printing'); await p.sim('lost'); await p.js(`sim.o.indx_toolchanger.notice='The head lost its nozzle'`); await p.see('The head lost its nozzle'); await p.ready('Dock 1'); await p.tap('Dock 1'); await p.look('fault-lost-which'); await p.tap('Pick up T1'); await p.see('Resume');
   // the unknown one went into its dock: the print needs a tool again
   await p.tap('Pause').catch(() => {}); await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('Later'); await p.see('Unknown nozzle'); await p.look('print-unknown'); await p.tap('Recover nozzle'); await p.tap('Dock 1'); await p.ready('Park in dock 1'); await p.tap('Park in dock 1'); await p.see('Pick up a tool'); await sleep(400); await p.tap('Pick up a tool'); await p.see('Which tool was printing?'); await p.tap('Dock 1'); await p.look('pick-sheet'); await p.tap('Pick up T1'); await p.see('Resume'); await sleep(400); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');
@@ -422,7 +422,7 @@ await test('dialogs with the keyboard', 'speed=3', async (p) => {
   // one dialog after another: Enter held down does not answer the second
   await p.tap('Files'); await p.press('runout_test'); await p.focus('.dlg [data-act=del]'); await p.key('Enter', { repeat: 4 }); await p.see('permanently deletes the file'); eq(await p.js(`dockside.s.files.some(f=>f.path==='runout_test.gcode')`), true, 'still there'); await p.key('Escape');
   // a question that has to be answered stays, and STOP keeps the focus
-  await p.focus('.stop'); await p.sim('push'); await p.see('Load it as'); eq(await p.at(), 'STOP', 'focus'); await p.key('Escape'); await p.see('Load it as');
+  await p.focus('.stop'); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'focus'); await p.key('Escape'); await p.see('Choose the material');
 });
 await test('bars with the keyboard', 'speed=2&scene=print', async (p) => {
   await p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)}})()`);
@@ -442,13 +442,13 @@ const ear = (p) => p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run
 await test('a hold ends when something covers it', 'speed=3', async (p) => {
   const during = (press, ms, fn) => Promise.all([press, sleep(ms).then(fn)]), home = '[data-act=home]';
   await ear(p); await p.tap('Control'); let b = await p.find('Home');
-  await during(p.touch(b.x, b.y, 1000), 200, () => p.sim('push')); await p.see('Load it as'); eq(await ran(p, /SCREEN_HOME/), [], 'a question came'); await sleep(550); await p.tap('Not now');
+  await during(p.touch(b.x, b.y, 1000), 200, () => p.sim('push')); await p.see('Choose the material'); eq(await ran(p, /SCREEN_HOME/), [], 'a question came'); await sleep(550); await p.tap('Not now');
   await p.focus(home); await during(p.key('Enter', { ms: 1000 }), 200, () => p.focus('.stop')); eq(await ran(p, /SCREEN_HOME/), [], 'the focus went to STOP');
   await p.focus(home); await during(p.key('Enter', { ms: 1000 }), 200, () => p.js(`dispatchEvent(new Event('blur'))`)); eq(await ran(p, /SCREEN_HOME/), [], 'another window');
   // a bar under the finger is not sent either, and a long press selects nothing
   await p.tap('Fans and light'); const r = await p.js(`(()=>{const r=document.querySelector('[data-slide=fan]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-  await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); await during(p.fingers([p.line([r.x, r.y], [r.x + 200, r.y])], 1000), 300, () => p.sim('push')); await p.see('Load it as'); eq(await ran(p, /M106/), [], 'a bar'); await sleep(550); await p.tap('Not now');
-  await p.tap('Home'); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); b = await p.find('1 PLA'); await during(p.touch(b.x, b.y, 900), 200, () => p.sim('push')); await p.see('Load it as'); eq(await p.js('[dockside.ui.selecting,dockside.ui.sel.size]'), [false, 0], 'a long press'); await sleep(550); await p.tap('Not now');
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); await during(p.fingers([p.line([r.x, r.y], [r.x + 200, r.y])], 1000), 300, () => p.sim('push')); await p.see('Choose the material'); eq(await ran(p, /M106/), [], 'a bar'); await sleep(550); await p.tap('Not now');
+  await p.tap('Home'); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=false`); b = await p.find('1 PLA'); await during(p.touch(b.x, b.y, 900), 200, () => p.sim('push')); await p.see('Choose the material'); eq(await p.js('[dockside.ui.selecting,dockside.ui.sel.size]'), [false, 0], 'a long press'); await sleep(550); await p.tap('Not now');
   await p.tap('Control'); await p.tap('Move'); await p.focus(home); await p.key('Enter', { ms: 800 }); eq((await ran(p, /SCREEN_HOME/)).length, 1, 'held to the end');
 });
 await test('a bar goes on from its own value', 'speed=2&scene=print', async (p) => {
@@ -541,11 +541,11 @@ await test('feed and stuck nozzle: a printer without the commands', 'speed=4', a
 });
 await test('stuck nozzle: the printer asks, a known nozzle and an unknown one', 'speed=4', async (p) => {
   const start = async () => { await p.tap('Care'); await p.tap('Stuck nozzle'); await p.see('ask for confirmation before moving'); };
-  await ear(p); await start(); await p.look('stuck'); await p.brush('Start'); await sleep(300); eq(await p.js('!!dockside.s.prompt'), false, 'a short touch'); await p.tap('Start'); await p.see('Dock 3 has to be empty'); await sleep(550); await p.look('stuck-ask');
-  await p.brush('Release'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on the answer'); await p.tap('Cancel'); await p.gone('has to be empty'); eq(await p.js('sim.o.indx_toolchanger.tool'), 3, 'nothing moved');
-  await start(); await p.tap('Start'); await p.see('Dock 3 has to be empty'); await sleep(550); await p.tap('Release'); await p.gone('has to be empty'); await sleep(1200); eq([await ran(p, '/_RELEASE_NOZZLE_RUN/'), await p.js('sim.o.indx_toolchanger.tool')], [['_RELEASE_NOZZLE_RUN DOCK=3'], -1], 'in its dock');
+  await ear(p); await start(); await p.look('stuck'); await p.brush('Start'); await sleep(300); eq(await p.js('!!dockside.s.prompt'), false, 'a short touch'); await p.tap('Start'); await p.see('Dock 3 must be empty'); await sleep(550); await p.look('stuck-ask');
+  await p.brush('Release'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on the answer'); await p.tap('Cancel'); await p.gone('must be empty'); eq(await p.js('sim.o.indx_toolchanger.tool'), 3, 'nothing moved');
+  await start(); await p.tap('Start'); await p.see('Dock 3 must be empty'); await sleep(550); await p.tap('Release'); await p.gone('must be empty'); await sleep(1200); eq([await ran(p, '/_RELEASE_NOZZLE_RUN/'), await p.js('sim.o.indx_toolchanger.tool')], [['_RELEASE_NOZZLE_RUN DOCK=3'], -1], 'in its dock');
   // a nozzle that the printer does not know: one button for each dock
-  await p.js(`sim.o.indx_head.nozzle_present='present';ran.length=0;sim.script('INDX_RELEASE_NOZZLE')`); await p.see('Which dock is it from?'); await sleep(550); await p.look('stuck-which'); await p.brush('Dock 5'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on a dock'); await p.tap('Dock 5'); await p.gone('Which dock'); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), ['_RELEASE_NOZZLE_RUN DOCK=5'], 'that dock');
+  await p.js(`sim.o.indx_head.nozzle_present='present';ran.length=0;sim.script('INDX_RELEASE_NOZZLE')`); await p.see('Which dock did it come from?'); await sleep(550); await p.look('stuck-which'); await p.brush('Dock 5'); await sleep(300); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), [], 'a short touch on a dock'); await p.tap('Dock 5'); await p.gone('Which dock'); eq(await ran(p, '/_RELEASE_NOZZLE_RUN/'), ['_RELEASE_NOZZLE_RUN DOCK=5'], 'that dock');
 });
 const cancel = async (p) => { await p.ready('Cancel print'); await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Canceled'); await sleep(900); };
 await test('the plate: after a print, before the next', 'speed=3', async (p) => {
@@ -566,11 +566,11 @@ await test('the plate: a delayed print waits for it', 'speed=3', async (p) => {
   await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await p.sim('print'); await p.see('Printing'); await cancel(p); await p.tap('Close'); await p.see('Preheat'); await p.tap('Cancel'); await p.gone('needs a clear plate'); eq(await p.js('sim.db.plate.wait'), null, 'forgotten');
 });
 await test('the plate: the printer asks by itself', 'speed=3', async (p) => {
-  await ear(p); await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('It is time for m600_test'); await sleep(550); await p.look('plate-asks');
-  await p.brush('Clear, start'); await sleep(300); eq(await ran(p, '/_PRINT_AFTER_CLEAR/'), [], 'a short touch'); await p.tap('Drop it'); await p.gone('It is time'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'dropped');
-  await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('It is time for m600_test'); await sleep(550); await p.tap('Clear, start'); await p.see('Preparing'); await p.see('Printing', 60000); await cancel(p);
+  await ear(p); await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('m600_test.gcode is due to start'); await sleep(550); await p.look('plate-asks');
+  await p.brush('Start print'); await sleep(300); eq(await ran(p, '/_PRINT_AFTER_CLEAR/'), [], 'a short touch'); await p.tap('Cancel print'); await p.gone('is due to start'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'dropped');
+  await p.js(`sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see('m600_test.gcode is due to start'); await sleep(550); await p.tap('Start print'); await p.see('Preparing'); await p.see('Printing', 60000); await cancel(p);
   // nobody has said here that the plate is clear: the screen holds it back, and the question goes
-  await p.js(`sim.script('PRINT_AFTER FILE="cable_clip_4x.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see(/cable_clip_4x\s+needs a clear plate/); await p.gone('It is time'); eq(await p.js(`[sim.o['gcode_macro PRINT_AFTER'].asking,dockside.s.prompt]`), [false, null], 'one question, not two');
+  await p.js(`sim.script('PRINT_AFTER FILE="cable_clip_4x.gcode" HOURS=1\\n_PRINT_AFTER_START')`); await p.see(/cable_clip_4x\s+needs a clear plate/); await p.gone('is due to start'); eq(await p.js(`[sim.o['gcode_macro PRINT_AFTER'].asking,dockside.s.prompt]`), [false, null], 'one question, not two');
 });
 await test('stock: too little, a backup, other tools, not known', 'speed=4', async (p) => {
   await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.see('6 g left'); await p.find('Print anyway'); await p.look('stock-short'); await p.tap('Start later'); await p.see('T0 has 6 g left and needs 9.2 g'); await p.look('stock-later'); await p.tap('Back');
@@ -624,7 +624,7 @@ await test('a question that was open when a print began', 'speed=4', async (p) =
 });
 await test('a cold pull that another screen ends', 'speed=8', async (p) => {
   await p.js(`sim.script('COLD_PULL TOOL=6')`); await p.see('Have light-colored PLA ready'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.see('Ready');
-  await p.js(`sim.cp(6,'none');sim.prompt('Cold pull successfully completed',['Inspect the tip'],['Finish|_COLD_PULL_FINISH|primary'])`); await p.see('Inspect the tip'); await p.js(`sim.script('_COLD_PULL_FINISH')`); await p.see('Waste bin'); eq(await p.js('dockside.ui.flow'), null, 'over'); await p.tap('Home'); await p.see('Ready');
+  await p.js(`sim.cp(6,'none');sim.prompt('Cold pull complete',['Inspect the tip'],['Finish|_COLD_PULL_FINISH|primary'])`); await p.see('Inspect the tip'); await p.js(`sim.script('_COLD_PULL_FINISH')`); await p.see('Waste bin'); eq(await p.js('dockside.ui.flow'), null, 'over'); await p.tap('Home'); await p.see('Ready');
   // one that goes on is not over
   await p.js(`sim.speed=2;sim.script('COLD_PULL TOOL=6')`); await p.see('Have light-colored PLA ready'); await p.js(`void sim.script('_COLD_PULL_PICK')`); await p.see('can’t be paused'); await sleep(900); await p.see('Cold pull'); await p.see('Remove the PTFE tube'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.see('Ready');
 });
@@ -645,8 +645,8 @@ await test('a question of something else while a step is open', 'speed=6', async
   await p.js(`sim.o.filaments.loaded=sim.o.filaments.loaded.map((x,i)=>i>5?'---':x);sim.o.indx_filament_sensors.filament_detected[7]=false`); await p.see('Tap to load'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(900);
   // ... and one before that: the load still waits when it is answered
   await other(); await p.see('Look at it.'); await sleep(550); await p.look('covered'); await p.tap('Seen'); await p.gone('Look at it.'); await p.see('Push the filament'); await p.tap('Continue'); await p.see('can’t be paused'); await other('While it works'); await p.see('While it works'); await p.tap('Seen'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 6 is loaded');
-  await p.js(`sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await p.tap('Not now'); await p.gone('Load it as:'); await p.see('Tool 6 is loaded');
-  await p.js(`sim.o.indx_filament_sensors.filament_detected[7]=true;sim.prompt('Filament in tool 7',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Load it as:'); await p.tap('PLA'); await p.see('Which filament is in tool 7?'); await p.tap('Any PLA'); await p.tap('Load tool 7'); await p.see('into tool 7'); await sleep(900); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 7 is loaded'); eq(await p.js('[dockside.s.spools[6].name,dockside.s.spools[7].name]'), ['Teal', 'No color set'], 'the colour of the one before'); await p.tap('Done');
+  await p.js(`sim.prompt('Filament in tool 7',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Choose the material:'); await p.tap('Not now'); await p.gone('Choose the material:'); await p.see('Tool 6 is loaded');
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[7]=true;sim.prompt('Filament in tool 7',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=7 FILAMENT=PLA|primary'])`); await p.see('Choose the material:'); await p.tap('PLA'); await p.see('Which filament is in tool 7?'); await p.tap('Any PLA'); await p.tap('Load tool 7'); await p.see('into tool 7'); await sleep(900); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes'); await p.see('Tool 7 is loaded'); eq(await p.js('[dockside.s.spools[6].name,dockside.s.spools[7].name]'), ['Teal', 'No color set'], 'the colour of the one before'); await p.tap('Done');
   // a question that is open when the work ends does not keep the page
   await p.tap('0 PLA'); await p.tap('Purge'); await p.tap('Purge tool 0'); await p.see('can’t be paused'); await other('At the end'); await p.see('At the end'); await p.js('sim.mutex'); await sleep(300); await p.tap('Seen'); await p.gone('At the end'); await p.gone('can’t be paused');
 });
@@ -664,7 +664,7 @@ await test('a start that fails leaves no tools swapped', 'speed=6&keep=0', async
   const set = () => p.js(`sim.script('M863 M P4 L0\\nM863 M P0 L4\\nM863 E1')`);
   await set(); await sleep(400); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); eq(await map(), [false, 0], 'when it is set');
   await set(); await sleep(600); eq(await map(), [true, 4], 'left alone before its time'); await p.js(LATER(3580)); await sleep(400); eq(await map(), [false, 0], 'right before its time'); await p.js(LATER(0));
-  await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await set(); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('It is time for'); await p.tap('Clear, start'); await p.see('Preparing'); eq(await map(), [false, 0], 'when it starts'); await p.see('Printing', 60000); eq(await p.js('sim.job.used[0]'), 0, 'the tool that prints');
+  await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await set(); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('is due to start'); await p.tap('Start print'); await p.see('Preparing'); eq(await map(), [false, 0], 'when it starts'); await p.see('Printing', 60000); eq(await p.js('sim.job.used[0]'), 0, 'the tool that prints');
   eq(await ran(p, '/INDX_TOOL_MAPPING/'), [], 'a printer from before is not asked to note anything');
 });
 // --- 69, 70, 71: what the screen says without knowing it ------------------
@@ -746,7 +746,7 @@ await test('69: the spool that was named, when the last line of the change comes
   const other = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.find(x=>x.type==='${type}'&&x.name!==${JSON.stringify(was)}).name})()`);
   // the status says that the change is over, the page of its steps is put away, and only then the line comes
   await p.js(`(()=>{const r=sim.respond.bind(sim);sim.respond=(t)=>{if(/Filament change of tool/.test(t))setTimeout(()=>r(t),1200);else r(t)}})();sim.script('M600').catch(()=>{})`);
-  await p.see('55 mm back'); await p.tap('Which spool are you loading?'); await p.tap(other); await p.see('New spool'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(500);
+  await p.see('55 mm back'); await p.tap('Which spool are you loading?'); await p.tap(other); await p.see('New spool'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(500);
   eq(await p.js('dockside.ui.flow'), null, 'the page is put away before the line'); await sleep(1500); eq(await p.js(`sim.spoolsKept[${n}]?.name`), other, 'the spool that was named');
 });
 // --- your own filaments: a list, an edit screen, a keyboard, colours --------------
@@ -841,7 +841,7 @@ await test('editor: the examples, a copy of one, and putting them away', 'speed=
   await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('PETG'); await p.see('Ocean Blu'); eq(await p.js(`[...document.querySelectorAll('.spools .sp strong')].map(x=>x.innerText)`), ['Ocean Blu', 'Any PETG', 'Add filament'], 'in the list to load from too');
 });
 await test('69: the spool after a filament change in a print', 'speed=4', async (p) => {
-  const spool = () => p.js('sim.spoolsKept[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
+  const spool = () => p.js('sim.spoolsKept[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), was = await spool(), type = await p.js(`sim.o.filaments.loaded[${n}]`);
   // somebody says which spool goes in: of the same material only
   await change(); await p.see('Which spool are you loading?'); await p.look('m600-which'); await p.tap('Which spool are you loading?'); await p.see(`Which spool are you loading into tool ${n}?`); await sleep(300); await p.look('m600-spools');
@@ -876,7 +876,7 @@ await test('editor: a change to your filament leaves a tool alone that has anoth
   eq(await p.js('[sim.o.filaments.slots[2].name,sim.o.filaments.slots[3].name]'), [null, 'First Again'], 'the printer is told of tool 3 only');
 });
 await test('editor: in a filament change of a print, what another screen added, and your own stays your own', 'speed=4', async (p) => {
-  const spool = () => p.js('sim.spoolsKept[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
+  const spool = () => p.js('sim.spoolsKept[sim.o.indx_toolchanger.tool]'), change = async () => { await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back'); }, on = async () => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); await sleep(300); };
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'), mat = await p.js(`sim.o.filaments.loaded[${n}]`);
   // another screen adds one of this material, after this one has read the list
   await change(); eq(await p.js('dockside.s.own.list.length'), 0, 'none yet'); await p.js(`sim.db.filaments={zz1:{type:${JSON.stringify(mat)},name:'Late Lilac',vendor:'Example',color:'#b090d0',at:1}}`);
@@ -896,7 +896,7 @@ await test('64: a delayed print keeps the tools that were looked at', 'speed=6',
   eq(await map(), [false, 0, 0], 'when it is set'); eq(await kept(), [false, 0, 0], 'what the printer noted');
   // somebody maps again while it waits: that is for another print, the screen leaves it, and the printer puts back its own
   await set(); await sleep(600); await p.js(LATER(3580)); await sleep(500); eq(await map(), [true, 4, 1], 'left alone right before its time'); await p.js(LATER(0));
-  await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('It is time for'); await sleep(550); await p.tap('Clear, start'); await p.see('Preparing');
+  await p.js(`dockside.s.plate.due.at=Date.now()+9e5`); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('is due to start'); await sleep(550); await p.tap('Start print'); await p.see('Preparing');
   await p.see('Printing', 60000); eq(await p.js('[sim.job.used[0],sim.o.indx_tool_mapping.kept]'), [0, false], 'the tool that prints');
 });
 await test('64: a delayed print that the printer refuses changes no tools', 'speed=6', async (p) => {
@@ -1273,23 +1273,23 @@ await test('115: the bed mesh result is what the printer measured', 'speed=8', a
   await p.js(`sim.BED_MESH_CALIBRATE=async function(a){await window.B.call(sim,a);sim.o.bed_mesh.probed_matrix=sim.o.bed_mesh.probed_matrix.map(r=>r.map(()=>0))}`); await again(); await p.see('0.00 mm height difference', 60000);
 });
 await test('autoload: a material in the offer leads on to its vendor and color, and loads nothing yet', 'speed=3', async (p) => {
-  await ear(p); await p.sim('push'); await p.see('Load it as'); await sleep(550); await p.tap('PETG'); await p.see('Which filament is in tool 6?'); await sleep(600);
+  await ear(p); await p.sim('push'); await p.see('Choose the material'); await sleep(550); await p.tap('PETG'); await p.see('Which filament is in tool 6?'); await sleep(600);
   eq([await ran(p, '/LOAD/'), await p.js('sim.o.filaments.loaded[6]'), await p.js(`document.querySelector('.types .on').innerText`)], [[], '---', 'PETG'], 'nothing sent, and that material is chosen'); await p.look('autoload-type');
-  await p.tap('Back'); await p.see('Load it as'); await p.tap('PLA'); await p.see('Which filament is in tool 6?'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
+  await p.tap('Back'); await p.see('Choose the material'); await p.tap('PLA'); await p.see('Which filament is in tool 6?'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   eq([await ran(p, '/LOAD_FILAMENT TOOL|AUTOLOAD_LOAD/'), await p.js('sim.spoolsKept[6].name')], [['_AUTOLOAD_LOAD TOOL=6 OFFER=41 FILAMENT=PLA'], 'Teal'], 'loaded once, with its color');
 });
 // (with a printer from before #417, which notes the material when the load begins: see 417 for the newer one)
 await test('a load that is aborted leaves the tool empty', 'speed=3&port=before', async (p) => {
   const has = (n) => p.js(`[sim.o.filaments.loaded[${n}],sim.spoolsKept[${n}]??null]`), clears = () => ran(p, '/CLEAR_FILAMENT/'); await ear(p);
   // from the printer's offer, with the filament still at the sensor: the offer does not come back by itself
-  await p.sim('push'); await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); eq((await has(6))[0], 'PLA', 'noted when the load begins');
+  await p.sim('push'); await p.see('Choose the material'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); eq((await has(6))[0], 'PLA', 'noted when the load begins');
   await p.tap('Abort'); await p.see('Tool 6 is marked as empty'); await sleep(600); eq([await has(6), await clears()], [['---', null], ['CLEAR_FILAMENT TOOL=6']], 'after the offer'); await p.see('Filament in'); await p.look('abort-empty');
   // from the tool's own page
   await p.js('ran.length=0'); await p.tap('6 Active'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(900); eq([await has(6), await clears()], [['---', null], ['CLEAR_FILAMENT TOOL=6']], 'from its page');
   // an Abort that the printer does not take: the load goes on, and nothing is cleared
   await p.js(`ran.length=0;window.A=sim._LOAD_FILAMENT_ABORT;sim._LOAD_FILAMENT_ABORT=async()=>{throw new Error('This button is from the prompt of an earlier load')}`); await p.tap('6 Active'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('an earlier load'); await sleep(600); eq([(await has(6))[0], await clears()], ['PLA', []], 'refused');
   // one that comes after somebody else has finished that load: the tool is loaded, and stays so
-  await p.js(`sim._LOAD_FILAMENT_ABORT=async function(){this.end();this.o['gcode_macro LOAD_FILAMENT'].waiting=false;this.respond('echo: No load waits: nothing to abort')}`); await p.ready('Abort'); await p.tap('Abort'); await sleep(1500); eq([(await has(6))[0], await clears()], ['PLA', []], 'too late');
+  await p.js(`sim._LOAD_FILAMENT_ABORT=async function(){this.end();this.o['gcode_macro LOAD_FILAMENT'].waiting=false;this.respond('echo: There is no load to abort')}`); await p.ready('Abort'); await p.tap('Abort'); await sleep(1500); eq([(await has(6))[0], await clears()], ['PLA', []], 'too late');
   // ... and that Abort is over with: another load of that tool, begun and aborted elsewhere, clears nothing here
   await p.js(`sim._LOAD_FILAMENT_ABORT=A;dockside.set({flow:null})`); for (const pause of [0, 3500]) { await sleep(pause); await p.js(`sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Load PLA into tool 6'); await sleep(400); await p.js(`sim.script('_LOAD_FILAMENT_ABORT')`); await sleep(1200); eq([(await has(6))[0], await clears()], ['PLA', []], 'aborted elsewhere, ' + pause); }
 });
@@ -1542,7 +1542,7 @@ await test('155: a print that begins ends a calibration that waits', 'speed=8', 
   // between two docks
   await p.js(`dockside.set({cal:{k:'docks',state:'next',at:0,queue:[1],results:{0:true},lines:[],hist:[],pick:[0,1],bed:60}})`); await p.ready('Continue to dock 1'); await p.js(BEGINS.host[0]); await knows(p); await sleep(300); await dead(p, 'Continue to dock 1'); await p.js('calls.length=0;dockside.acts.docknext();dockside.acts.dockin()'); await sleep(300); eq(await sent(), [], 'the next dock');
 });
-await test('156: the tool of a paused print is asked for in that pause only', 'speed=4&scene=print', async (p) => {
+await test('156: the tool of a paused print is asked for in that pause only', 'speed=4&scene=print&port=before', async (p) => {
   await ear(p); const empty = async () => { await p.ready('Pause'); await p.tap('Pause'); await p.ready('Resume'); await p.js('sim.hold(-1);sim.publish()'); await p.ready('Pick up a tool'); await p.tap('Pick up a tool'); await p.see('Which tool was printing?'); await p.tap('Dock 2'); await p.find('Pick up T2'); }, none = async (what) => { await sleep(500); eq(await ran(p, '/SCREEN_PICK/'), [], what); };
   // it goes on elsewhere: told before the button is held, and in the moment that it is sent
   await empty(); await p.look('pick-paused'); await p.js(`sim.hold(1);sim.o.print_stats.state='printing';sim.o.pause_resume.is_paused=false;sim.publish()`); await p.see('No tool needs to be picked up'); await p.look('pick-over'); await dead(p, 'Pick up T2'); await p.js('dockside.acts.repick(2)'); await none('printing'); await p.tap('Close');
@@ -1610,7 +1610,7 @@ await test('169: a load is for tools that are still empty', 'speed=4', async (p)
   // what is to be changed is another material, or gone
   await p.tap('1 PLA'); await p.tap('Unload'); await p.find('Unload tool 1'); await empty(1); await p.see('Tool 1 is empty now'); eq(await loads(), [], 'an unload'); await p.js('dockside.set({sheet:null})');
   // the printer's offer: the sensor sees filament and no material is told, which is as it should be
-  await p.js(fills(1, 'PLA')); await sleep(400); await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.tap('PETG'); await p.tap('Any PETG'); await p.tap('Load tool 6'); await p.see('Load PETG into tool 6'); eq(await loads(), ['_AUTOLOAD_LOAD TOOL=6 OFFER=41 FILAMENT=PETG'], 'an offer');
+  await p.js(fills(1, 'PLA')); await sleep(400); await p.sim('push'); await p.see('Choose the material'); await sleep(500); await p.tap('PETG'); await p.tap('Any PETG'); await p.tap('Load tool 6'); await p.see('Load PETG into tool 6'); eq(await loads(), ['_AUTOLOAD_LOAD TOOL=6 OFFER=41 FILAMENT=PETG'], 'an offer');
 });
 await test('170: no setup of the printer during a print of a host', 'speed=8', async (p) => {
   await ear(p); const steps = () => ran(p, '/SETUP|CALIBRATE|_CAL_|_ST_|SELFTEST/'); await p.js(`sim.keep('calibrate_next','docks');sim.publish()`); await p.ready('Resume setup');
@@ -1770,12 +1770,12 @@ await test('186: the steps of a load do not go on in a print', 'speed=8', async 
   await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([1]);dockside.acts.pick('change')`); await p.tap('Teal'); await p.tap('Change tool 1'); await p.see('Pull the old filament out', 20000);
   await inPrint186(p, ['Continue'], ['_CHANGE_FILAMENT_LOAD']); await noPrint186(p, 'Continue'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await p.tap('Abort'); await p.gone('Pull the old filament out'); eq(await calls(p, '/_CHANGE/'), ['_CHANGE_FILAMENT_ABORT'], 'aborted');
   // several, and the offer of the printer
-  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament of tools 2, 3', 30000);
-  await inPrint186(p, ['Continue'], ['_CHANGE_ALL_LOAD']); await p.tap('Abort'); await p.gone('Change the filament of tools'); await noPrint186(p, 'Care');
+  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament in tools 2, 3', 30000);
+  await inPrint186(p, ['Continue'], ['_CHANGE_ALL_LOAD']); await p.tap('Abort'); await p.gone('Change the filament in tools'); await noPrint186(p, 'Care');
 });
 await test('186: nor do those of a cold pull', 'speed=20', async (p) => {
   await spy(p); await p.js(`dockside.acts.coldrun(1)`);
-  for (const [see, cmd] of [['Have light-colored PLA ready, and stay', 'PICK'], ['Press down the blue fitting', 'FILAMENT'], ['through the top port until', 'FLUSH'], ['Watch the nozzle tip', 'PURGE'], ['Did melted PLA come out', 'PACK'], [/pull/i, 'PULL'], ['Pull the strand out', 'DOCK']]) {
+  for (const [see, cmd] of [['Have light-colored PLA ready, and stay', 'PICK'], ['Press down the blue fitting', 'FILAMENT'], ['through the top port until', 'FLUSH'], ['watch the nozzle tip', 'PURGE'], ['Did melted PLA come out', 'PACK'], [/pull/i, 'PULL'], ['Pull the strand out', 'DOCK']]) {
     await p.see(see, 30000); if (cmd === 'PULL') await p.see('Ready to pull', 30000); await inPrint186(p, ['Continue'], [`_COLD_PULL_${cmd}`], cmd === 'DOCK' && 'cold-in-print');
     if (cmd === 'DOCK') { await p.tap('End cold pull'); await p.gone('Pull the strand out'); eq([await calls(p, '/_COLD/'), await p.js(`sim.o['gcode_macro COLD_PULL'].step`)], [['_COLD_PULL_ABORT PULL=1'], 'none'], 'ended'); break; }
     await noPrint186(p, 'Continue'); await p.tap('Continue');
@@ -1813,7 +1813,7 @@ await test('189: pressure advance is measured with the tool and the temperature 
 });
 await test('194: a stuck nozzle goes into the dock of the nozzle that is in the head now', 'speed=6', async (p) => {
   await ear(p); const sent = () => ran(p, '/_RELEASE_NOZZLE_RUN/'), ask = async (see) => { await p.js(`void sim.script('INDX_RELEASE_NOZZLE')`); await p.see(see); await sleep(600); }, press = async (dock) => { await p.js(`dockside.acts.prompt('_RELEASE_NOZZLE_RUN DOCK=${dock}')`); await sleep(300); eq(await sent(), [], `dock ${dock} is not sent`); };
-  const known = 'Dock 3 has to be empty', gone = async (x) => { await p.tap('Cancel'); await p.gone(x); };
+  const known = 'Dock 3 must be empty', gone = async (x) => { await p.tap('Cancel'); await p.gone(x); };
   // another tool since; and the first one again
   await ask(known); await p.ready('Release'); await p.js(`void sim.script('SCREEN_PICK TOOL=1')`); await p.see('The printhead now holds T1. Cancel, then start again.', 20000); await dead(p, 'Release'); await p.look('stuck-other-tool'); await press(3); await gone(known);
   await p.js(`void sim.script('SCREEN_PICK TOOL=3')`); await till(p, 'dockside.s.p.indx_toolchanger.tool===3', 20000);
@@ -1822,7 +1822,7 @@ await test('194: a stuck nozzle goes into the dock of the nozzle that is in the 
   // no nozzle any more
   await ask(known); await p.js(`sim.o.indx_head.nozzle_present='absent';sim.publish()`); await p.see('The printhead isn’t holding a nozzle.'); await dead(p, 'Release'); await press(3); await gone(known);
   // one that the printer does not know: the same, and one that came in its place
-  await p.js(`sim.hold(-1);sim.o.indx_head.nozzle_present='present';sim.publish()`); await sleep(400); const which = 'Which dock is it from?';
+  await p.js(`sim.hold(-1);sim.o.indx_head.nozzle_present='present';sim.publish()`); await sleep(400); const which = 'Which dock did it come from?';
   await ask(which); await p.ready('Dock 5'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await dead(p, 'Dock 5'); await press(5); await p.js('sim.hostJob(false);sim.publish()'); await p.see('A print has started since this question'); await gone(which);
   await ask(which); await p.js(`sim.o.indx_head.nozzle_present='absent';sim.publish()`); await p.see('isn’t holding a nozzle'); await p.js(`sim.o.indx_head.nozzle_present='present';sim.publish()`); await p.see('The nozzle in the printhead has changed since this question'); await dead(p, 'Dock 5'); await press(5); await gone(which);
   await ask(which); await p.js('sim.hold(1);sim.publish()'); await p.see('has changed since this question'); await press(1); await gone(which);
@@ -2126,7 +2126,7 @@ await test('55: one answer for each question', 'speed=4', async (p) => {
 await test('55: giving up while the printer is busy', 'speed=4', async (p) => {
   await spy(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(550); await hold(p); await p.tap('Abort'); await sleep(400); await dead(p, 'Abort'); await dead(p, 'Continue'); await release(p); await p.see('Ready'); eq([await p.js('dockside.ui.flow'), await calls(p, '/_LOAD/')], [null, [`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`]], 'given up');
   // the question of a print
-  await p.sim('print'); await p.see('Printing'); await p.sim('m600').catch(() => {}); await p.js(`sim.o['gcode_macro M600'].step||sim.script('M600')`); await p.see('Filament change, tool', 40000); await sleep(4000); await sleep(550); await p.ready('Continue'); await p.tap('Continue'); await p.see('Does it come out clean', 40000); await sleep(550); await p.js('calls.length=0'); await hold(p); await p.tap('Resume print'); await sleep(500); await dead(p, 'Resume print'); await dead(p, 'Purge more'); await p.js(`dockside.acts.prompt('_PRINT_CHANGE_RESUME')`); await release(p); await p.see('Printing', 20000); eq(await calls(p, '/_PRINT_CHANGE/'), ['_PRINT_CHANGE_RESUME'], 'resumed once');
+  await p.sim('print'); await p.see('Printing'); await p.sim('m600').catch(() => {}); await p.js(`sim.o['gcode_macro M600'].step||sim.script('M600')`); await p.see('Filament change, tool', 40000); await sleep(4000); await sleep(550); await p.ready('Continue'); await p.tap('Continue'); await p.see('Is only the new color', 40000); await sleep(550); await p.js('calls.length=0'); await hold(p); await p.tap('Resume print'); await sleep(500); await dead(p, 'Resume print'); await dead(p, 'Purge more'); await p.js(`dockside.acts.prompt('_PRINT_CHANGE_RESUME')`); await release(p); await p.see('Printing', 20000); eq(await calls(p, '/_PRINT_CHANGE/'), ['_PRINT_CHANGE_RESUME'], 'resumed once');
 });
 await test('56: a file that was replaced while the connection was lost', 'speed=4&tools=4', async (p) => {
   const lose = () => p.js(`sim.up=false;sim.emit('close')`), list = (js) => p.js(`(()=>{const a=sim.base||=sim.answer.bind(sim);sim.answer=async(m,q)=>{${js};return a(m,q)}})()`), started = () => calls(p, '/SDCARD_PRINT|M863|PRINT_AFTER/');
@@ -2200,9 +2200,9 @@ await test('74: the docks of the setup are answered to the printer, and it goes 
   await p.tap('Measure'); await p.see('Push the head into dock 1', 30000); eq((await sent()).filter((l) => /^INDX_DOCK_(ACCEPT|ABORT)/.test(l)), [], 'nothing past the printer\'s own macros');
   // stopped with the head at a dock: Home warns before anything homes, and the setup asks for it first
   await p.tap('Stop'); await p.see('Calibration stopped'); await p.see('Some measurements have not been saved yet'); await p.tap('Close'); await p.see('Setup stopped'); await p.see('Move the printhead to the center by hand first'); await p.look('setup-home-aside'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), true, 'a head at a dock with the motors off is one');
-  await p.tap('Resume setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('Push the head to the middle'); await p.tap('It is in the middle'); await p.see('2 of 9: Docks');
+  await p.tap('Resume setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('Push the head to the middle'); await p.tap("It's in the middle"); await p.see('2 of 9: Docks');
   await p.tap('Missing only'); for (let d = 1; d < 8; d++) { await p.see(`Push the head into dock ${d}`, 30000); await p.tap('Measure'); }
-  await p.see('Loosen the dock screws', 30000); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await p.see('The dock screws are still tight'); await p.look('setup-home-screws'); await p.tap('Resume setup'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Missing only'); await p.see('Loosen the dock screws'); await p.tap('All are loosened'); await p.see('is starting', 30000); await p.see('3 of 9: Tool change', 30000); eq(await p.js('sim.o.indx_toolchanger.docks.filter(Boolean).length'), 8, 'eight docks kept');
+  await p.see('Loosen the dock screws', 30000); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await p.see('The dock screws are still tight'); await p.look('setup-home-screws'); await p.tap('Resume setup'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Missing only'); await p.see('Loosen the dock screws'); await p.tap('All loosened'); await p.see('is starting', 30000); await p.see('3 of 9: Tool change', 30000); eq(await p.js('sim.o.indx_toolchanger.docks.filter(Boolean).length'), 8, 'eight docks kept');
   // the rest left out: it ends, and the printer is an ordinary one
   for (const n of ['4 of 9: Bed height', '5 of 9: Filament sensors', '6 of 9: Waste bin', '7 of 9: Bed heater', '8 of 9: Nozzle offsets', '9 of 9: Vibrations']) { await p.tap('Skip'); await p.see(n); }
   await p.tap('Skip'); await p.see('The printer is calibrated'); await p.tap('Close'); await p.see('Ready'); await p.find('Print a file'); eq(await guide(p), ['none', 'none'], 'done');
@@ -2218,7 +2218,7 @@ await test('74: the steps after a restart find the printer not homed, and still 
 await test('74: the heaters of the self-test: the bed alone fetches no tool and heats no nozzle', 'speed=8', async (p) => {
   await p.see('Ready'); await p.js('sim.pick(-1,true)'); eq(await p.js('sim.o.indx_toolchanger.tool'), -1, 'the head is empty'); await p.js(`window.hot=0;setInterval(()=>{hot=Math.max(hot,sim.o.extruder.target)},50)`);
   await p.tap('Care'); await p.tap('Calibration'); await p.tap('Self-test'); await p.tap('Start'); await p.see('Self-test: no problems found', 30000); await p.tap('Test the heaters');
-  await p.see('There is no tool in the head, so the nozzle test is skipped'); eq((await p.text()).includes('Bed and nozzle'), false, 'no nozzle to choose'); await p.look('setup-heaters'); await p.tap('Bed only');
+  await p.see("There's no tool in the head, so the nozzle test will be skipped"); eq((await p.text()).includes('Bed and nozzle'), false, 'no nozzle to choose'); await p.look('setup-heaters'); await p.tap('Bed only');
   await p.see('Heaters: no problems found', 60000); await p.see('Nozzle: not tested.'); await p.see(/Bed: good\. \d+C after 60s/); eq(await p.js('[sim.o.indx_toolchanger.tool,hot,sim.o.indx_heater_selftest.nozzle,sim.o.indx_heater_selftest.bed]'), [-1, 0, 'untested', 'passed'], 'no tool, no heat at the nozzle, and nothing said of it');
   // with a tool in the head both can be asked for
   await p.tap('Close'); await p.js('sim.pick(2,true)'); await p.see('Guided setup'); await p.tap('Self-test'); await p.tap('Start'); await p.see('Self-test: no problems found', 30000); await p.tap('Test the heaters'); await p.see('The nozzle of tool 2 can be tested too'); await p.tap('Bed and nozzle');
@@ -2532,18 +2532,18 @@ await test('72: a screen reader is told which choice holds, also when the printe
   await heard(p, 'slider', 'Brightness');   // the bar was told before, and still is
 });
 // The prompts of hyiger/coreone-indx-klipper#420 and #421, line by line as the printer sends them
-const STUCK = { stuck: ['begin Filament stuck, tool 1', 'text The extruder pulls, but no filament comes from the spool of tool 1. The print is paused.', 'text Free the filament where it is tangled, and check that the spool turns.', 'text Then close this message and resume the print, or change the filament.', 'footer_button Close|_FILAMENT_STUCK_CLOSE|primary', 'show'],
-  empty: ['begin No filament from tool 1', 'text The extruder of tool 1 turned, but it did not pull any filament. The print is paused.', 'text The filament may be broken or worn away at the gears, or it was not pushed in far enough.', 'text Load again takes it out and asks for it. Cut off a worn end first.', 'footer_button Load again|M600 TOOL=1|primary', 'footer_button Close|_FILAMENT_STUCK_CLOSE|secondary', 'show'] };
+const STUCK = { stuck: ["begin Tool 1's filament is stuck", 'text The print is paused. The extruder is pulling hard, but the filament hardly moves.', "text Check that the spool turns freely. If it doesn't, free the filament at the spool or in the tube.", 'text If the spool does turn freely, the nozzle may be partly clogged. Do a cold pull after the print.', 'text Close this message to resume the print or change the filament.', 'footer_button Close|_FILAMENT_STUCK_CLOSE|primary', 'show'],
+  empty: ["begin Tool 1 isn't feeding", 'text The print is paused because no filament is coming out of tool 1.', 'text The filament may have snapped, been ground down by the gears, or not been pushed in far enough.', 'text Choose Load again to unload it and start over. If the end is chewed up, trim it first.', 'footer_button Load again|M600 TOOL=1|primary', 'footer_button Close|_FILAMENT_STUCK_CLOSE|secondary', 'show'] };
 const stuck = async (p, k) => { await ear(p); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim._FILAMENT_STUCK_CLOSE=async()=>{sim.end()};void sim.script('PAUSE')`); await till(p, 'sim.o.pause_resume.is_paused', 20000); await p.js(`(()=>{for(const x of ${JSON.stringify(STUCK[k])})sim.respond('// action:prompt_'+x)})()`); await sleep(600); };
 await test('420: a stuck filament says so over the paused print, and Close leaves the pause to be resumed', 'speed=4&scene=print', async (p) => {
-  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.see('Free the filament where it is tangled'); await p.look('stuck-filament'); await p.tap('Close'); await p.gone('Free the filament where it is tangled');
+  await stuck(p, 'stuck'); await p.see("Tool 1's filament is stuck"); await p.see('Check that the spool turns freely'); await p.look('stuck-filament'); await p.tap('Close'); await p.gone('Check that the spool turns freely');
   eq([(await ran(p, '/STUCK|RESUME|M600|CANCEL/')), await p.js('[sim.o.pause_resume.is_paused,dockside.s.errors.length]')], [['_FILAMENT_STUCK_CLOSE'], [true, 0]], 'closed, and still paused'); await p.ready('Resume');
 });
 await test('420: that prompt ends by itself when the print goes on', 'speed=4&scene=print', async (p) => {
-  await stuck(p, 'stuck'); await p.see('Filament stuck, tool 1'); await p.js(`void sim.script('RESUME')`); await sleep(200); await p.js('sim.end()'); await p.gone('Free the filament where it is tangled'); await till(p, `sim.o.print_stats.state==='printing'`, 20000); eq(await ran(p, '/STUCK/'), [], 'nobody closed it');
+  await stuck(p, 'stuck'); await p.see("Tool 1's filament is stuck"); await p.js(`void sim.script('RESUME')`); await sleep(200); await p.js('sim.end()'); await p.gone('Check that the spool turns freely'); await till(p, `sim.o.print_stats.state==='printing'`, 20000); eq(await ran(p, '/STUCK/'), [], 'nobody closed it');
 });
 await test('421: no filament from a tool: Load again starts the filament change of that tool in the paused print', 'speed=4&scene=print', async (p) => {
-  await stuck(p, 'empty'); await p.see('No filament from tool 1'); await p.see('Cut off a worn end first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.includes('M600 TOOL=1')`, 5000); await p.gone('Cut off a worn end first');
+  await stuck(p, 'empty'); await p.see("Tool 1 isn't feeding"); await p.see('trim it first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.includes('M600 TOOL=1')`, 5000); await p.gone('trim it first');
   eq([await ran(p, '/STUCK|RESUME|CANCEL/'), await p.js('dockside.s.errors.map(e=>e.text)')], [[], []], 'nothing else, and no error'); await p.look('no-filament-load-again');
 });
 await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
@@ -2642,20 +2642,20 @@ await test('208: nothing is printed by an amount that could not be checked', 'sp
 });
 await test('209: a roll that another tool has got during a filament change stays there', 'speed=8&fdb=on&scene=print', async (p) => {
   await ear(p); await p.see('Printing'); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 20000); await p.tap('Which spool are you loading?'); await p.tap('Prusament PLA Jungle Green'); await p.see('New spool');
-  await p.js(`sim.script('SET_FILAMENT_SPOOL TOOL=0 VENDOR="Prusament" NAME="Prusament PLA Jungle Green" COLOR=2e7d4f FILAMENT_ID=fdb-pla-2 SPOOL_ID=sp-3')`); await p.see('Filament detected', 20000); await p.tap('Continue'); await p.see('come out clean', 20000); await sleep(900); await p.tap('Resume print'); await p.see('Check the spool in T1', 20000);
+  await p.js(`sim.script('SET_FILAMENT_SPOOL TOOL=0 VENDOR="Prusament" NAME="Prusament PLA Jungle Green" COLOR=2e7d4f FILAMENT_ID=fdb-pla-2 SPOOL_ID=sp-3')`); await p.see('Filament detected', 20000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await sleep(900); await p.tap('Resume print'); await p.see('Check the spool in T1', 20000);
   await sleep(800); eq(await p.js(`[0,1].map(n=>[sim.o.filaments.slots[n]?.filament_id,sim.o.filaments.slots[n]?.spool_id??null])`), [['fdb-pla-2', 'sp-3'], ['fdb-pla-2', null]], 'one roll, one tool'); await p.look('m600-roll-taken');
 });
 await test('210: an answer to an offer to load carries the number of that offer', 'speed=6', async (p) => {
-  await ear(p); const loads = () => ran(p, '/_AUTOLOAD|LOAD_FILAMENT/'), offer = (n, t = 6) => p.js(`(()=>{sim.offer=${n};sim.o.indx_filament_sensors.filament_detected[${t}]=true;sim.prompt('Filament in tool ${t}',['Load it as:'],['Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=PLA OFFER=${n}|primary','PETG|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=PETG OFFER=${n}|primary'])})()`);
-  const choose = async () => { await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.see('Load tool 6'); };
+  await ear(p); const loads = () => ran(p, '/_AUTOLOAD|LOAD_FILAMENT/'), offer = (n, t = 6) => p.js(`(()=>{sim.offer=${n};sim.o.indx_filament_sensors.filament_detected[${t}]=true;sim.prompt('Filament in tool ${t}',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=PLA OFFER=${n}|primary','PETG|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=PETG OFFER=${n}|primary'])})()`);
+  const choose = async () => { await p.see('Choose the material'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.see('Load tool 6'); };
   // the next offer for the same tool: the choice was for the one before
-  await offer(61); await choose(); await p.js('sim.end()'); await offer(62); await p.see('Load it as'); eq((await p.text()).includes('Hold to start'), false, 'the review is gone'); eq(await loads(), [], 'nothing is sent');
+  await offer(61); await choose(); await p.js('sim.end()'); await offer(62); await p.see('Choose the material'); eq((await p.text()).includes('Hold to start'), false, 'the review is gone'); eq(await loads(), [], 'nothing is sent');
   // the same, during the hold
   await choose(); await p.js('ran.length=0'); const b = await p.find('Load tool 6'); await Promise.all([p.touch(b.x, b.y, 760), sleep(210).then(() => p.js('sim.end()')).then(() => offer(63))]); await sleep(300); eq(await loads(), [], 'another offer during the hold');
-  await p.see('Load it as'); await choose(); await p.tap('Load tool 6'); await p.see('into tool 6', 20000); eq((await loads())[0], '_AUTOLOAD_LOAD TOOL=6 OFFER=63 FILAMENT=PLA', 'with its number');
+  await p.see('Choose the material'); await choose(); await p.tap('Load tool 6'); await p.see('into tool 6', 20000); eq((await loads())[0], '_AUTOLOAD_LOAD TOOL=6 OFFER=63 FILAMENT=PLA', 'with its number');
 });
 await test('210: a printer whose offers have no number', 'speed=6', async (p) => {
-  await ear(p); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=true;sim.prompt('Filament in tool 6',['Load it as:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('into tool 6', 20000); eq((await ran(p, '/_AUTOLOAD_LOAD/')), ['_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA'], 'as it was asked');
+  await ear(p); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=true;sim.prompt('Filament in tool 6',['Choose the material:'],['Not now|_AUTOLOAD_DISMISS|secondary'],['PLA|_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA|primary'])`); await p.see('Choose the material'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('into tool 6', 20000); eq((await ran(p, '/_AUTOLOAD_LOAD/')), ['_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA'], 'as it was asked');
 });
 await test('211: after a new connection the plate counts when its record was read', 'speed=4', async (p) => {
   await ear(p); await openFile(p, 'cable_clip_4x.gcode'); await p.ready('Start print'); await p.js(`sim.up=false;sim.emit('close')`); await sleep(300); await p.js(`sim.db.plate={...sim.db.plate,clear:false,job:null}`); await holdBack(p, '/get_item.*"plate"/'); await p.js('sim.start()'); await till(p, 'dockside.s.synced'); await sleep(900); await openFile(p, 'cable_clip_4x.gcode', 'cable_clip_4x'); eq(await p.js('dockside.s.plate.unread??false'), true, 'not read yet');
@@ -2854,22 +2854,22 @@ await test('again: a file that was sent again is not the one that was printed', 
 });
 // --- what is sent, and when
 await test('again: a start that comes too late changes no tools of the print that runs', 'speed=4', async (p) => {
-  await ear(p); await openFile(p, 'm600_test.gcode'); await p.js(`dockside.acts.maptool('0')`); await p.tap('2 PLA'); await p.tap('Done'); await sleep(200); await beaten(p, '/SDCARD_PRINT_FILE/'); await p.tap('Start print'); await p.see('Not while a print is running'); await sleep(400); eq([await p.js('sim.o.indx_tool_mapping.enabled'), await ran(p, '/M86|SDCARD/')], [false, []], 'as they were');
+  await ear(p); await openFile(p, 'm600_test.gcode'); await p.js(`dockside.acts.maptool('0')`); await p.tap('2 PLA'); await p.tap('Done'); await sleep(200); await beaten(p, '/SDCARD_PRINT_FILE/'); await p.tap('Start print'); await p.see('do this while a print is running'); await sleep(400); eq([await p.js('sim.o.indx_tool_mapping.enabled'), await ran(p, '/M86|SDCARD/')], [false, []], 'as they were');
 });
 await test('again: closing, switching the motors off and heating do not reach a print that has just begun', 'speed=4', async (p) => {
   await ear(p); const over = async () => { await p.js(`sim.job=null;Object.assign(sim.o.print_stats,{state:'standby',filename:''});sim.o.toolhead.homed_axes='xyz';sim.publish()`); await sleep(400); await p.js(`ran.length=0;dockside.s.errors=[]`); };
-  for (const [re, js, what] of [['/SDCARD_RESET/', 'closejob()', 'Close'], ['/M84/', 'motors()', 'the motors']]) { await over(); await beaten(p, re); await p.js(`dockside.acts.${js}`); await p.see('Not while a print is running'); eq(await ran(p, re), [], what); }
-  await over(); await beaten(p, '/M140/'); await p.js(`dockside.acts.heat('bed')`); await p.see('Heat'); await p.js(`dockside.ui.sheet.value=60;dockside.acts.hgo()`); await p.see('Not while a print is running'); eq(await ran(p, '/M140/'), [], 'the bed');
+  for (const [re, js, what] of [['/SDCARD_RESET/', 'closejob()', 'Close'], ['/M84/', 'motors()', 'the motors']]) { await over(); await beaten(p, re); await p.js(`dockside.acts.${js}`); await p.see('do this while a print is running'); eq(await ran(p, re), [], what); }
+  await over(); await beaten(p, '/M140/'); await p.js(`dockside.acts.heat('bed')`); await p.see('Heat'); await p.js(`dockside.ui.sheet.value=60;dockside.acts.hgo()`); await p.see('do this while a print is running'); eq(await ran(p, '/M140/'), [], 'the bed');
   // what turns heat off asks first
   await over(); await p.js(`sim.o.heater_bed.target=60;sim.publish()`); await sleep(300); await quiet(p, 'sim.scenarios.print()'); await p.js('dockside.acts.cooldown()'); await p.see('Print in progress'); eq(await ran(p, '/TURN_OFF/'), [], 'the heaters'); await loud(p); await over(); await p.js('dockside.acts.cooldown()'); await sleep(400); eq(await ran(p, '/TURN_OFF/'), ['TURN_OFF_HEATERS'], 'at rest');
   // (nobody knows: the printer looks itself)
-  await p.js(`(()=>{const c=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='printer.objects.query')throw new Error('Timeout');return c(m,q)}})();ran.length=0;dockside.acts.cooldown()`); await sleep(600); eq(await ran(p, '/TURN_OFF|_SCREEN_CHECK/'), ['_SCREEN_CHECK', 'TURN_OFF_HEATERS'], 'off, as nothing prints'); await p.js('ran.length=0'); await quiet(p, 'sim.scenarios.print()'); await p.js('dockside.acts.cooldown()'); await p.see('Not while a print is running'); eq(await ran(p, '/TURN_OFF/'), [], 'and not in a print');
+  await p.js(`(()=>{const c=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(m==='printer.objects.query')throw new Error('Timeout');return c(m,q)}})();ran.length=0;dockside.acts.cooldown()`); await sleep(600); eq(await ran(p, '/TURN_OFF|_SCREEN_CHECK/'), ['_SCREEN_CHECK', 'TURN_OFF_HEATERS'], 'off, as nothing prints'); await p.js('ran.length=0'); await quiet(p, 'sim.scenarios.print()'); await p.js('dockside.acts.cooldown()'); await p.see('do this while a print is running'); eq(await ran(p, '/TURN_OFF/'), [], 'and not in a print');
 });
 await test('again: an old port without its own check gets the same commands as before', 'speed=4', async (p) => {
   await ear(p); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');dockside.acts.motors()`); await sleep(300); eq(await ran(p, '/./'), ['M84'], 'no check');
 });
 await test('again: a delayed print that is refused changes nobody’s tools', 'speed=4', async (p) => {
-  await ear(p); await sched157(p); await p.js(`sim._PRINT_AFTER_START()`); await p.see('Is the plate clear?'); await p.js(`delete sim.o.indx_tool_mapping.kept;delete dockside.s.p.indx_tool_mapping.kept;sim.o.indx_tool_mapping.enabled=true;sim.publish();sim.o['gcode_macro PRINT_AFTER'].id+=5`); await sleep(300); await p.js('ran.length=0'); await p.tap('Clear, start'); await sleep(600); eq([await ran(p, '/M86/'), await p.js('sim.o.indx_tool_mapping.enabled')], [[], true], 'nothing before the answer is taken');
+  await ear(p); await sched157(p); await p.js(`sim._PRINT_AFTER_START()`); await p.see('Is the plate clear?'); await p.js(`delete sim.o.indx_tool_mapping.kept;delete dockside.s.p.indx_tool_mapping.kept;sim.o.indx_tool_mapping.enabled=true;sim.publish();sim.o['gcode_macro PRINT_AFTER'].id+=5`); await sleep(300); await p.js('ran.length=0'); await p.tap('Start print'); await sleep(600); eq([await ran(p, '/M86/'), await p.js('sim.o.indx_tool_mapping.enabled')], [[], true], 'nothing before the answer is taken');
 });
 await test('again: a dock that was tapped is no answer to the next question', 'speed=4', async (p) => {
   await p.sim('unknown'); await p.see('Dock 1').catch(() => {}); await p.js(`dockside.acts.guess('1')`); await sleep(200); eq(await p.js('dockside.ui.guess'), 1, 'chosen'); await p.js(`sim.o.indx_toolchanger.state='ready';sim.hold(3);sim.publish()`); await p.see('Ready'); await p.sim('unknown'); await sleep(600); eq(await p.js('dockside.ui.guess'), null, 'asked anew');
@@ -2947,7 +2947,7 @@ await test('again: a shutdown whose answer is lost with the connection is one', 
 });
 await test('again: the new pages on a phone', 'speed=4&page&narrow&port=before', async (p) => {
   await p.size(390, 844, true); await sleep(600); eq((await shape(p))[0], 'narrow', 'narrow'); await p.js(`sim.o.pause_resume.is_paused=true;sim.publish()`); await p.see('Paused without a print'); await fine(p, 'loose-pause'); await p.js(`sim.o.pause_resume.is_paused=false;sim.publish()`); await setupLeft(p, `calibrate_screws:1,calibrate_next:'heaters'`); await openFile(p, 'cable_clip_4x.gcode', 'Dock screws are tight'); await fine(p, 'screws-tight'); await setupLeft(p, 'calibrate_screws:0'); await sleep(300);
-  await p.js(`dockside.acts.go('home');sim.script('INDX_DOCK_CALIBRATE DOCK=2')`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(200); await p.js(`sim.missed=true;dockside.acts.dockin('2')`); await p.see('did not come to a stop', 20000); await p.see('to the middle of the bed'); await fine(p, 'dock-aside'); await p.js('sim.hostJob(true);sim.publish()'); await p.see('Keep your hands out'); await fine(p, 'cal-print'); await p.js(`sim.hostJob(false);sim.publish()`); await p.ready('It’s in the middle'); await p.tap('It’s in the middle');
+  await p.js(`dockside.acts.go('home');sim.script('INDX_DOCK_CALIBRATE DOCK=2')`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(200); await p.js(`sim.missed=true;dockside.acts.dockin('2')`); await p.see("didn't come to a stop", 20000); await p.see('to the middle of the bed'); await fine(p, 'dock-aside'); await p.js('sim.hostJob(true);sim.publish()'); await p.see('Keep your hands out'); await fine(p, 'cal-print'); await p.js(`sim.hostJob(false);sim.publish()`); await p.ready('It’s in the middle'); await p.tap('It’s in the middle');
   await p.js(`dockside.acts.go('files')`); await openFile(p, 'cable_clip_4x.gcode', 'cable_clip_4x'); await p.tap('Plate is clear').catch(() => {}); await sleep(400); await sched157(p); await p.js(`dockside.acts.go('home');sim.o.filaments.loaded[1]='ASA';sim.publish()`); await p.see('scheduled, but T1: ASA loaded'); await fine(p, 'late-tools');
 });
 // (what two readers found in the changes above)
@@ -2968,7 +2968,7 @@ await test('again: a home that has only begun does not take the head out of a do
   await p.js(`sim.script('INDX_DOCK_CALIBRATE DOCK=2')`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(200); await p.js('dockside.acts.dockabort()'); await p.see(AWAY); await p.js(`sim.o.toolhead.homed_axes='xyz';sim.hostJob(true);sim.o.idle_timeout.state='Printing';sim.publish()`); await sleep(2200); eq(await p.js('sim.db.plate.dock'), 2, 'it has just begun'); await p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+95000})();sim.publish()`); await till(p, 'sim.db.plate.dock===null'); await p.js(`sim.o.toolhead.homed_axes='';sim.hostJob(false);sim.o.idle_timeout.state='Ready';sim.publish()`); await sleep(800); eq(AWAY.test(await p.text()), false, 'nothing is due');
 });
 await test('again: a dock that could not be measured: the motors go off before anybody moves the head', 'speed=4&port=before', async (p) => {
-  await ear(p); await dockHand(p); await p.js('sim.missed=true;dockside.acts.dockin("2")'); await p.see('did not come to a stop in dock 2', 20000); await p.see(AWAY); await p.see('The X and Y motors are off'); eq((await ran(p, '/SET_STEPPER_ENABLE/')).length, 2, 'both'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('No result'); await p.find('Retry dock 2');
+  await ear(p); await dockHand(p); await p.js('sim.missed=true;dockside.acts.dockin("2")'); await p.see("didn't come to a stop in dock 2", 20000); await p.see(AWAY); await p.see('The X and Y motors are off'); eq((await ran(p, '/SET_STEPPER_ENABLE/')).length, 2, 'both'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('No result'); await p.find('Retry dock 2');
   // they stay on: that is said, and nobody is asked to move it
   await p.js(`window.off=sim.SET_STEPPER_ENABLE;sim.SET_STEPPER_ENABLE=async()=>{throw new Error('Lost communication')}`); await p.tap('Retry dock 2'); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await p.js('sim.missed=true;dockside.acts.dockin("2")'); await p.see('The X and Y motors are on. Turn them off', 20000); await dead(p, 'It’s in the middle'); eq((await p.text()).includes('pull it straight out'), false, 'not yet'); await p.js('dockside.s.errors=[]'); await p.look('dock-motors-on');
   await p.js('sim.SET_STEPPER_ENABLE=off'); await p.ready('Turn motors off'); await p.tap('Turn motors off'); await p.see('The X and Y motors are off'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('No result');
@@ -3166,7 +3166,7 @@ await test('240: readings of sensors that nobody reads any more are not live', '
   await p.js(`sim.o.indx_filament_sensors.state='startup_only';sim.publish()`); await p.see('Read only when Klipper started'); eq(await n('Filament detected'), 0, 'neither'); await p.look('sensors-startup'); await p.js(`sim.o.indx_filament_sensors.state='ok';sim.publish()`); await p.gone('Read only when Klipper started'); eq(await n('Filament detected'), seen, 'it answers again, with the same values');
 });
 const m600 = async (p) => { await p.see('Printing'); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 20000); await p.tap('Which spool are you loading?'); await p.tap('Prusament PLA Jungle Green'); await p.see('New spool'); };
-const m600end = async (p) => { await p.see('Filament detected', 20000); await p.tap('Continue'); await p.see('come out clean', 20000); await sleep(900); await p.tap('Resume print'); }, green = `{type:'PLA',name:'Prusament PLA Jungle Green',vendor:'Prusament',color:'#2e7d4f',left:600,db:{filament:'fdb-pla-2',spool:'sp-3'}}`;
+const m600end = async (p) => { await p.see('Filament detected', 20000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await sleep(900); await p.tap('Resume print'); }, green = `{type:'PLA',name:'Prusament PLA Jungle Green',vendor:'Prusament',color:'#2e7d4f',left:600,db:{filament:'fdb-pla-2',spool:'sp-3'}}`;
 const rolls = (p, n) => p.js(`(()=>{const o=sim.db.tool_spools||{},at={};for(const [k,v] of Object.entries(o)){const t=parseInt(k,10);if(v?.spool&&(!at[t]||v.at>at[t].at))at[t]=v}return [0,1].map((t)=>[at[t]?.spool?.db?.filament??null,at[t]?.spool?.db?.spool??null])})()`);
 for (const slots of [0, 1]) await test(`241: nobody knows which tool has a roll${slots ? ', on a printer that keeps names' : ''}`, `speed=8&fdb=on&scene=print&slots=${slots}`, async (p) => {
   await m600(p); await p.js(`sim.keepSpool(0,${green});window.no=true;(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{if(no&&m==='server.database.get_item'&&q.key==='tool_spools')throw new Error('Timeout');return a(m,q)}})()`); await m600end(p); await p.see('Check the spool in T1', 20000); await p.see('its remaining weight isn’t tracked'); await p.look('m600-roll-unknown');
@@ -3225,9 +3225,9 @@ await test('244: a trend belongs to the tool and the target that are shown', 'sp
 // --- a second look at 232 to 244: the same faults, one step further on --------------------------------------
 await test('232: a home, a tool change and a move that come after a print has begun are refused by the printer', 'speed=4', async (p) => {
   const no = (l) => p.js(`sim.script(${JSON.stringify(l)}).then(()=>'',(e)=>e.message)`), ALL = ['SCREEN_HOME', 'SCREEN_PICK TOOL=1', 'SCREEN_PARK', 'SCREEN_MOVE X=1', 'SCREEN_FEED TOOL=3 LENGTH=5'], all = async (re, what) => { for (const l of ALL) if (!re.test(await no(l))) throw new Error(`${what}: ${l} is not refused`); };
-  await p.js('sim.hostJob(true)'); await all(/print of a host/, 'a computer prints'); await p.js('sim.hostJob(false)'); await p.js(`void sim.script('COLD_PULL TOOL=1')`); await sleep(400); await all(/cold pull waits/, 'a cold pull'); await p.js(`void sim.script('_COLD_PULL_ABORT')`); await sleep(300);
+  await p.js('sim.hostJob(true)'); await all(/print from a host/, 'a computer prints'); await p.js('sim.hostJob(false)'); await p.js(`void sim.script('COLD_PULL TOOL=1')`); await sleep(400); await all(/cold pull is waiting/, 'a cold pull'); await p.js(`void sim.script('_COLD_PULL_ABORT')`); await sleep(300);
   // this screen sends one while its notices are late: what the printer says of it is shown, and the print keeps its heat
-  await quiet(p, `sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true)`); await p.js(`dockside.acts.pickup('1')`); await p.see('Not while a print of a host is running'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [230, 80], 'its heat');
+  await quiet(p, `sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true)`); await p.js(`dockside.acts.pickup('1')`); await p.see('do this while a print from a host is running'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [230, 80], 'its heat');
 });
 const SYNC = `(async()=>{const m=await import('./store.js');await m.syncPlate()})()`, given = async (p) => { await p.js(`${GIVEN_UP};sim.publish()`); await p.js(SYNC); await sleep(500); }, soonDue = (p, ms = 80000) => TILL(p, ms), CLEAR = 'Is the printhead clear of the docks?';
 await test('232: no answer to a question of the printer brings the head out of a dock by a home', 'speed=4', async (p) => {
@@ -3239,7 +3239,7 @@ await test('232: no answer to a question of the printer brings the head out of a
 await test('232: ... nor does the answer about an unknown nozzle, and with the motors on it is not "clear"', 'speed=4&port=before', async (p) => {
   await ear(p); await refuse(p, '/database.*plate/'); await p.js(`sim.up=false;sim.emit('close');sim.o.toolhead.homed_axes='';sim.xy(false);Object.assign(sim.o.indx_toolchanger,{state:'unknown_nozzle',tool:-1});sim.start()`); await again(p); await p.js(`ran.length=0;dockside.acts.guess('3')`); await p.ready('Park in dock 3', 8000); await p.tap('Park in dock 3'); await p.see(CLEAR); eq(await ran(p, '/PARK|G28|SCREEN_/'), [], 'it is asked first, where it can be seen');
   await p.js(`no=false;sim.o.indx_toolchanger.state='ok';sim.o.indx_toolchanger.tool=3;sim.publish()`); await p.js(`dockside.acts.sheet()`); await given(p); await p.see(AWAY); await p.js(`sim.xy(true);sim.publish();void sim.script('COLD_PULL TOOL=1')`); await till(p, '!!dockside.s.prompt', 20000); await sleep(900); await p.tap('Continue'); await p.see(CLEAR); await p.see('The X and Y motors are on'); await dead(p, 'It’s clear'); await p.look('head-motors-on');
-  await p.js('dockside.acts.headclear()'); eq(await p.js('sim.db.plate.dock'), 2, 'nobody has moved it'); await p.js('ran.length=0'); await p.tap('Turn motors off'); await p.see('A cold pull waits'); eq([await ran(p, '/^_SCREEN_CHECK/'), await ran(p, '/SET_STEPPER_ENABLE/'), await p.js('sim.o.stepper_enable.steppers.stepper_x')], [['_SCREEN_CHECK'], [], true], 'the printer has the last word');
+  await p.js('dockside.acts.headclear()'); eq(await p.js('sim.db.plate.dock'), 2, 'nobody has moved it'); await p.js('ran.length=0'); await p.tap('Turn motors off'); await p.see('A cold pull is waiting'); eq([await ran(p, '/^_SCREEN_CHECK/'), await ran(p, '/SET_STEPPER_ENABLE/'), await p.js('sim.o.stepper_enable.steppers.stepper_x')], [['_SCREEN_CHECK'], [], true], 'the printer has the last word');
   // the question goes first, and then they go off
   await p.tap('Back'); await sleep(600); await p.tap('Stop'); await p.see('The X and Y motors are on', 20000); await p.ready('Turn motors off', 9000); await p.tap('Turn motors off'); await p.see('The X and Y motors are off'); await p.js(`dockside.acts.headask()`); await p.ready('It’s clear'); await p.tap('It’s clear'); await sleep(300); eq(await p.js('sim.db.plate.dock'), null, 'now it is');
 });
@@ -3359,7 +3359,7 @@ await test('251: a dock that was given up: the printer keeps it over a restart, 
   await p.js('dockside.acts.home()'); await p.see('Is the plate clear?'); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await till(p, `sim.o.toolhead.homed_axes==='xyz'`, 15000);   // (Klipper has started again, and nobody knows)
 });
 await test('251: ... and as long as the printer does not take that, the question stays', NEXT, async (p) => {
-  await ear(p); await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await atScript(p, '/INDX_DOCK_ASIDE/', 'sim.xy(true)'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('the head could not be pushed out of dock 2. They are off now'); eq(await p.js(`[${IN},sim.o.stepper_enable.steppers.stepper_x]`), [2, false], 'the printer has turned them off'); await p.js('dockside.s.errors=[];dockside.set({})'); await p.see(AWAY); await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(800); eq([await moves(p), await p.js('sim.printing')], [[], false], 'no print');
+  await ear(p); await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await atScript(p, '/INDX_DOCK_ASIDE/', 'sim.xy(true)'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see("the head couldn't be pushed out of dock 2. They're off now"); eq(await p.js(`[${IN},sim.o.stepper_enable.steppers.stepper_x]`), [2, false], 'the printer has turned them off'); await p.js('dockside.s.errors=[];dockside.set({})'); await p.see(AWAY); await p.js(`ran.length=0;dockside.acts.start('cable_clip_4x.gcode')`); await sleep(800); eq([await moves(p), await p.js('sim.printing')], [[], false], 'no print');
   await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await till(p, `${IN}===null`); await p.gone('Move the printhead away');
 });
 await test('251: ... and motors that are on can be turned off first: the printer looks for a print there itself', NEXT, async (p) => {
@@ -3383,7 +3383,7 @@ await test('251: "It’s clear", where a question of the printer hides the page'
   await ear(p); await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await p.js('dockside.acts.headask()'); await p.see('Is the printhead clear of the docks?'); await p.ready('It’s clear'); await p.tap('It’s clear'); await till(p, `${IN}===null`); await p.gone('Is the printhead clear'); eq(await asideSent(p), ['INDX_DOCK_ASIDE DOCK=2'], 'told');
 });
 await test('251: the motors came on while the head was out of hand: the printer asks for the push once more', NEXT, async (p) => {
-  await ear(p); await dockHand(p); await atScript(p, '/INDX_DOCK_ACCEPT/', 'sim.xy(true)'); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('was not measured: the X and Y motors were on'); await p.see(PUSH); await p.look('dock-next-again'); eq([await p.js('sim.o.indx_toolchanger.calibrating'), await p.js('dockside.s.errors.length')], [2, 0], 'the same dock waits');
+  await ear(p); await dockHand(p); await atScript(p, '/INDX_DOCK_ACCEPT/', 'sim.xy(true)'); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see("wasn't measured. The X and Y motors were on"); await p.see(PUSH); await p.look('dock-next-again'); eq([await p.js('sim.o.indx_toolchanger.calibrating'), await p.js('dockside.s.errors.length')], [2, 0], 'the same dock waits');
   await sleep(2500); await p.see(PUSH); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq([await ran(p, '/INDX_DOCK_ACCEPT/'), await p.js(IN), await asideSent(p)], [['INDX_DOCK_ACCEPT DOCK=2', 'INDX_DOCK_ACCEPT DOCK=2'], null, []], 'measured, and nothing is asked');
 });
 await test('251: another dock waits by the time the command comes: nothing is measured', NEXT, async (p) => {
@@ -3393,7 +3393,7 @@ await test('251: a dock that was found too far away: the head is out, and nobody
   await ear(p); await dockHand(p); await p.js('sim.nudge=true'); await p.tap('Measure dock'); await p.see('Nothing was stored', 20000); await sleep(1500); eq([await p.js('dockside.ui.cal.state'), await p.js(IN)], ['failed', null], 'no question');
 });
 await test('251: ... nor for one where it did not stop', NEXT, async (p) => {
-  await ear(p); await dockHand(p); await p.js('sim.missed=true'); await p.tap('Measure dock'); await p.see('did not come to a stop', 20000); await sleep(1500); eq([await p.js('dockside.ui.cal.state'), await p.js(IN)], ['failed', null], 'no question');
+  await ear(p); await dockHand(p); await p.js('sim.missed=true'); await p.tap('Measure dock'); await p.see("didn't come to a stop", 20000); await sleep(1500); eq([await p.js('dockside.ui.cal.state'), await p.js(IN)], ['failed', null], 'no question');
 });
 await test('251: ... but when it did not get out of the dock', NEXT, async (p) => {
   await ear(p); await dockHand(p); await p.js('sim.stuck=true'); await p.tap('Measure dock'); await p.see(AWAY, 20000); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await till(p, `${IN}===null`); eq(await p.js('dockside.ui.cal.state'), 'failed', 'and then what went wrong');
@@ -3407,7 +3407,7 @@ await test('251: a scheduled print and a dock: there is time to move the head un
   await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await p.js(LATER(3540)); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`, 15000); await p.see('may be in dock 2, so the scheduled print was canceled');
 });
 await test('251: ... one that this screen knows nothing of is refused by the printer', NEXT, async (p) => {
-  await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await p.js(`sim.o['gcode_macro PRINT_AFTER'].file='m600_test.gcode';void sim.late('m600_test.gcode');sim.o['gcode_macro PRINT_AFTER'].file='';sim.publish()`); await p.see('was not started: the head may still be in dock 2'); eq(await p.js('sim.printing'), false, 'not started');
+  await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await p.js(`sim.o['gcode_macro PRINT_AFTER'].file='m600_test.gcode';void sim.late('m600_test.gcode');sim.o['gcode_macro PRINT_AFTER'].file='';sim.publish()`); await p.see("wasn't started: the head may still be in dock 2"); eq(await p.js('sim.printing'), false, 'not started');
 });
 await test('251: a printer with #414 alone: the dock is noted here, as before', 'speed=4&port=414', async (p) => {
   await ear(p); await sched157(p); eq(await p.js(`[sim.o.indx_toolchanger.head_in_dock===undefined,sim.o.indx_tool_mapping.job]`), [true, null], 'its fields'); await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await till(p, 'sim.db.plate.dock===2'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`, 9000); await p.js('dockside.s.errors=[];dockside.set({})'); await p.ready('It’s in the middle', 9000); await p.tap('It’s in the middle'); await till(p, 'sim.db.plate.dock===null'); eq(await asideSent(p), [], 'it has no command for it');
@@ -3423,7 +3423,7 @@ for (const [Q, on] of PORTS) await test(`251: another screen has scheduled a pri
   await p.js(`dockside.s.errors=[];sim.PRINT_AFTER({CANCEL:'1'})`); await sleep(600); await openFile(p, 'cable_clip_4x.gcode'); await p.tap('Start later'); await atScript(p, '/PRINT_AFTER FILE/', `await sim.PRINT_AFTER({FILE:'m600_test.gcode',MINUTES:'15'});await sim.PRINT_AFTER({CANCEL:'1'})`); await p.tap('1 h'); await p.see('Print wasn’t scheduled', 15000); eq(await armed157(p), '', 'nothing is set');
 });
 await test('251: the printer’s own setup asks for the head itself, and once', NEXT, async (p) => {
-  const middle = 'It is in the middle', clear = 'Is the printhead clear of the docks?', quiet = async (what) => { await sleep(2500); const t = await p.text(); eq([AWAY.test(t), t.includes(clear)], [false, false], what); };
+  const middle = "It's in the middle", clear = 'Is the printhead clear of the docks?', quiet = async (what) => { await sleep(2500); const t = await p.text(); eq([AWAY.test(t), t.includes(clear)], [false, false], what); };
   await ear(p); await p.js(`dockside.acts.go('home');void sim.script('CALIBRATE_PRINTER STEP=docks')`); await p.see('2 of 9: Docks'); await sleep(700); await p.tap('Start'); await p.see('Push the head into dock 0', 30000); await sleep(700); await p.tap('Skip dock'); await p.see('Push the head to the middle'); await quiet('its question is the one'); await p.tap(middle); await p.see('Push the head into dock 1', 30000); eq(await asideSent(p), [], 'the setup says it itself');
   // stopped there: the question that says so takes the answer, and no page of this screen asks behind it
   await sleep(700); await p.tap('Stop'); await p.see('Calibration stopped'); await quiet('one question'); await p.look('dock-next-stopped'); await p.tap(middle); await till(p, `${IN}===null`); await quiet('answered'); await p.see('Resume setup');
@@ -3591,7 +3591,7 @@ await test('232: with the record unread and the motors on, nobody is told to pul
   await ear(p); await noRecord(p); await p.js('sim.xy(true);sim.publish();dockside.acts.headask()'); await p.see('The X and Y motors are on'); await p.ready('Turn motors off'); eq((await p.text()).includes('It’s clear'), false, 'not yet'); await p.tap('Turn motors off'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone(CLEAR);
 });
 await test('232: motors that do not go off are said in that question, where one of the printer is open', 'speed=4', async (p) => {
-  await ear(p); await given(p); await p.see(AWAY); await p.js(`sim.xy(true);sim.publish();void sim.script('COLD_PULL TOOL=1')`); await till(p, '!!dockside.s.prompt', 20000); await sleep(900); await p.tap('Continue'); await p.see(CLEAR); await p.tap('Turn motors off'); await p.see('A cold pull waits for its next step'); await p.look('head-motors-refused'); eq(await p.js('sim.o.stepper_enable.steppers.stepper_x'), true, 'they are on');
+  await ear(p); await given(p); await p.see(AWAY); await p.js(`sim.xy(true);sim.publish();void sim.script('COLD_PULL TOOL=1')`); await till(p, '!!dockside.s.prompt', 20000); await sleep(900); await p.tap('Continue'); await p.see(CLEAR); await p.tap('Turn motors off'); await p.see('A cold pull is waiting for its next step'); await p.look('head-motors-refused'); eq(await p.js('sim.o.stepper_enable.steppers.stepper_x'), true, 'they are on');
   // (a print that begins in just that moment, as the question ends: it keeps its motors)
   await p.js(`(()=>{const c=sim._SCREEN_CHECK.bind(sim);sim._SCREEN_CHECK=async(a)=>{try{return await c(a)}finally{sim._SCREEN_CHECK=c;setTimeout(()=>{sim.o['gcode_macro COLD_PULL'].step='none';sim.scenarios.print()},0)}}})()`); await p.tap('Turn motors off'); await till(p, 'sim.o.print_stats.state==="printing"'); await sleep(900); eq(await p.js('sim.o.stepper_enable.steppers.stepper_x'), true, 'and stay on');
 });
@@ -3629,7 +3629,7 @@ await test('417: a load that is aborted before it feeds leaves the tool its spoo
   eq([await there417(p, 1), await forgets(p)], [['PLA', 'Old Red', 'Old Red', 'Old Red'], []], 'aborted here'); await asks417(p); await p.js(`void sim.script('_LOAD_FILAMENT_ABORT')`); await p.gone('into tool 1'); await sleep(1200); eq([await there417(p, 1), await forgets(p)], [['PLA', 'Old Red', 'Old Red', 'Old Red'], []], 'aborted elsewhere');
 });
 await test('417: ... and an empty tool empty, with what the printer knows of it', FED, async (p) => {
-  await ear(p); await p.js('sim.removed[6]=true'); await p.sim('push'); await p.see('Load it as'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(1500);
+  await ear(p); await p.js('sim.removed[6]=true'); await p.sim('push'); await p.see('Choose the material'); await sleep(550); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6'); await sleep(900); await p.tap('Abort'); await p.see('Ready'); await sleep(1500);
   eq([(await there417(p, 6)).slice(0, 2), await p.js('sim.removed[6]'), await forgets(p)], [['---', null], true, []], 'nothing was fed');
 });
 await test('417: what was in the tool is over when the load feeds', FED, async (p) => {
@@ -3671,8 +3671,8 @@ await test('417: a load that stops with an error is taken once', FED, async (p) 
   for (const what of [`{type:'PETG',name:'Roll',vendor:'Example',color:'#0000aa',db:{filament:'x',spool:'y'}}`, `{type:'PETG',name:'Own Blue',vendor:'Example',color:'#0000aa'}`]) { await p.js(`dockside.setSpool(1,${what})`); await sleep(1200); } eq(await there417(p, 1), ['PETG', 'Own Blue', 'Own Blue', 'Own Blue'], 'what is named then stays');
 });
 await test('418: the questions of the printer’s own screen, seen from here', `${FED}&fdb=on`, async (p) => {
-  await ear(p); await p.sim('push'); await p.see('Load it as'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which PLA from Prusament is it?'); await p.look('418-which'); eq(await p.js(`[...document.querySelectorAll('.dlg button')].map(b=>b.innerText.trim())`), ['Galaxy Black 853 g\nHold', 'Galaxy Black 1000 g\nHold', 'Jungle Green\nHold', 'Not listed\nHold', 'Back', 'Not now'], 'its buttons');
-  await sleep(550); await p.tap('Back'); await p.see('Load it as'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which PLA from Prusament is it?'); await sleep(550); await p.tap('Jungle Green'); await p.see('Load PLA into tool 6', 20000); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await sleep(1500);
+  await ear(p); await p.sim('push'); await p.see('Choose the material'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which Prusament PLA is it?'); await p.look('418-which'); eq(await p.js(`[...document.querySelectorAll('.dlg button')].map(b=>b.innerText.trim())`), ['Galaxy Black 853 g\nHold', 'Galaxy Black 1000 g\nHold', 'Jungle Green\nHold', 'Not listed\nHold', 'Back', 'Not now'], 'its buttons');
+  await sleep(550); await p.tap('Back'); await p.see('Choose the material'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which Prusament PLA is it?'); await sleep(550); await p.tap('Jungle Green'); await p.see('Load PLA into tool 6', 20000); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await sleep(1500);
   eq([(await there417(p, 6)).slice(0, 2), await forgets(p)], [['PLA', 'Prusament PLA Jungle Green'], []], 'the printer keeps the spool');
 });
 // --- the spool that the printer has from elsewhere (NEEDS.md 35) --------------------------------------------
@@ -3732,31 +3732,31 @@ await test('35: a view-only page does not bring back the spool that came out', `
 const NFC = `${FED}&fdb=on&reader=1`, held423 = async (p, x) => { await p.js(`sim.holdSpool(${JSON.stringify(x)})`); await sleep(500); }, PLA423 = { id: 'sp-3' }, PETG423 = { spool: { type: 'PETG', vendor: 'Examplevendor', name: 'Examplevendor PETG Sea Blue', color: '#1c72c4' } }, PCTG423 = { spool: { type: 'PCTG', vendor: 'Examplevendor', name: 'Examplevendor PCTG Clear', color: '#cfd8d8' } };
 const sent423 = (p) => p.js(`ran.filter(l=>!/^(M118|RESPOND)/.test(l))`);
 await test('nfc: the printer’s question says which spool it is, and its Load is held', NFC, async (p) => {
-  await ear(p); await p.sim('push'); await p.see('Hold its spool to the reader'); await p.look('nfc-offer'); await held423(p, PLA423); await p.see('Prusament PLA Jungle Green, 238 g left'); await p.look('nfc-question'); eq(await p.js(`[...document.querySelectorAll('.dlg button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`), ['Another', 'Not now', 'Load Hold'], 'its buttons');
+  await ear(p); await p.sim('push'); await p.see('Hold the spool to the reader'); await p.look('nfc-offer'); await held423(p, PLA423); await p.see('Prusament PLA Jungle Green, 238 g left'); await p.look('nfc-question'); eq(await p.js(`[...document.querySelectorAll('.dlg button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`), ['Another spool', 'Not now', 'Load Hold'], 'its buttons');
   await sleep(550); await p.brush('Load'); await sleep(600); eq(await sent423(p), [], 'a scan sends nothing, and neither does a short tap');
   await p.tap('Load'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p))[0], await p.js(`'_AUTOLOAD_SPOOL TOOL=6 OFFER='+sim.offer+' FILAMENT=PLA SCAN=1'`), 'the answer'); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await p.see('Prusament PLA Jungle Green'); await p.tap('Done'); await sleep(500); await has35(p, 6, 'Jungle Green', 'on Home');
 });
 await test('nfc: a scan chooses the filament while an offer is being answered here', NFC, async (p) => {
-  await ear(p); await p.sim('push'); await p.see('load it as'); await sleep(550); await p.tap('PETG'); await p.see('Or hold the spool to the reader'); await p.look('nfc-choice'); await held423(p, PLA423); await p.see('Load tool 6'); eq(await picked(p), ['PLA', 'Prusament PLA Jungle Green', false, 6], 'chosen'); await p.look('nfc-chosen');
+  await ear(p); await p.sim('push'); await p.see('choose the material'); await sleep(550); await p.tap('PETG'); await p.see('Or hold the spool to the reader'); await p.look('nfc-choice'); await held423(p, PLA423); await p.see('Load tool 6'); eq(await picked(p), ['PLA', 'Prusament PLA Jungle Green', false, 6], 'chosen'); await p.look('nfc-chosen');
   // another one, and then one that can not be read: that changes nothing
   await held423(p, PETG423); eq(await picked(p), ['PETG', 'Examplevendor PETG Sea Blue', false, 6], 'the later one'); await held423(p, { problem: 'unreadable' }); await p.see('Couldn’t read the tag. Take the spool away'); eq(await picked(p), ['PETG', 'Examplevendor PETG Sea Blue', true, 6], 'not read'); await p.look('nfc-unread'); eq(await sent423(p), [], 'nothing was sent');
   await p.tap('Load tool 6'); await p.see('Load PETG into tool 6', 20000); eq((await sent423(p))[0], await p.js(`'_AUTOLOAD_LOAD TOOL=6 OFFER='+sim.offer+' FILAMENT=PETG'`), 'the answer'); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await sleep(900); eq(await known35(p, 6), Array(2).fill('Examplevendor PETG Sea Blue'), 'a spool that is not in Filament DB');
 });
 // A print whose filament does not come (hyiger/coreone-indx-klipper#421)
 await test('stuck: a tangled spool pauses the print, and Close leaves it paused', 'port=next&speed=4&scene=print', async (p) => {
-  await p.see('Printing'); await p.sim('tangled'); await p.see('Filament stuck, tool 1'); await sleep(600); await p.shot('stuck'); await p.tap('Close'); await p.gone('Filament stuck'); await p.see('Paused');
-  await p.sim('tangled'); await p.see('Filament stuck, tool 1'); await p.js(`void sim.script('RESUME')`); await p.gone('Filament stuck'); await p.see('Printing');
+  await p.see('Printing'); await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await sleep(600); await p.shot('stuck'); await p.tap('Close'); await p.gone('filament is stuck'); await p.see('Paused');
+  await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await p.js(`void sim.script('RESUME')`); await p.gone('filament is stuck'); await p.see('Printing');
 });
 await test('stuck: the change that the printer offers for a tool without filament is held', 'port=next&speed=4&scene=print', async (p) => {
-  await p.see('Printing'); await p.js(`window.ran=[];const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return r(l)}`); await p.sim('nofeed'); await p.see('No filament from tool 1'); await sleep(600); await p.shot('stuck-empty');
-  await p.brush('Load again'); await sleep(500); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), [], 'a tap changes nothing'); await p.see('No filament from tool 1');
+  await p.see('Printing'); await p.js(`window.ran=[];const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return r(l)}`); await p.sim('nofeed'); await p.see("Tool 1 isn't feeding"); await sleep(600); await p.shot('stuck-empty');
+  await p.brush('Load again'); await sleep(500); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), [], 'a tap changes nothing'); await p.see("Tool 1 isn't feeding");
   await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1'], 'held');
 });
 await test('nfc: a hold on Load is for the spool that it showed', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PLA423); const b = await p.find('Load tool 6'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(b.x, b.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p))[1]], [[], 'Examplevendor PETG Sea Blue'], 'another spool in the middle of it');
   // (also one that can not be used, when there is a warning already: what was chosen stays, and has to be held anew)
   for (const problem of ['unreadable', 'not_filament']) { await p.js(`setTimeout(()=>sim.holdSpool({problem:'${problem}'}),200)`); const d = await p.find('Load tool 6'); await p.touch(d.x, d.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p)).slice(1, 3)], [[], ['Examplevendor PETG Sea Blue', true]], problem); }
-  await p.js(`dockside.set({picker:null})`); await p.sim('push'); await p.see('load it as'); await held423(p, PLA423); await p.see('PLA in tool 6'); await sleep(550); const c = await p.find('Load'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(c.x, c.y, 1100); await sleep(500); eq(await sent423(p), [], 'and in the printer’s question'); await p.see('PETG in tool 6');
+  await p.js(`dockside.set({picker:null})`); await p.sim('push'); await p.see('choose the material'); await held423(p, PLA423); await p.see('PLA in tool 6'); await sleep(550); const c = await p.find('Load'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(c.x, c.y, 1100); await sleep(500); eq(await sent423(p), [], 'and in the printer’s question'); await p.see('PETG in tool 6');
 });
 await test('nfc: what was held to the reader before is not for this choice', NFC, async (p) => {
   await ear(p); await held423(p, PLA423); await chooses(p); eq(await picked(p), ['PLA', null, false, null], 'from before'); await held423(p, PETG423); eq((await picked(p))[1], 'Examplevendor PETG Sea Blue', 'since');
@@ -3772,7 +3772,7 @@ await test('nfc: a material that the printer does not know', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PCTG423); await p.see('doesn’t know PCTG'); await p.look('nfc-strange'); eq(await picked(p), ['PLA', null, true, null], 'nothing is chosen'); await p.tap('PETG'); await p.tap('Examplevendor PCTG Clear'); eq(await picked(p), ['PETG', 'Examplevendor PCTG Clear', false, null], 'as PETG'); await p.tap('Load tool 6'); await p.see('Load PETG into tool 6', 20000); eq((await sent423(p))[0], 'LOAD_FILAMENT TOOL=6 FILAMENT=PETG', 'sent');
   await p.see('Filament detected', 20000); await sleep(500); await p.tap('Abort'); await p.see('Ready', 20000); await chooses(p); await held423(p, { spool: { vendor: 'Examplevendor', color: '#123456' } }); await p.see('doesn’t say which material'); await p.see('Examplevendor');
   // the printer's own question for it
-  await p.js(`dockside.set({picker:null});sim.o.indx_filament_sensors.filament_detected[6]=false`); await sleep(400); await p.sim('push'); await p.see('load it as'); await held423(p, PCTG423); await p.see('does not know PCTG'); await p.look('nfc-question-strange'); eq(await p.js(`[...document.querySelectorAll('.dlg [data-hold]')].length`), 5, 'each of them is held');
+  await p.js(`dockside.set({picker:null});sim.o.indx_filament_sensors.filament_detected[6]=false`); await sleep(400); await p.sim('push'); await p.see('choose the material'); await held423(p, PCTG423); await p.see('No settings for PCTG'); await p.look('nfc-question-strange'); eq(await p.js(`[...document.querySelectorAll('.dlg [data-hold]')].length`), 5, 'each of them is held');
 });
 await test('nfc: the new filament of a change', NFC, async (p) => {
   await ear(p); await chooses(p, 0, 'change'); await held423(p, PETG423); await p.see('Change tool 0'); await p.tap('Change tool 0'); await p.see('Pull', 20000); eq((await sent423(p))[0], 'CHANGE_FILAMENT TOOL=0 FILAMENT=PETG', 'a change'); 
@@ -3783,7 +3783,7 @@ await test('nfc: several tools, and a load that began here before the filament w
 });
 await test('nfc: the new spool of a filament change in a print', NFC, async (p) => {
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'); await p.js(`sim.o.filaments.loaded[${n}]='PLA';sim.slots()`); await sleep(600); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 20000); await p.tap('Which spool are you loading?'); await p.see('Or hold the spool to the reader'); await p.look('nfc-m600');
-  await held423(p, PETG423); await p.see('That spool is PETG'); await p.look('nfc-m600-other'); await held423(p, PLA423); await p.see('New spool'); await p.see('Jungle Green'); await p.see('Filament detected', 20000); await sleep(550); await p.tap('Continue'); await p.see('come out clean', 20000); await sleep(900); await p.tap('Resume print'); await till(p, `sim.o.filaments.slots[${n}]?.spool_id==='sp-3'`, 20000);
+  await held423(p, PETG423); await p.see('That spool is PETG'); await p.look('nfc-m600-other'); await held423(p, PLA423); await p.see('New spool'); await p.see('Jungle Green'); await p.see('Filament detected', 20000); await sleep(550); await p.tap('Continue'); await p.see('Is only the new color', 20000); await sleep(900); await p.tap('Resume print'); await till(p, `sim.o.filaments.slots[${n}]?.spool_id==='sp-3'`, 20000);
 });
 await test('nfc: a spool for the printer’s question about another tool is not for the choice behind it', NFC, async (p) => {
   await ear(p); await p.js(`dockside.setSpool(1,null);sim.o.filaments.loaded[1]='---';sim.slots();sim.o.indx_filament_sensors.filament_detected[1]=false`); await sleep(600); await chooses(p); await p.tap('Prusament PLA Galaxy Black'); await p.see('Load tool 6'); const was = await picked(p);
@@ -3793,7 +3793,7 @@ await test('nfc: the printer’s name of a material goes out, and its own list i
   await ear(p); await p.js(`(()=>{const f=dockside.s.fdb.items.find(x=>x.spools.some(r=>r.id==='sp-3'));f.type='TPU 95A';dockside.set({})})()`); await chooses(p); await p.js(`(()=>{const s=sim.o.filament_stock;s.scan={number:s.scan.number+1,match:'spool',problem:null,loadable:true,spool:{spool_id:'sp-3',filament_id:'fdb-pla-2',type:'TPU95A',vendor:'Prusament',name:'Prusament TPU 95A Green',color:'#2e7d4f',left_g:238}}})()`); await sleep(500); eq((await picked(p))[0], 'TPU95A', 'chosen'); await p.tap('Load tool 6'); await till(p, `ran.some(l=>/^LOAD_FILAMENT/.test(l))`); eq(await p.js(`ran.find(l=>/^LOAD_FILAMENT/.test(l))`), 'LOAD_FILAMENT TOOL=6 FILAMENT=TPU95A', 'sent');
 });
 await test('418: the load from the printer’s own list of spools is held', `${FED}&fdb=on`, async (p) => {
-  await ear(p); await p.sim('push'); await p.see('Load it as'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which PLA from Prusament is it?'); await sleep(550); await p.js('ran.length=0'); for (const b of ['Jungle Green', 'Not listed']) await p.brush(b); await sleep(400); eq(await sent423(p), [], 'a short tap'); await p.tap('Not listed'); await p.see('Load PLA into tool 6', 20000);
+  await ear(p); await p.sim('push'); await p.see('Choose the material'); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer+' CHOOSE=1')`); await p.see('Which Prusament PLA is it?'); await sleep(550); await p.js('ran.length=0'); for (const b of ['Jungle Green', 'Not listed']) await p.brush(b); await sleep(400); eq(await sent423(p), [], 'a short tap'); await p.tap('Not listed'); await p.see('Load PLA into tool 6', 20000);
 });
 await test('nfc: a tool change is no scan, and only a printer with a reader has one', NFC, async (p) => { await p.tap('5 TPU'); await p.tap('Pick up tool'); await till(p, 'sim.o.indx_toolchanger.tool===5', 20000); eq(await p.js('sim.o.filament_stock.scan.number'), 0, 'nobody held one'); eq(await p.js(`document.querySelector('[data-sim="spool"]').hidden`), false, 'its button'); });
 await test('nfc: a printer without a reader says nothing of one', `${FED}&fdb=on`, async (p) => { await chooses(p); await p.see('Which filament should go in tool 6?'); if ((await p.text()).includes('reader')) throw new Error('it speaks of a reader'); eq(await p.js(`document.querySelector('[data-sim="spool"]').hidden`), true, 'nor the page around it'); });
@@ -3825,7 +3825,7 @@ await test('chamber: too hot is said in a print, and what it did stays until it 
 });
 await test('errors: a question of the printer does not take one away that nobody has read', 'speed=2', async (p) => {
   await p.see('Ready'); const e = (t, ago = 0, title = '') => p.js(`(()=>{dockside.s.errors.push({text:${JSON.stringify(t)},at:Date.now()-${ago},...(${JSON.stringify(title)}?{title:${JSON.stringify(title)}}:{})});dockside.set({});return 0})()`);
-  await e('Heater bed stays on', 20000); await p.see('Heater bed stays on'); await e('Move out of range', 100); await p.sim('push'); await p.see('Load it as'); eq(await p.js('dockside.s.prompt.why'), 'Move out of range', 'the reason of the question');
+  await e('Heater bed stays on', 20000); await p.see('Heater bed stays on'); await e('Move out of range', 100); await p.sim('push'); await p.see('Choose the material'); eq(await p.js('dockside.s.prompt.why'), 'Move out of range', 'the reason of the question');
   await p.js(`sim.script('RESPOND TYPE=command MSG=action:prompt_end')`); await p.see('Heater bed stays on'); eq((await p.text()).includes('Move out of range'), false, 'that one was said'); await e('Check the motors', 0, 'Motors weren’t turned off'); await p.see('Before that:'); await p.see('Heater bed stays on'); await p.look('errors-two'); await p.tap('OK'); await p.gone('Check the motors'); await sleep(300); eq((await p.text()).includes('Heater bed'), false, 'OK is for all that is shown');
   // a print that ended with an error says which
   await p.js(`sim.finish('error');sim.o.print_stats.message='Invented: heater fault';sim.publish();0`); await p.see('Print stopped due to an error'); await p.see('Invented: heater fault');
@@ -3940,6 +3940,91 @@ await test('print: a cancel that waits while Resume heats up is said', 'speed=2&
   await p.see('Printing'); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await sleep(600);
   await p.js(`(()=>{const f=sim.script.bind(sim);let q=Promise.resolve();sim.hot=false;sim.script=(t)=>{const r=q.then(async()=>{if(/^RESUME/.test(t)){while(!sim.hot)await new Promise(r=>setTimeout(r,50))}return f(t)});q=r.catch(()=>{});return r}})();0`);
   await p.tap('Resume'); await sleep(1500); if ((await p.text()).includes('finishes the current step')) throw new Error('nobody sent a cancel'); await p.ready('Cancel print'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes();0'); await p.see('Cancel sent. The printer finishes the current step first', 5000); await p.js('sim.hot=true;0'); await p.see('Canceled', 15000);
+});
+// --- the printer notes the tool of a pause, and watches the fan of its head (#427 to #435 of the port)
+const paused434 = async (p) => { await p.ready('Pause'); await p.tap('Pause'); await p.ready('Resume'); eq(await p.js('dockside.s.p.pause_resume.paused_tool'), 1, 'the tool of the pause'); };
+await test('434: a paused print goes on with the tool it was paused with', 'speed=4&scene=print&port=next', async (p) => {
+  await ear(p); await paused434(p); await p.js('sim.hold(3);sim.publish()'); await p.see('Paused with T1, but T3 is in the printhead'); await p.look('pause-wrong-tool'); await dead(p, 'Resume'); await dead(p, 'Change filament on T3');
+  await p.brush('Pick up T1'); await sleep(300); await p.js('dockside.acts.fetch(2)'); await sleep(300); eq(await ran(p, '/PICK/'), [], 'a short touch, and another tool');
+  await p.tap('Pick up T1'); await p.ready('Resume'); eq(await ran(p, '/PICK/'), ['INDX_PICK_TOOL TOOL=1'], 'that one'); await p.gone('but T3'); await p.tap('Resume'); await p.gone('Paused'); await p.see('Printing');
+  // none in the head: which one it is needs no question
+  await paused434(p); await p.js('sim.hold(-1);sim.publish()'); await p.ready('Pick up a tool'); await p.tap('Pick up a tool'); await p.see('Pick up T1?'); await p.see('paused with T1'); eq((await p.text()).includes('Which tool was printing'), false, 'no choice'); await p.look('pause-pick-known');
+  await p.js('dockside.acts.repick(2)'); await sleep(300); eq(await ran(p, '/SCREEN_PICK/'), [], 'not another one'); await p.tap('Pick up T1'); await p.ready('Resume'); eq(await ran(p, '/SCREEN_PICK/'), ['SCREEN_PICK TOOL=1'], 'picked up'); await p.tap('Resume'); await p.gone('Paused');
+});
+await test('434: a print that was paused with an empty head resumes without a tool', 'speed=4&scene=print&port=next', async (p) => {
+  await ear(p); await p.see('Printing'); await p.js('sim.hold(-1);sim.publish()'); await p.ready('Pause'); await p.tap('Pause'); await p.ready('Resume'); await p.look('pause-empty-head'); await dead(p, 'Pick up a tool');
+  await p.tap('Resume'); await p.gone('Paused'); eq([await p.js('sim.o.print_stats.state'), await ran(p, '/PICK/')], ['printing', []], 'it prints on');
+});
+await test('434: a tool that the print was given in its pause is the right one', 'speed=4&scene=print&port=next', async (p) => {
+  await paused434(p); await p.js(`(()=>{const m=sim.o.indx_tool_mapping;m.enabled=true;m.gcode_to_tool=m.gcode_to_tool.map((x)=>x===1?3:x===3?-1:x);sim.hold(3);sim.publish()})()`); await sleep(600); await p.ready('Resume'); await p.ready('Pick up T1'); await p.look('pause-mapped-tool'); eq((await p.text()).includes('but T3'), false, 'no warning'); await p.tap('Resume'); await p.gone('Paused'); await p.see('Printing');
+});
+await test('434: after a tool change that failed the printer asks which tool it was', 'speed=4&scene=print&port=next', async (p) => {
+  await ear(p); await p.see('Printing'); await p.js(`sim.hold(-1);sim.o.indx_toolchanger.notice='The head lost its nozzle';sim.publish()`); await sleep(300); await p.js(`sim.script('PAUSE').then(()=>0)`); await p.see('The head lost its nozzle'); await p.see('The nozzle fell off'); await p.tap('Later'); await p.js(`sim.o.indx_toolchanger.notice=null;sim.publish()`);
+  await p.ready('Pick up a tool'); await p.tap('Pick up a tool'); await p.see('Which tool was printing?'); await p.tap('Dock 1'); await p.tap('Pick up T1'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');
+});
+await test('434: the fan of the printhead stops in a print', 'speed=4&scene=print&port=next', async (p) => {
+  await p.see('Printing'); await p.js('sim.more.fan();0'); await p.see('The heat break fan isn'); await sleep(600); await p.look('fan-print'); await p.tap('Close'); await p.see('The heat break fan stopped turning'); eq((await p.text()).includes('Heat break fan stopped\n'), false, 'said once');
+  await p.js('sim.more.fan();0'); await p.gone('The heat break fan stopped turning'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');
+});
+await test('434: ... and without a print, when the nozzle goes off', 'speed=4&port=next', async (p) => {
+  await p.see('Ready'); await p.js('sim.o.extruder.target=200;sim.publish()'); await sleep(400); await p.js('sim.more.fan();0'); await p.see('Heat break fan stopped'); await p.see('keeps the nozzle heater off'); await p.look('fan-idle'); eq(await p.js('sim.o.extruder.target'), 0, 'off');
+  await p.tap('OK'); await p.see('The heat break fan stopped turning'); await p.js(`sim.up=false;sim.emit('close');sim.start()`); await p.see('The heat break fan stopped turning', 20000); await sleep(800); eq((await p.text()).includes('Check the fan for debris'), false, 'known before: only its line'); await p.js('sim.more.fan();0'); await p.gone('The heat break fan stopped turning');
+});
+await test('429: a load is aborted at its last question', 'speed=4&port=next', async (p) => {
+  await ear(p); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.look('load-check-abort');
+  await p.tap('Abort'); await p.see('Ready', 20000); eq((await ran(p, '/_LOAD_FILAMENT_ABORT/')).length, 1, 'aborted'); eq(await p.js('[sim.o.filaments.loaded[6],sim.o.extruder.target]'), ['---', 0], 'the tool was empty before, and is again');
+});
+await test('429: ... and what was fed comes out again with Unload, for the material that is in there', 'speed=4&port=next', async (p) => {
+  await ear(p); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Abort'); await p.see('Ready', 20000); await sleep(500); await p.look('load-aborted-home');
+  await p.js('ran.length=0;dockside.acts.tool(6)'); await p.tap('Unload'); await p.see('Which filament is in tool 6'); await dead(p, 'Unload tool 6'); await p.look('take-out'); await p.tap('PETG'); await p.ready('Unload tool 6'); await p.look('take-out-petg');
+  await p.brush('Unload tool 6'); await sleep(300); eq(await p.js('ran.length'), 0, 'a short touch'); await p.tap('Unload tool 6'); await p.see('Pull', 20000); await sleep(400); await p.look('take-out-done');
+  eq([await ran(p, '/FILAMENT/'), await p.js('sim.o.filaments.loaded[6]')], [['SET_FILAMENT TOOL=6 TYPE=PETG', 'UNLOAD_FILAMENT TOOL=6'], '---'], 'the material first'); await p.tap('Done'); await p.see('Ready');
+  // (not where the sensor sees nothing, nor for a print that has begun since, nor a tool that was loaded meanwhile)
+  await till(p, '!sim.o.indx_filament_sensors.filament_detected[6]', 5000); await p.js('sim.publish();dockside.acts.tool(6)'); await p.ready('Load'); eq((await p.text()).includes('Unload'), false, 'nothing there'); await p.tap('Close');
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=true;sim.publish();ran.length=0;dockside.acts.tool(6)`); await p.tap('Unload'); await p.tap('PLA'); await p.js(`sim.o.filaments.loaded[6]='PLA';sim.publish()`); await p.tap('Unload tool 6'); await p.see('This tool changed meanwhile'); eq(await ran(p, '/FILAMENT/'), [], 'nothing sent');
+});
+await test('435: a change whose last step fails goes on from its last question', 'speed=4&scene=print&port=next', async (p) => {
+  await p.see('Printing'); await p.js(`void sim.script('M600')`); await p.see('pull', 20000); await p.see('Filament detected', 20000); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(500); await p.js('sim.fails=true'); await p.tap('Resume print'); await p.see('Move out of range', 10000); await p.ready('Continue change'); await p.look('change-fails'); await p.brush('Continue change'); await sleep(300); await p.see('Operation failed');
+  eq((await p.text()).includes('last question'), false, 'where it stopped'); await p.tap('Continue change'); await p.see('Purge more', 10000); await sleep(600); await p.tap('Resume print'); await p.gone('Paused', 20000); await p.see('Printing');
+});
+const changing = async (p) => { await ear(p); await p.see('Printing'); await p.js(`void sim.script('M600')`); await p.see('55 mm back', 20000); await p.see('Filament detected', 20000); await sleep(550); };
+await test('435: a nozzle that comes off in a filament change: the printer fetches it and goes on', 'speed=4&scene=print&port=next', async (p) => {
+  await changing(p); await p.js('sim.scenarios.lost();sim.publish()'); await p.see('Tool 1 fell off the head'); await p.see('The filament change continues after that', 10000); await p.look('change-lost');
+  // put away for later: its page has the way back, and not the answers that the printer refuses
+  await p.tap('Later'); await p.see('Return the nozzle to its dock first'); await dead(p, 'Continue'); await p.ready('Cancel print'); await p.look('change-lost-later'); await p.tap('Recover nozzle'); await p.see('Tool 1 fell off the head');
+  await p.ready('Pick up T1 from its dock', 10000); await p.brush('Pick up T1 from its dock'); await sleep(300); eq(await ran(p, '/PICK|M600 TOOL/'), [], 'a short touch'); await p.tap('Pick up T1 from its dock'); await p.see('55 mm back', 10000);
+  eq([await ran(p, '/PICK|M600 TOOL/'), await p.js('sim.o.indx_toolchanger.tool')], [['M600 TOOL=1'], 1], 'one command'); await sleep(600); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.tap('Resume print'); await p.gone('Paused', 20000); await p.see('Printing');
+});
+await test('435: ... with a printer from before that', 'speed=4&scene=print&port=before', async (p) => {
+  await changing(p); await p.js('sim.scenarios.lost();sim.publish()'); await p.see('The filament change continues after that', 10000); await p.ready('Pick up T1 from its dock', 10000); await p.tap('Pick up T1 from its dock'); await p.see('55 mm back', 10000);
+  eq(await ran(p, '/PICK|M600 TOOL/'), ['SCREEN_PICK TOOL=1', 'M600 TOOL=1'], 'both'); await sleep(600); await p.tap('Continue'); await p.see('Purge more', 20000);
+});
+await test('435: a change that has stopped goes on from the page of the print, and never in one that prints', 'speed=4&scene=print&port=next', async (p) => {
+  await changing(p); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.js('sim.fails=true'); await p.tap('Resume print'); await p.see('Operation failed', 10000); await p.tap('Close');
+  await p.see('The filament change isn’t finished'); await p.ready('Continue change'); await dead(p, 'Resume'); await dead(p, 'Change filament'); await p.look('change-open'); await p.brush('Continue change'); await sleep(300); eq(await ran(p, '/M600 TOOL/'), [], 'a short touch');
+  await p.tap('Continue change'); await p.see('Purge more', 10000); await sleep(600);
+  // stopped once more, but out of the bin: the print can go on as well, here or elsewhere, and then there is nothing to continue
+  await p.js(`sim.fails='out'`); await p.tap('Resume print'); await p.see('Operation failed', 10000); await p.ready('Continue change'); await p.js(`void sim.script('RESUME')`); await till(p, `sim.o.print_stats.state==='printing'`, 10000); await sleep(400);
+  await dead(p, 'Continue change'); await p.js('ran.length=0;dockside.acts.changeon()'); await sleep(400); eq(await ran(p, '/M600/'), [], 'not in a print that runs'); await p.tap('Close'); await p.see('Printing');
+  // nor in a later pause, or the next print: what is left of that change is none of theirs
+  await p.tap('Pause'); await p.ready('Resume'); eq(await p.js(`sim.o['gcode_macro M600'].step`), 'resuming', 'still noted'); await dead(p, 'Continue change'); await p.ready('Change filament on T1'); await p.js('dockside.acts.changeon()'); await sleep(300); eq(await ran(p, '/M600/'), [], 'nor in a later pause');
+});
+await test('435: a change that stopped out of the bin leaves both ways on', 'speed=4&scene=print&port=next', async (p) => {
+  await changing(p); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.js(`sim.fails='out'`); await p.tap('Resume print'); await p.see('Operation failed', 10000); await p.tap('Close');
+  await p.ready('Resume'); await p.ready('Continue change'); await p.look('change-open-out'); await p.tap('Resume'); await p.gone('Paused'); await p.see('Printing');
+});
+await test('435: a nozzle that somebody took out of the bin goes back before the question is answered', 'speed=4&scene=print&port=next', async (p) => {
+  await changing(p); await p.js('sim.o.indx_nozzle_cleaner.in_cleaner=false;sim.publish()'); await p.ready('Continue change'); const answers = `document.querySelectorAll('[data-act=prompt]').length`; eq(await p.js(answers), 0, 'no answer that the printer refuses'); await p.ready('Cancel print'); await p.see('isn’t in the waste bin'); await p.look('change-out-of-bin'); await p.tap('Continue change'); await till(p, `${answers}>0`, 10000); await sleep(600); await p.tap('Continue'); await p.see('Purge more', 20000);
+});
+await test('434: the fan does not hide what a print ended with', 'speed=4&scene=print&port=next', async (p) => {
+  await p.see('Printing'); await p.js(`sim.more.fan();0`); await p.see('The heat break fan isn'); await sleep(600); await p.tap('Close'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused'); await p.see('The heat break fan stopped turning'); await p.js(`sim.finish('error');sim.o.print_stats.message='Example error of the printer';sim.publish()`); await p.see('Example error of the printer');
+});
+await test('434: a tool that the mapped print uses too: both ways are there', 'speed=4&scene=print&port=next', async (p) => {
+  await ear(p); await paused434(p); await p.js(`(()=>{const m=sim.o.indx_tool_mapping;m.enabled=true;sim.hold(3);sim.publish()})()`); await p.see('Paused with T1, but T3 is in the printhead'); await p.ready('Pick up T1'); await p.tap('Resume'); await p.see('The print was paused with tool 1, and tool 3 is in the head'); await p.tap('OK');
+  await p.tap('Pick up T1'); await p.gone('but T3'); await p.ready('Change filament on T1'); await p.tap('Resume'); await p.gone('Paused');
+});
+await test('434: a head that a tool change has left in a dock', 'speed=4&port=next', async (p) => {
+  await p.see('Ready'); await p.js(`sim.o.indx_toolchanger.head_in_dock=7;sim.publish()`); await sleep(400); await p.js('dockside.acts.headask()'); await p.see('It may still be in dock 7, after a calibration or a tool change'); await p.look('head-in-dock');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

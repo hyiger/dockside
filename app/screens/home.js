@@ -6,7 +6,7 @@ import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTa
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast, atRest, atWork, coolDown } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -26,6 +26,8 @@ export function temps(cls = '') {
 
 // What the printer does about a chamber that is too hot, or that it can not read ('' nothing)
 const chamberText = () => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${c.temperature == null ? 'Chamber temperature unavailable' : `Chamber at ${Math.round(c.temperature)} °C`}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
+// The small fan on the printhead that keeps the filament above the nozzle cold: the printer saw it stand still, and not turn since
+const fanText = () => (s.p.indx_heatbreak_fan?.stalled ? 'The heat break fan stopped turning' : '');
 function status() {
   const p = s.p, n = held(), late = macro('PRINT_AFTER').file;
   if (fault()) return `<span class="w">${esc(faultText())}</span>`;
@@ -40,6 +42,7 @@ function status() {
   if (pullOpen()) return `<span class="w">The cold pull of T${pullOpen().tool} isn’t finished</span>`;
   // (what the printer's own display shows is about what it does now: a step that failed leaves it there)
   if (p.display_status?.message && (atWork() || s.prompt || ui.flow)) return esc(p.display_status.message);
+  if (fanText()) return `<span class="w">${fanText()}</span>`;
   if (says) return says;
   if (waiting()) return waitText();
   if (late) return lateText();
@@ -94,7 +97,15 @@ function print() {
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
-  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : chamberText() ? `<span class="w">${chamberText()}</span>` : st.state === 'error' && st.message ? `<span class="w">${esc(st.message)}</span>` : waits() ? `<span class="w">${waits()}</span>` : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  // (what the buttons of a pause are for: a filament change that has stopped goes on, or the print does, with its tool)
+  const open = changeLeft(), wrong = wrongTool(), idle = s.running > 0 || p.indx_toolchanger?.busy;
+  const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
+  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
+  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' });
+  const two = st.state !== 'paused' ? [btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: sent.pause > 0 || sent.cancel > 0 }), change()] : fault() ? [btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }), change()]
+    : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
+      : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : [goes(), change()];
+  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : open?.waits ? '<span class="w">The filament change isn’t finished</span>' : ['sure', 'likely'].includes(wrongTool()) ? `<span class="w">Paused with T${pausedWith()}, but T${n} is in the printhead</span>` : chamberText() ? `<span class="w">${chamberText()}</span>` : st.state === 'error' && st.message ? `<span class="w">${esc(st.message)}</span>` : waits() ? `<span class="w">${waits()}</span>` : fanText() ? `<span class="w">${fanText()}</span>` : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
@@ -102,8 +113,7 @@ function print() {
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => { const bk = t.active ? [] : backs(t.n), no = bk.find((x) => x.why), idle = used.size && !used.has(t.n) && !bk.length;
     return `<button class="cell ${t.active ? 'head' : ''} ${idle ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, idle && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}${bk.length ? `<small class="${no ? 'w' : ''}">${no ? icon('warn', 18) : ''}Backup T${bk.map((x) => x.n).join(', T')}</small>` : ''}</span></button>`; }).join('')}</div>`}
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
-    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: sent.pause > 0 || sent.cancel > 0 }))
-      + btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust', sub: st.state === 'printing' ? paceText() : '' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: sent.cancel > 0 })}</div></div>`;
+    : two.join('') + btn('Adjust', 'adjust', { ico: 'adjust', sub: st.state === 'printing' ? paceText() : '' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: sent.cancel > 0 })}</div></div>`;
 }
 // A pause that no print has: PAUSE was sent without one, or it is left of a print that its host has given up.
 // The printer refuses all that moves until it is ended.  (it says so itself: pause_without_print)
@@ -159,6 +169,9 @@ acts.resume = async () => {
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
   return kept ? rpc('printer.print.resume') : gcode('M24');
 };
+// Another tool is in the head than the one that this print was paused with.  (SCREEN_PICK is for an empty head only,
+// in a print.  This is the command that the printer names when it refuses to resume)
+acts.fetch = (n) => (wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy ? gcode(`INDX_PICK_TOOL TOOL=${+n}`) : set({}));
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('printer.print.cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
 acts.again = (f) => set({ view: 'files', file: f, map: null });
 acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('SDCARD_RESET_FILE')));

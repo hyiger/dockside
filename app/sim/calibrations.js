@@ -24,7 +24,7 @@ SimPrinter.prototype.applyCalibration = function () {
   o.corexy_home_refine = { ...c.corexy_home_refine };
   o.indx_toolchanger.docks = c.docks; o.indx_toolchanger.offsets = c.offsets;
   o.indx_nozzles.stale_offsets = c.stale;
-  o.indx_nozzle_cleaner = { origin: [260.35 + c.cleaner[0], 63.5 + c.cleaner[1]], origin_offset: c.cleaner, running: null, last_calibration: null };
+  o.indx_nozzle_cleaner = { origin: [260.35 + c.cleaner[0], 63.5 + c.cleaner[1]], origin_offset: c.cleaner, running: null, last_calibration: null, in_cleaner: false };
   o.indx_heater_selftest = { running: false, nozzle_target: 280, nozzle: 'untested', nozzle_message: '', bed: 'untested', bed_message: '' };
   o.indx_pressure_advance = { enabled: true, running: false, results: c.docks.map(() => null), failures: c.docks.map(() => null), last: null };
   o.bed_mesh = c.mesh ? { ...c.mesh } : { profile_name: '', mesh_min: [0, 0], mesh_max: [0, 0], probed_matrix: [[]], mesh_matrix: [[]], profiles: {} };
@@ -61,12 +61,12 @@ Object.assign(SimPrinter.prototype, {
     const tc = this.o.indx_toolchanger, d = +a.DOCK; if (this.occupied) throw new Error('Not available while printing');
     this.msg('Homing'); await this.wait(1.5); if (tc.tool >= 0) { this.msg('Parking'); await this.pick(-1, true); } this.msg(`Going to dock ${d}`); await this.wait(1.5);
     this.msg(); tc.calibrating = d; tc.head_open = true; this.o.toolhead.homed_axes = ''; this.xy(false);
-    this.respond(say(`The X and Y motors are off. Push the head into dock ${d} by hand until it stops, then use INDX_DOCK_ACCEPT (or INDX_DOCK_ABORT to give up).`));
+    this.respond(say(`The X and Y motors are off. Push the head into dock ${d} by hand until it stops, then run INDX_DOCK_ACCEPT (or INDX_DOCK_ABORT to cancel).`));
   },
   async INDX_DOCK_ACCEPT() {
     const tc = this.o.indx_toolchanger, d = tc.calibrating; if (d === null) throw new Error('No dock is being calibrated (INDX_DOCK_CALIBRATE)');
     this.msg(`Measuring dock ${d}`); await this.wait(3.5); this.msg(); tc.calibrating = null; tc.head_open = false; this.xy(true);
-    if (this.missed) { this.missed = false; throw new Error(`The head did not come to a stop in dock ${d}. Start over with INDX_DOCK_CALIBRATE.`); }
+    if (this.missed) { this.missed = false; throw new Error(`The head didn't come to a stop in dock ${d}. Start over with INDX_DOCK_CALIBRATE.`); }
     this.o.toolhead.homed_axes = 'xy';
     if (this.nudge) { this.nudge = false; throw new Error(`Dock ${d} was found at x=${(DOCKS[d][0] + 2.41).toFixed(3)} y=${(DOCKS[d][1] - 1.12).toFixed(3)}, more than 1.0mm away from where it is expected (x=${[2, 37, 72, 107, 154, 189, 224, 259][d]}.000 y=-29.000). Nothing was stored - check the dock, and that the right one was used.`); }
     const p = DOCKS[d].map((v) => near(v, .05)); tc.docks = tc.docks.map((x, i) => (i === d ? p : x)); this.cal.docks = tc.docks;
