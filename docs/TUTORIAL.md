@@ -103,7 +103,9 @@ filament in the tool, Dockside says so, and **Unload** is the right way.
 
 ![Mark tool 4 as empty? The sensor still sees filament in this tool](tutorial/tool-empty.png)
 
-A load that you abort before any filament was fed leaves the tool as it was, so there is nothing to clear.
+A load that you abort before any filament was fed leaves the tool as it was, so there is nothing to clear. One
+that you abort after that leaves a tool that was empty marked as empty, but the filament is still in it: its card
+says *Filament in*. To take it out, tap the card, then **Unload**, and select the material.
 
 ## Load an empty tool
 
@@ -173,7 +175,8 @@ nozzle has not been measured yet, Dockside says so: **Measure offsets** does it,
 
 ![Tool 4 is loaded](tutorial/change-done.png)
 
-**Abort** ends the change while the printer waits for the filament.
+**Abort** ends the change, while the printer waits for the filament and when it asks what came out of the nozzle.
+(In a print there is no **Abort**: a filament change that has begun is finished, or the print is canceled.)
 
 ## Several tools at once
 
@@ -276,7 +279,8 @@ tomorrow's; the dialog says which day it is.
 ![Printing: 42 %, the time left, the temperatures, and the tools](tutorial/print.png)
 
 - The big number is how far it is. Next to it are the time left, when it will be done, and the layer.
-- **Pause** stops the print for a while; **Resume** goes on.
+- **Pause** stops the print for a while; **Resume** goes on. If another tool is in the head by then, **hold**
+  **Pick up T1** first: a print goes on only with the tool that it was paused with.
 - **Change filament on T1** changes the filament of the tool that prints now, in the middle of the
   print. The steps are those of a [filament change](#change-the-filament-of-a-tool).
 - **Adjust** changes the speed, the flow and the part cooling of this print:
@@ -311,19 +315,35 @@ Tap **Which spool are you loading?** if it is another spool than before, or hold
 **The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
 the filament breaks:
 
-![Filament stuck, tool 1. The print is paused](tutorial/pause-stuck.png)
+![Tool 1's filament is stuck. The print is paused](tutorial/pause-stuck.png)
 
 Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**.
 
 **A tool feeds nothing.** Its extruder turned, but there was no filament to pull: it broke, was worn away
 at the gears, or was never pushed in far enough.
 
-![No filament from tool 1. Close or Load again](tutorial/pause-empty.png)
+![Tool 1 isn't feeding. Close or Load again](tutorial/pause-empty.png)
 
 **Hold** **Load again**: the printer takes the filament out and asks for it again, as above. Cut off a worn
 end first. **Close** leaves the print paused, for example to look at the tool.
 
-Your printer needs a version of its software from December 25, 2026, or later for the last two.
+**A change stops in the middle.** If the printer reports an error during a filament change, check what it says
+and look at the printer. Then **hold** **Continue change**, there or on the page of the print: it goes on where it
+stopped. If the nozzle came off the head, put it back into its dock first, then hold **Pick up T1 from its dock**.
+
+Your printer needs a version of its software from December 25, 2026, or later for the last three.
+
+## When the fan on the printhead stops
+
+![The heat break fan isn't turning. Close](tutorial/pause-fan.png)
+
+This fan keeps the filament above the nozzle hard. Without it the filament goes soft there and clogs the
+nozzle, so the printer pauses the print and switches the nozzle heater off. Look for something caught in the fan,
+then check its cable. The nozzle can still be hot. When the fan turns again, tap **Close**, then **Resume**: the
+nozzle heats up first. The print is not paused for this a second time, so be sure that the fan turns.
+
+While nothing prints, the nozzle heater goes off as well, and Dockside says why. The line **The heat break fan
+stopped turning** stays until the fan turns again. This also needs the version from December 25, 2026, or later.
 
 ## When the print is done
 

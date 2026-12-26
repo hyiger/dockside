@@ -154,7 +154,7 @@ await test('52: one version, to the printer and on the screen', '', async (p) =>
 // --- 69: two screens at one printer, and the spool of a filament change ------
 // (what each of them writes into the printer's database, in its order)
 const writes = (s) => { const list = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { const n = /^tool_spools\.(\d+)/.exec(a?.key)?.[1]; if (n && /post_item/.test(m) && a.value.spool) list.push({ [n]: a.value.spool }); else if (n && /(post|delete)_item/.test(m) && !list.at(-1)?.[n]) list.push({ [n]: null }); return call(m, a); }; return list; };
-const answers = async (p) => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); };
+const answers = async (p) => { await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color'); await sleep(550); await p.tap('Resume print'); await p.see('Printing'); };
 await test('69: a spool named at one screen is not taken away by another', 'control=1', async (p, { s }) => {
   const q = await open(`printer=localhost:${PORT}&control=1`);
   try {
@@ -329,7 +329,7 @@ await test('130: a screen that comes in the middle of a load forgets the old spo
 });
 await test('130: ... and one that comes in the middle of a filament change', '', async (p, { s }) => {
   const sim = s.sim; sim.scenarios.print(); await p.see('Printing'); const n = sim.o.indx_toolchanger.tool, was = sim.spoolsKept[n]; if (!was?.name) throw new Error('no spool before'); sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); eq(sim.spoolsKept[n]?.name, was.name, 'nobody has said it yet');
-  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('come out clean', 30000).catch(() => {}); await sleep(800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'gone when it came'); await answers(q); await sleep(1800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'and nobody named the new one'); } finally { await q.close(); }
+  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('Is only the new color', 30000).catch(() => {}); await sleep(800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'gone when it came'); await answers(q); await sleep(1800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'and nobody named the new one'); } finally { await q.close(); }
 });
 // (nothing in the printer tells that a tool was named: what is to be forgotten holds until it is saved, and is older than what it finds later)
 await test('130: a printer that keeps no names, and a database that takes nothing until the load is over', 'control=1', async (p, { s }) => {
@@ -523,10 +523,10 @@ await test('start: a Klipper that does not come says so, with a way to start it'
   await p.tap('Restart Klipper'); await sleep(300); eq(got(/services/), ['machine.services.restart'], 'the service'); await p.see('The printer is starting'); s.sim.call = info; await p.see('Ready', 8000);
 });
 await test('question: one of a Klipper that was killed is not asked again', 'control=1', async (p, { s }) => {
-  await p.see('Ready'); s.sim.push?.(); void s.sim.script('_AUTOLOAD_ASK TOOL=6').catch(() => {}); s.sim.respond?.('// action:prompt_begin Filament in tool 6'); s.sim.respond?.('// action:prompt_text Load it as'); s.sim.respond?.('// action:prompt_button PLA|NOTHING|primary'); s.sim.respond?.('// action:prompt_show'); await p.see('Filament in tool 6');
+  await p.see('Ready'); s.sim.push?.(); void s.sim.script('_AUTOLOAD_ASK TOOL=6').catch(() => {}); s.sim.respond?.('// action:prompt_begin Filament in tool 6'); s.sim.respond?.('// action:prompt_text Choose the material'); s.sim.respond?.('// action:prompt_button PLA|NOTHING|primary'); s.sim.respond?.('// action:prompt_show'); await p.see('Filament in tool 6');
   s.sim.notify('notify_klippy_disconnected', []); await sleep(800); s.sim.notify('notify_klippy_ready', []); await p.see('Ready'); await sleep(1500); eq(await p.js('dockside.s.prompt'), null, 'nobody asks it');
   // one that is asked since, and a page that comes later, as ever
-  await sleep(1100); for (const x of ['begin Filament in tool 2', 'text Load it as', 'button PLA|NOTHING|primary', 'show']) s.sim.respond(`// action:prompt_${x}`); await p.see('Filament in tool 2'); await p.js(`dockside.s.prompt=null;0`); s.sim.notify('notify_klippy_ready', []); await p.see('Filament in tool 2', 6000);
+  await sleep(1100); for (const x of ['begin Filament in tool 2', 'text Choose the material', 'button PLA|NOTHING|primary', 'show']) s.sim.respond(`// action:prompt_${x}`); await p.see('Filament in tool 2'); await p.js(`dockside.s.prompt=null;0`); s.sim.notify('notify_klippy_ready', []); await p.see('Filament in tool 2', 6000);
 });
 await test('a printer without PRINT_AFTER: the page is drawn all the same', 'control=1', async (p, { s }) => {
   await p.see('Ready'); eq(await p.js(`dockside.s.have.has('gcode_macro PRINT_AFTER')`), false, 'it has none'); await p.tap('Files'); await p.see('cable_clip'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.tap('Home'); await p.see('Cancel print'); await p.tap('STOP'); await p.see('AGAIN');

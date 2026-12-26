@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, spoolNow } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, spoolNow, job } from './store.js';
 import { byHandFirst, motors } from './rules.js';
 export { atRest } from './store.js';
 
@@ -12,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -290,6 +290,28 @@ export function handFirst(tools = true) {
 export const byHand = (tools = true) => handFirst(tools)?.label || '';
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
 export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+// The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
+// older one never does, nor one that is paused with M25, or whose last tool change failed)
+export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };
+// ... when the head holds another one ('' when not).  The printer refuses to go on with that, unless its tools were mapped
+// anew in the pause and that one does the work of it now.  Only the printer knows which work it had.  So it can be right
+// where the print uses it: 'mapped' it is, as far as can be seen here, and 'likely' the wrong one if the print uses both
+export function wrongTool() {
+  const n = held(), due = pausedWith(), m = s.p.indx_tool_mapping; if (due === null || due < 0 || n < 0 || n === due) return '';
+  const uses = m?.enabled ? m.gcode_to_tool || [] : []; return !uses.includes(n) ? 'sure' : uses.includes(due) ? 'likely' : 'mapped';
+}
+// A filament change of this pause that isn't done, by the printer's own rule (its M600, which goes on with it then).  What
+// is left of one of an earlier pause, or of another print, is none: M600 would begin a new one, and take the filament out.
+// waits: RESUME is refused before its end.  lost: its nozzle came off.  The printer fetches it by itself, an older one only when it is told to
+export function changeLeft() {
+  const m = macro('M600'), p = s.p.pause_resume || {}, tc = s.p.indx_toolchanger || {}, n = held(), fetches = p.paused_tool !== undefined, last = m.step === 'resuming';
+  if (!m.step || !p.is_paused || s.p.print_stats?.state !== 'paused' || !(m.pause >= 0) || m.pause !== p.pause_count || m.job !== tc.job) return null;
+  if (n >= 0 ? n !== m.tool : last || tc.state === 'unknown_nozzle') return null;
+  if (last && !fetches) return null;   // (an older one doesn't ask its last question again)
+  return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}M600 TOOL=${m.tool}` };
+}
+// (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
+export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

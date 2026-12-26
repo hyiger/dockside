@@ -94,10 +94,14 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `indx_tool_mapping.job`: whose the tool assignments are | another one's assignments, motors off and closing the file, in a print | sends nothing after a print: they end with it |
 | #414 | `kept_tools`, `kept_joins`: what a scheduled print will have | | compares them with what was chosen. Others: canceled, with the reason. The same after a lost connection: the print stays |
 | #417 | `gcode_macro LOAD_FILAMENT.fed`: whether a load has fed anything | nothing. It notes the material and the spool when it feeds, not when it asks for the filament | forgets the tool's old spool at that moment, too. Aborted before it, the tool keeps what it had, and Dockside sends no `CLEAR_FILAMENT`. A page that wasn't there takes it when it comes back, by the number of the load (`load`), once |
+| #434 | `pause_resume.paused_tool`: the tool that was in the head when the print paused | *Resume* with another tool, or with none if there was one | offers **Pick up T**n, held, in place of *Resume*, and sends only that tool. With an empty head it names the tool, and doesn't ask for it. A printer that doesn't know it is asked as before |
+| #429 | an aborted load leaves a tool that was empty recorded as empty, also when filament was fed | - | offers **Unload** for an empty tool whose sensor sees filament. It asks for the material and tells the printer (`SET_FILAMENT`), which heats the nozzle for it |
+| #435 | the pause and the print that a filament change belongs to (`gcode_macro M600`: `pause`, `job`, `step`) | *Resume* before the change is done, and any other pick when its nozzle came off | offers **Continue change**, held, which is `M600`. Only for that pause, and not while the printer is at work: in another one `M600` would begin a new change and take the filament out |
+| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off | shows it for as long as it lasts, and says it once when no print runs |
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
-The simulator has the printer with #414 at `?port=414`, with both at `?port=415`, and with all four at
-`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:` and `nfc:` always run with them. All others run with
+The simulator has the printer with #414 at `?port=414`, with both at `?port=415`, and with all of them at
+`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:` and `435:` always run with them. All others run with
 the version before both, or with the one that is asked for:
 
 ```bash

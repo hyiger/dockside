@@ -89,7 +89,7 @@ Object.assign(SimPrinter.prototype, {
   async _ST_HEAT_ASK() {
     const t = this.o.indx_toolchanger.tool; this._ST_FREE(); this.end();
     this.ask('Test the heaters', ['The bed will heat at full power for one minute. Clear everything off it first. A bed that is already warm is left to cool before the test, which can take 15 minutes.',
-      t >= 0 ? `The nozzle of tool ${t} can be tested too. It will briefly reach 280 C, and filament in it will ooze out.` : 'There is no tool in the head, so the nozzle test is skipped. To test a nozzle, pick up a tool first.'],
+      t >= 0 ? `The nozzle of tool ${t} can be tested too. It will briefly reach 280 C, and filament in it will ooze out.` : 'There\'s no tool in the head, so the nozzle test will be skipped. To test a nozzle, pick up a tool first.'],
     t >= 0 ? ['Bed and nozzle|_ST_HEAT_RUN NOZZLE=1|secondary'] : [], ['Bed only|_ST_HEAT_RUN NOZZLE=0|primary', 'Back|_ST_RESULT|secondary']);
   },
   async _ST_HEAT_RUN(a = {}) {
@@ -97,7 +97,7 @@ Object.assign(SimPrinter.prototype, {
     this._ST_FREE(); this.end(); this.msg('Heater test');
     try { await this.INDX_HEATER_SELFTEST({ BED: '1', NOZZLE: nozzle ? '1' : '0' }); } finally { this.msg(); }
     const ht = this.o.indx_heater_selftest, words = { passed: 'good', failed: 'FAILED', skipped: 'NOT TESTED', untested: 'not tested' }, bad = ht.bed === 'failed' || ht.nozzle === 'failed', open = ht.bed === 'skipped' || ht.nozzle === 'skipped';
-    this.ask(`Heaters: ${bad ? 'FAILED' : open ? 'NOT TESTED' : 'no problems found'}`, [`Bed: ${words[ht.bed]}. ${ht.bed_message}`, `Nozzle: ${words[ht.nozzle]}. ${ht.nozzle_message}`, ...(bad ? ['Do not print with a heater that failed. The console shows the same lines.'] : open ? ['A heater that could not be tested has not been confirmed as working. Fix what its line says, and test it again before the first print.'] : [])], [], ['Back|_ST_RESULT|primary', 'Close|_ST_CLOSE|secondary']);
+    this.ask(`Heaters: ${bad ? 'FAILED' : open ? 'NOT TESTED' : 'no problems found'}`, [`Bed: ${words[ht.bed]}. ${ht.bed_message}`, `Nozzle: ${words[ht.nozzle]}. ${ht.nozzle_message}`, ...(bad ? ['Do not print with a heater that failed. The console shows the same lines.'] : open ? ['A heater that couldn\'t be tested hasn\'t been confirmed to work. Fix the problem shown above, then test it again before the first print.'] : [])], [], ['Back|_ST_RESULT|primary', 'Close|_ST_CLOSE|secondary']);
   },
 
   // --- the setup: the self-test, then the calibration ----------------------
@@ -160,12 +160,12 @@ Object.assign(SimPrinter.prototype, {
     if (cal.step === 'docks' && cal.dock >= tc.tool_count) return this._CAL_DOCKS_END();
     const off = this.o.indx_tool_offset;
     const q = {
-      home: [['The head will move to the back-left corner and home against the frame. Make sure nothing is in its way and that it is not sitting in a dock.', "Check there is a hand's width of clearance between the docks and the bed. If not, lower the bed first."], ['Lower bed 20 mm|_CAL_BED_DOWN|secondary'], ['Start|_CAL_HOME_FIND|primary']],
+      home: [['The head will move to the back-left corner and home against the frame. Make sure nothing is in its way and that it is not sitting in a dock.', "Make sure there's a hand's width of clearance between the docks and the bed. If not, lower the bed first."], ['Lower bed 20 mm|_CAL_BED_DOWN|secondary'], ['Start|_CAL_HOME_FIND|primary']],
       docks: [['Tighten the silver screw on every dock. All nozzles should be in their docks, with the head empty.', 'For each dock, the head moves in front of it and the motors switch off. Push the head into the dock by hand, let go, and the printer measures its position.'], ['Missing only|_CAL_DOCKS_START MISSING=1|secondary'], ['Start|_CAL_DOCKS_START MISSING=0|primary']],
       tools: [['The head will pick up the first tool and put it back. Watch it enter the dock, and keep a hand on the reset button.'], [], ['Start|_CAL_TOOLS_FIRST|primary']],
-      height: [['Make sure the print sheet is on the bed with nothing on it, and that the nozzles are clean.', 'The head will pick up a tool, and the bed will rise slowly at the front left until the nozzle touches it. Keep a hand on the reset button: if the bed does not stop on contact, press it.'], [], ['Start|_CAL_HEIGHT_RUN|primary']],
+      height: [['Make sure the print sheet is on the bed with nothing on it, and that the nozzles are clean.', 'The head will pick up a tool, and the bed will rise slowly at the front left until the nozzle touches it. Keep a hand on the reset button, and press it if the bed doesn\'t stop on contact.'], [], ['Start|_CAL_HEIGHT_RUN|primary']],
       sensors: [['Nothing will move. This teaches the sensors what they are reading right now, so either every tool must be empty or every tool must be loaded. Which is it?'], ['All empty|_CAL_SENSORS_RUN FILAMENT=0|primary', 'All loaded|_CAL_SENSORS_RUN FILAMENT=1|secondary'], []],
-      bin: [['The waste bin and nozzle cleaner must be fitted, and the nozzle clean. With the nozzle cold, the head will probe the wall of the bin from three sides. Watch it the first time.'], [], ['Start|_CAL_BIN_RUN|primary']],
+      bin: [['The waste bin and nozzle cleaner must be installed, and the nozzle must be clean. With the nozzle cold, the head will probe the wall of the bin from three sides. Watch it the first time.'], [], ['Start|_CAL_BIN_RUN|primary']],
       bed: [[`Nothing will move. The bed will heat to ${cal.bed_temp} C and cycle above and below it several times. This takes ten minutes or more, and the bed will be hot afterwards.`], [], ['Start|_CAL_BED_RUN|primary']],
       offsets: [[off ? 'Each tool is picked up in turn. Its nozzle touches the sheet and the sensor on the right. Allow a few minutes per tool.' : 'Each tool is picked up in turn and its nozzle touches the sheet, which measures its height. Sideways offsets need the tool offset sensor, which is not configured.', 'Plastic on a nozzle spoils the measurement. Clean the nozzles by hand, or let the printer purge and wipe them (needs filament in every tool).'], ['Nozzles are clean|_CAL_OFFSETS_RUN CLEAN=0|primary', 'Purge and wipe|_CAL_OFFSETS_RUN CLEAN=1|secondary'], []],
       shaper: [['The head will shake left and right, then front to back, getting faster over a few minutes. It is loud. Remove anything loose on or near the printer.'], [], ['Start|_CAL_SHAPER_RUN|primary']],
@@ -239,9 +239,9 @@ Object.assign(SimPrinter.prototype, {
     if (!this.occupied) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.msg(); }
     if (cal.step !== 'none' && !cal.only) this.keep('calibrate_next', cal.step);
     cal.step = 'none'; cal.running = false;
-    this.respond(echo('The calibration is stopped. CALIBRATE_PRINTER goes on with it.'));
+    this.respond(echo('The calibration is stopped. Run CALIBRATE_PRINTER to continue it.'));
     if (!docking && !unsaved) return;
-    this.ask('Calibration stopped', [...(docking ? ['The motors are off. Before anything homes, push the head out of the docks and to the middle of the bed by hand.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(docking ? this.asideAnswer() : []), ...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
+    this.ask('Calibration stopped', [...(docking ? ['The motors are off. Push the head out of the docks and to the middle of the bed by hand. The printer won\'t home until you do.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(docking ? this.asideAnswer() : []), ...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
   },
   asideAnswer() { return []; },
   async _CAL_SAVE() { this._CAL_FREE(); this.end(); if (this.o.configfile.save_config_pending) return this.SAVE_CONFIG(); this.respond(echo('There is nothing to save any more.')); },
@@ -250,7 +250,7 @@ Object.assign(SimPrinter.prototype, {
   async _CAL_BED_DOWN() { await this.calStep('home', () => this.wait(1.5)); await this._CAL_SHOW(); },
   async _CAL_HOME_FIND() {
     await this.calStep('home', () => this.G28({ X: '', Y: '' }));
-    this.calAsk('Is the head at the back left?', ['It should be near the back-left corner, and should have stopped there without rattling against the frame.', 'If so, it will now measure the corner one motor at a time, which takes a few minutes. It taps the frame lightly many times. That is how it measures.'], [], ['Yes, measure|_CAL_HOME_MEASURE|primary', 'No, stop|_CAL_STOP|error'], false);
+    this.calAsk('Is the head at the back left?', ['It should be near the back-left corner, and should have stopped there without rattling against the frame.', 'If so, the printer will now measure the corner one motor at a time, which takes a few minutes. The head will tap the frame lightly many times. That\'s how it measures.'], [], ['Yes, measure|_CAL_HOME_MEASURE|primary', 'No, stop|_CAL_STOP|error'], false);
   },
   async _CAL_HOME_MEASURE() { await this.calStep('home', () => this.COREXY_HOME_CALIBRATE({})); await this._CAL_NEXT(); },
   // 2 the docks: the head is pushed into each one by hand
@@ -277,7 +277,7 @@ Object.assign(SimPrinter.prototype, {
   async _CAL_DOCK_SKIP() { await this.calStep('docks', () => this.INDX_DOCK_ABORT({})); G(this).skipped = true; this._CAL_ASK_ASIDE(); },
   _CAL_ASK_ASIDE() {
     this.o.toolhead.homed_axes = '';
-    this.calAsk('Push the head to the middle', ['The motors are off. Push the head out of the docks to the middle of the bed by hand, then let go. It will home from there.'], [], ['It is in the middle|_CAL_DOCK_ASIDE|primary', 'Stop|_CAL_STOP|error'], false);
+    this.calAsk('Push the head to the middle', ['The motors are off. Push the head out of the docks to the middle of the bed by hand, then let go. It will home from there.'], [], ['It\'s in the middle|_CAL_DOCK_ASIDE|primary', 'Stop|_CAL_STOP|error'], false);
   },
   async _CAL_DOCK_ASIDE() {
     const cal = G(this); if (cal.step === 'none') throw new Error('No calibration waits for an answer');
@@ -288,7 +288,7 @@ Object.assign(SimPrinter.prototype, {
   },
   _CAL_DOCKS_END() {
     this.end();
-    this.calAsk('Loosen the dock screws', ['Loosen the silver screw on every dock by exactly one turn. Each dock needs a little give when the head arrives.'], [], ['All are loosened|_CAL_DOCKS_DONE|primary', 'Stop|_CAL_STOP|error'], false);
+    this.calAsk('Loosen the dock screws', ['Loosen the silver screw on every dock by exactly one turn. Each dock needs a little give when the head arrives.'], [], ['All loosened|_CAL_DOCKS_DONE|primary', 'Stop|_CAL_STOP|error'], false);
   },
   async _CAL_DOCKS_DONE() {
     const cal = G(this); if (['none', 'home'].includes(cal.step)) throw new Error('No calibration waits for this answer');

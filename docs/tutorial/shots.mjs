@@ -39,7 +39,7 @@ await scene('unload', 'speed=2', async (p) => {
 await scene('load with a scan', 'speed=2&fdb=on&reader=1', async (p) => {
   await p.tap('6 Empty'); await p.see('Pick up tool'); await p.take('tool-none'); await p.tap('Load'); await p.see('Which filament should go in tool 6?'); await p.see('Jungle Green'); await p.take('load-choose');
   await p.js(`sim.holdSpool({ id: 'sp-3' })`); await p.see('Hold to start'); await p.see('Jungle Green'); await p.take('load-scanned'); await p.tap('Back'); await p.tap('Back');
-  await p.sim('push'); await p.see('Hold its spool to the reader'); await sleep(500); await p.js(`sim.holdSpool({ id: 'sp-3' })`); await p.see('PLA in tool 6'); await sleep(500); await p.take('ask-scanned');
+  await p.sim('push'); await p.see('Hold the spool to the reader'); await sleep(500); await p.js(`sim.holdSpool({ id: 'sp-3' })`); await p.see('PLA in tool 6'); await sleep(500); await p.take('ask-scanned');
 });
 await scene('filament change', 'speed=2', async (p) => {
   await p.tap('4 PETG'); await p.tap('Change'); await p.see('Which filament should go in tool 4?'); await p.take('change-material');
@@ -79,18 +79,19 @@ await scene('plate', 'speed=3', async (p) => {
   await p.see('Remove the print from the plate'); await p.see(/Bed temperature is \d+°/); await p.take('plate');
 });
 await scene('questions', 'speed=3', async (p) => {
-  await p.sim('push'); await p.see('Load it as'); await sleep(500); await p.take('ask-load');
+  await p.sim('push'); await p.see('Choose the material'); await sleep(500); await p.take('ask-load');
   await p.tap('PC'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
   await p.sim('binfull'); await p.see('The waste bin is full'); await sleep(500); await p.take('ask-bin'); await p.tap('Emptied');
 });
 await scene('pauses', 'speed=3&scene=print', async (p) => {
-  await p.see('Printing'); await p.sim('tangled'); await p.see('Filament stuck'); await sleep(500); await p.take('pause-stuck'); await p.tap('Close'); await p.tap('Resume'); await p.see('Printing');
-  await p.sim('nofeed'); await p.see('No filament from tool 1'); await sleep(500); await p.take('pause-empty'); await p.tap('Load again'); await p.see('pull it out of the tool by hand'); await p.take('pause-change');
+  await p.see('Printing'); await p.sim('tangled'); await p.see('filament is stuck'); await sleep(500); await p.take('pause-stuck'); await p.tap('Close'); await p.tap('Resume'); await p.see('Printing');
+  await p.sim('fan'); await p.see('The heat break fan isn'); await sleep(500); await p.take('pause-fan'); await p.tap('Close'); await p.js('sim.more.fan();0'); await p.gone('The heat break fan stopped turning'); await p.tap('Resume'); await p.see('Printing', 20000);
+  await p.sim('nofeed'); await p.see("Tool 1 isn't feeding"); await sleep(500); await p.take('pause-empty'); await p.tap('Load again'); await p.see('Pull it out of the tool by hand'); await p.take('pause-change');
 });
 await scene('cold pull', 'speed=6', async (p) => {
   await p.tap('Care'); await p.tap('Cold pull'); await p.see('Cold pull'); await sleep(300); await p.take('cold-pick'); await p.tap('T1'); await p.see('Unload the tool');
-  for (const w of ['Remove the PTFE', 'Filament check', 'Flush next', 'Did melted PLA', 'Ready to pull']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); if (/PTFE|Ready/.test(w)) await p.take(/PTFE/.test(w) ? 'cold-tube' : 'cold-pull'); }
-  for (const w of ['Remove the filament manually', 'successfully completed']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); } await p.take('cold-done');
+  for (const w of ['Remove the PTFE', 'Filament check', 'Ready to flush', 'Did melted PLA', 'Ready to pull']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); if (/PTFE|Ready/.test(w)) await p.take(/PTFE/.test(w) ? 'cold-tube' : 'cold-pull'); }
+  for (const w of ['Remove the filament by hand', 'Cold pull complete']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(520); } await p.take('cold-done');
 });
 await scene('problem', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.ready('Pick up T'); await p.take('problem');

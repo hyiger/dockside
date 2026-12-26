@@ -19,7 +19,8 @@ somebody at the printer.
 1. **Safe moves as macros.** *Installed. Home, move and tool change have run on the printer;
    `SCREEN_PARK` and a start from inside the bin not yet.* The screen can not know whether the head is
    inside the waste bin (a load that was aborted leaves it there), so it must not send `G28`,
-   `INDX_PICK_TOOL` or `P0` by itself. It sends these:
+   `INDX_PICK_TOOL` or `P0` by itself. (One exception: the tool of a paused print, when another one is in the
+   head. `SCREEN_PICK` is for an empty head then, and `INDX_PICK_TOOL` leaves the bin by itself.) It sends these:
    - `SCREEN_HOME [AXES=XY]`: out of the bin if the head is in it, home, then to X 125 Y 105 with Z
      at 50 or more. With `AXES=XY` without Z, which needs a tool (a new printer has no dock yet to get
      one from); if Z is not homed the head stays at the back left
@@ -270,6 +271,15 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     moves or heats anything: each load is still held. The reader is not named here: Dockside goes by
     `filament_stock.reader`. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
     held a real spool to it with Dockside yet.
+
+## What the printer notes in a pause
+
+38. *Done.* **The tool of a pause, and the fan of the heat break** (hyiger/coreone-indx-klipper#434). A paused print
+   goes on only with the tool it was paused with (`pause_resume.paused_tool`), so Dockside offers that one. And it
+   shows `indx_heatbreak_fan.stalled`. A filament change that has stopped goes on with `M600` (#435), by the
+   printer's own rule for "this change" (`changeLeft` in `app/ui.js`), also when its nozzle came off. **Left as it is:** a tool change that is cut short in the last dock during a
+   print that is paused. The printer says that the head is in the dock and refuses to go on; the way out is to
+   cancel the print, then to move the head out.
 
 ## For the Pi, when the display is there
 
