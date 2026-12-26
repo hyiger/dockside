@@ -124,7 +124,9 @@ spools from there, each with what is left on it.
 **Or hold the spool to the reader.** This works if your printer has an NFC reader and the spool has an
 OpenPrintTag. Hold it there for about two seconds. Dockside fills in the material, the vendor and the
 color, and goes to the next page. When a tag can't be read, or that spool is in another tool, it says
-so. A scan alone never moves or heats anything.
+so. A scan alone never moves or heats anything. Sometimes the printer needs a few seconds to look the spool
+up. Stay on this page until it's filled in. If you've gone to another tool meanwhile, hold the spool
+to the reader again there.
 
 **2. Check, and start.** Is it the right filament? Then **hold** **Load tool 6**.
 

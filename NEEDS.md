@@ -269,7 +269,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     in `filament_stock.scan`, with a number. Dockside takes it for the filament that is being chosen (load, change,
     and the new spool of a filament change in a print), and shows the printer's own question for it. A scan never
     moves or heats anything: each load is still held. The reader is not named here: Dockside goes by
-    `filament_stock.reader`. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
+    `filament_stock.reader`. A tag gets its number when it is read, and its scan can come seconds later
+    (`scan.last`, #451). So a page takes only a scan that is numbered after the last tag that was read when it opened,
+    and the page for the printer's own question goes by the number that `AUTOLOAD` has noted for that question. A
+    printer from before #451 counts a scan when it comes. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
     held a real spool to it with Dockside yet.
 
 ## What the printer notes in a pause
