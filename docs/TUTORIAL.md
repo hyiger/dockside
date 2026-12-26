@@ -24,17 +24,22 @@ a real printer.
 
 - [How to touch it](#how-to-touch-it)
 - [Home](#home)
+- [Take filament out of a tool](#take-filament-out-of-a-tool)
+- [Load an empty tool](#load-an-empty-tool)
 - [Change the filament of a tool](#change-the-filament-of-a-tool)
 - [Several tools at once](#several-tools-at-once)
 - [Heat up before you print](#heat-up-before-you-print)
 - [Print a file](#print-a-file)
+- [Start a print later](#start-a-print-later)
 - [While it prints](#while-it-prints)
+- [When filament stops coming](#when-filament-stops-coming)
 - [When the print is done](#when-the-print-is-done)
 - [When the printer asks you something](#when-the-printer-asks-you-something)
 - [When something goes wrong](#when-something-goes-wrong)
 - [STOP](#stop)
 - [Moving the head, fans and light](#moving-the-head-fans-and-light)
 - [Care: cleaning and calibration](#care-cleaning-and-calibration)
+- [Cold pull: clean a clogged nozzle](#cold-pull-clean-a-clogged-nozzle)
 - [Setting up a new printer](#setting-up-a-new-printer)
 - [Settings](#settings)
 
@@ -63,7 +68,7 @@ The bar on the left goes to the five pages: **Home**, **Files**, **Control**, **
 - **On the right:** one card for each tool. Each card shows the tool's number, the material, the
   color and the nozzle.
   - **Active** marks the tool that is in the printhead now.
-  - A **striped** card is an empty tool: tap it to load filament.
+  - A **striped** card is an empty tool. See [Load an empty tool](#load-an-empty-tool).
   - **Check offsets** in orange: the position of that nozzle has not been measured yet. Measure it
     before a print with several tools (see [Care](#care-cleaning-and-calibration)).
 
@@ -71,27 +76,74 @@ Tap a tool's card to see that tool:
 
 ![The window of tool 4](tutorial/tool.png)
 
-- **Change:** take the filament out and put another one in.
-- **Unload:** take the filament out and leave the tool empty.
+- **Change:** [take the filament out and put another one in](#change-the-filament-of-a-tool).
+- **Unload:** [take the filament out](#take-filament-out-of-a-tool) and leave the tool empty.
 - **Purge:** push some filament through the nozzle into the waste bin.
 - **Pick up tool** (hold): the printhead takes this tool from its dock.
-- **Mark as empty:** for a tool that has a filament assigned but none in it. This only clears the
-  assignment: nothing moves or heats. To take loaded filament out, use **Unload**. A load that you
-  abort clears the tool by itself.
+- **Nothing in this tool? Mark as empty:** for a tool that shows a filament although none is in it.
+  See [below](#take-filament-out-of-a-tool).
 - Tap **Nozzle** to tell the printer that another nozzle is in this tool. Tap **Offsets** to see or
   measure the position of the nozzle.
 
+## Take filament out of a tool
+
+On **Home**, tap the tool's card, then **Unload**. Then **hold** **Unload tool 1**:
+
+![Unload tool 1: what the printer does, and the button to hold](tutorial/unload-start.png)
+
+The printer heats the nozzle, pulls the filament back out of it, and puts the tool back in its dock.
+Now pull the filament out of the tool by hand. *Filament still detected* turns into *No filament
+detected* when it is out. Tap **Done**.
+
+![Tool 1 is unloaded. Filament still detected](tutorial/unload-pull.png)
+
+**The card shows a filament, but there is none in the tool?** Tap the card, then **Mark as empty**.
+This only corrects what the printer believes: nothing moves or heats. When the sensor still sees
+filament in the tool, Dockside says so, and **Unload** is the right way.
+
+![Mark tool 4 as empty? The sensor still sees filament in this tool](tutorial/tool-empty.png)
+
+A load that you abort before any filament was fed leaves the tool as it was, so there is nothing to clear.
+
+## Load an empty tool
+
+On **Home**, tap the striped card, then **Load**.
+
+![The window of the empty tool 6, with Load](tutorial/tool-none.png)
+
+**1. Choose the filament.** The row at the top is the material. Below it are the filaments you have.
+**Any PLA** is for a filament whose color does not matter.
+
+![Which filament should go in tool 6? The materials, and the spools of PLA](tutorial/load-choose.png)
+
+If you keep your spools in [Filament DB](https://github.com/hyiger/filament-db), these are your
+spools from there, each with what is left on it.
+
+**Or hold the spool to the reader.** This works if your printer has an NFC reader and the spool has an
+OpenPrintTag. Hold it there for about two seconds. Dockside fills in the material, the vendor and the
+color, and goes to the next page. When a tag can't be read, or that spool is in another tool, it says
+so. A scan alone never moves or heats anything.
+
+**2. Check, and start.** Is it the right filament? Then **hold** **Load tool 6**.
+
+![Load tool 6 with PLA, Prusament PLA Jungle Green](tutorial/load-scanned.png)
+
+From here on it goes like a filament change, [from step 4](#change-the-filament-of-a-tool): push the
+filament in, look at the nozzle, done.
+
+You can also simply push filament into an empty tool: then
+[the printer asks](#when-the-printer-asks-you-something) what it is.
+
 ## Change the filament of a tool
 
-Tap the tool's card, then **Change**. An empty tool goes straight to the same steps: tap its card.
+On **Home**, tap the tool's card, then **Change**.
 
-**1. Choose the material and the color.** The row at the top is the material. Below it are the
-colors you have. **Any PLA** is for a filament whose color does not matter. **Add filament** adds a
-filament of your own.
+**1. Choose the material and the color**, as for an [empty tool](#load-an-empty-tool). **Add filament**
+adds a filament of your own.
 
 ![Which filament should go in tool 4? The materials, and the colors of PETG](tutorial/change-material.png)
 
-![The colors of PLA](tutorial/change-colour.png)
+![The colors of PLA](tutorial/change-color.png)
 
 **2. Check, and start.** Dockside shows the old filament and the new one, and what will happen.
 If you also put another nozzle in this tool, choose it in the **Nozzle** row. Then **hold**
@@ -121,7 +173,7 @@ nozzle has not been measured yet, Dockside says so: **Measure offsets** does it,
 
 ![Tool 4 is loaded](tutorial/change-done.png)
 
-**Abort** stops the change at any step.
+**Abort** ends the change while the printer waits for the filament.
 
 ## Several tools at once
 
@@ -163,12 +215,7 @@ On the right, each row is a tool of the file. On the left of the row is what the
 the right the tool of the printer that will print it, and how much filament is left on it. *Ready to
 print* means that everything fits. **Hold** **Start print**.
 
-**Start later** starts the print after 5 minutes to 12 hours, or at a time you choose with
-**Set time**, within the next 24 hours. A time that has passed today is tomorrow's, and the dialog says
-which day it is. The print uses the tools you chose for it, and the dialog lists them if they aren't the
-file's own. Home then says when the print starts, and has a button to cancel it. Tap the name of the print
-there to see its tools. If you change the filament in one of them after that, Home says so. Put it right,
-or Dockside cancels the print shortly before its time.
+**Start later** is [below](#start-a-print-later).
 
 After a print, both buttons are off until you tap **Plate is clear**. Wait until the printer has
 stopped moving: the button only works then.
@@ -182,11 +229,47 @@ When a tool does not have what the file asks for, Dockside says so:
 
   ![Filament matches: the file's tool 0 is printed by tool 4, which has PETG](tutorial/file-matched.png)
 
-- Or tap a row to choose the tool yourself. From there you can also change or load the filament of a
-  tool, without leaving the file.
+- Or tap a row to choose the tool yourself (see below).
 - **Reset to sliced settings** goes back to the file's own tools.
 - **Print anyway** prints with the tools as they are. Only use it when you know the material
   is right.
+
+**Choose the tools yourself, and a backup.** Tap a row to say which tool prints that part:
+
+![Tool 0 in the file: the eight tools, and what happens if T0 runs out](tutorial/file-row.png)
+
+- Tap one of the tools at the top. Tools with another material are dimmed.
+- **If T0 runs out** says what happens when that spool ends in the middle of the print. With
+  **Prompt me** the print pauses and asks you for a new one. With **Switch to T2** tool 2 goes on by
+  itself. Only tools with the same material are offered.
+- **Change** and **Unload** at the bottom are for the filament that is in the tool now. You come back to
+  the file afterwards.
+
+Tap **Done**. The row then names the backup, and what both spools have left counts together:
+
+![Ready to print: tool 0 has 6 g left, then T2 with 365 g](tutorial/file-backup.png)
+
+These choices are for this one print.
+
+## Start a print later
+
+Open the file, choose its tools as above, then tap **Start later** and how long to wait:
+
+![Start later: 5 minutes to 12 hours, or Set time](tutorial/later.png)
+
+**Set time** is for a time of day, within the next 24 hours. A time that has passed today is
+tomorrow's; the dialog says which day it is.
+
+![Start at a set time: 11:25, today, in 1 h 1 min](tutorial/later-time.png)
+
+- Clear the plate **before** you schedule a print: nobody asks when its time comes. If another print ran
+  in the meantime, the printer waits until you say that the plate is clear.
+- The print uses the tools you chose for it, and the dialog lists them if they aren't the file's own.
+- Home says when the print starts, and has a button to cancel it. Tap the name of the print there to
+  see its tools.
+- If you change the filament in one of its tools after that, Home says so. Put it right, or Dockside
+  cancels the print shortly before its time.
+- Restarting Klipper or the Raspberry Pi cancels it. Dockside says so before you restart.
 
 ## While it prints
 
@@ -200,7 +283,8 @@ When a tool does not have what the file asks for, Dockside says so:
 
   ![Adjust this print: speed, flow and cooling](tutorial/print-adjust.png)
 
-  Drag anywhere on a bar. The small button on the right sets it back to 100 %.
+  Drag anywhere on a bar. The small button on the right sets it back to 100 %. The next print you start here is
+  at 100 % again. While a print is paused, only the cooling can be changed.
 - **4 objects** shows the objects on the bed. If one of them has come loose, tap it, and **hold**
   **Skip this object**. The other objects go on printing:
 
@@ -210,10 +294,36 @@ When a tool does not have what the file asks for, Dockside says so:
 
   ![Cancel this print? Keep printing or Cancel print](tutorial/print-cancel.png)
 
-When a tool runs out of filament, the print pauses, and Dockside leads you through putting new
-filament in. On the page of a file you can also name a second tool for a row (tap the row): when the
-first one runs out, the second goes on by itself. While it waits, its card says **Backup** and the tool
-that it is for. Tap the card to see whether it can take over.
+**While the printer heats up**, it finishes that first and takes a **Pause** or **Cancel print** after it. Dockside
+says so at the top. Only [STOP](#stop) works at once.
+
+## When filament stops coming
+
+**The spool is empty.** If you chose a [backup](#print-a-file) for that tool, the backup goes on by
+itself. While it waits, its card says **Backup** and the tool that it is for. Tap the card to see whether
+it can take over. Without a backup the print pauses, and Dockside leads you through putting new filament
+in:
+
+![Filament change, tool 1: pull the old filament out, then push the new one in](tutorial/pause-change.png)
+
+Tap **Which spool are you loading?** if it is another spool than before, or hold it to the reader.
+
+**The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
+the filament breaks:
+
+![Filament stuck, tool 1. The print is paused](tutorial/pause-stuck.png)
+
+Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**.
+
+**A tool feeds nothing.** Its extruder turned, but there was no filament to pull: it broke, was worn away
+at the gears, or was never pushed in far enough.
+
+![No filament from tool 1. Close or Load again](tutorial/pause-empty.png)
+
+**Hold** **Load again**: the printer takes the filament out and asks for it again, as above. Cut off a worn
+end first. **Close** leaves the print paused, for example to look at the tool.
+
+Your printer needs a version of its software from December 25, 2026, or later for the last two.
 
 ## When the print is done
 
@@ -228,7 +338,7 @@ Take the print off the plate. Most prints come off more easily once the plate ha
 
 Sometimes the printer needs you, during a print too. The question comes up on the display, in a
 browser, on the printer's own screen and in Mainsail at the same time. Answer it on whichever you
-like.
+like. If somebody closes it in Mainsail without an answer, Dockside asks again after a few seconds.
 
 The waste bin is full:
 
@@ -245,9 +355,12 @@ hold **Load tool**. **Another material** shows all materials. **Not now** leaves
 already choosing a load for that tool on the screen, this question does not come up: your load answers
 it. If you do not want this question, switch off **Offer to load new filament** in [Settings](#settings).
 
-If your printer has an NFC reader and your spool has an OpenPrintTag, hold the spool to the reader instead of
-tapping. Dockside fills in the material, vendor and color, here and wherever you choose a filament. Check them,
-then hold **Load**.
+If your printer has an NFC reader, hold the spool to it instead of tapping. The question then says which
+spool it is:
+
+![PLA in tool 6: Prusament PLA Jungle Green, 238 g left. Load is held](tutorial/ask-scanned.png)
+
+**Hold** **Load** if that is right.
 
 ## When something goes wrong
 
@@ -259,6 +372,10 @@ Here a tool fell off the printhead in a print. The print is paused and the heate
 the window says, then tap the button on the right. **Later** closes the window: the button at the
 bottom left of Home (here *Recover nozzle*) brings it back. **Readings** shows the printer's
 temperatures and sensors.
+
+**No connection to the printer?** Dockside says so, and goes on by itself when it is back. A load that you were in the
+middle of goes on where it was, with the spool you chose. When Klipper has not started after a minute, there are
+buttons to restart it or the Raspberry Pi. **Hold** one of them.
 
 ## STOP
 
@@ -282,7 +399,9 @@ Tap **Control** in the bar on the left.
 ![Control: the bed, the arrows, and Home](tutorial/control.png)
 
 After the printer was switched on, it does not know where its head is. **Hold** **Home** first: the
-head and the bed go to their start position. Then:
+head and the bed go to their start position. The bed rises to the nozzle for that, so Dockside asks first
+whether the plate is clear, unless you have said so since the last print. After a start of the printer it
+always asks. Then:
 
 - The arrows move the head; the buttons in the middle move the bed up and down. **1**, **10** and
   **50** are how many millimeters each tap moves.
@@ -299,7 +418,7 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 
 ![Care, Maintenance: cold pull, clean the nozzle, stuck nozzle, waste bin, tool changer, readings](tutorial/care.png)
 
-- **Cold pull:** cleans a clogged nozzle. Dockside leads you through it. If its question was closed in another interface, end the cold pull here: until then the printer refuses to print or to load filament.
+- **Cold pull:** cleans a clogged nozzle. See [below](#cold-pull-clean-a-clogged-nozzle).
 - **Clean the nozzle:** pushes some filament through, lets the nozzle cool until the filament is
   soft, and wipes it along the brush. **Purge** on a tool's page only brushes it briefly.
 - **Stuck nozzle:** when a nozzle does not let go of the printhead.
@@ -318,6 +437,37 @@ measurement Dockside asks you to save it. Saving restarts the printer's software
 seconds.
 **Self-test** checks the printer without moving anything. **Repeat setup** runs everything again,
 as on a new printer.
+
+## Cold pull: clean a clogged nozzle
+
+A cold pull takes the dirt out of a nozzle: light-colored PLA is pushed in hot, cools down, and is
+pulled out in one piece with the dirt in it. It takes about 15 minutes, and you stay at the printer.
+Have some light-colored PLA ready.
+
+**1. Take the filament out of the tool first:** on **Home**, tap the tool's card, then
+[**Unload**](#take-filament-out-of-a-tool).
+
+**2.** Tap **Care**, then **Cold pull**, then the tool:
+
+![Select a tool for the cold pull](tutorial/cold-pick.png)
+
+**3.** Follow the steps on the left. Dockside says what to do at each one, and waits until you tap
+**Continue**. First take the PTFE tube off the tool, because you push the PLA in from above by hand:
+
+![Cold pull, step 2 of 9: remove the PTFE tube](tutorial/cold-tube.png)
+
+**4.** The printer pushes the PLA through, then lets the nozzle cool. That is the long part. At
+*Ready to pull* keep your hands away: the motor pulls the plug out fast.
+
+![Cold pull, step 7 of 9: ready to pull](tutorial/cold-pull.png)
+
+**5.** Take the PLA out and look at its tip. Dark bits in it are what clogged the nozzle. Do it again until
+the tip comes out clean. Then put the PTFE tube back on.
+
+![Cold pull, step 9 of 9: inspect the tip](tutorial/cold-done.png)
+
+Until a cold pull has ended, the printer refuses to print or to load filament. If its question was
+closed somewhere else, for example in Mainsail, open **Care**, **Cold pull** again and end it there.
 
 ## Setting up a new printer
 
