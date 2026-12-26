@@ -109,7 +109,7 @@ async function start(own, close, query, base, ms) {
     async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
     focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),
     at: () => js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':(e.getAttribute('aria-label')||e.innerText||e.tagName).replace(/\\s+/g,' ').trim()})()`),
-    sim: (name) => js(`sim.scenarios[${JSON.stringify(name)}]()`).catch(() => {}),
+    sim: (name) => js(`(sim.scenarios[${JSON.stringify(name)}]||sim.more[${JSON.stringify(name)}]).call(sim)`).catch(() => {}),
     async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },
     // Buttons that are too small for a thumb, and words that do not fit: beside their place, or above
     // and below the row, button or box they are in (what is scrolled, or is cut after some lines, may)

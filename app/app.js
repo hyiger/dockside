@@ -170,7 +170,7 @@ if (q.get('printer')) {
   s.simulated = true;
   // (?catalogue=<path>: the tests' own files of the OpenPrintTag catalogue)
   if (q.get('catalogue')) (await import('./catalogue.js')).useSource(q.get('catalogue'));
-  connect(sim); for (const b of document.querySelectorAll('[data-sim="spool"]')) b.hidden = !sim.holdSpool;
+  connect(sim); for (const b of document.querySelectorAll('[data-sim][hidden]')) b.hidden = !sim.more[b.dataset.sim];
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });
 }

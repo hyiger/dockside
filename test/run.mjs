@@ -3711,6 +3711,16 @@ await test('nfc: a scan chooses the filament while an offer is being answered he
   await held423(p, PETG423); eq(await picked(p), ['PETG', 'Examplevendor PETG Sea Blue', false, 6], 'the later one'); await held423(p, { problem: 'unreadable' }); await p.see('Couldn’t read the tag. Take the spool away'); eq(await picked(p), ['PETG', 'Examplevendor PETG Sea Blue', true, 6], 'not read'); await p.look('nfc-unread'); eq(await sent423(p), [], 'nothing was sent');
   await p.tap('Load tool 6'); await p.see('Load PETG into tool 6', 20000); eq((await sent423(p))[0], await p.js(`'_AUTOLOAD_LOAD TOOL=6 OFFER='+sim.offer+' FILAMENT=PETG'`), 'the answer'); await p.see('Filament detected'); await sleep(500); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(550); await p.tap('Yes'); await p.see('Tool 6 is loaded', 20000); await sleep(900); eq(await known35(p, 6), Array(2).fill('Examplevendor PETG Sea Blue'), 'a spool that is not in Filament DB');
 });
+// A print whose filament does not come (hyiger/coreone-indx-klipper#421)
+await test('stuck: a tangled spool pauses the print, and Close leaves it paused', 'port=next&speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('tangled'); await p.see('Filament stuck, tool 1'); await sleep(600); await p.shot('stuck'); await p.tap('Close'); await p.gone('Filament stuck'); await p.see('Paused');
+  await p.sim('tangled'); await p.see('Filament stuck, tool 1'); await p.js(`void sim.script('RESUME')`); await p.gone('Filament stuck'); await p.see('Printing');
+});
+await test('stuck: the change that the printer offers for a tool without filament is held', 'port=next&speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.js(`window.ran=[];const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return r(l)}`); await p.sim('nofeed'); await p.see('No filament from tool 1'); await sleep(600); await p.shot('stuck-empty');
+  await p.brush('Load again'); await sleep(500); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), [], 'a tap changes nothing'); await p.see('No filament from tool 1');
+  await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1'], 'held');
+});
 await test('nfc: a hold on Load is for the spool that it showed', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PLA423); const b = await p.find('Load tool 6'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(b.x, b.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p))[1]], [[], 'Examplevendor PETG Sea Blue'], 'another spool in the middle of it');
   // (also one that can not be used, when there is a warning already: what was chosen stays, and has to be held anew)
