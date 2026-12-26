@@ -9,12 +9,23 @@ const look = () => `<button class="chip look" data-act="readings">${icon('eye', 
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
 
 // Takes the whole page: there is nothing else to do
+let from = 0; const SLOW = 60000;   // from: since when Klipper is on its way
+// (the service, as Klipper itself is not there to be asked)
+acts.revive = async (k) => {
+  if (s.link !== 'up' || s.klippy === 'ready') return set({});
+  if (k === 'pi') set({ off: 'reboot' }); else from = 0;
+  if (await rpc(k === 'pi' ? 'machine.reboot' : 'machine.services.restart', k === 'pi' ? {} : { service: 'klipper' }) === null && s.link === 'up') { set({ off: null }); from = 1; toast('That didn’t work. Turn the printer off and on again.'); }
+};
 export function fatal() {
   if (ui.off === 'off') return page('calm', 'check', 'Raspberry Pi shutting down', `<p>Wait for the green light on the Raspberry Pi to go out before turning off the power.</p>${s.simulated ? '<p class="dimt">Reload the page to restart the simulator.</p>' : ''}`);
   if (ui.off === 'reboot') return page('calm', 'clock', 'Restarting the Raspberry Pi', '<p>This takes about a minute.</p>');
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : '<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>', s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
-  if (s.klippy === 'startup' || s.klippy === 'disconnected') return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
+  if (s.klippy === 'startup' || s.klippy === 'disconnected') {
+    from ||= Date.now(); if (Date.now() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
+    return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, sub: 'Hold' }));
+  }
+  from = 0;
   const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');
   return page('red', 'stop', webhook ? 'Emergency stop' : 'Printer shut down', `<p class="why">${webhook ? 'Emergency stop activated. Heaters and motors are off.' : esc(lines[0] || 'No reason reported')}</p><p>${webhook ? 'Any active print has ended and can’t be resumed.' : 'Heaters and motors are off. Any active print has ended and can’t be resumed.'} Check the printer and clear any obstructions before restarting.</p>`, btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart firmware', 'restart', { cls: 'primary', hold: true, tag: seen(s.klippy, s.klippyMessage), sub: 'Hold' }));
 }
@@ -114,8 +125,20 @@ export function trouble() {
   const e = s.errors.at(-1);
   // (a calibration says itself what went wrong.  Not where it waits for the head to be moved out of a dock:
   // a print that may start by itself, or motors that did not go off, matter there)
-  if (e && !s.prompt && (!busy() || ui.cal?.state === 'aside')) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
+  // (all that nobody has read yet, the last one first: OK is for all of them)
+  const rest = s.errors.slice(0, -1).filter((x, i, l) => x.text !== e.text && l.findIndex((y) => y.text === x.text) === i).reverse();
+  if (e && !s.prompt && (!busy() || ui.cal?.state === 'aside')) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(e.text)}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(x.text)}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
+}
+// The printer watches its chamber by itself.  When that gets too hot it turns the heaters off and ends the print, and
+// all that is left to see of it is a print that was canceled.  So it is said, once, and stays until somebody has read it
+let hot = null;
+export function watchChamber() {
+  const c = s.p.chamber_protection || {}, was = hot; hot = c.state ?? null;
+  if (hot !== 'critical' || was === 'critical') return;
+  const did = 'The printer turned off the heaters and canceled any print that was running. Its fans stay at full speed until';
+  if (c.temperature == null) addError(`The chamber temperature hasn’t been read for several minutes. ${did} it can be read again.`, 'Chamber temperature lost');
+  else addError(`The chamber reached ${Math.round(c.temperature)} °C. ${did} the chamber ${c.recovery_temp > 0 ? `is below ${Math.round(c.recovery_temp)} °C` : 'has cooled'}. Check the chamber before you print again.`, 'Chamber too hot');
 }
 acts.nozoff = () => gcode('M104 S0');
 // (a dock that was tapped is the answer to that question, and to none that comes after it)

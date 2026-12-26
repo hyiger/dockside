@@ -13,7 +13,7 @@ import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
-import { fatal, trouble, unstopped, freshGuess } from './screens/problem.js';
+import { fatal, trouble, unstopped, freshGuess, watchChamber } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
@@ -30,15 +30,16 @@ const safely = (draw, instead) => { try { return draw(); } catch (e) { reportErr
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
-  if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
+  // (each on its own: a mistake in one of them must not keep the page from being drawn)
+  if (s.synced) for (const w of [afterPrint, watchChamber, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
-  const dead = fatal(); freshGuess();
-  if (!dead) followDock();
+  const dead = fatal(); safely(freshGuess);
+  if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
   if (ui.sleep) return asleep();
-  if (!dead) { followPrompt(); watchPull(); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
-  sample();
+  if (!dead) { safely(followPrompt); safely(watchPull); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
+  safely(sample);
   if (occupied()) {
     ui.selecting = false; if (!dead) closeOver();
     // What was being chosen for a tool was for a printer that prints nothing

@@ -62,7 +62,7 @@ const CAL = {
   shaper: { icon: 'control', title: 'Vibrations', time: '5 min', object: 'indx_accelerometer',
     state: () => { const c = s.shaper; return c?.shaper_freq_x ? [`X ${c.shaper_freq_x}, Y ${c.shaper_freq_y} Hz`, 'good'] : ['Not measured', 'w']; },
     what: 'The printhead vibrates at increasing frequencies to measure resonance along X and Y. Input shaping uses these measurements to reduce ringing.',
-    need: ['Place the printer on a stable surface and remove anything on top', 'Humming and rattling are normal during this test', 'Pick up a tool before starting'] },
+    need: ['Clear the bed', 'Place the printer on a stable surface and remove anything on top', 'Humming and rattling are normal during this test', 'Pick up a tool before starting'] },
   pa: { icon: 'nozzle', title: 'Pressure advance', time: 'Less than 1 min per tool', object: 'indx_pressure_advance',
     state: () => { const r = (s.p.indx_pressure_advance?.results || []).filter((v) => v != null).length; return r ? [`${r} tool${r > 1 ? 's' : ''} measured`, 'good'] : ['Not measured', '']; },
     what: 'Measures how quickly nozzle pressure responds to changes in flow. Use the result to improve corners and seams.',
@@ -120,14 +120,18 @@ const first04 = () => (held() >= 0 && tool(held()).noz?.diameter === .4 ? held()
 // Every one that moves begins with a SCREEN_ macro (see control.js): the
 // way out of the waste bin, wherever the head was left.  While the printer
 // does not have them it refuses the first line, and nothing moves.
+// (a tool that was just picked up is not locked tight yet: the first extrusion does that, and it pushes on the load
+// cell, which takes some seconds to come to rest.  What measures with it, or shakes it, has it tightened first, as the
+// printer's own setup does)
+const locks = () => (s.cmds?.has('INDX_FINISH_LOCK') ? 'INDX_FINISH_LOCK\nG4 P5000\n' : '');
 const SCRIPT = {
   sensors: (c, a) => `INDX_FILAMENT_SENSOR_CALIBRATE FILAMENT=${a}`,
   homing: () => 'SCREEN_HOME AXES=XY\nCOREXY_HOME_CALIBRATE',
   heaters: () => `SCREEN_PICK TOOL=${held() >= 0 ? held() : Math.max(0, docks().findIndex(Boolean))}\nINDX_HEATER_SELFTEST`,
-  bin: () => `SCREEN_HOME AXES=XY\nSCREEN_PICK TOOL=${first04()}\nINDX_CLEANER_CALIBRATE`,
+  bin: () => `SCREEN_HOME AXES=XY\nSCREEN_PICK TOOL=${first04()}\n${locks()}INDX_CLEANER_CALIBRATE`,
   offsets: (c, a) => `SCREEN_HOME\nINDX_TOOL_OFFSET_CALIBRATE${a === 'stale' ? ' STALE=1' : ''}`,
   bed: (c) => `SCREEN_HOME\n${c.bed ? `M190 S${c.bed}` : 'M140 S0'}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nBED_MESH_CALIBRATE\nM140 S0\nM104 S0`,
-  shaper: () => 'SCREEN_HOME\nSHAPER_CALIBRATE',
+  shaper: () => `SCREEN_HOME\n${locks()}SHAPER_CALIBRATE`,
 };
 // (those that fetch a tool or put one away: not while the screws of the docks are tight.  Measuring the docks
 // is what they are tight for)

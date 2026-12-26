@@ -3793,6 +3793,44 @@ await test('418: the load from the printer’s own list of spools is held', `${F
 });
 await test('nfc: a tool change is no scan, and only a printer with a reader has one', NFC, async (p) => { await p.tap('5 TPU'); await p.tap('Pick up tool'); await till(p, 'sim.o.indx_toolchanger.tool===5', 20000); eq(await p.js('sim.o.filament_stock.scan.number'), 0, 'nobody held one'); eq(await p.js(`document.querySelector('[data-sim="spool"]').hidden`), false, 'its button'); });
 await test('nfc: a printer without a reader says nothing of one', `${FED}&fdb=on`, async (p) => { await chooses(p); await p.see('Which filament should go in tool 6?'); if ((await p.text()).includes('reader')) throw new Error('it speaks of a reader'); eq(await p.js(`document.querySelector('[data-sim="spool"]').hidden`), true, 'nor the page around it'); });
+// To home Z the bed rises to the nozzle.  Nobody but the user knows whether a print is still on it
+await test('plate: Home and a cold pull ask for it after a print', 'speed=20&scene=print', async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`sim.finish('complete');sim.o.toolhead.homed_axes='';sim.publish();0`); await p.tap('Control'); const homes = () => ran(p, '/SCREEN_HOME|COLD_PULL/');
+  await p.tap('Home Hold'); await p.see('Is the plate clear?'); await sleep(300); eq(await homes(), [], 'not before the answer'); await p.look('plate-first'); await p.tap('Back'); await p.gone('Is the plate clear?'); eq(await homes(), [], 'Back');
+  // the answer is held, as what it starts
+  await p.tap('Home Hold'); await p.see('Is the plate clear?'); await p.brush('Plate is clear'); await sleep(300); eq(await homes(), [], 'a short touch'); await p.tap('Plate is clear'); await till(p, 'ran.some(l=>/SCREEN_HOME/.test(l))'); await p.gone('Is the plate clear?');
+  // said once, it holds until the next print, on every page
+  await p.see('135.0').catch(() => {}); await till(p, '!dockside.s.running'); await p.js('ran.length=0'); await p.tap('Home Hold'); await till(p, 'ran.some(l=>/SCREEN_HOME/.test(l))'); eq(await p.js('!!dockside.ui.sheet'), false, 'asked once'); await till(p, '!dockside.s.running');
+  await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"');0`); await till(p, `sim.o.print_stats.state==='printing'`); await sleep(400); await p.js(`sim.finish('cancelled');sim.o.toolhead.homed_axes='xy';sim.publish();0`); await sleep(400);
+  // the first step of a cold pull homes Z as well
+  await p.js(`ran.length=0;dockside.acts.coldrun(2)`); await p.see('Is the plate clear?'); eq(await homes(), [], 'cold pull'); await p.tap('Plate is clear'); await p.see('Have light-colored PLA ready'); eq(await homes(), ['COLD_PULL TOOL=2'], 'and then it begins');
+});
+await test('plate: Home with Z homed for a cold pull, and a print that waits for the plate', 'speed=20&scene=print', async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`sim.finish('complete');sim.o.toolhead.homed_axes='xyz';sim.publish();0`); await sleep(300); await p.js(`dockside.acts.coldrun(2)`); await p.see('Have light-colored PLA ready'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.gone('Have light-colored PLA ready');
+  // that one is not set again by the way: it goes on waiting
+  await p.js(`dockside.s.plate=sim.db.plate={...sim.db.plate,wait:{file:'cable_clip_4x.gcode',at:Date.now()+9e6,rev:null}};dockside.acts.home();0`); await p.see('Is the plate clear?'); await p.see('Hold to continue'); await p.tap('Plate is clear'); await till(p, 'ran.some(l=>/SCREEN_HOME/.test(l))'); eq([await p.js('dockside.s.plate.wait?.file'), await ran(p, '/PRINT_AFTER/')], ['cable_clip_4x.gcode', []], 'it waits still');
+  // a print that begins while the question is open answers it
+  await till(p, '!dockside.s.running'); await p.js(`ran.length=0;dockside.acts.home()`); await p.see('Is the plate clear?'); await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"');0`); await p.see('A new print has started'); await p.js('dockside.acts.platego()'); await sleep(300); eq(await ran(p, '/SCREEN_HOME/'), [], 'a print has begun');
+});
+await test('chamber: too hot is said in a print, and what it did stays until it was read', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); const is = ({ temperature, ...o }) => p.js(`sim.o.chamber_protection={...${JSON.stringify(o)},get temperature(){return ${temperature}},set temperature(v){}};sim.publish();0`);   // (the simulated chamber has a temperature of its own)
+  await is({ state: 'overheating', temperature: 61.4, recovery_temp: 55 }); await p.see('Chamber at 61 °C: fans at full speed'); eq(await p.js('dockside.s.errors.length'), 0, 'no window for that');
+  await p.js(`sim.finish('cancelled')`); await is({ state: 'critical', temperature: 65.8 }); await p.see('Chamber too hot'); await p.see('The chamber reached 66 °C.'); await p.see('is below 55 °C'); await p.look('chamber-critical');
+  await is({ state: 'ok', temperature: 54 }); await sleep(400); await p.see('Chamber too hot'); await p.tap('OK'); await p.gone('Chamber too hot'); await p.see('Canceled');
+  await is({ state: 'critical', temperature: null }); await p.see('Chamber temperature lost'); await p.tap('OK'); await p.see('Chamber temperature unavailable: heaters off, fans at full speed'); await is({ state: 'critical', temperature: 70 }); await sleep(500); eq(await p.js('dockside.s.errors.length'), 0, 'said once');
+});
+await test('errors: a question of the printer does not take one away that nobody has read', 'speed=2', async (p) => {
+  await p.see('Ready'); const e = (t, ago = 0, title = '') => p.js(`(()=>{dockside.s.errors.push({text:${JSON.stringify(t)},at:Date.now()-${ago},...(${JSON.stringify(title)}?{title:${JSON.stringify(title)}}:{})});dockside.set({});return 0})()`);
+  await e('Heater bed stays on', 20000); await p.see('Heater bed stays on'); await e('Move out of range', 100); await p.sim('push'); await p.see('Load it as'); eq(await p.js('dockside.s.prompt.why'), 'Move out of range', 'the reason of the question');
+  await p.js(`sim.script('RESPOND TYPE=command MSG=action:prompt_end')`); await p.see('Heater bed stays on'); eq((await p.text()).includes('Move out of range'), false, 'that one was said'); await e('Check the motors', 0, 'Motors weren’t turned off'); await p.see('Before that:'); await p.see('Heater bed stays on'); await p.look('errors-two'); await p.tap('OK'); await p.gone('Check the motors'); await sleep(300); eq((await p.text()).includes('Heater bed'), false, 'OK is for all that is shown');
+  // a print that ended with an error says which
+  await p.js(`sim.finish('error');sim.o.print_stats.message='Invented: heater fault';sim.publish();0`); await p.see('Print stopped due to an error'); await p.see('Invented: heater fault');
+});
+await test('calibration: the lock is tight before the nozzle touches or shakes, and fans that are not there', 'speed=20&port=next', async (p) => {
+  await p.see('Ready'); await ear(p); await cal(p, '5 Bin position'); await p.tap('Start'); await till(p, 'ran.some(l=>/INDX_CLEANER_CALIBRATE/.test(l))'); eq((await ran(p, '/FINISH_LOCK|G4|CLEANER_CAL/')), ['INDX_FINISH_LOCK', 'G4 P5000', 'INDX_CLEANER_CALIBRATE'], 'bin');
+  await p.js(`dockside.set({cal:null});ran.length=0;dockside.s.cmds.delete('INDX_FINISH_LOCK');0`); await cal(p, '8 Vibrations'); await p.see('Clear the bed'); await p.tap('Start'); await till(p, 'ran.some(l=>/SHAPER_CALIBRATE/.test(l))', 20000); eq((await ran(p, '/FINISH_LOCK|SHAPER_CAL/')), ['SHAPER_CALIBRATE'], 'a printer that has no such command');
+  await p.js(`dockside.set({cal:null,view:'control'});0`); await p.tap('Fans'); await p.see('Air filter'); await p.js(`delete sim.o['fan_generic filtration_fan'];dockside.s.have.delete('fan_generic filtration_fan');dockside.set({});0`); await p.gone('Air filter'); await p.see('Chamber fans');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

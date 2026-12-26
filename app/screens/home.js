@@ -1,6 +1,6 @@
 // Home: the printer when it does not print, and the print when it does
 import { backs } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -24,10 +24,12 @@ export function temps(cls = '') {
   return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', c, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
 }
 
+// What the printer does about a chamber that is too hot, or that it can not read ('' nothing)
+const chamberText = () => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${c.temperature == null ? 'Chamber temperature unavailable' : `Chamber at ${Math.round(c.temperature)} °C`}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
 function status() {
   const p = s.p, n = held(), late = macro('PRINT_AFTER').file;
   if (fault()) return `<span class="w">${esc(faultText())}</span>`;
-  if (p.chamber_protection?.state && p.chamber_protection.state !== 'ok') return '<span class="w">Chamber temperature alert</span>';
+  if (chamberText()) return `<span class="w">${chamberText()}</span>`;
   // (the setup of the printer: what it waits for or does comes before the word of the printer's
   // own display, which is the name of the step only; that it is not done yet comes after it)
   const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
@@ -76,7 +78,7 @@ function print() {
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
-  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : chamberText() ? `<span class="w">${chamberText()}</span>` : st.state === 'error' && st.message ? `<span class="w">${esc(st.message)}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
@@ -121,7 +123,9 @@ async function tidy(n) {
 // (the one that is shown, and none that was set since)
 acts.pendno = (a) => { set({ sheet: null }); return a === 'wait' ? acts.unwait() : acts.unlater(a); };
 acts.unlater = (id) => cancelLater(id === '' ? null : +id);
-acts.pause = () => { s.errors = []; return rpc('printer.print.pause'); };
+// (the connection can be lost before the answer: then it is said once the printer is there again and prints on)
+const unsure = async (method, still, text, title) => { const of = job(); if (await rpc(method) === null && !live()) afterCut(() => job() === of && still(), text, title); };
+acts.pause = () => { s.errors = []; return unsure('printer.print.pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
@@ -139,7 +143,7 @@ acts.resume = async () => {
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
   return kept ? rpc('printer.print.resume') : gcode('M24');
 };
-acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => rpc('printer.print.cancel') } });
+acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('printer.print.cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
 acts.again = (f) => set({ view: 'files', file: f, map: null });
 acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('SDCARD_RESET_FILE')));
 acts.adjust = () => set({ sheet: { k: 'adjust' } });

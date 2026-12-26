@@ -365,7 +365,7 @@ export class SimPrinter {
     const h = this.o.toolhead, z = /z/.test(h.homed_axes) ? 'z' : ''; h.homed_axes = `xy${z}`; this.publish(); await this.wait(2.5);
     if (this.homeFails) { this.homeFails = false; h.homed_axes = z; this.msg(); throw new Error('Homing failed: no stop was found'); }
     h.homed_axes = 'X' in a ? `xy${z}` : 'xyz'; this.msg(); }
-  async M400() {}
+  async M400() {} async G4() {}
   async G91() { this.rel = true; } async G90() { this.rel = false; }
   async G1(a) {
     if (!this.o.toolhead.homed_axes) throw new Error('Must home axis first');

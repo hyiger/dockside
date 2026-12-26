@@ -86,6 +86,7 @@ Object.assign(SimPrinter.prototype, {
     for (const k of noz ? ['nozzle', 'bed'] : ['bed']) this.respond(say(`Heater self-test: ${k} passed - ${t[`${k}_message`]}`));
   },
 
+  async INDX_FINISH_LOCK() {},
   async INDX_CLEANER_CALIBRATE() {
     const o = this.o, t = o.indx_toolchanger.tool, c = o.indx_nozzle_cleaner;
     if (t < 0) throw new Error('There is no nozzle in the INDX head to find the cleaner with');

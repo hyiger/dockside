@@ -9,6 +9,13 @@
 // What a call gets that this screen may not send (no control=1): said by the
 // screen itself, the printer has not heard of it
 export const LOOK_ONLY = 'View-only mode. No command was sent.';
+// A connection can go silent without being closed: Wi-Fi out of reach, a printer that was switched off.  The
+// browser says nothing of that for minutes, and what is sent meanwhile can still arrive when the connection
+// comes back.  Moonraker says something every second, so after QUIET ms it is asked, and after ANSWER ms
+// without a word the connection is over.  And after DOUBT ms nothing is sent that does something before
+// it has answered: nobody expects the printer to home a minute after the button was pressed.  STOP goes out as it is.
+const QUIET = 8000, ANSWER = 8000, DOUBT = 3000;
+export const SILENT = 'The printer isn’t answering. No command was sent.';
 export class Moonraker {
   // host: "name:port".  control: without it every call that could change
   // something on the printer is refused here, before it is sent.
@@ -19,21 +26,40 @@ export class Moonraker {
     this.pending = new Map();
     this.id = 0;
     this.retry = 0;
+    this.heard = this.asked = this.tick = 0;
   }
   on(event, fn) { this.handlers[event].push(fn); return this; }
   emit(event, ...args) { for (const fn of this.handlers[event]) fn(...args); }
 
   start() {
     const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`);
-    ws.onopen = () => { this.retry = 0; this.emit('open'); };
-    ws.onmessage = (e) => this.receive(JSON.parse(e.data));
-    ws.onclose = () => {
-      for (const { reject } of this.pending.values()) reject(new Error('Lost connection to the printer'));
-      this.pending.clear();
-      this.emit('close');
-      // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
-      setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));
-    };
+    ws.onopen = () => { this.retry = 0; this.heard = Date.now(); this.asked = 0; this.emit('open'); };
+    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = Date.now(); this.receive(JSON.parse(e.data)); };
+    ws.onclose = () => this.lost(ws);
+    if (this.tick) return;
+    this.tick = Date.now(); setInterval(() => this.watch(), 1000);
+    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && this.ws?.readyState === 1 && Date.now() - this.heard > DOUBT) this.answers().catch(() => this.drop()); });
+  }
+  lost(ws) {
+    if (ws !== this.ws) return;
+    this.ws = null; this.sure = null;
+    for (const { reject } of this.pending.values()) reject(new Error('Lost connection to the printer'));
+    this.pending.clear();
+    this.emit('close');
+    // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
+    setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));
+  }
+  drop() { const ws = this.ws; if (ws?.readyState !== 1 || Date.now() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
+  watch() {
+    // (slept: this page was put aside, as on a phone.  Then nothing was heard because nobody listened)
+    const now = Date.now(), slept = now - this.tick > 5000; this.tick = now;
+    if (this.ws?.readyState !== 1 || now - this.heard < QUIET) { this.asked = 0; return; }
+    if (!this.asked || slept) { this.asked = now; this.send('server.info', {}).catch(() => {}); } else if (now - this.asked >= ANSWER) this.drop();
+  }
+  // Does it answer now?  One question for all that wait for it
+  answers() {
+    const ask = () => { let t; const p = this.send('server.info', {}); return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => (p.drop(), no(new Error(SILENT))), DOUBT); })]).finally(() => { clearTimeout(t); this.sure = null; }); };
+    return this.sure ||= ask();
   }
   receive(msg) {
     if (msg.id !== undefined && this.pending.has(msg.id)) {
@@ -53,6 +79,10 @@ export class Moonraker {
     if (!this.control && !READ_ONLY.has(method) && !readsAgent(method, params))
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
+    if (Date.now() - this.heard > DOUBT && !READ_ONLY.has(method) && method !== 'printer.emergency_stop') { const ws = this.ws; return this.answers().then(() => { if (ws !== this.ws) throw new Error('Lost connection to the printer'); return this.send(method, params); }); }
+    return this.send(method, params);
+  }
+  send(method, params) {
     const id = ++this.id;
     return Object.assign(new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

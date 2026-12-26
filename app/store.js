@@ -59,7 +59,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -72,6 +72,7 @@ const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => 
 // the printer has said what it does, the old readings are only that, and
 // nothing but STOP and a restart goes out.  What fails is tried again.
 let conn = 0;   // which connection this is
+let named = false;   // whether it has said who it is: Moonraker hears that once, also when its answer came too late
 let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
@@ -83,7 +84,9 @@ async function begin() {
   if (s.fdb && !s.fdb.none) s.fdb = { ...s.fdb, unread: true };   // (so are the grams of its spools)
   try {
     if (s.link !== 'up') {
-      await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
+      const c = conn;
+      if (!named) await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000).catch((e) => { if (!/already identified/i.test(e.message)) throw e; });
+      if (c === conn) named = true;
       if (old()) return;
       s.link = 'up'; changed('link');
     }
@@ -167,6 +170,8 @@ function notify(method, params) {
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
     s.prompt = null; building = null; s.era++;
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
+    // (what the console has until now is of that Klipper.  A service that was restarted leaves no line of it there)
+    if (method === 'notify_klippy_disconnected') { const c = conn; soon(api.call('server.gcode_store', { count: 1 }), 5000).then((r) => { const t = r?.gcode_store?.at(-1)?.time; if (c === conn && t) before = t; }, () => {}); }
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
     fileSent(params?.[0]); loadFiles();
@@ -246,8 +251,9 @@ export function promptLine(text) {
   else if (what === 'footer_button') building.footer.push(button(arg));
   // (what the printer refused just before it asks is the reason for the question: "That did not
   // work. The console shows what went wrong".  This screen has no console beside the question,
-  // so the question takes the reason with it)
-  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = []; }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
+  // so the question takes the reason with it.  What was said before that has nothing to do with it, and
+  // nobody may have read it yet: it comes after the question)
+  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
   return true;
 }
 
@@ -255,12 +261,12 @@ export function promptLine(text) {
 // (heard: null when nobody waits for it).  The answer can be older than the question that is shown by
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
-let heard = null;
+let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
 function replay(store, now) {
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
   // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
   // from before that has nobody left who asks it)
-  const said = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
+  const said = store.filter((l) => l.type === 'response' && !(l.time <= before)).flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
   let n = Math.min(then.length, now.length); while (n && now.slice(0, n).some((x, i) => x !== then[then.length - n + i])) n--;
   // (what the printer refuses at this moment has nothing to do with a question of before)
   const { errors } = s; s.errors = []; s.prompt = null; building = null;
@@ -293,6 +299,12 @@ export async function gcode(script) {
   const no = await refusal(script);
   if (no !== null && live()) addError(no);
   return no === null;
+}
+// A command whose answer was lost with the connection: nobody knows whether the printer got it.  When it has told
+// again for some seconds what it does, still() says whether all goes on as before, and then that is said
+export function afterCut(still, text, title) {
+  let from = 0;
+  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= Date.now(); if (Date.now() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
 }
 export async function rpc(method, params) {
   if (!s.synced && method.startsWith('printer.print.')) return null;

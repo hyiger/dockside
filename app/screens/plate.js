@@ -22,7 +22,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
+import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -40,6 +40,10 @@ export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s
 let vouch = '';
 export const vouched = () => vouch === session() && plateClear();
 export const waiting = () => s.plate?.wait || null;
+// To home Z the bed rises to the nozzle, and then the head goes over the middle of the plate.  With a print that
+// is still there that is a collision, so nobody homes Z from here before somebody has said that the plate is
+// clear: since the last print, or since the printer was started.  go: what waits for that answer
+export const plateFirst = (go) => { if (plateClear()) return false; set({ sheet: { k: 'plate', go } }); return true; };
 // What goes with "Plate is clear", wherever that button is: the print that waits for it is set again by it
 export const plateTag = () => seen(waiting()?.file ?? null, waiting()?.at ?? null);
 const brief = (x) => (x.length > 16 ? `${x.slice(0, 15)}…` : x);
@@ -193,7 +197,7 @@ async function look(file, id, key, wait = 3000) {
   setTimeout(() => on() && look(file, id, key, Math.min(2 * wait, 60000)), wait);
 }
 export const cancelOf = (id) => `PRINT_AFTER CANCEL=1${id == null ? '' : ` ID=${id}`}`;   // (that one: the printer refuses when another one waits by now)
-const itsDue = (file, id) => { const d = s.plate?.due; return d?.file === file && (d.id == null || id == null || d.id === id) && (d.delay == null || isIt(macro('PRINT_AFTER'), d)) ? d : null; }, isSet = (file, id) => { const m = macro('PRINT_AFTER'); return m.file === file && m.id === id; };
+const itsDue = (file, id) => { const d = s.plate?.due; return d && d.file === file && (d.id == null || id == null || d.id === id) && (d.delay == null || isIt(macro('PRINT_AFTER'), d)) ? d : null; }, isSet = (file, id) => { const m = macro('PRINT_AFTER'); return m.file === file && m.id === id; };
 // What is noted of a delayed print goes with it, and nothing that is noted of another one: the answer of
 // the printer can come late, and another screen can have set the next one by then.  d: what was noted of
 // it (a printer that does not count them, or a note without the number: that same file, version and time)
@@ -205,6 +209,7 @@ const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
   if (await gcode(cancelOf(id))) forget(file, id, d);
+  else if (!live()) afterCut(() => isSet(file, id), `The connection was lost before the scheduled print was canceled. ${plainName(file)} is still scheduled. Cancel it again if you don’t want it.`, 'Print not canceled');
 }
 // What the printer has set now: { file, id, delay }, or null when it does not say
 // (null is not "none": that is an answer with an empty file)
