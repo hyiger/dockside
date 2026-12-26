@@ -12,7 +12,8 @@ const stock = () => s.p.filament_stock || {};
 export const scanNo = () => stock().scan?.number || 0;
 // Is there a reader that works?
 export const scans = () => stock().reader === true;
-const WHY = { unreadable: 'Couldn’t read the tag. Hold the spool still at the reader for two seconds.', not_openprinttag: 'This isn’t an OpenPrintTag, so it doesn’t say which filament it is.', not_filament: 'This tag isn’t for a filament.' };
+// (the reader tries a tag when it comes near, and not once more while it stays there)
+const WHY = { unreadable: 'Couldn’t read the tag. Take the spool away, then hold it to the reader again for two seconds.', not_openprinttag: 'This isn’t an OpenPrintTag, so it doesn’t say which filament it is.', not_filament: 'This tag isn’t for a filament.' };
 // What the last scan is, for these tools: { note } if it is nothing to choose, or { spool, known }.
 // known: the printer can load its material.  A spool of the list is that one of the list
 export function scanned(tools) {
