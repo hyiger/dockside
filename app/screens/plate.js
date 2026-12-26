@@ -89,6 +89,11 @@ function clocked(key, delay) {
   newKey = key; newEra = s.era;
 }
 const until = (d) => (startsAt ?? d.at) - Date.now();
+// Two screens can say of the same plate that it is clear, at the same moment, and one of them has set the print again
+// that waits here too.  Is what the printer has now that same print, for that same time?  (Its number is a new one:
+// one that is only just taken back has the number that it had.  What the printer doesn't say the note of it does)
+const isBack = (w) => { const m = macro('PRINT_AFTER'), d = itsDue(m.file, m.id), when = !m.file ? null : newKey === `${m.file} ${m.id ?? ''}` ? startsAt : m.delay > 0 ? Date.now() + m.delay * 1000 : null;
+  return !!w?.at && m.file === w.file && m.id != null && m.id !== w.id && (d ? d.at === w.at : when != null && Math.abs(when - w.at) < 30000); };
 const nearly = (d) => !!d && until(d) < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
 function beforeDue(file) {
   const d = itsDue(file, macro('PRINT_AFTER').id);
@@ -127,6 +132,8 @@ export function watchPlate() {
   if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
+  // (set again at another screen: it waits for no plate any more, as soon as the note of it says so too)
+  if (file && !s.plate.unread && waiting() && !setting && itsDue(file, id) && isBack(waiting())) unwaited(waiting());
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
@@ -351,6 +358,7 @@ acts.plateok = async () => {
   if (!seen) { setPlate(said); return void syncPlate(); }
   setting = true; try { await setAgain(e, seen, said); } finally { setting = false; set({}); }
 };
+const TWICE = 'Another screen has scheduled this print meanwhile. Check it on the Home page.';
 const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
 const elsewhere = (w) => toast(w ? 'The scheduled print was changed on another screen. Check it, then confirm the plate again.' : 'Another screen already canceled or started the scheduled print');
 async function setAgain(e, seen, said) {
@@ -375,6 +383,7 @@ async function setAgain(e, seen, said) {
   if (s.era !== e) return;
   if (printed()) return full();
   if (!still()) return;   // somebody took it back meanwhile
+  if (isBack(w)) return void toast(TWICE);   // (nothing is wrong with it, and it is not for this screen to say that it doesn't wait any more)
   // (it stays waiting, and "Plate is clear" tries it again)
   if (blind) return addError(blind, 'Print wasn’t scheduled');
   if (why) return open({ k: 'notset', file: w.file, why });
@@ -384,7 +393,7 @@ async function setAgain(e, seen, said) {
   if (!(await syncPlate()) || s.era !== e || !still()) return s.era === e && !waiting() ? elsewhere(null) : undefined;
   if (!due(w)) return open();
   // (it stays waiting here until the printer has it: a refusal can be tried again)
-  const halt = () => { if (printed()) return full(), true; if (weighing(w)) return addError(UPDATING, 'Print wasn’t scheduled'), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
+  const halt = () => { if (printed()) return full(), true; if (isBack(w)) return toast(TWICE), true; if (weighing(w)) return addError(UPDATING, 'Print wasn’t scheduled'), true; const no = unlike(w, undefined, sent), hm = unsure(no); return !!no && (hm ? addError(hm, 'Print wasn’t scheduled') : open({ k: 'notset', file: w.file, why: no }), true); };
   if (halt()) return;
   const old = s.plate.due, d = await later(w, { at: w.at, e, sent, halt });
   if (!d) return void syncPlate();
@@ -479,7 +488,7 @@ export async function later({ file, rev, need, seen, plan, has, sizes }, { minut
   }
   // (its first line was refused, so nothing was set, and what waits is another screen's: maybe this same print)
   const none = /^PRINT_AFTER\b/.test(no);
-  if (none && m?.file && isOwn(m, it)) { toast('Another screen has scheduled this print meanwhile. Check it on the Home page.'); return false; }
+  if (none && m?.file && (isOwn(m, it) || (m.file === file && Math.abs(Date.now() + m.delay * 1000 - until) < 30000))) { toast(TWICE); return false; }
   // The first line sets the print, so a later one that is refused leaves it set, with the tools of
   // somebody else.  What the printer has now says which line it was, and only this one is taken back
   const mine = !none && isOwn(m, it);

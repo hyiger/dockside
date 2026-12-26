@@ -668,4 +668,20 @@ await test('279: a dock that another screen gives up, at a screen that only look
   await p.see('Ready'); const sent = sendsOf(s); void s.sim.script('INDX_DOCK_CALIBRATE DOCK=2').catch(() => {}); await p.see(PUSH280, 20000); await sleep(600); await s.sim.script('INDX_DOCK_ABORT'); await p.see('Move the printhead away', 9000); sent.n = 0;
   eq(await p.js(`[...document.querySelectorAll('[data-act="dockaside"]')].map(x=>x.dataset.look??null)`), ['1'], 'marked'); await p.shot('aside-look-only'); await p.tap('It’s in the middle'); await p.see(LOOKS); eq(sent.n, 0, 'nothing was sent'); await p.see('Move the printhead away');
 }, { before: (sim) => next(sim, true, true) });
+// (two screens at one plate, at the same moment.  The one is still looking at the files when the other one has set the print
+// again, and that one hears late from the printer that it is set: by then the first one must not have given it up)
+for (const [ask, answer] of [[900, 2200], [2600, 100], [400, 100]]) await test(`158: both say at once that the plate is clear, and one of them looks ${ask} ms longer, with an answer after ${answer}`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await waits158(p, q, s); const sent = cmds(s), call = s.sim.call; s.sim.call = async (m, a) => { const r = await call(m, a); if (/PRINT_AFTER FILE/.test(a?.script)) await sleep(answer); return r; };
+  await p.js(`(()=>{const f=WebSocket.prototype.send;WebSocket.prototype.send=function(x){if(/files\\.list/.test(x))setTimeout(()=>f.call(this,x),${ask});else f.call(this,x)}})();0`);
+  await Promise.all([p, q].map((w) => w.js('void dockside.acts.plateok()'))); await sleep(ask + answer + 2500);
+  eq([timer(s).file, s.sim.db.plate.wait, s.sim.db.plate.due?.id === timer(s).id, sent.filter((x) => /CANCEL/.test(x))], [CLIP, null, true, []], 'it is set, and nobody has taken it back');
+  for (const w of [p, q]) { await w.see('is scheduled'); eq([await w.js('dockside.ui.view'), await w.js('dockside.ui.sheet?.k??null'), await w.js('dockside.s.errors.length')], ['home', null, 0], 'and nothing is wrong with it'); }
+}));
+await test('158: an answer from before the plate was said to be clear does not count', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await waits158(p, q, s); const call = s.sim.call.bind(s.sim); let said = false, late = 0, over = false, kept; const done = new Promise((r) => { kept = r; });
+  s.sim.call = async (m, a) => {
+    if (/post_item/.test(m) && a.key === 'plate.job') said = true; if (/get_item/.test(m) && a.key === 'plate' && said && !over) { late++; const old = structuredClone(await call(m, a)); await done; await sleep(150); return old; }
+    const last = /post_item/.test(m) && a.key === 'plate.clear'; if (last) await sleep(80); const r = await call(m, a); if (last) { over = true; kept(); } return r; };
+  await p.js('void dockside.acts.plateok()'); await p.see('is scheduled', 9000); await sleep(600); eq([late > 0, timer(s).file, await p.js('dockside.ui.sheet?.k??null'), await p.js('dockside.s.plate.clear')], [true, CLIP, null, true], 'set again');
+}));
 process.exit(bad);

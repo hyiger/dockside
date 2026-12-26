@@ -1042,14 +1042,15 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
 let clearSaid = null;   // the connection in which somebody said at this screen that the plate is clear
-let plateEdits = 0, keeping = null;   // keeping: { t, done }, the writing that is under way
+let plateEdits = 0, plateKept = 0, keeping = null;   // keeping: { t, done }, the writing that is under way.  plateKept: how much was written
 async function loadPlate(old, first = true) {
-  const got = await stored('plate'); if (old()) return;
+  const was = plateKept, got = await stored('plate'); if (old()) return;
+  if (got.read && was !== plateKept) return loadPlate(old, first);
   if (got.read) return takePlate(got.value, first);
   s.plate = { ...(s.plate || { clear: false, job: null }), unread: true };
   const again = () => setTimeout(async () => {
-    if (old()) return; const g = await stored('plate'); if (old()) return;
-    if (g.read) { takePlate(g.value, first); changed('ui'); } else again();
+    if (old()) return; const kept = plateKept, g = await stored('plate'); if (old()) return;
+    if (g.read && kept === plateKept) { takePlate(g.value, first); changed('ui'); } else again();
   }, 3000);
   again();
 }
@@ -1071,9 +1072,9 @@ function takePlate(value, first = false) {
 }
 // The record as it is now, also with what another screen has said since.  False: it can not be read
 export async function syncPlate() {
-  const t = turn, was = plateEdits, got = await stored('plate');
+  const t = turn, was = plateEdits, kept = plateKept, got = await stored('plate');
   if (t !== turn || !got.read) return false;
-  if (was !== plateEdits) return syncPlate();   // (something was said here meanwhile: the answer can be older)
+  if (was !== plateEdits || kept !== plateKept) return syncPlate();   // (something was said here meanwhile, or the printer has just kept it: the answer can be older)
   takePlate(got.value); changed('ui'); return true;
 }
 // In the order in which half of it says less and not more: a full plate first, a clear one last, after
@@ -1097,7 +1098,7 @@ export function savePlate() {
         setTimeout(() => mine.t === turn && savePlate(), 3000);
         return end(false);
       }
-      if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
+      plateKept++; if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
     }
     return end(true);
   })();

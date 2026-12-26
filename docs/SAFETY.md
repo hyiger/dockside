@@ -213,6 +213,7 @@ The next ones, from the review of `199cb0b` (#287). *Before* is that version. Th
 | 283 a test that didn't wait for its own first half | `283:`, `232: a dock that is read late` | - |
 | 285 the printer's own words for a dock that wasn't measured | `again: a dock that could not be measured` | fails |
 | 286 the message of a page that didn't load, on a phone or without the style sheet | `test/cache.mjs` | fails |
+| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
