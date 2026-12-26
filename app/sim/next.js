@@ -232,9 +232,15 @@ export function next(sim, docks = true, loads = false) {
   // A print takes the tools that were set for it, and they go with it: one of a file or of a computer
   const over = () => { if (map().job === null) return; const used = map().enabled || map().joins.length; Object.assign(map(), plain(), { job: null }); if (used) sim.respond(say('The print is over, so its tool mapping and spool joins (M863, M864) were cleared')); };
   Object.assign(sim, { toolsTaken: () => { map().job = ++prints; }, toolsOver: over });   // (for a print that a test begins by itself)
-  sim.begin = (f, at) => { was('begin', f, at); map().job = ++prints; };
-  sim.finish = (state) => { was('finish', state); over(); };
-  sim.hostJob = (on) => { const had = sim.host; was('hostJob', on); if (on && !had) map().job = ++prints; else if (!on && had) over(); };
+  // Speed and flow are those of one print, too (#435, only with ?port=next: 4405cb9f): back when its file is loaded or
+  // its host says that it begins, and when it is over.  Not those of a file while a host prints, nor the other way round
+  const pace = () => {
+    const g = sim.o.gcode_move, { speed_factor: v, extrude_factor: e } = g; if (!loads || (Math.abs(v - 1) < 1e-4 && Math.abs(e - 1) < 1e-4)) return;
+    g.speed_factor = g.extrude_factor = 1; sim.respond(say(`Speed and flow are back at 100% for the next print (they were ${Math.round(v * 100)}% and ${Math.round(e * 100)}%)`));
+  };
+  sim.begin = (f, at) => { if (!sim.host) pace(); was('begin', f, at); map().job = ++prints; };
+  sim.finish = (state) => { const had = sim.job; was('finish', state); over(); if (had) pace(); };
+  sim.hostJob = (on, marked = true) => { const had = sim.host; was('hostJob', on, marked); if (on && !had) map().job = ++prints; else if (!on && had) over(); if (!sim.job && (on ? !had && marked : had)) pace(); };
   sim.map = async (a) => { notInPrint('M863'); return was('map', a); };
   sim.INDX_TOOL_MAPPING = async (a) => {
     notInPrint('INDX_TOOL_MAPPING'); if (a.DROP === '1') return drop();
@@ -256,4 +262,17 @@ export function next(sim, docks = true, loads = false) {
   // (its time has come: nothing begins with the head in a dock, and it is dropped with its tools)
   sim.late = async (f) => { if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
   fields();
+}
+
+// The macros of before 2026-12-20 (?port=old): their _SCREEN_CHECK looks for the print of a file, a load and a cold
+// pull, and for nothing else.  The rest of the simulated printer is as without this
+export function old(sim) {
+  sim.checks = '{% if printer.print_stats.state in ["printing", "paused"] %}…{% endif %}{% if printer["gcode_macro LOAD_FILAMENT"].waiting %}…{% endif %}'; sim.o.configfile.settings['gcode_macro _screen_check'].gcode = sim.checks;
+  sim.screenCheck = (lost) => {
+    const { state } = sim.o.print_stats, lf = sim.o['gcode_macro LOAD_FILAMENT'];
+    if (state === 'printing') throw new Error('Not while a print is running');
+    if (state === 'paused' && !(lost && !(sim.o.indx_toolchanger.tool >= 0))) throw new Error('Not while a print is paused: resume or cancel it first');
+    if (lf.waiting || lf.check) throw new Error(`The load of tool ${lf.tool} waits for an answer: finish or abort it first`);
+    if (!['none', '', undefined].includes(sim.o['gcode_macro COLD_PULL'].step)) throw new Error('A cold pull waits for its next step: finish or abort it first');
+  };
 }

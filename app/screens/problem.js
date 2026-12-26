@@ -3,7 +3,7 @@
 import { s, gcode, rpc, job, session, statusNow, live, addError } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, FRESH } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -60,7 +60,8 @@ export const pickSheet = (box) => (pausedWith() !== null ? box(`Pick up T${pause
 // What was seen before the connection was lost, or before another start of the printer, does not count
 // (of).  And before a hand goes in the heater has to be off: that is asked with it (hot: its target, null
 // when the printer does not say).  A nozzle can be heated from elsewhere while this question is open.
-let win = null, eye = 0;   // win: { about, of, at, pos, sure, said, hot }, the second that is being watched
+// And an answer counts for a moment only: a connection that has gone silent says nothing of a stand still (last, FRESH)
+let win = null, eye = 0, dull = 0;   // win: { about, of, at, pos, sure, said, hot, last }, the second that is being watched
 // A file that was paused by itself (M25): the head stands where it was in the print, and the printer has not
 // said that this is a pause of the print.  Only that keeps the place to go back to, so nothing goes on here
 // before it is there.  It is asked for (fullpause), and never taken for granted because time has passed
@@ -74,22 +75,22 @@ function still(now) {
   // (whatever says that it can move, the status too, begins the second anew)
   const of = session(), same = win?.about === now && win.of === of;
   if (!same || runsOn() || half() || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null };
+    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0 };
   if (!eye) eye = setTimeout(lookAgain, 0);
-  return win.sure;
+  return win.sure && Date.now() - win.last < FRESH;
 }
 // (by itself, and not by the drawings of the page: they come often or not at all)
 async function lookAgain() {
   const w = win; if (!w || fault() !== w.about || ui.hushed === w.about || w.of !== session() || !live()) { if (w && w.of !== session()) win = null; eye = 0; return; }
-  const p = await statusNow({ motion_report: ['live_velocity', 'live_position'], extruder: ['target'] }).catch(() => null), m = p?.motion_report, at = place(m), t = p?.extruder?.target;
+  const asked = Date.now(), got = await statusNow({ motion_report: ['live_velocity', 'live_position'], extruder: ['target'] }).catch(() => null), p = Date.now() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
   if (win === w && w.of === session()) {
-    const was = `${w.sure} ${w.said} ${w.hot}`; w.said = !!at; w.hot = Number.isFinite(t) ? t : null;
+    const was = `${w.sure} ${w.said} ${w.hot} ${asked - w.last < FRESH}`; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (Date.now() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
     else if (!w.pos) { w.pos = at; w.at = Date.now(); }
     else if (Date.now() - w.at >= 1000) w.sure = true;
-    if (was !== `${w.sure} ${w.said} ${w.hot}`) set({});
+    if (was !== `${w.sure} ${w.said} ${w.hot} ${Date.now() - w.last < FRESH}`) set({});
   }
-  eye = setTimeout(lookAgain, win?.sure ? 1000 : 300);
+  eye = setTimeout(lookAgain, win?.sure ? 600 : 300);
 }
 // The heater of the nozzle: its target, 0 only when the status and the last answer both say so, null when either says nothing
 const heats = () => { const t = s.p.extruder?.target, a = win?.hot; return t > 0 ? t : a > 0 ? a : t === 0 && a === 0 ? 0 : null; };

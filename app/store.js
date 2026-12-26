@@ -33,6 +33,7 @@ export const s = {
   runout: undefined,    // what [indx_filament_sensors] runs when a filament ends (null: this printer has no such section, undefined: not read yet)
   stalePolicy: 'reading',   // what [indx_nozzles] does with offsets that are not measured for a nozzle: 'error', 'warn' or 'off', 'none' (this printer knows no such thing), or 'reading' and 'failed' as long as nobody knows
   limits: null,         // the most that each heater may get: { nozzle, bed }, null in it when the configuration does not say.  null: not read yet
+  guard: null,          // what the printer's own look covers (_SCREEN_CHECK): { host, hands }.  null: not read, or it has none
   limitsLate: false,    // ... and that the printer has not answered for it so far
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something
@@ -77,7 +78,7 @@ let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
-  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.limitsLate = false; s.stalePolicy = 'reading';   // (its configuration can be another one now)
+  s.synced = false; heard = null; s.profiles = null; s.profilesNote = ''; s.limits = null; s.guard = null; s.limitsLate = false; s.stalePolicy = 'reading';   // (its configuration can be another one now)
   // (and another screen can have said something else of the plate: what was read before is not known to
   // hold any more, until it is read again or somebody says so here)
   if (s.plate) s.plate = { ...s.plate, unread: true };
@@ -148,6 +149,8 @@ function readConfig(cfg) {
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
+  // (the macro had this name before it looked for more than the print of a file.  So its text says what it looks for)
+  const look = cfg['gcode_macro _screen_check']?.gcode; s.guard = typeof look === 'string' ? { host: /\bprint_active\b/.test(look), hands: /\bcalibrating\b/.test(look) } : null;
   s.stalePolicy = cfg.indx_nozzles?.stale_offsets == null ? 'none' : String(cfg.indx_nozzles.stale_offsets).toLowerCase();
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
 }
@@ -225,6 +228,8 @@ function heardError(text) {
 export function addError(text, title) {
   // (that this screen only looks is its own word, not the printer's)
   if (text === LOOK_ONLY) [text, title] = ['No command was sent.', 'View-only mode'];
+  // (nor is it one of the printer's when a command never went out)
+  else if (!title && text.endsWith(UNSENT)) title = 'Command not sent';
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
   s.errors.push({ text, title, at: Date.now() });
@@ -278,15 +283,16 @@ function replay(store, now) {
 // A name in a command.  In quotes, as Klipper reads them: with a space in
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
-const UNKNOWN = 'Waiting for printer status. No command was sent.';
+const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
 // (how many commands of this screen the printer has not answered yet.  s.running counts questions too)
 let open = 0;
 export const commandsOpen = () => open;
 // Resolves when the g-code has ended: null, or why the printer refused it
-export async function refusal(script) {
+// (still: see asSeen)
+export async function refusal(script, still) {
   if (!s.synced) return UNKNOWN;
-  s.running++; open++; changed('run');
-  try { await api.call('printer.gcode.script', { script }); return null; }
+  const seen = asSeen(still), first = ownLook(script); s.running++; open++; changed('run');
+  try { const no = await first?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
   catch (e) { return e.message; }
   finally { s.running--; open--; changed('run'); }
 }
@@ -298,8 +304,8 @@ export async function quietly(script) {
   return no;
 }
 // ... the same, and what was refused is shown: true or false
-export async function gcode(script) {
-  const no = await refusal(script);
+export async function gcode(script, still) {
+  const no = await refusal(script, still);
   if (no !== null && live()) addError(no);
   return no === null;
 }
@@ -309,10 +315,10 @@ export function afterCut(still, text, title) {
   let from = 0;
   const t = setInterval(() => { if (!live()) return void (from = 0); from ||= Date.now(); if (Date.now() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
 }
-export async function rpc(method, params) {
+export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
   s.running++; open++; changed('run');
-  try { return await api.call(method, params) ?? true; }
+  try { return await api.call(method, params, asSeen(still)) ?? true; }
   catch (e) { if (live()) addError(e.message); return null; }
   finally { s.running--; open--; changed('run'); }
 }
@@ -323,6 +329,29 @@ export const estop = () => api.call('printer.emergency_stop').then(() => null, (
 // connection or Klipper stopped?  Then it does not go on, and somebody has to begin it again.
 export const since = () => { const e = s.era; return () => s.era !== e; };
 export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
+// What somebody decides is about the printer as it is shown then.  A connection that is silent for some seconds
+// holds a command back until the printer answers, and by then it can be another print, with another tool in the
+// head, or a question that somebody has answered at another screen.  So all that a decision goes by is
+// noted when it is made, and the printer is asked again right before the command goes out.  Is anything of it
+// another one, nothing is sent, and somebody looks at it anew.
+//   The same for a command that is about one print or one step of it, and does harm to the next one, also when it
+// did not have to wait: its sender asks this first.  (still: is what it is about still so?)
+// Resolves to null, or why nothing may be sent.  Between this and the printer's own turn for the command there
+// is still a moment, and only the printer can look then: see NEEDS.md
+const SEEN = ['print_stats', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead'];
+const facts = () => { const p = s.p, tc = p.indx_toolchanger || {}, m = p['gcode_macro M600'] || {}, pr = p.pause_resume || {};
+  return JSON.stringify([p.print_stats?.state, pr.is_paused, pr.pause_count, m.step, m.change, tc.tool, tc.calibrating, tc.head_in_dock, p.filaments?.loaded, p.exclude_object?.excluded_objects, p.toolhead?.homed_axes, s.prompt?.at]); };
+export function asSeen(still) {
+  const of = job(), was = facts(), e = s.era, ready = s.klippy === 'ready';
+  return async () => {
+    if (s.era !== e) return STOPPED + UNSENT;
+    if (!ready) return null;   // (a Klipper that has stopped has no print, and is only started again)
+    const st = await renew(SEEN, true); if (s.era !== e) return STOPPED + UNSENT;
+    if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether the print has changed. ${UNSENT} Try again.`;
+    if (job() !== of) return `${job() ? of ? 'A different print is running now' : 'A print has started meanwhile' : 'The print has ended meanwhile'}. ${UNSENT}`;
+    return (still ? still() : facts() === was) ? null : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
+  };
+}
 
 // Asked now, and not read from the last status, which can be a moment old
 export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
@@ -368,7 +397,15 @@ export async function jobNow() {
 // A print can begin in the moment in which something is sent that is for a printer at rest, and this screen
 // hears of it only afterwards.  The printer looks itself: the first line of these is refused then, and the
 // rest of a script does not run.  (screen.cfg of the port; one without it takes the script as it is)
-export const atRest = (script) => (can('_SCREEN_CHECK') ? `_SCREEN_CHECK\n${script}` : script);
+// That it has the macro says not yet what it looks for.  One of before 2026-12-20 knows only the prints of a file: not
+// those of a computer, and no dock that is measured by hand.  covers: does it look for that, as its text says?  What this
+// screen would send by itself goes only to one that does (canTidy).  For what somebody presses, this screen looks once
+// more itself, right before (ownLook).  That leaves a moment, and only a newer macro closes it
+export const covers = (what) => !!s.cmds?.has('_SCREEN_CHECK') && !!s.guard?.[what];
+const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
+const bare = new Set();   // (what goes to a printer at rest that has no such macro)
+const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };
+export const atRest = (script) => { if (can('_SCREEN_CHECK')) return `_SCREEN_CHECK\n${script}`; bare.add(script); return script; };
 // The motors go off so that somebody can move the head.  A printer that keeps the dock that the head is in
 // (toldIn) lets nothing through that check until the head is out, and so not them either.  But it looks for a
 // print at the commands themselves (M84, SET_STEPPER_ENABLE), so they go there as they are
@@ -380,13 +417,15 @@ export const motorsOff = (script) => (toldIn() !== null ? script : atRest(script
 // without a print it goes out as it is.  A print that begins in just that moment loses its heat, and ends
 // (motors: never without the printer's own look, see motorsOff.  Under a print they would lose the place of the head.  What
 // waits for a hand there has its own way out, and they go off after that)
+// (one whose look does not cover the print of a computer is asked once more afterwards: what went wrong is said)
 // (a printer that has not said yet if it can look is asked to.  One that can not says so, and goes on with the
 // rest: that is for when a print was just looked for, and not for when nobody knows)
 export async function turnOff(script, { motors = false } = {}) {
   const gone = since(), asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
   const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
   if (asks) {
-    const said = await quietly(motors ? motorsOff(script) : atRest(script)); if (said === null) return null;
+    const said = await quietly(motors ? motorsOff(script) : atRest(script));
+    if (said === null) { if (!covers('host') && (await look())?.runs) addError(`A print started just as Dockside turned off the ${motors ? 'motors' : 'heat'}, and this printer’s software is too old to prevent that. Check the print, or cancel it.`, 'Check the print'); return null; }
     const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
   }
   const no = await quietly(script); return no === null ? null : gone() ? { gone: true } : { no };
@@ -480,6 +519,10 @@ export const needOf = (meta) => (meta?.uses ? JSON.stringify([meta.uses.map((u) 
 // and only if it uses another tool than the first.  [] when it can't be read
 const sizes = new Map(), sizing = new Map(), oneSize = (v) => !Array.isArray(v) && !/[;,]/.test(String(v ?? ''));
 export const sizesOf = (f) => sizes.get(key(f));
+// (it is on its way, and nothing was read of this file yet)
+export const sizesAsked = (f) => sizing.has(key(f)) && !sizes.has(key(f));
+// ... and what is noted of them with a delayed print, for a page that was loaded since and can't read the file
+export const sizesNoted = (f, l) => { if (l?.length && !sizesOf(f)?.length) sizes.set(key(f), l); };
 export function readSizes(f) {
   if (!f?.meta || !oneSize(f.meta.nozzle_diameter) || !f.meta.uses?.some((u) => u.tool > 0)) return null;
   const k = key(f), size = f.size || 0, end = f.meta.gcode_end_byte; if (sizes.get(k)?.length || !api.tail) return null;

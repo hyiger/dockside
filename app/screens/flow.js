@@ -1,12 +1,13 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, asSeen, live } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
-import { rollIn } from './fdb.js';
+import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS } from '../ui.js';
 import { goesOn } from './setup.js';
+import { fanStopped, fanFirst } from './home.js';
 
 const STEPS = {
   load: [['pick', 'Pick up the tool'], ['push', 'Insert filament'], ['feed', 'Heat and feed'], ['check', 'Check the color'], ['dock', 'Park the tool']],
@@ -391,16 +392,22 @@ function otherNozzle(p, g) {
   return n >= 0 || p.moved?.() ? 'The nozzle in the printhead has changed since this question. Cancel, then start again.' : '';
 }
 // Why this answer is not sent now, or ''
-const barred = (p, g) => { const cmd = word(g); return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+// (the printer's own setup asks for a hand at a dock, too: its words are for a printer that stands still)
+const atDock = (p) => !!p && buttons(p).some((b) => /^_CAL_DOCK_(MEASURE|ASIDE)$/i.test(word(b.gcode)));
+const barred = (p, g) => { const cmd = word(g); if (/^_CAL_DOCK_(MEASURE|ASIDE)$/i.test(cmd) && !occupied()) { const why = handWhy(); if (!['', 'motors'].includes(why)) return `Keep your hands out of the printer. ${HANDS[why]}`; } return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
 const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up
+let fanSaid = null;   // (the question at which somebody has said so)
 acts.prompt = async (g) => {
   const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
+  // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
+  if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && fanStopped() && fanSaid !== shown) return fanFirst(() => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = shown; return acts.prompt(g); },
+    { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it doesn’t pause this print for the fan a second time. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
   // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
   // setup asks for its hands itself)
@@ -482,7 +489,7 @@ function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone && !f.fed;
   const off = f.kind === 'm600' && (fault() ? `${faultText()}. Return the nozzle to its dock first.` : astray(f) ? (astray(f).lost ? 'The printhead is empty. Continue the change to pick the tool up again.' : 'The nozzle isn’t in the waste bin. Continue the change to move it back there.') : '');
   return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
-    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>New spool <b>${esc(f.to.name)}${f.to.label ? `, ${esc(f.to.label)}` : ''}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
+    ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>New spool <b>${esc([f.to.name, rollText(f.to)].filter(Boolean).join(', '))}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament detected at the inlet' : 'No filament detected at the inlet'}</p>` : '')}`;
 }
 function working() {
@@ -502,8 +509,14 @@ const again = (f) => { const left = f.kind === 'm600' && changeLeft(); return le
 const astray = (f) => { const left = !fault() && !s.prompt?.sent && again(f); return left && !atWork() && (left.lost || s.p.indx_nozzle_cleaner?.in_cleaner === false) ? left : null; };
 // (from here, from the print's page, and from the one about a nozzle that came off.  The new filament can be in the tool
 // already: the sensor doesn't tell it from the old one)
-acts.changeon = () => {
-  const left = changeLeft(); if (!left || atWork()) return set({});
+// (the printer is asked first whether it is this change still: somebody can have gone on with it, or with the print, at
+// another screen)
+let asksOn = false;
+acts.changeon = () => (changeLeft() && !atWork() ? fanFirst(changeOn, { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }) : set({}));
+const changeOn = async () => {
+  const left = changeLeft(), still = () => { const x = changeLeft(); return !!x && !atWork() && ['tool', 'step', 'change', 'lost', 'script'].every((k) => x[k] === left[k]); }; if (asksOn || !left || atWork()) return set({});
+  asksOn = true; const no = await asSeen(still)(); asksOn = false;
+  if (no) { set({}); return live() ? addError(no, 'Filament change not continued') : undefined; }
   const n = left.tool, f = ui.flow?.kind === 'm600' && ui.flow.tool === n ? ui.flow : null; if (known(s.prompt)?.[0] === 'm600') s.prompt = null;
   s.errors = []; startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, left.script);
 };
@@ -518,8 +531,10 @@ export function closeOver() {
 }
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
+// (a hand at a dock is asked for only while the printer says that it stands still: see watchHand)
+const unsafe = (p) => { if (!atDock(p) || occupied()) return false; watchHand(() => live() && !occupied() && atDock(s.prompt)); return !['', 'motors'].includes(handWhy()); };
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(p.why)}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${s.errors.length ? `<p class="w err">${icon('warn', 30)}<span>${esc(s.errors.at(-1).text)}</span></p>` : ''}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

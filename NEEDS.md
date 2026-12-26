@@ -281,6 +281,21 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    print that is paused. The printer says that the head is in the dock and refuses to go on; the way out is to
    cancel the print, then to move the head out.
 
+## What only the printer can check
+
+39. **A command for this print, and for no other.** Dockside asks the printer right before it sends *Cancel print* or
+   *Skip object*, and sends nothing if it is another print by then. *Pause* goes out at once, and only one that had to
+   wait for the connection is checked. Between that and the printer's turn for the command there is still a moment. The
+   printer could close it:
+   - `CANCEL_PRINT JOB=<n>` and `PAUSE JOB=<n>`, refused when another print runs (`indx_toolchanger.job` counts them).
+   - `EXCLUDE_OBJECT NAME=<x>` refused for the last object that is left, with `CANCEL_PRINT` as the way out. Two screens
+     that each skip one of the last two objects leave a print with nothing to print.
+   - A filament change that only goes on, and never begins a new one, also after its nozzle came off or left the bin:
+     `_PRINT_CHANGE_CHECK` does that while the nozzle is in the bin, and Dockside uses it there. Elsewhere only `M600`
+     goes on, and that begins a new change in a pause that has none.
+   - What `_SCREEN_CHECK` looks for, as a number in the status (`printer["gcode_macro _SCREEN_CHECK"].covers`). Now
+     Dockside looks for `print_active` and `calibrating` in its text (`docs/SAFETY.md`, "Versions of the port").
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

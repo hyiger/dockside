@@ -22,7 +22,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
+import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -68,15 +68,15 @@ export const keeps = () => canMap() && (s.p.indx_tool_mapping?.kept !== undefine
 // runout_gcode, that runs instead, and M600 asks somebody.  Not known is no.
 export const joinsItself = () => { const g = s.runout?.replace(/[#;].*/g, '').trim(); return canMap() && g != null && (!g || /\bINDX_SPOOL_JOIN\b/i.test(g)); };
 // (the printer looks first whether it is free: these are the tools of whatever prints by then.  One that can
-// not look gets nothing sent unasked, and the print is taken off it instead: see late)
+// not look, or not for the print of a computer, gets nothing sent unasked, and the print is taken off it instead: see late)
 let putBack = 0;
-export const canTidy = () => !!s.cmds?.has('_SCREEN_CHECK');
+export const canTidy = () => covers('host');
 // (a printer that notes for which print the tools were set puts them back itself when that one is over)
 export const tidiesUp = () => s.p.indx_tool_mapping?.job !== undefined;
 // The printer starts nothing after a print that ended with an error, before that one is closed (virtual_sdcard:
 // not in state 'error').  Whoever says that the plate is clear and starts another one is done with it.  (Only
-// behind a line that is refused in a print: it would end that print)
-export const closeFirst = () => (st().state === 'error' && canTidy() ? 'SDCARD_RESET_FILE\n' : '');
+// behind a line that is refused in the print of a file: it would end that print, and no other)
+export const closeFirst = () => (st().state === 'error' && s.cmds?.has('_SCREEN_CHECK') ? 'SDCARD_RESET_FILE\n' : '');
 // The speed and the flow that somebody has set in a print (Adjust) are for that one, and Klipper keeps them
 export const restPace = () => { const g = s.p.gcode_move || {}, off = (v) => typeof v === 'number' && Math.abs(v - 1) > .001; return (off(g.speed_factor) ? '\nM220 S100' : '') + (off(g.extrude_factor) ? '\nM221 S100' : ''); };
 export const tidyUp = () => quietly(atRest(AS_SLICED));
@@ -265,8 +265,10 @@ function cutBack(file, id) {
   if (file || occupied() || lookOnly() || waiting() || was !== JSON.stringify(mark()) || (d && !sameWait(s.plate.due, d))) return;
   setPlate({ wait: waitOf(it.file, it.id, d) }); if (d) forget(it.file, it.id, d);
 }
+// (what its tools had, and the nozzles that it was sliced for, as somebody has looked at it)
+const looks = (d) => ({ ...(d?.has ? { has: d.has } : {}), ...(d?.sizes?.length ? { sizes: d.sizes } : {}) });
 // (whether the printer got its tools does not matter any more: they are sent again with it)
-const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(d?.plan ? { plan: { ...d.plan, lost: undefined } } : {}), ...(id == null ? {} : { id }) });
+const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null, ...(d?.need ? { need: d.need } : {}), ...(d?.seen ? { seen: d.seen } : {}), ...(d?.plan ? { plan: { ...d.plan, lost: undefined } } : {}), ...looks(d), ...(id == null ? {} : { id }) });
 // The file that it is set for was replaced since somebody looked at it.  Nobody has seen what is in the
 // new one, so it is canceled, and set again only after another look.  dropping: which one it is about,
 // so that it is said once
@@ -337,7 +339,7 @@ async function dropLate(file, id, key, tries = 0) {
   again(tries ? 60000 : 5000);
 }
 let setting = false;
-const sameWait = (a, b) => !!a && !!b && ['file', 'at', 'rev'].every((k) => (a[k] ?? null) === (b[k] ?? null)) && samePlan(a.plan, b.plan);
+const sameWait = (a, b) => !!a && !!b && ['file', 'at', 'rev'].every((k) => (a[k] ?? null) === (b[k] ?? null)) && JSON.stringify(a.has) === JSON.stringify(b.has) && samePlan(a.plan, b.plan);
 const samePlan = (a, b) => (!a && !b) || (!!a && !!b && ['to', 'join', 'has'].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k])));
 acts.plateok = async () => {
   const e = s.era, seen = waiting();
@@ -423,7 +425,7 @@ export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysT
 // all, right before it goes out; it says itself why not.
 // { file, at, rev, need, seen, id }: what the printer has set now, to be noted (due).  Or false
 const MAYBE = (file) => `${file.replace(/\.gcode$/i, '')} may still start by itself. Check the Home page. If it’s listed there and you don’t want it, cancel it.`;
-export async function later({ file, rev, need, seen, plan }, { minutes, at, e = s.era, sent = sentAgain(file), halt } = {}) {
+export async function later({ file, rev, need, seen, plan, has, sizes }, { minutes, at, e = s.era, sent = sentAgain(file), halt } = {}) {
   // The printer has one delayed print, and another one takes its place without a question.  So one that
   // another screen has set since is looked for: in the answer of the printer, and in what it has told
   // since, which can be newer than that answer.  Without an answer nobody knows, and nothing is sent.
@@ -447,7 +449,7 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
   // line, and that print keeps its tools.  A printer that notes the mapping
   // has noted in that first line what was there, maybe from somebody else:
   // so it notes again, what was looked at here.)
-  const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), delay: secs });
+  const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), ...looks({ has, sizes }), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
   // (what it refuses is said below, once)
   const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n') + restPace());

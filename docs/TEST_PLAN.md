@@ -45,6 +45,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | --- | --- |
 | `/app/` | 8 tools, the port before #414 |
 | `/app/?tools=4` | 4 tools |
+| `/app/?port=old` | has a safety check that knows only prints of a file (the macros from before 2026-12-20) |
 | `/app/?port=414` | knows whose tool assignments it has |
 | `/app/?port=415` | also knows in which dock the head was left (#415) |
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418). The newest |
@@ -220,7 +221,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | LATE-1 ◆ | **Start later** in 5 minutes, with tools that were matched and a backup | Home says when. It starts then, with these tools. Mainsail shows the same assignments | S R | `246:` |
 | LATE-2 | **Set time**, one of today and one that has passed | The dialog names the day, and the clock is right | S D | `start later: at a time, today or tomorrow` |
 | LATE-3 | Schedule, close every screen, wait | It starts all the same | R | – |
-| LATE-4 | Schedule, then change the filament of one of its tools | Home says so. Put right: it starts. Not put right: canceled before its time, with the reason | S R | `again: a scheduled print whose tools have changed` |
+| LATE-4 | Schedule, once with matched tools and once as it was sliced. Then change the filament of one of its tools, and with Filament DB only the roll | Home says so. Put right: it starts. Not put right: canceled before its time, with the reason | S R | `again: a scheduled print whose tools have changed` `275:` |
 | LATE-5 | Schedule while the plate isn't clear | It asks for **Plate is clear** before it starts, and doesn't start without | S R | `the plate: a delayed print waits for it` |
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
@@ -323,7 +324,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost | R D | `silence:` |
 | FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
 | FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
-| FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns | S | `434: the fan` |
+| FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns. **Resume** asks first whether it's fixed | S | `434: the fan` `273:` |
 | FLT-21 | Only in the simulator: in a filament change of a print, **Nozzle falls off** (hyiger/coreone-indx-klipper#435). Not on the printer: the nozzle is hot, and in the waste bin | Dockside says which tool it was. **Pick up T**n **from its dock**, held, brings the question of the change back | S | `435:` |
 
 ### Settings
