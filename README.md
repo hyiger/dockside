@@ -10,11 +10,11 @@ behind it is simulated, so nothing can break.
 **New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
 answer the printer.
 
-![Home with 8 tools](docs/home.png)
+![Home with 8 tools](docs/tutorial/home.png)
 
 | A filament change, step by step | A print |
 |---|---|
-| ![Filament change](docs/change.png) | ![Print](docs/print.png) |
+| ![Filament change](docs/tutorial/change-push.png) | ![Print](docs/tutorial/print.png) |
 
 ## Tell me what you think
 
@@ -84,7 +84,8 @@ On the display of a Raspberry Pi: see [`pi/`](pi/README.md).
 Real:
 - The pages, and all the steps and prompts. The wording of the prompts is that of the port's
   `coreone/macros/*.cfg`.
-- The commands it sends and the status objects it reads, as the port had them on 2026-12-15.
+- The commands it sends and the status objects it reads, as the port has them on 2026-12-25
+  (hyiger/coreone-indx-klipper `ca620540`).
 - The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
   with the simulated printer behind it. It connects again by itself.
 
