@@ -245,6 +245,10 @@ hold **Load tool**. **Another material** shows all materials. **Not now** leaves
 already choosing a load for that tool on the screen, this question does not come up: your load answers
 it. If you do not want this question, switch off **Offer to load new filament** in [Settings](#settings).
 
+If your printer has an NFC reader and your spool has an OpenPrintTag, hold the spool to the reader instead of
+tapping. Dockside fills in the material, vendor and color, here and wherever you choose a filament. Check them,
+then hold **Load**.
+
 ## When something goes wrong
 
 Dockside says what happened, what the printer did, and what you can do:

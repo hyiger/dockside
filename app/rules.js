@@ -71,6 +71,27 @@ export function tookOver({ set, now, joins, count }) {
 // either way: neither that they have it still, nor that they have not
 // 'free' it is this tool's, 'taken' another one has it, 'unknown'
 export const rollIs = ({ read, others }) => (read !== true ? 'unknown' : others.length ? 'taken' : 'free');
+// Which spool does a tool have?  The screens share a record of it, and tell the printer.  The printer keeps
+// one too, and can have it from elsewhere: a load at its own screen, a spool held to its reader, the console.
+// record, there (the printer's): { vendor, name, color, filament_id, spool_id }, as the printer writes them,
+// or null.  before: what the printer had when the record was made, as spoolNote gives it.  ours: what this
+// screen says is on its way to the printer, or not kept yet
+// 'printer' if it was told something since then that is not the record: another spool, or that it has none.  (An
+// id that the printer lacks is no difference as long as nobody knows that anything was said since: it can have been
+// told by a screen that sent none.  One that only the printer has is)
+const SPOOL_NAMES = ['vendor', 'name', 'color'], SPOOL_IDS = ['filament_id', 'spool_id'];
+export const spoolKey = (x) => (x && [...SPOOL_NAMES, ...SPOOL_IDS].some((k) => x[k]) ? JSON.stringify([...SPOOL_NAMES, ...SPOOL_IDS].map((k) => x[k] || null)) : '');
+// (the printer counts how often a tool's spool was set or forgotten, from 0 when Klipper starts: another number,
+// and not 0, is something that was said since.  An older printer does not count)
+export const spoolNote = (x) => (x ? { spool: spoolKey(x), ...(x.changes >= 0 ? { changes: x.changes } : {}) } : null);
+export const spoolBy = ({ record, there, before = null, ours = false }) => {
+  if (!there || ours) return 'record';
+  const is = spoolKey(there), since = there.changes > 0 && before?.changes >= 0 && there.changes !== before.changes, old = is === before?.spool && !since;
+  if (!is) return record && since ? 'printer' : 'record';
+  if (!record) return old ? 'record' : 'printer';
+  const agree = SPOOL_NAMES.every((k) => (record[k] || '') === (there[k] || '')) && SPOOL_IDS.every((k) => (there[k] || '') === (record[k] || '') || (!there[k] && !since));
+  return agree || old ? 'record' : 'printer';
+};
 
 // --- readings ------------------------------------------------------------
 // Of when is what the filament sensors say?  state: of the board that reads them all

@@ -249,17 +249,27 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
      they are still those of the print that has ended.
 
-35. **The spool that was chosen on the printer's own screen** (hyiger/coreone-indx-klipper#418). The printer
-   keeps it (`filaments.slots`), and this screen doesn't show it yet: the tool has "No color set" here until
-   somebody chooses it here, too. The screen shows its own record only, and tells the printer of it.
+35. *Done.* **The spool that was chosen on the printer's own screen** (hyiger/coreone-indx-klipper#418), or named at
+   the console. The printer keeps it (`filaments.slots`), and Dockside shows it if it came after the one that was
+   chosen here, and shows none if the printer was told to forget it since (`spoolBy` in `app/rules.js`). For that,
+   each choice here notes what the printer had at that moment, and how often that had changed (`changes`).
 
 ## A sound when somebody is needed
 
 36. **The beeper on the printer's own board.** Neither the Raspberry Pi 5 nor the display has a speaker. The xBuddy
-    has a buzzer, and hyiger/coreone-indx-klipper#422 (not merged yet) lets the printer beep when it needs somebody:
+    has a buzzer, and hyiger/coreone-indx-klipper#422 lets the printer beep when it needs somebody:
     `[indx_beeper]`, `BEEPER ENABLE=<0|1>` and `TEST=1`. The printer decides when, so it also beeps with the screen
     off, and it keeps the switch itself. Dockside only shows `indx_beeper.enabled` as a switch in Settings, if the
     printer has that object. Written from the code, tried in the simulator (`?beeper=1`). Nobody has heard it yet.
+
+## The tag of a spool
+
+37. **The printer's NFC reader** (hyiger/coreone-indx-klipper#423 and #424). A spool that is held to it is
+    in `filament_stock.scan`, with a number. Dockside takes it for the filament that is being chosen (load, change,
+    and the new spool of a filament change in a print), and shows the printer's own question for it. A scan never
+    moves or heats anything: each load is still held. The reader is not named here: Dockside goes by
+    `filament_stock.reader`. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
+    held a real spool to it with Dockside yet.
 
 ## For the Pi, when the display is there
 

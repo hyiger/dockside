@@ -7,6 +7,9 @@
 //     the load leaves the tool as it was: its material, its spool, and that filament was taken out of it
 //   - the offer to load asks for vendor and color too, if its own button was pressed (CHOOSE=1), with the spools
 //     that Filament DB gave the printer.  LOAD_FILAMENT SPOOL=<id> loads one of those
+//   #423, only with ?reader=1:
+//   - a spool that is held to the NFC reader is in printer.filament_stock.scan, with a number.  The offer to load
+//     says what it is, and its Load is held (_AUTOLOAD_SPOOL SCAN=).  A scan does nothing by itself
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -29,7 +32,9 @@ export function next(sim, docks = true, loads = false) {
   const plain = () => ({ enabled: false, gcode_to_tool: map().gcode_to_tool.map((_, i) => i), joins: [] });
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'];
-  const fields = () => { if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  if (docks) sim.counts = [];
+  const none = () => ({ number: 0, match: null, problem: null, spool: null, loadable: false });
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done: that is for dock ${a.DOCK}, and it is dock ${n} that waits`); };
@@ -82,10 +87,12 @@ export function next(sim, docks = true, loads = false) {
     const stock = (type) => (!sim.fdb?.on ? [] : sim.fdb.items.flatMap((x) => x.spools.map((r) => ({ spool_id: r.id, filament_id: x.id, type: x.type, vendor: x.vendor, name: x.name, color: x.color, left_g: r.left_g, label: label(x) }))))
       .filter((x) => !type || (x.type === type && !tools().slots?.some((y) => y?.spool_id === x.spool_id)));
     sim.notesLoad = () => {};
+    const scan = () => sim.o.filament_stock?.scan || none();
     sim.LOAD_FILAMENT = async (a) => {
-      const spool = a.SPOOL === undefined ? null : stock().find((x) => x.spool_id === a.SPOOL), type = (a.FILAMENT || spool?.type || 'PLA').toUpperCase();
+      if (a.SCAN !== undefined && (a.SCAN !== `${scan().number}` || !scan().spool)) throw new Error(`LOAD_FILAMENT SCAN=${a.SCAN}: that is not the last spool that was held to the reader`);
+      const spool = a.SCAN !== undefined ? scan().spool : a.SPOOL === undefined ? null : stock().find((x) => x.spool_id === a.SPOOL), type = (a.FILAMENT || spool?.type || 'PLA').toUpperCase();
       if (a.SPOOL !== undefined && !spool) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: no spool of the inventory. Without SPOOL the tool gets the material alone`);
-      if (spool && spool.type !== type) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: that spool is ${spool.type}, not ${type}`);
+      if (a.SPOOL !== undefined && spool.type !== type) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: that spool is ${spool.type}, not ${type}`);
       sim.refusePrint('LOAD_FILAMENT'); Object.assign(lf(), { active: true, material: type, spool: spool || {}, fed: false });
       await was('LOAD_FILAMENT', { ...a, FILAMENT: type });
     };
@@ -93,7 +100,7 @@ export function next(sim, docks = true, loads = false) {
     sim.feeds = (l) => {
       if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true;
       f.loaded[l.tool] = l.material; sim.removed[l.tool] = false; if (!sim.hasSlots) return;
-      f.slots[l.tool] = null; sim.slots(); if (spool_id) Object.assign(f.slots[l.tool], { vendor, name, color, filament_id, spool_id });
+      f.slots[l.tool] = null; sim.slots(); if (spool_id || vendor || name || color) Object.assign(f.slots[l.tool], { vendor: vendor || null, name: name || null, color: color || null, filament_id: filament_id || null, spool_id: spool_id || null }); sim.slots();
     };
     sim.feed = async (t) => { if (!xy()) throw new Error('X and Y are not homed any more (the prompt waited too long): start LOAD_FILAMENT again'); return was('feed', t); };
     sim._LOAD_FILAMENT_ABORT = async (a) => {
@@ -119,6 +126,12 @@ export function next(sim, docks = true, loads = false) {
     sim._AUTOLOAD_SPOOL = async (a) => {
       const t = +a.TOOL, type = a.FILAMENT, some = stock(type), key = (x) => x.vendor.toLowerCase().replace(/\W+/g, '_'), of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`; offered(a);
       if (!type) return sim.offers(t);
+      if (a.SCAN !== undefined) {
+        const { number, spool } = scan(), at = spool?.spool_id ? tools().slots.findIndex((y) => y?.spool_id === spool.spool_id) : -1;
+        if (a.SCAN !== `${number}` || !spool) throw new Error(`The load of tool ${t}: another tag was held to the reader since. Look at the prompt again`);
+        if (at >= 0) throw new Error(`The load of tool ${t}: that spool is in tool ${at} by now`);
+        sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, SCAN: a.SCAN });
+      }
       if (a.SPOOL !== undefined) {
         if (a.SPOOL !== 'none' && !some.some((x) => x.spool_id === a.SPOOL)) throw new Error(`The load of tool ${t}: that spool is not in the inventory any more, or another tool has it by now. Go back and choose again`);
         sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, ...(a.SPOOL === 'none' ? {} : { SPOOL: a.SPOOL }) });
@@ -127,6 +140,27 @@ export function next(sim, docks = true, loads = false) {
       const list = mine.length ? mine.map((x) => `${x.label}${twice(x) && x.left_g !== null ? ` ${x.left_g} g` : ''}|${of} FILAMENT=${type} SPOOL=${x.spool_id}|primary`) : vendors.map((v) => `${some.find((x) => key(x) === v).vendor}|${of} FILAMENT=${type} VENDOR=${v}|primary`);
       sim.prompt(`${type} in tool ${t}`, [mine.length ? `Which ${type} from ${mine[0].vendor} is it?` : `Who makes the ${type}?`], [`Not listed|${of} FILAMENT=${type} SPOOL=none|secondary`, `Back|${of}${mine.length && !one ? ` FILAMENT=${type}` : ''}|secondary`, `Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`], list);
     };
+  }
+
+  // A spool is held to the reader: { id } one of Filament DB, { spool } what its tag says, or { problem }
+  if (loads && sim.reader) {
+    let asks = -1; const MATERIALS = ['PLA', 'PETG', 'ASA', 'PC', 'TPU'];
+    const ask = (t, why) => sim.prompt(`Filament in tool ${t}`, [why || `Filament was inserted into tool ${t}, which was empty. Hold its spool to the reader, or load it as:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`], MATERIALS.map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${sim.offer} CHOOSE=1|primary`));
+    sim.offers = (t) => { was('offers', t); asks = t; ask(t); };
+    sim.end = () => { asks = -1; was('end'); };
+    sim.holdSpool = ({ id, spool, problem = null }) => {
+      const f = id && sim.fdb.items.find((x) => x.spools.some((r) => r.id === id)), sp = f ? { spool_id: id, filament_id: f.id, type: f.type, vendor: f.vendor, name: f.name, color: f.color, left_g: f.spools.find((r) => r.id === id).left_g } : spool ? { spool_id: null, filament_id: null, type: '', vendor: '', name: '', color: null, left_g: null, ...spool } : null;
+      const x = sim.o.filament_stock.scan = { number: sim.o.filament_stock.scan.number + 1, match: !sp ? null : sp.spool_id ? 'spool' : sp.filament_id ? 'filament' : null, problem, spool: sp && { ...sp, vendor_key: sp.vendor.toLowerCase().replace(/\W+/g, '_'), label: sp.name }, loadable: !!sp && sim.o.filaments.available.includes(sp.type) };
+      const t = asks; if (t < 0 || sim.o.filaments.loaded[t] !== '---') return;
+      const at = sp?.spool_id ? sim.o.filaments.slots.findIndex((y) => y?.spool_id === sp.spool_id) : -1, of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`, load = (m) => `${m}|${of} FILAMENT=${m} SCAN=${x.number}|primary`;
+      if (problem) return ask(t, { unreadable: 'The tag could not be read. Take the spool away, then hold it there again for two seconds, or load it as:', not_openprinttag: 'That is no OpenPrintTag, so it does not say what filament it is. Load it as:', not_filament: 'That tag is not of a filament. Load it as:' }[problem]);
+      if (at >= 0) return ask(t, `That spool is in tool ${at}. Load another one as:`);
+      const name = (sp.name.toLowerCase().startsWith(sp.vendor.toLowerCase()) ? sp.name : `${sp.vendor} ${sp.name}`).trim() || sp.type || 'Filament', out = [`Another|${of}|secondary`, `Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`];
+      if (x.loadable) sim.prompt(`${sp.type} in tool ${t}`, [`${name}${sp.left_g === null ? '' : `, ${sp.left_g} g left`}`, ...(sp.spool_id ? [] : ['This spool is not in the inventory.'])], [`Load|${of} FILAMENT=${sp.type} SCAN=${x.number}|primary`, ...out]);
+      else sim.prompt(`Filament in tool ${t}`, [name, `${sp.type ? `The printer does not know ${sp.type}` : 'The tag names no material'}. Load it as:`], out, MATERIALS.map(load));
+    };
+    const turns = [{ id: 'sp-3' }, { spool: { type: 'PETG', vendor: 'Examplevendor', name: 'Examplevendor PETG Sea Blue', color: '#1c72c4' } }, { problem: 'unreadable' }, { id: 'sp-1' }, { spool: { type: 'PCTG', vendor: 'Examplevendor', name: 'Examplevendor PCTG Clear', color: '#cfd8d8' } }]; let turn = 0;
+    sim.more = { ...sim.more, spool: () => sim.holdSpool(turns[turn++ % turns.length]) };
   }
 
   // A print takes the tools that were set for it, and they go with it: one of a file or of a computer

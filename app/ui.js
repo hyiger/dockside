@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, spoolNow } from './store.js';
 import { byHandFirst, motors } from './rules.js';
 export { atRest } from './store.js';
 
@@ -80,6 +80,8 @@ export const faded = (hex) => { const a = rgb(hex), b = rgb('#15262d'); return '
 // button is one that the printer said, and that one goes into the commands.
 const COMMON = ['PLA', 'PETG', 'ASA', 'ABS', 'TPU', 'PC', 'PA'];
 const SAME = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
+// (a name as the printer writes it down: Filament DB can have "TPU 95A", and a command takes no blank in it)
+export const material = (x) => String(x || '').replace(/[^A-Za-z0-9+_-]/g, '').toUpperCase();
 const kin = (x) => { const n = String(x).toUpperCase(); return SAME[n] || n; };
 export const sameAs = (a, b) => !!a && !!b && kin(a) === kin(b);
 // Does filament b do for what a file asks (a)?  The same material, also by its other name, unless this
@@ -161,7 +163,7 @@ export const allOf = (p) => dirs(p).join('/') || (folder(p) ? TOP : '');
 
 // One tool, from the five objects that know something about it
 export function tool(n) {
-  const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = s.spools[n];
+  const p = s.p, type = p.filaments?.loaded?.[n], noz = p.indx_nozzles?.nozzles?.[n], spool = spoolNow(n);
   const empty = !type || type === '---', db = dbSpool(spool), fdb = !!spool?.db?.spool, away = fdb && !fdbNow();
   // (a spool of Filament DB that its list, as read, does not have any more: what is on it is not known)
   // (away: Filament DB does not answer or is off, or was not read since the connection.  What it said last
@@ -287,9 +289,11 @@ export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; 
 
 // A long press on a card starts a selection, and sweeping on over others
 // takes them in
+// (a spool's whole name has its vendor and its type in front: the card has room for the rest, which is the color)
+const color$ = (t) => [t.vendor, t.type].reduce((n, x) => (x && n.toLowerCase().startsWith(`${x.toLowerCase()} `) ? n.slice(x.length).trim() || n : n), t.name);
 export function toolCard(t, act, { on = false } = {}) {
   return `<button class="k ${t.active ? 'head' : ''} ${on ? 'on' : ''}" data-act="${act}" data-arg="${t.n}" ${act === 'sel' ? pressed(on) : ''} data-long="selfrom" data-sweep="1"><div ${swatch(t)}><b>${t.n}</b>${on ? `<i class="tick">${icon('check', 34)}</i>` : t.active ? '<i class="pill">Active</i>' : ''}</div>
-    <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(t.name)}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Check offsets' : esc(t.nozzle)}</span></div></button>`;
+    <div class="b"><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><span>${t.empty ? (t.seen ? 'Filament in' : 'Tap to load') : esc(color$(t))}</span><span class="${t.stale ? 'w' : ''}">${t.stale ? 'Check offsets' : esc(t.nozzle)}</span></div></button>`;
 }
 // A bar to slide on.  Sent when the finger lifts, through acts['slide-<name>'].
 // With a keyboard: the arrows, Home and End.

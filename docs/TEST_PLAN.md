@@ -48,6 +48,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=414` | knows whose tool assignments it has |
 | `/app/?port=415` | also knows in which dock the head was left (#415) |
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418). The newest |
+| `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
 Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print`. The buttons
@@ -178,6 +179,11 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-10 | The same while a print runs | The question waits, or doesn't disturb the print | S R | `autoload: after a print` |
 | FIL-11 | A material whose temperature is lower than the one before it | It cools down first, or heats as the printer says. No burnt filament | R | – |
 | FIL-12 | A hardened-only filament for a nozzle that isn't hardened | It is said before the start | S | `79:` |
+| FIL-13 | Load a tool from the printer's own screen and choose the spool there. Then look at Home here, and once more after a restart of Klipper | The card has that spool's name and color. After another choice here, that one | S R | `35:` |
+| FIL-14 ◆ | With a reader: push filament into an empty tool, hold its spool to the reader, then *hold* **Load** | The question names the spool. Nothing moves before the hold. Afterwards the card has its name and color | S R D | `nfc: the printer’s question` |
+| FIL-15 | With a reader: **Load** on an empty tool, hold a spool to the reader, then another one | Material, vendor and color are filled in, then those of the other one. Nothing moves | S R D | `nfc: a scan chooses` |
+| FIL-16 | With a reader: a spool that is in another tool, a tag of something else, a spool taken away too early | Each is said in words. What was chosen stays | S R | `nfc: a spool that is in another tool` |
+| FIL-17 | With a reader: hold the new spool to it in a filament change of a print, with the same material and with another | The same one is taken. The other one is refused in words | S R | `nfc: the new spool` |
 
 ### Heat
 

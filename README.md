@@ -46,6 +46,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
 | `/app/?port=next` | the newest port, since #417 and #418: a load that is aborted before it feeds leaves the tool as it was, and the printer's own screen asks for the spool |
+| `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
@@ -329,7 +330,12 @@ Placeholder:
   only by the screen where the filament was chosen; the others read it. When a load begins, what was
   known of that tool's spool is over. Several tools loaded with one choice get the filament and no
   spool of Filament DB: which one is where, nobody has said. While Filament DB does not answer, what it
-  said last counts, and is marked so.
+  said last counts, and is marked so. The printer keeps a spool for each tool, too. If it got another one since
+  (from its own screen, its reader or the console), or was told to forget it, that counts.
+- **A spool that is held to the printer's NFC reader** fills in material, vendor and color while a filament is
+  being chosen. It sends nothing: the load is held as always. A spool that is in another tool, a tag that can't
+  be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the
+  reader before the choice began does not count.
 - **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
   and if that does not work either the screen says that the print may still start.
 - **A schedule keeps the tools that were chosen for it**, and the tools that take over (`plan` in

@@ -88,7 +88,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with #414 at `?port=414`, with both at `?port=415`, and with all four at
-`?port=next` (`app/sim/next.js`). The tests that begin with `251:` and `417:` always run with them. All others run with
+`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:` and `nfc:` always run with them. All others run with
 the version before both, or with the one that is asked for:
 
 ```bash
@@ -112,6 +112,7 @@ run with the new version before it goes on a printer.
 | A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
 | The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). A printer before #414 says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
+| A spool at the printer's reader | only while a filament is being chosen, and only one held there since. It fills in the choice and sends nothing: the load is held for the spool that is shown, and another scan ends the hold | in another tool, not readable, or an unknown material: said, and the choice stays |
 | A spool of Filament DB | in one tool only: read right before it is written, and once more after. Not read counts as unknown, not as free | another tool has it: this one keeps name and color, without the weight |
 
 ## How fresh is it?

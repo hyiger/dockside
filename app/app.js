@@ -1,6 +1,6 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
-import { s, connect, onChange, estop, lookOnly, live, setSpool, renameSpools } from './store.js';
+import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
 import { home, afterPrint } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
@@ -9,10 +9,10 @@ import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
 import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver } from './screens/flow.js';
-import { putBack, stray } from './screens/filament.js';
+import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
-import { sheet } from './screens/sheets.js';
+import { sheet, scanIn } from './screens/sheets.js';
 import { fatal, trouble, unstopped, freshGuess } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
@@ -54,6 +54,7 @@ function view() {
   const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), answered = inFlow && offer >= 0 && !!s.prompt.sent;   // (until the printer has put it away)
   const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered, locked = dead || inFlow || plain || calRuns || choosing;
+  if (!dead) { scanFor(!!(plain || inFlow || calRuns)); scanIn(!!plain); }   // (a spool that was held to the printer's reader)
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
@@ -163,16 +164,16 @@ if (q.get('printer')) {
   const { SimPrinter } = await part(import('./sim/printer.js'));
   await part(import('./sim/calibrations.js'));
   await part(import('./sim/setup.js'));
-  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1' });
+  const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1', reader: q.get('reader') === '1' });
   // (?port=415: the port on the printer now, ?port=414: the one before it, ?port=next: with what it does not have yet, see there)
   const port = q.get('port'); if (['414', '415', 'next'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', port === 'next');
   s.simulated = true;
   // (?catalogue=<path>: the tests' own files of the OpenPrintTag catalogue)
   if (q.get('catalogue')) (await import('./catalogue.js')).useSource(q.get('catalogue'));
-  connect(sim);
+  connect(sim); for (const b of document.querySelectorAll('[data-sim="spool"]')) b.hidden = !sim.holdSpool;
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });
 }
 if (q.has('view')) ui.view = q.get('view');
-window.dockside = { ui, s, acts, set, setSpool, renameSpools };
+window.dockside = { ui, s, acts, set, setSpool, spoolNow, renameSpools };
 draw(); arrived();
