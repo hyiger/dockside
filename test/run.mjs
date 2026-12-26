@@ -4281,6 +4281,15 @@ await test('extruder: short pulls that add up are held before they unload', FED6
   await openFeed(p); await hot(p, 230); await p.ready('Retract'); await p.tap('10 mm'); for (const n of [10, 20, 30, 40]) { await p.ready('Retract'); eq(await p.js(`!!document.querySelector('[data-act="feedgo"][data-arg="-1,3"]').dataset.hold`), false, 'a tap up to 40'); await p.tap('Retract'); await p.see(`${n} mm retracted so far`, 9000); }
   await p.see('can unload the filament'); await p.ready('Retract'); await p.brush('Retract'); await sleep(400); eq((await ran(p, '/SCREEN_FEED/')).length, 4, 'a tap is not enough'); await p.tap('Retract'); await p.see('50 mm retracted so far', 9000); await p.ready('Retract'); await p.tap('Retract'); await p.see('as after an unload', 9000); await p.see('60 mm retracted');
 });
+await test('extruder: what is held counts how far it is back, not what was fed in all', FED60, async (p) => {
+  const held = () => p.js(`!!document.querySelector('[data-act="feedgo"][data-arg="-1,3"]').dataset.hold`), go = async (label, says) => { await p.ready('Retract'); await p.js(`document.querySelector('[data-act="feedgo"][data-arg="${label === 'Extrude' ? 1 : -1},3"]').click()`); await p.see(says, 9000); };
+  // through the nozzle first: that does not bring it nearer to the nozzle afterward
+  await openFeed(p); await hot(p, 230); await p.ready('Retract'); await p.tap('10 mm'); await go('Extrude', '10 mm extruded'); await go('Extrude', '20 mm extruded'); for (const says of ['10 mm extruded', 'Watch the nozzle', '10 mm retracted']) await go('Retract', says); eq(await held(), false, '30 mm back'); await go('Retract', '20 mm retracted'); await p.ready('Retract'); eq(await held(), true, '40 mm back');
+  // leaving the page doesn't bring it back, a push does
+  await p.js(`dockside.acts.go('home')`); await p.tap('Control'); await p.see('can unload the filament'); await p.gone('so far'); await p.tap('10 mm'); eq(await held(), true, 'after the page was left'); await go('Extrude', '10 mm extruded'); await p.ready('Retract'); eq(await held(), false, 'pushed again');
+  // another filament
+  await go('Retract', 'can unload the filament'); await p.ready('Retract'); eq(await held(), true, 'back again'); await p.js(`sim.script('SET_FILAMENT TOOL=3 TYPE=ASA')`); await p.see('ASA'); await p.tap('10 mm'); eq(await held(), false, 'another filament');
+});
 await test('extruder: five materials fit, on the page and in the dialog', FED60, async (p) => {
   await p.js(`sim.script('SET_FILAMENT TOOL=3 TYPE=PC')`); await sleep(500); await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await openFeed(p); await p.see('Heat it for PC'); eq(await mats(p), 'PLA PETG ASA TPU PC*', 'materials'); await p.look('ext-five'); const low = await p.js(`Math.max(...[...document.querySelectorAll('.feedp button')].map(b=>b.getBoundingClientRect().bottom))`); if (low > 712) throw new Error(`a button ends at ${low}`);
   await p.js(`dockside.acts.go('home')`); await p.tap('3 Active'); await p.tap('Manual feed'); await p.see('Heat it for PC'); await p.look('ext-five-dialog');
