@@ -77,8 +77,19 @@ export const tidiesUp = () => s.p.indx_tool_mapping?.job !== undefined;
 // not in state 'error').  Whoever says that the plate is clear and starts another one is done with it.  (Only
 // behind a line that is refused in a print: it would end that print)
 export const closeFirst = () => (st().state === 'error' && canTidy() ? 'SDCARD_RESET_FILE\n' : '');
+// The speed and the flow that somebody has set in a print (Adjust) are for that one, and Klipper keeps them
+export const restPace = () => { const g = s.p.gcode_move || {}, off = (v) => typeof v === 'number' && Math.abs(v - 1) > .001; return (off(g.speed_factor) ? '\nM220 S100' : '') + (off(g.extrude_factor) ? '\nM221 S100' : ''); };
 export const tidyUp = () => quietly(atRest(AS_SLICED));
-const nearly = (d) => !!d && d.at - Date.now() < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
+// How long until the delayed print that waits, in ms.  Its time (at) is by the clock of the screen that set it, and
+// a printer without a network can have quite another one.  So if it was set while this screen was connected, that
+// counts with the wait that the printer names
+let newKey = null, newEra = 0, startsAt = null;
+function clocked(key, delay) {
+  if (key !== newKey) startsAt = newKey !== null && newEra === s.era && key && delay > 0 ? Date.now() + delay * 1000 : null;
+  newKey = key; newEra = s.era;
+}
+const until = (d) => (startsAt ?? d.at) - Date.now();
+const nearly = (d) => !!d && until(d) < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
 function beforeDue(file) {
   const d = itsDue(file, macro('PRINT_AFTER').id);
   if (!othersSet() || !canTidy() || occupied() || lookOnly() || !nearly(d) || Date.now() - putBack < 5000) return;
@@ -112,7 +123,8 @@ export function watchPlate() {
   // here: nothing is known of the plate then, and the printer's own check
   // stays as it is.
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
-  if (!s.plate.unread) { named(); if (file) confirmed(file, id); }
+  clocked(key, macro('PRINT_AFTER').delay);
+  if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
@@ -145,6 +157,16 @@ function begun(file, id) {
   else if (canTidy() && !lookOnly() && asMapped(planMap(f, theirs))) tidyUp();
   theirs = null;
 }
+// Klipper forgets a delayed print when it starts again, and says nothing of that: the number of the last one is
+// 0 then, and what is noted here has one, for a time that is still to come
+let told$ = '';
+function restarted(id) {
+  const d = s.plate.due; if (id !== 0 || !d?.id || d.at < Date.now() || own || adrift || setting || occupied() || lookOnly() || waiting() || told$ === `${d.file} ${d.id}`) return;
+  told$ = `${d.file} ${d.id}`; forget(d.file, d.id, d);
+  addError(`${plainName(d.file)} was scheduled for ${timeText(d.at)} and won’t start. The printer restarted, which cancels a scheduled print. Schedule it again if you still want it.`, 'Scheduled print canceled');
+}
+// (said before a restart that somebody asks for)
+export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = itsDue(file, id); return file ? ` This also cancels the scheduled print of ${plainName(file)}${d ? ` (${timeText(d.at)})` : ''}.` : ''; };
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
 // another screen took it back, as the plate is not clear.  Nobody tells which, and what the other one notes
 // of it can come late.  So the record is read some times more; and as long as it says that one waits for
@@ -260,7 +282,7 @@ const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied
 let askedHead = '', blindAt = 0;
 function askSoon(file, id, of) {
   const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
-  if (askedHead === key || (d ? d.at - Date.now() > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
+  if (askedHead === key || (d ? until(d) > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
   if (!blindAt) { blindAt = Date.now(); setTimeout(() => set({}), 5200); } if (Date.now() - blindAt < 5000) return;
   askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
 }
@@ -280,13 +302,13 @@ function outdated(d, file, id, tell) {
   // (a printer that says which tools it keeps knows it better than the connection that was lost)
   const as = keptAs(f, d); if (as === false || (d.plan && s.p.indx_tool_mapping?.kept === false)) return KEPT; if (d.plan?.lost && !as) return LOST;
   // (which commands the printer has is asked for again until it says so: for as long as there is time)
-  if (nearly(d) && othersSet() && !canTidy() && (s.cmds || d.at - Date.now() < 20000)) return 'other tool assignments are set';
+  if (nearly(d) && othersSet() && !canTidy() && (s.cmds || until(d) < 20000)) return 'other tool assignments are set';
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
-  if (!tell && d.at - Date.now() < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
-  return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
+  if (!tell && until(d) < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
+  return tell || until(d) < SOONEST ? unfitNow(d, f, !tell) : '';
 }
 const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
@@ -423,7 +445,7 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
   const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
   // (what it refuses is said below, once)
-  const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n'));
+  const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n') + restPace());
   // (cut off: the printer can have set it all the same.  It says so when it answers again)
   // (with tools of its own, and without an answer to them: the lines after the first may not have been done, and
   // nobody can ask for that)

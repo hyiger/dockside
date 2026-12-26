@@ -42,7 +42,7 @@ export const s = {
 
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
-  'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
+  'chamber_protection', 'chamber_cooling', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
   'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
@@ -279,13 +279,16 @@ function replay(store, now) {
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
 const UNKNOWN = 'Waiting for printer status. No command was sent.';
+// (how many commands of this screen the printer has not answered yet.  s.running counts questions too)
+let open = 0;
+export const commandsOpen = () => open;
 // Resolves when the g-code has ended: null, or why the printer refused it
 export async function refusal(script) {
   if (!s.synced) return UNKNOWN;
-  s.running++; changed('run');
+  s.running++; open++; changed('run');
   try { await api.call('printer.gcode.script', { script }); return null; }
   catch (e) { return e.message; }
-  finally { s.running--; changed('run'); }
+  finally { s.running--; open--; changed('run'); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
 export async function quietly(script) {
@@ -308,10 +311,10 @@ export function afterCut(still, text, title) {
 }
 export async function rpc(method, params) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
-  s.running++; changed('run');
+  s.running++; open++; changed('run');
   try { return await api.call(method, params) ?? true; }
   catch (e) { if (live()) addError(e.message); return null; }
-  finally { s.running--; changed('run'); }
+  finally { s.running--; open--; changed('run'); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through
 export const estop = () => api.call('printer.emergency_stop').then(() => null, (e) => e.message);
@@ -472,6 +475,20 @@ const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
 // What a file asks of the printer, as text: its tools, each with its material, color and grams, and the
 // nozzles.  Kept with a delayed print: the time and the size of a file can be the same with other tools
 export const needOf = (meta) => (meta?.uses ? JSON.stringify([meta.uses.map((u) => [u.tool, u.type, u.color ?? null, u.weight ?? null]), meta.nozzle_diameter ?? null]) : null);
+// The size of the nozzle for each tool that a file was sliced for.  Moonraker tells the first one only; the
+// whole list is in what the slicer writes at the end of the file.  Asked for once for each version of a file,
+// and only if it uses another tool than the first.  [] when it can't be read
+const sizes = new Map(), sizing = new Map(), oneSize = (v) => !Array.isArray(v) && !/[;,]/.test(String(v ?? ''));
+export const sizesOf = (f) => sizes.get(key(f));
+export function readSizes(f) {
+  if (!f?.meta || !oneSize(f.meta.nozzle_diameter) || !f.meta.uses?.some((u) => u.tool > 0)) return null;
+  const k = key(f), size = f.size || 0, end = f.meta.gcode_end_byte; if (sizes.get(k)?.length || !api.tail) return null;
+  if (!sizing.has(k)) {
+    const from = Math.max(end > 0 && end < size ? end : size - 100000, size - 400000, 0);
+    sizing.set(k, api.tail(f.path, from).then((text) => (/^; nozzle_diameter = (.+)$/m.exec(text)?.[1] || '').split(',').map(Number).filter((x) => x > 0), () => []).then((l) => { sizes.set(k, l); changed('files'); setTimeout(() => sizing.delete(k), l.length ? 0 : 30000); }));
+  }
+  return sizing.get(k);
+}
 async function readList() {
   const c = conn; if (!s.listed) { s.listed = null; changed('files'); }
   const list = await soon(api.call('server.files.list', { root: 'gcodes' }), 20000).catch(() => null);

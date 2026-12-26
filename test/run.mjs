@@ -3831,6 +3831,64 @@ await test('calibration: the lock is tight before the nozzle touches or shakes, 
   await p.js(`dockside.set({cal:null});ran.length=0;dockside.s.cmds.delete('INDX_FINISH_LOCK');0`); await cal(p, '8 Vibrations'); await p.see('Clear the bed'); await p.tap('Start'); await till(p, 'ran.some(l=>/SHAPER_CALIBRATE/.test(l))', 20000); eq((await ran(p, '/FINISH_LOCK|SHAPER_CAL/')), ['SHAPER_CALIBRATE'], 'a printer that has no such command');
   await p.js(`dockside.set({cal:null,view:'control'});0`); await p.tap('Fans'); await p.see('Air filter'); await p.js(`delete sim.o['fan_generic filtration_fan'];dockside.s.have.delete('fan_generic filtration_fan');dockside.set({});0`); await p.gone('Air filter'); await p.see('Chamber fans');
 });
+// --- a print: what waits for the printer, and what is only for this one ------------------------------
+// (as Klipper: while a print heats up no other command is done.  They wait for that)
+const HEATS = `(()=>{const f=sim.script.bind(sim);sim.heating=true;sim.script=async(t)=>{while(sim.heating)await new Promise(r=>setTimeout(r,50));return f(t);}})()`;
+await test('print: Pause and Cancel can be pressed while it heats up, and what waits is said', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); await p.js(HEATS); const off = () => p.js(`Object.fromEntries([...document.querySelectorAll('#screen .acts button')].map(b=>[b.dataset.act,b.disabled]))`);
+  await p.js(`dockside.acts.light();0`); await p.see('Sent. The printer finishes the current step first.', 4000); let o = await off(); eq([o.pause, o.cancel, o.m600], [false, false, true], 'the light waits, and holds up neither');
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes()'); await p.see('Cancel sent. The printer finishes the current step first. STOP ends it now.', 4000); await p.look('print-cancel-sent'); o = await off(); eq([o.pause, o.cancel], [true, true], 'not twice');
+  await p.js('sim.heating=false;0'); await p.see('Canceled'); eq((await p.text()).includes('sent.'), false, 'it is over');
+});
+await test('print: a pause that waits, and the word is not there for one that begins at once', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); await p.js(HEATS); await p.tap('Pause'); await p.see('Pause sent. The printer finishes the current step first.', 4000); eq(await p.js(`document.querySelector('[data-act="cancel"]').disabled`), false, 'Cancel stays'); await p.js('sim.heating=false;0'); await p.see('Paused');
+  await p.ready('Resume'); await p.press('Resume'); await p.see('Printing'); await p.js(`window.words=[];setInterval(()=>words.push(document.querySelector('header .sub').innerText),40);0`); await p.tap('Pause'); await p.see('Paused'); eq(await p.js(`words.some(w=>/sent/i.test(w))`), false, 'nothing to say');
+});
+await test('print: speed and flow in a pause, on the print page, and not for the next print', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`sim.script('M220 S130\\nM221 S95');0`); await p.see('Speed 130%, Flow 95%'); await p.look('print-pace');
+  await p.tap('Pause'); await p.see('Paused'); await p.tap('Adjust'); await p.see('You can change the speed and flow after you resume the print'); eq(await p.js(`[...document.querySelectorAll('.over [data-slide]')].map(x=>x.dataset.slide)`), ['fan'], 'only the fan'); await p.look('adjust-paused'); await p.tap('Done');
+  await p.press('Resume'); await p.see('Speed 130%, Flow 95%'); eq(await p.js('[sim.o.gcode_move.speed_factor,sim.o.gcode_move.extrude_factor]'), [1.3, .95], 'as before');
+  await p.js(`sim.finish('complete');0`); await p.see('Finished'); await p.tap('Files'); await p.js(`dockside.set({view:'files',file:'runout_test.gcode'})`); await p.tap('Plate is clear'); await p.ready('Print anyway'); await p.js(`ran.length=0;0`); await p.press('Print anyway'); await till(p, 'ran.some(l=>/SDCARD_PRINT_FILE/.test(l))');
+  eq(await ran(p, '/^M22[01]/'), ['M220 S100', 'M221 S100'], 'with the start'); eq(await p.js('[sim.o.gcode_move.speed_factor,sim.o.gcode_move.extrude_factor]'), [1, 1], 'as it was sliced');
+});
+await test('print: time left goes by the speed that is set, and by the objects that are left', 'speed=1&scene=print', async (p) => {
+  await p.see('Printing'); const left = () => p.js(`(()=>{const t=[...document.querySelectorAll('.prog dd')][0].innerText,m=/(?:(\\d+) h )?(\\d+) min/.exec(t);return [/^about/.test(t),(+m[1]||0)*60+ +m[2]]})()`);
+  const [a0, was] = await left(); eq(a0, false, 'the slicer’s own time'); const prog = await p.js(`[sim.o.virtual_sdcard.progress,dockside.s.files.find(f=>f.path===sim.o.print_stats.filename).meta.estimated_time]`), rest = prog[1] * (1 - prog[0]) / 60;
+  await p.js(`sim.script('M220 S150');0`); await sleep(500); const [a1, fast] = await left(); eq([a1, Math.abs(fast - rest / 1.5) <= 2], [true, true], `150 %: ${fast} of ${was} min`);
+  await p.js(`sim.script('PAUSE');0`); await p.see('Paused'); await sleep(400); eq(Math.abs((await left())[1] - rest / 1.5) <= 2, true, 'a pause has a speed of its own'); await p.js(`sim.script('RESUME');0`); await p.see('Printing');
+  await p.js(`sim.script('M220 S100');sim.o.exclude_object.excluded_objects=sim.o.exclude_object.objects.slice(0,2).map(o=>o.name);sim.publish();0`); await sleep(500); eq([Math.abs((await left())[1] - rest / 2) <= 2], [true], 'two of four are left out');
+});
+await test('messages: the word of a step that failed does not stay for the next print', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.js(`sim.o.display_status.message='Unloading T1';sim.publish();0`); await sleep(500); eq((await p.text()).includes('Unloading T1'), false, 'nothing works'); await p.js(`sim.begin(sim.fileOf?.('runout_test.gcode')||{path:'runout_test.gcode',...{}},0)`).catch(() => {});
+  await p.js(`sim.o.display_status.message='Unloading T1';sim.o.print_stats.state='printing';sim.o.print_stats.filename='runout_test.gcode';sim.publish();0`); await p.see('runout_test'); eq((await p.text()).includes('Unloading T1'), false, 'not for this one'); await p.js(`sim.o.display_status.message='Heating';sim.publish();0`); await p.see('Heating');
+});
+await test('nozzles: the size for each tool is read from the file, and not that of the first', 'speed=4&nozzles', async (p) => {
+  await p.see('Ready'); await p.js(`(async()=>{const {FILES}=await import('./sim/data.js');window.F=(n)=>FILES.find(f=>f.path===n);F('cable_clip_4x.gcode').nozzles=[.4,.6,.4,.4,.4,.4,.4,.4]})()`); await p.js(`sim.o.indx_nozzles.nozzles[1]={diameter:.6,high_flow:false,hardened:false};sim.publish();0`);
+  await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Start print'); await sleep(400); eq((await p.text()).includes('mm nozzle'), false, 'T1 is sliced for 0.6 and has it');
+  await p.js(`dockside.acts.go('files');sim.o.indx_nozzles.nozzles[1]={diameter:.4,high_flow:false,hardened:false};sim.publish();0`); await p.tap('cable_clip_4x'); await p.see('0.4 mm nozzle'); await p.see('Tool mismatches (1 of 2)');
+  // one whose end can't be read
+  await p.js(`dockside.acts.go('files');F('benchy4_224.gcode').nozzles=false;sim.o.indx_nozzles.nozzles[2]={diameter:.6,high_flow:false,hardened:false};sim.publish();dockside.set({view:'files',file:'benchy4_224.gcode'})`); await p.see('Check the 0.6 mm nozzle'); await p.look('nozzle-unread');
+});
+await test('schedule: a restart of Klipper is said to cancel it, before and after', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.js(`dockside.acts.later('runout_test.gcode');0`); await p.see('Start later'); await p.tap('2 h'); await p.see('is scheduled for'); await sleep(600);
+  await p.js(`dockside.acts.power('klipper')`); await p.see('This also cancels the scheduled print of runout_test'); await p.look('restart-scheduled'); await p.js('dockside.acts.yes()'); await p.see('Scheduled print canceled', 15000); await p.see('The printer restarted, which cancels a scheduled print'); await p.tap('OK'); await sleep(500); eq(await p.js('[dockside.s.plate.due??null,dockside.s.errors.length]'), [null, 0], 'said once, and forgotten');
+});
+await test('schedule: its time counts from when it was set, whatever the clock of that screen says', 'speed=4', async (p) => {
+  await p.see('Ready'); await sleep(400); // another screen, three hours ahead, sets one for in 60 s: here the tool doesn't fit any more
+  await p.js(`(async()=>{await sim.script('PRINT_AFTER FILE="runout_test.gcode" SECONDS=60');const m=sim.o['gcode_macro PRINT_AFTER'],f=dockside.s.files.find(f=>f.path==='runout_test.gcode');sim.db.plate={...sim.db.plate,due:{file:m.file,at:Date.now()+3*36e5,rev:f.modified+':'+f.size,id:m.id}};dockside.s.plate={...dockside.s.plate,due:sim.db.plate.due};sim.o.filaments.loaded=sim.o.filaments.loaded.map((x,i)=>i?x:'ASA');sim.publish()})()`);
+  await p.see('no longer matches the tools', 9000); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), '', 'taken back in time');
+});
+await test('calibration: a dock that is tried again goes on with the others', 'speed=6&scene=fresh', async (p) => {
+  await p.see('is starting'); await p.see('Not set up', 20000); await p.see('Setup starts with a self-test', 20000); await p.tap("Don't ask again"); await sleep(300);
+  // (as Klipper: what it says, and the answer to a command, come before the status that goes with it)
+  await p.js(`sim.respond=(t)=>{sim.store.push({message:t,type:'response',time:Date.now()/1000});sim.notify('notify_gcode_response',t)};0`);
+  await cal(p, '3 Docks'); await p.see('Measure 8 docks'); await p.tap('Measure 8 docks'); await p.see('Push the printhead into dock 0', 20000); await p.js('sim.more.slip.call(sim)'); await sleep(400); await p.tap('Measure dock'); await p.see('more than 1.0mm away', 20000);
+  await sleep(400); await p.tap('Retry dock 0'); await p.see('Push the printhead into dock 0', 20000); eq(await p.js('dockside.ui.cal.queue'), [1, 2, 3, 4, 5, 6, 7], 'the others'); await sleep(400); await p.tap('Measure dock'); await p.see('Dock 0 measured', 20000); await p.ready('Continue to dock 1');
+});
+await test('control: chamber fans that the printer controls itself', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Control'); await p.js(`dockside.acts.ctab('air')`); await p.see('Chamber fans'); eq(await p.js(`document.querySelector('[data-slide="chamber"]').getAttribute('aria-disabled')`), 'false', 'no target');
+  await p.js(`sim.o.chamber_cooling={target:20,temperature:27};sim.o['fan_generic chamber_fans'].speed=.4;dockside.s.p.chamber_cooling=sim.o.chamber_cooling;sim.publish();0`); await p.see('Chamber fans (automatic)'); await p.see('The print asks for a chamber of 20 °C'); eq(await p.js(`document.querySelector('[data-slide="chamber"]').getAttribute('aria-disabled')`), 'true', 'not by hand'); await p.look('chamber-auto');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

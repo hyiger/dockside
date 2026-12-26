@@ -5,7 +5,8 @@
 //   call(method, params)     -> promise of the result, rejects with an Error
 //   on(event, fn)            'open', 'close', 'notify' (method, params)
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
-// sim/printer.js is the simulated printer behind the same four.
+//   tail(path, from)         the end of such a file, as text
+// sim/printer.js is the simulated printer behind the same.
 // What a call gets that this screen may not send (no control=1): said by the
 // screen itself, the printer has not heard of it
 export const LOOK_ONLY = 'View-only mode. No command was sent.';
@@ -88,6 +89,15 @@ export class Moonraker {
       this.pending.set(id, { resolve, reject });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
     }), { drop: () => this.pending.delete(id) });
+  }
+  // The end of a g-code file, from that byte on
+  async tail(path, from) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+    try {
+      const r = await fetch(this.fileUrl(path), { headers: { Range: `bytes=${from}-` }, signal: stop.signal });
+      if (r.status !== 206) { stop.abort(); throw new Error('Not a part of the file'); }   // (all of it can be 100 MB)
+      return await r.text();
+    } finally { clearTimeout(t); }
   }
   fileUrl(path) { return `http://${this.host}/server/files/gcodes/${path.split('/').map(encodeURIComponent).join('/')}`; }
 }

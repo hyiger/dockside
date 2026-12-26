@@ -120,9 +120,15 @@ export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return
 // print that has overrun it (slowed down, long tool changes) is not nearly
 // done because of that: then it goes by how far the file is, and that is
 // "about".  So it is for a file without a time from the slicer.
+let pace = 1;
 export function timeLeft() {
   const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
   const est = s.files?.find((f) => f.path === st.filename)?.meta?.estimated_time;
+  // (the slicer knows nothing of a speed that was set since, nor of objects that are left out.  A pause has a
+  // speed of its own)
+  if (st.state === 'printing') pace = s.p.gcode_move?.speed_factor || 1;
+  const o = s.p.exclude_object || {}, all = o.objects?.length || 0, part = all ? Math.max(0, all - (o.excluded_objects?.length || 0)) / all : 1;
+  if (est && (Math.abs(pace - 1) > .001 || part < 1)) return { sec: est * (1 - prog) * part / pace, about: true };
   if (est && (est - run >= 60 || prog >= .98)) return { sec: Math.max(0, est - run), about: false };
   return prog > .02 && run > 0 ? { sec: run / prog - run, about: true } : null;
 }

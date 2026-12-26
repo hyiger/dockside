@@ -62,8 +62,8 @@ acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {
-  const v = (key) => Math.round((s.p[key]?.speed || 0) * 100);
-  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off' })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.</p>`;
+  const v = (key) => Math.round((s.p[key]?.speed || 0) * 100), want = s.p.chamber_cooling?.target, auto = want != null;   // (with a target the printer sets them itself, once a second)
+  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off', off: auto })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
 }
 acts['slide-fan'] = (v) => (stale() ? false : gcode(`M106 S${Math.round(v * 2.55)}`));
 acts['slide-chamber'] = (v) => gcode(`SET_FAN_SPEED FAN=chamber_fans SPEED=${v / 100}`);

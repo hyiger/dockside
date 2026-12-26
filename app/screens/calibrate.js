@@ -9,6 +9,7 @@ import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, 
 import { handStep, boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
+import { lateToo } from './plate.js';
 
 const has = (o) => s.have?.has(o);
 const docks = () => s.p.indx_toolchanger?.docks || [];
@@ -83,7 +84,7 @@ export function calibration() {
    ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Unsaved changes — ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: occupied() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">For initial calibration, run steps 1 through 9 in order. After that, repeat only the steps affected by a change.</p>`}`;
 }
 // (what is saved is all that waits then: with something else in it than was read here it is asked again)
-acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await jobNow(); if (gone()) return addError(`${STOPPED}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
+acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.${lateToo()}`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await jobNow(); if (gone()) return addError(`${STOPPED}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
 
 // --- one calibration ---------------------------------------------------
 const fresh = (k) => ({
@@ -207,7 +208,8 @@ const aside = (c) => (leftIn() !== null ? { ...c, at: leftIn(), state: 'aside', 
 acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); if (atWork() || xy() === 'on') return set({}); await headOut(); if (ui.cal?.state === 'aside' && putIn() === null) up({ state: ui.cal.then, then: null }); };
 async function dock(n, queue) {
   if (occupied()) return toast('Print in progress'); if (heldUp(false)) return;   // (it homes first)
-  ended = null; up({ state: 'run', at: n, queue, note: '' });
+  // (seen: nothing yet of the printer in this dock.  Its answer can be here before its status)
+  ended = null; up({ state: 'run', at: n, queue, note: '', seen: false });
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
   if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
 }

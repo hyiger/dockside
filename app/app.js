@@ -2,7 +2,7 @@
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
-import { home, afterPrint } from './screens/home.js';
+import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
@@ -31,7 +31,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [afterPrint, watchChamber, watchPlate, watchMap, watchSpool]) safely(w);
+  if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   const dead = fatal(); safely(freshGuess);

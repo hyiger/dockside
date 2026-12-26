@@ -1,6 +1,6 @@
 // Home: the printer when it does not print, and the print when it does
 import { backs } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -38,7 +38,8 @@ function status() {
   if (hostJob()) return s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? '. Resume it there.' : ''}` : 'Paused without a print';
   // (before the last word of its steps, that the display of the printer still shows)
   if (pullOpen()) return `<span class="w">The cold pull of T${pullOpen().tool} isn’t finished</span>`;
-  if (p.display_status?.message) return esc(p.display_status.message);
+  // (what the printer's own display shows is about what it does now: a step that failed leaves it there)
+  if (p.display_status?.message && (atWork() || s.prompt || ui.flow)) return esc(p.display_status.message);
   if (says) return says;
   if (waiting()) return waitText();
   if (late) return lateText();
@@ -69,6 +70,21 @@ export const thumb = (f) => {
   return `<div class="nothumb">${icon('files', 56)}<span>No preview</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
 
+// The printer does one thing after the other, and while it heats up for a print that takes minutes: Pause and
+// Cancel print wait for that too.  So what was sent and has not begun is said, and only the same button is off
+const sent = { pause: 0, cancel: 0 }; let from = 0;
+const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } finally { sent[k]--; set({}); } };
+function waits() {
+  const st = s.p.print_stats?.state, open = st === 'printing' && commandsOpen() > 0;
+  if (!open) { from = 0; return ''; }
+  if (!from) { from = Date.now(); setTimeout(() => set({}), 1300); } if (Date.now() - from < 1200) return '';
+  return sent.cancel ? 'Cancel sent. The printer finishes the current step first. STOP ends it now.' : `${sent.pause ? 'Pause sent' : 'Sent'}. The printer finishes the current step first.`;
+}
+const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round((v ?? 1) * 100), a = at(g.speed_factor), b = at(g.extrude_factor); return [a !== 100 && `Speed ${a}%`, b !== 100 && `Flow ${b}%`].filter(Boolean).join(', '); };
+// The word on the printer's display that was there before a print: a step that failed has left it
+let stale = '';
+export function watchWord() { const word = s.p.display_status?.message || ''; if (!printing()) stale = atWork() ? '' : word; else if (word !== stale) stale = ''; }
+
 function print() {
   const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
   const prog = p.virtual_sdcard?.progress || 0, left = timeLeft();
@@ -78,7 +94,7 @@ function print() {
   const title = { printing: p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print', paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' }[st.state];
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
-  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : chamberText() ? `<span class="w">${chamberText()}</span>` : st.state === 'error' && st.message ? `<span class="w">${esc(st.message)}</span>` : p.display_status?.message && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : chamberText() ? `<span class="w">${chamberText()}</span>` : st.state === 'error' && st.message ? `<span class="w">${esc(st.message)}</span>` : waits() ? `<span class="w">${waits()}</span>` : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
@@ -86,8 +102,8 @@ function print() {
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => { const bk = t.active ? [] : backs(t.n), no = bk.find((x) => x.why), idle = used.size && !used.has(t.n) && !bk.length;
     return `<button class="cell ${t.active ? 'head' : ''} ${idle ? 'idle' : ''}" data-act="tool" data-arg="${t.n}"><div ${swatch(t, idle && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}${bk.length ? `<small class="${no ? 'w' : ''}">${no ? icon('warn', 18) : ''}Backup T${bk.map((x) => x.n).join(', T')}</small>` : ''}</span></button>`; }).join('')}</div>`}
    <div class="acts">${over ? btn('Print again', 'again', { arg: st.filename, cls: plateClear() ? 'primary' : '', ico: 'play', off: !f || s.running > 0 }) + btn('Close', 'closejob', { ico: 'close', off: s.running > 0 })
-    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }))
-      + btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: s.running > 0 })}</div></div>`;
+    : (st.state === 'paused' && fault() ? btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }) : st.state === 'paused' && n < 0 ? btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: s.running > 0 || p.indx_toolchanger?.busy }) : st.state === 'paused' ? btn('Resume', 'resume', { cls: 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 || n < 0 }) : btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: sent.pause > 0 || sent.cancel > 0 }))
+      + btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 }) + btn('Adjust', 'adjust', { ico: 'adjust', sub: st.state === 'printing' ? paceText() : '' }) + btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close', off: sent.cancel > 0 })}</div></div>`;
 }
 // A pause that no print has: PAUSE was sent without one, or it is left of a print that its host has given up.
 // The printer refuses all that moves until it is ended.  (it says so itself: pause_without_print)
@@ -124,7 +140,7 @@ async function tidy(n) {
 acts.pendno = (a) => { set({ sheet: null }); return a === 'wait' ? acts.unwait() : acts.unlater(a); };
 acts.unlater = (id) => cancelLater(id === '' ? null : +id);
 // (the connection can be lost before the answer: then it is said once the printer is there again and prints on)
-const unsure = async (method, still, text, title) => { const of = job(); if (await rpc(method) === null && !live()) afterCut(() => job() === of && still(), text, title); };
+const unsure = async (method, still, text, title) => { const of = job(); if (await order(/cancel/.test(method) ? 'cancel' : 'pause', () => rpc(method)) === null && !live()) afterCut(() => job() === of && still(), text, title); };
 acts.pause = () => { s.errors = []; return unsure('printer.print.pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says

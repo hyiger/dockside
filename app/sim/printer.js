@@ -64,6 +64,8 @@ export class SimPrinter {
   notify(method, ...params) { if (this.up) this.emit('notify', method, params); }
   start() { setTimeout(() => { this.up = true; this.emit('open'); }, 150); }
   fileUrl(p) { return p; }
+  // (what a slicer writes below the last move.  nozzles: the size for each tool; false: it can't be read)
+  async tail(p) { const f = FILES.find((x) => x.path === p); if (!f || f.nozzles === false) throw new Error('Not found'); return `; filament_type = PLA\n; nozzle_diameter = ${(f.nozzles || Array(8).fill(f.meta.nozzle_diameter)).join(',')}\n; printer_variant = 0.4\n`; }
 
   boot() {
     const n = this.tools, each = (f) => Array.from({ length: n }, (_, i) => f(i));
@@ -595,8 +597,9 @@ export class SimPrinter {
   // M25 pauses the file only: no PAUSE_STATE, so RESUME does nothing; M24 goes on
   async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }
   async M24() { if (this.o.pause_resume.is_paused) throw new Error('Print is paused, use RESUME'); if (this.job && this.o.print_stats.state === 'paused') this.o.print_stats.state = 'printing'; }
-  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; await this.wait(.8); }
-  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; this.o.print_stats.state = 'printing'; }
+  // (as the port: the speed and the flow of the print are kept, the pause itself has 100 %, and RESUME brings them back)
+  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; const g = this.o.gcode_move; this.pace = [g.speed_factor, g.extrude_factor]; g.speed_factor = g.extrude_factor = 1; await this.wait(.8); }
+  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; [this.o.gcode_move.speed_factor, this.o.gcode_move.extrude_factor] = this.pace || [1, 1]; this.o.print_stats.state = 'printing'; }
   // (of a pause that no print has.  Away from a print's own pause it is refused)
   async CLEAR_PAUSE() { if (this.job || this.host) throw new Error('CLEAR_PAUSE: a print is paused: RESUME or CANCEL_PRINT ends that'); this.o.pause_resume.is_paused = false; this.changerJob(); }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }
