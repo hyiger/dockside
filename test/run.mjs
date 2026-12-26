@@ -4180,6 +4180,36 @@ await test('276: a printer without the check is asked right before as well', 'sp
 await test('276: what the page says of tools that a print leaves behind is true for this printer', 'speed=4&port=next', async (p) => {
   const LEFT = 'Tool assignments that a print leaves behind'; await p.see('Ready'); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');dockside.acts.sheet('about')`); await p.see('This printer doesn’t check by itself'); eq((await p.text()).includes(LEFT), false, 'the newest printer puts them back itself');
 });
+// --- a spool whose tag was read before the page was there, and that is known only later (hyiger/coreone-indx-klipper#451) ---
+const read451 = (p) => p.js('sim.tagRead()'), late451 = async (p, number, x = PLA423) => { await sleep(500); await held423(p, { ...x, number }); };
+await test('451: a spool that is looked up is not for another tool', NFC, async (p) => {
+  await ear(p); await chooses(p); const n = await read451(p); await sleep(400); eq((await picked(p))[1], null, 'nobody knows it yet'); await p.js('dockside.set({picker:null})'); await chooses(p, 0, 'change'); const was = await picked(p); await late451(p, n); eq(await picked(p), was, 'the choice for tool 0'); eq(await p.js('sim.o.filament_stock.scan.number'), n, 'it did come');
+  await held423(p, PETG423); eq((await picked(p))[1], 'Examplevendor PETG Sea Blue', 'the next one is for it'); eq(await sent423(p), [], 'nothing was sent');
+  // two of them, one after the other: the first is of before, the second is for this page
+  await p.js('dockside.set({picker:null})'); const a = await read451(p); await sleep(400); await chooses(p); const b = await read451(p); await late451(p, a, PETG423); eq((await picked(p))[1], null, 'the first'); await late451(p, b); eq((await picked(p))[1], 'Prusament PLA Jungle Green', 'the second');
+});
+await test('451: a spool that is looked up while the same page stays is taken', NFC, async (p) => {
+  await ear(p); await chooses(p); const n = await read451(p); await sleep(400); await p.tap('PETG'); await late451(p, n); await p.see('Load tool 6'); eq(await picked(p), ['PLA', 'Prusament PLA Jungle Green', false, null], 'chosen');
+  // one that is still looked up does not end a hold: it is for the spool that the page shows
+  await read451(p); await sleep(400); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p))[0], 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA', 'sent');
+});
+await test('451: what was held to the reader for the printer’s question, or in the editor, is not for the page behind it', NFC, async (p) => {
+  await ear(p); await p.js(`dockside.setSpool(1,null);sim.o.filaments.loaded[1]='---';sim.slots();sim.o.indx_filament_sensors.filament_detected[1]=false`); await sleep(600); await chooses(p); await p.tap('Prusament PLA Galaxy Black'); await p.see('Load tool 6'); const was = await picked(p);
+  await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=true;sim.offers(1)`); await p.see('Filament in tool 1'); const n = await read451(p); await sleep(600); await p.tap('Not now'); await p.see('Load tool 6'); await late451(p, n, PETG423); eq(await picked(p), was, 'the choice for tool 6'); await p.see('Galaxy Black');
+  await p.tap('Back'); await p.tap('Add filament').catch(() => p.js(`dockside.acts.spoolnew()`)); await sleep(300); const m = await read451(p); await sleep(400); await p.js('dockside.set({fil:null,keys:null})'); await sleep(300); await late451(p, m, PETG423); eq((await picked(p))[1], null, 'after the editor'); await held423(p, PLA423); eq((await picked(p))[1], 'Prusament PLA Jungle Green', 'and the next one is taken'); eq(await p.js('ran.filter(l=>/LOAD|SPOOL/.test(l)&&!/DISMISS/.test(l))'), [], 'nothing is loaded');
+});
+await test('451: a spool for the printer’s question is for its page here too', NFC, async (p) => {
+  await ear(p); const old = await read451(p); await p.sim('push'); await p.see('choose the material'); await sleep(600); await late451(p, old, PETG423); await p.see('choose the material'); const n = await read451(p); await sleep(600); await p.tap('PETG'); await p.see('Or hold the spool to the reader'); eq((await picked(p))[1], null, 'the one before the question is not for it'); await late451(p, n); await p.see('Load tool 6'); eq(await picked(p), ['PLA', 'Prusament PLA Jungle Green', false, 6], 'the one since is');
+});
+await test('451: the new spool of a change in a print is one that was held there since it was asked', NFC, async (p) => {
+  await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'); await p.js(`sim.o.filaments.loaded[${n}]='PLA';sim.slots()`); await sleep(600); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 20000); const a = await read451(p); await sleep(400); await p.tap('Which spool are you loading?'); await p.see('Or hold the spool to the reader'); await late451(p, a); await p.see('Or hold the spool to the reader'); eq(await p.js('dockside.ui.flow.to??null'), null, 'from before');
+  const b = await read451(p); await late451(p, b); await p.see('New spool'); await p.see('Jungle Green'); eq(await p.js('dockside.ui.flow.to?.name'), 'Prusament PLA Jungle Green', 'since');
+});
+await test('451: Klipper counts from 0 again when it starts, and a printer from before counts a spool when it comes', NFC, async (p) => {
+  const none = (more) => p.js(`sim.o.filament_stock.scan={number:0,match:null,problem:null,spool:null,loadable:false${more}};sim.publish()`);
+  await held423(p, PLA423); await held423(p, PETG423); await chooses(p); await none(',last:0'); await sleep(500); eq((await picked(p))[1], null, 'none yet'); const n = await read451(p); await late451(p, n); eq([n, (await picked(p))[1]], [1, 'Prusament PLA Jungle Green'], 'its first one');
+  await p.js('dockside.set({picker:null})'); await none(''); await held423(p, PETG423); await chooses(p); eq((await picked(p))[1], null, 'from before'); await held423(p, PLA423); eq([await p.js('sim.o.filament_stock.scan.last??null'), (await picked(p))[1]], [null, 'Prusament PLA Jungle Green'], 'the port before #451');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

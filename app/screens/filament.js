@@ -3,7 +3,7 @@
 import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
-import { scanned, scanNo, scans } from './scan.js';
+import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable } from '../ui.js';
 import { startFlow, offerOf, offerIs, answerTo, notTaken } from './flow.js';
 
@@ -32,7 +32,7 @@ export function openPicker(kind, list, want) {
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanNo() } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanMade() } });
 }
 // What was chosen is for the tools as they were then: an empty one to load, or the material that is
 // changed, taken out or purged.  Another screen can have filled or changed one meanwhile.  Which one
@@ -66,8 +66,10 @@ export function putBack(dead) {
     else if (ui.fil?.saving?.refused) ui.fil = { ...ui.fil, saving: false, refused: ui.fil.saving.refused };
   }
 }
-// (arg: which offer, and the material that was tapped in it)
-acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = offerOf(s.prompt); if (n < 0 || offerIs(s.prompt) !== asked || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: n, asked, tools: [n], had: [has(n)], type: want || firstType(), to: null, keep: false, nozzle: null, scan: scanNo() } }); };
+// (arg: which offer, and the material that was tapped in it.  scanAsked: the printer notes itself which scans are for its
+// offer, and this is the same question: a spool that was held to the reader for it, and comes only now, is for this page)
+const scanAsked = () => Math.min(s.p['gcode_macro AUTOLOAD']?.scan ?? scanMade(), scanMade());
+acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = offerOf(s.prompt); if (n < 0 || offerIs(s.prompt) !== asked || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: n, asked, tools: [n], had: [has(n)], type: want || firstType(), to: null, keep: false, nozzle: null, scan: scanAsked() } }); };
 // A spool that is held to the printer's reader while a filament is being chosen, also when the choice is on
 // its last page: it is the chosen one now.  Any scan ends a hold of the button that loads, also one that can't
 // be used: somebody is just saying something else, and what the page says to it was not read yet.  One whose material the printer can not load waits in the list
@@ -75,8 +77,7 @@ acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = off
 // top of it, or an unload, takes none.  covered: the printer asks something else over it, or a load has the page:
 // the spool was held there for that)
 export function scanFor(covered) {
-  const p = ui.picker, no = scanNo(); if (!p || no === p.scan) return;
-  p.scan = no; if (!no || covered || p.keep || ui.fil || ui.keys) return;
+  const p = ui.picker; if (!p || !scanFresh(p, !(covered || p.keep || ui.fil || ui.keys))) return;
   const { note, spool, known } = scanned(p.tools);
   if (note) ui.picker = { ...p, note };
   else if (known) ui.picker = { ...p, type: spool.type, to: spool, tag: spool, strange: false, note: '' };

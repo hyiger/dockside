@@ -5,7 +5,7 @@ import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
-import { scanned, scanNo, scans } from './scan.js';
+import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
@@ -242,11 +242,10 @@ export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet))
 acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));
 acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
-acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanNo() }, guess: null }); readOwn(); };
+acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanMade() }, guess: null }); readOwn(); };
 // (a spool that is held to the printer's reader while this is asked: the same as a tap on it.  Called while the page is drawn)
 export function scanIn(covered) {
-  const o = ui.sheet, f = ui.flow, no = scanNo(); if (o?.k !== 'spoolin' || no === o.scan) return;
-  o.scan = no; if (!no || covered || f?.kind !== 'm600') return;
+  const o = ui.sheet, f = ui.flow; if (o?.k !== 'spoolin' || !scanFresh(o, !covered && f?.kind === 'm600')) return;
   const { note, spool } = scanned([f.tool]), type = tool(f.tool).type; if (note) return void (o.note = note);
   if (!sameAs(spool.type, type)) return void (o.note = `That spool is ${spool.type ? `${spool.type}` : 'of an unknown material'}. Keep the same material (${type}) during a print.`);
   f.to = spool; nameSpool(f.tool, f.to); ui.sheet = null;

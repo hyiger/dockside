@@ -7,9 +7,20 @@ import { choices } from './fils.js';
 import { rollIn } from './fdb.js';
 
 const stock = () => s.p.filament_stock || {};
-// The number of the last scan (0: none since Klipper started, or the printer has no reader).  A choice
-// notes it when it opens: what was held to the reader before that is not for it
-export const scanNo = () => stock().scan?.number || 0;
+// The number of the last scan (0: none since Klipper started, or the printer has no reader)
+const scanNo = () => stock().scan?.number || 0;
+// The number of the last tag that was read.  Whose it is can take seconds to find out, and its scan comes only
+// then, with that number (scan.last of hyiger/coreone-indx-klipper#451; before that a scan is counted when it
+// comes).  A choice notes it when it opens: what was held to the reader before that is not for it
+export const scanMade = () => stock().scan?.last ?? scanNo();
+// Is there a scan for what is open here (o.scan: what it has noted)?  free: it can take one now.  What is held to
+// the reader while it can't is not for it either, also when it comes later.  (Klipper counts from 0 again when it starts)
+export function scanFresh(o, free) {
+  const no = scanNo(), made = scanMade();
+  if (!free || made < o.scan) { o.scan = made; return false; }
+  if (no <= o.scan) return false;
+  o.scan = no; return true;
+}
 // Is there a reader that works?
 export const scans = () => stock().reader === true;
 // (the reader tries a tag when it comes near, and not once more while it stays there)
