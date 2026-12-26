@@ -69,7 +69,8 @@ export function putBack(dead) {
 // (arg: which offer, and the material that was tapped in it)
 acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = offerOf(s.prompt); if (n < 0 || offerIs(s.prompt) !== asked || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: n, asked, tools: [n], had: [has(n)], type: want || firstType(), to: null, keep: false, nozzle: null, scan: scanNo() } }); };
 // A spool that is held to the printer's reader while a filament is being chosen, also when the choice is on
-// its last page: it is the chosen one now.  One whose material the printer can not load waits in the list
+// its last page: it is the chosen one now.  Any scan ends a hold of the button that loads, also one that can't
+// be used: somebody is just saying something else, and what the page says to it was not read yet.  One whose material the printer can not load waits in the list
 // (tag) until somebody says as what it goes in.  (Called while the page is drawn.  An editor that is open on
 // top of it, or an unload, takes none.  covered: the printer asks something else over it, or a load has the page:
 // the spool was held there for that)
@@ -116,7 +117,7 @@ function review() {
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header>${noted(note)}<div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name) : ''}</div>
    <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${to && kind !== 'unload' && kind !== 'purge' && !loadable(to.type) ? `<p class="w">The printer doesn’t know ${esc(to.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : ''}${rolls}</div>
    ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
-   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
+   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked, ui.picker.keep ? 0 : ui.picker.scan), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
 }
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
 acts.run = () => {

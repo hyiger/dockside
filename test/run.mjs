@@ -3713,6 +3713,8 @@ await test('nfc: a scan chooses the filament while an offer is being answered he
 });
 await test('nfc: a hold on Load is for the spool that it showed', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PLA423); const b = await p.find('Load tool 6'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(b.x, b.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p))[1]], [[], 'Examplevendor PETG Sea Blue'], 'another spool in the middle of it');
+  // (also one that can not be used, when there is a warning already: what was chosen stays, and has to be held anew)
+  for (const problem of ['unreadable', 'not_filament']) { await p.js(`setTimeout(()=>sim.holdSpool({problem:'${problem}'}),200)`); const d = await p.find('Load tool 6'); await p.touch(d.x, d.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p)).slice(1, 3)], [[], ['Examplevendor PETG Sea Blue', true]], problem); }
   await p.js(`dockside.set({picker:null})`); await p.sim('push'); await p.see('load it as'); await held423(p, PLA423); await p.see('PLA in tool 6'); await sleep(550); const c = await p.find('Load'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(c.x, c.y, 1100); await sleep(500); eq(await sent423(p), [], 'and in the printer’s question'); await p.see('PETG in tool 6');
 });
 await test('nfc: what was held to the reader before is not for this choice', NFC, async (p) => {
