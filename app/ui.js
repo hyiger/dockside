@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, spoolNow, job } from './store.js';
-import { byHandFirst, motors } from './rules.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, refusal, spoolNow, job, live, statusNow } from './store.js';
+import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -12,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -215,6 +215,10 @@ export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.s
 export const hostJob = () => { const tc = s.p.indx_toolchanger || {}; return !printing() && !!(tc.host_print || tc.print_active); };
 // What a print forbids, whoever runs it
 export const occupied = () => printing() || hostJob();
+// The objects that are still printed, each of them once.  (Skipped ones that the file doesn't name are none of it)
+export const objectsLeft = () => { const ex = s.p.exclude_object || {}; return [...new Set((ex.objects || []).map((x) => x.name))].filter((n) => !ex.excluded_objects?.includes(n)); };
+// ... and is there none any more?  The printer goes on with the file then, and prints nothing
+export const allSkipped = () => printing() && !!s.p.exclude_object?.objects?.length && !objectsLeft().length;
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
 // and until the last move of them is over)
@@ -265,6 +269,39 @@ export const headAsks = () => { const h = handFirst(false); return ['dock', 'rec
 // The motors of X and Y, 'on', 'off' or 'unknown'.  With them on nobody has moved the head out of a dock
 export const xy = () => motors(s.p.stepper_enable?.steppers);
 export const headHeld = () => !!headAsks() && xy() === 'on';
+// What asks somebody to put a hand to the head goes by what the printer says at that moment.  Its status comes by itself
+// only when something changes: so a connection that has gone silent looks the same as a printer that stands still, and
+// is taken for lost only after some seconds.  So it is asked again and again while such a page is open.  An answer
+// counts for a moment, from when it was asked for, and one that was long on its way counts for nothing.
+export const FRESH = 1500;
+let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
+const heardNow = () => (heard && heard.of === session() && Date.now() - heard.at < FRESH ? heard.p : null);
+export async function askNow() {
+  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'] }).catch(() => null), left = FRESH - (Date.now() - at);
+  if (!p || of !== session() || left <= 0) return null;
+  if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
+  heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)
+}
+const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: p.idle_timeout?.state === 'Printing', moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
+// Why nobody may put a hand to the head now, for dock n or for no dock ('': go on): the status and the last answer
+// both have to say that it is fine.  sent: a command of this screen that is under way counts, too
+export function handWhy(n, sent = false) {
+  const p = heardNow(), at = { live: live(), fresh: !!p }, of = (x) => handStep(n, { ...x, ...at });
+  return (sent && s.running > 0 ? 'moving' : '') || of(factsOf(s.p, occupied())) || of(factsOf(p || {}, ['printing', 'paused'].includes(p?.print_stats?.state) || !!p?.indx_toolchanger?.print_active || !!p?.indx_toolchanger?.host_print));
+}
+// (by itself, and not by the drawings of the page, which come often or not at all.  still: is that page open?)
+export function watchHand(still) {
+  if (eye) return; let was = '', asks = 0;
+  const ask = async () => { asks++; try { await askNow(); } finally { asks--; } const now = `${handWhy()} ${heard?.p.indx_toolchanger?.calibrating}`; if (now !== was) { was = now; set({}); } };
+  // (the next question doesn't wait for the answer: with a slow connection there would be a gap after each)
+  const round = () => { if (!still()) { eye = 0; return; } eye = setTimeout(round, 500); if (asks < 3) ask(); };
+  eye = setTimeout(round, 0);
+}
+// What is said about it, and what a command that was not sent for it says
+export const HANDS = {
+  contact: 'The printer isn’t answering.', quiet: 'Waiting for the printer to say that it’s standing still.', print: 'Print in progress.', job: 'Couldn’t check whether a print is active.',
+  other: 'The dock calibration changed.', moving: 'The printer is moving.', on: 'The X and Y motors are on.', motors: 'Couldn’t read whether the X and Y motors are off.',
+};
 // (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
 // printer open they stay on, and it says which: see turnOff)
 const MOTORS = 'Motors weren’t turned off';
@@ -277,10 +314,12 @@ acts.dockfree = async () => {
 // Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
 // refuse it: another dock by now, or motors that are on
 export async function headOut() {
-  const n = toldIn(); if (n !== null && !(await gcode(`INDX_DOCK_ASIDE DOCK=${n}`))) return false;
+  const n = toldIn(), no = n !== null ? await refusal(`INDX_DOCK_ASIDE DOCK=${n}`) : null;
+  // (it turns motors that were on off by itself, and what it says then ends with the command to type at a console)
+  if (no) { const on = /motors were on/i.test(no); addError(on ? 'The X and Y motors were on, so the printhead couldn’t be moved by hand. They’re off now. Move the printhead to the middle of the bed, then confirm it again.' : no, on ? 'Printhead not moved' : ''); return false; }
   notePut(null); if (n !== null) await renew(['indx_toolchanger']); return true;
 }
-acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
+acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
 // tools: is one to be fetched or put away?  null, or { k, label, text }
 export function handFirst(tools = true) {
@@ -308,7 +347,11 @@ export function changeLeft() {
   if (!m.step || !p.is_paused || s.p.print_stats?.state !== 'paused' || !(m.pause >= 0) || m.pause !== p.pause_count || m.job !== tc.job) return null;
   if (n >= 0 ? n !== m.tool : last || tc.state === 'unknown_nozzle') return null;
   if (last && !fetches) return null;   // (an older one doesn't ask its last question again)
-  return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}M600 TOOL=${m.tool}` };
+  // (M600 goes on with it, or begins a new one if it is over by then: the filament would come out again.  So the
+  // printer's own check of its buttons goes in front: the same change, step, pause and print, or it does nothing.  That
+  // check wants the nozzle in the waste bin.  Where it is not, only the screen looks before it sends: see NEEDS.md)
+  const same = n >= 0 && s.p.indx_nozzle_cleaner?.in_cleaner === true && s.cmds?.has('_PRINT_CHANGE_CHECK') ? `_PRINT_CHANGE_CHECK STEP=${m.step} PAUSE=${m.pause} JOB=${m.job}${m.change === undefined ? '' : ` CHANGE=${m.change}`}\n` : '';
+  return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }
 // (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
 export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });

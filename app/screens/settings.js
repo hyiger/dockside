@@ -4,6 +4,7 @@ import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow,
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
+import { troubled } from './home.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
@@ -94,8 +95,9 @@ export function asleep() {
   const st = s.p.print_stats || {}, p = s.p.virtual_sdcard?.progress || 0, left = timeLeft(), n = held();
   // (how far a print of a computer is, or when it ends, nobody here knows: what is known is what it is and
   // how hot the nozzle is now)
+  const why = troubled(), warn = why ? `<span class="w">${esc(why)}</span>` : '';   // (what a print waits for, or what it goes on without)
   if (shows() && hostJob()) { const paused = !!s.p.pause_resume?.is_paused, x = s.p.extruder?.temperature;
-    return `<button class="night host" data-act="wake" aria-label="Wake the screen"><b>${s.p.indx_toolchanger?.host_print ? (paused ? 'Paused by computer' : 'Printing from computer') : 'Paused without a print'}</b><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>T${n}` : 'No tool in printhead'}${n >= 0 && x != null ? `, ${deg(x)}` : ''}</span></button>`; }
-  return shows() ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : titled(st.filename)}</span></button>`
+    return `<button class="night host" data-act="wake" aria-label="Wake the screen"><b>${s.p.indx_toolchanger?.host_print ? (paused ? 'Paused by computer' : 'Printing from computer') : 'Paused without a print'}</b><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>T${n}` : 'No tool in printhead'}${n >= 0 && x != null ? `, ${deg(x)}` : ''}</span>${warn}</button>`; }
+  return shows() ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : titled(st.filename)}</span>${warn}</button>`
     : `<button class="night off" data-act="wake" aria-label="Wake the screen"><span>${clock()}</span></button>`;
 }

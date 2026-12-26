@@ -22,6 +22,14 @@ export const fromDb = () => (s.fdb?.items || []).flatMap((f) => (f.spools || [])
   key: `d${sp.id}`, id: `d${sp.id}`, type: material(f.type), name: f.name || '', vendor: f.vendor || '', color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : '#8d9399',
   left: sp.left_g ?? null, label: sp.label || '', where: sp.location || '', db: { filament: f.id, spool: sp.id } })));
 // ... and one entry for each filament, for several tools at once: a roll can only be in one of them
+// Which roll that is, in a few words, for somebody who has two of the same filament in hand: what is written on it,
+// what is left and where it lies.  The end of its number too, where that is not enough to tell it from the others
+const words = (label, left, where) => [label, left != null ? `${left} g` : '', where].filter(Boolean).join(', ');
+export function rollText(x) {
+  const id = x?.db?.spool; if (!id) return x ? words(x.label, x.left, x.where) : '';
+  const all = (s.fdb?.items || []).flatMap((f) => f.spools || []), r = all.find((y) => y.id === id), of = (y) => words(y.label, y.left_g, y.location), is = r ? of(r) : words(x.label, x.left, x.where);
+  return !(r ? r.label : x.label) || all.some((y) => y.id !== id && of(y) === is) ? [`Spool ID ${id.length > 10 ? `…${id.slice(-6)}` : id}`, is].filter(Boolean).join(', ') : is;
+}
 export const kindsDb = () => (s.fdb?.items || []).filter((f) => f.spools?.length).map((f) => ({ key: `f${f.id}`, id: `f${f.id}`, type: material(f.type), name: f.name || '', vendor: f.vendor || '', color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : '#8d9399', left: null, label: `${f.spools.length} ${f.spools.length > 1 ? 'spools' : 'spool'}`, where: '', db: { filament: f.id } }));
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clock(d)}` : ''; };
 const spools = () => fromDb().length;

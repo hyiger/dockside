@@ -2,7 +2,8 @@
 //
 // Everything above this file talks to an object with
 //   start()                  connect, and connect again whenever it drops
-//   call(method, params)     -> promise of the result, rejects with an Error
+//   call(method, params, check)  -> promise of the result, rejects with an Error
+//                            (check: asked before it goes out, if that had to wait.  See later)
 //   on(event, fn)            'open', 'close', 'notify' (method, params)
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
 //   tail(path, from)         the end of such a file, as text
@@ -17,6 +18,7 @@ export const LOOK_ONLY = 'View-only mode. No command was sent.';
 // it has answered: nobody expects the printer to home a minute after the button was pressed.  STOP goes out as it is.
 const QUIET = 8000, ANSWER = 8000, DOUBT = 3000;
 export const SILENT = 'The printer isn’t answering. No command was sent.';
+export const OVERTAKEN = 'STOP was pressed before this command was sent. No command was sent.';
 export class Moonraker {
   // host: "name:port".  control: without it every call that could change
   // something on the printer is refused here, before it is sent.
@@ -27,7 +29,7 @@ export class Moonraker {
     this.pending = new Map();
     this.id = 0;
     this.retry = 0;
-    this.heard = this.asked = this.tick = 0;
+    this.heard = this.asked = this.tick = this.stops = 0;
   }
   on(event, fn) { this.handlers[event].push(fn); return this; }
   emit(event, ...args) { for (const fn of this.handlers[event]) fn(...args); }
@@ -76,11 +78,25 @@ export class Moonraker {
   // filament change takes minutes.  Who waits for a time only says drop()
   // when it is over: the question is forgotten, and an answer that comes
   // after all is nobody's.
-  call(method, params = {}) {
+  call(method, params = {}, check = null) {
     if (!this.control && !READ_ONLY.has(method) && !readsAgent(method, params))
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
-    if (Date.now() - this.heard > DOUBT && !READ_ONLY.has(method) && method !== 'printer.emergency_stop') { const ws = this.ws; return this.answers().then(() => { if (ws !== this.ws) throw new Error('Lost connection to the printer'); return this.send(method, params); }); }
+    if (method === 'printer.emergency_stop') this.stops++;
+    else if (Date.now() - this.heard > DOUBT && !READ_ONLY.has(method)) return this.later(method, params, check);
+    return this.send(method, params);
+  }
+  // What had to wait for an answer of the printer was decided before that, and only goes out if that still
+  // holds.  Nothing that does something goes out behind a STOP that was pressed since, whatever came of it: also one
+  // that failed, or is not answered yet.  (What is only kept in the database is no command: a plate that is not
+  // clear is that after STOP too.)  And check says whether all is as it was: null, or why not
+  async later(method, params, check) {
+    const { ws, stops } = this, on = () => {
+      if (ws !== this.ws) throw new Error('Lost connection to the printer');
+      if (stops !== this.stops && !method.startsWith('server.database.')) throw new Error(OVERTAKEN);
+    };
+    await this.answers(); on();
+    if (check) { const no = await check(); on(); if (no) throw new Error(no); }
     return this.send(method, params);
   }
   send(method, params) {

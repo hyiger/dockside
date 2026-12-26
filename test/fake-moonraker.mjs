@@ -3,13 +3,17 @@
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { SimPrinter } from '../app/sim/printer.js';
+import { FILES } from '../app/sim/data.js';
 import '../app/sim/calibrations.js';
 import '../app/sim/setup.js';
 
+// (all printers of one run share the list of files: what a test does to a file is not for the next one)
+const files = structuredClone(FILES);
 export function serve(port, options) {
-  const sim = new SimPrinter(options), sockets = new Set(), net = { quiet: false };   // quiet: nothing gets through either way, and no connection ends
+  FILES.splice(0, FILES.length, ...structuredClone(files));
+  const sim = new SimPrinter(options), sockets = new Set(), net = { quiet: false, lag: 0 };   // quiet: nothing gets through either way, and no connection ends.  lag: each word of the printer takes so many ms
   const frame = (text) => { const b = Buffer.from(text), n = b.length; const h = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255])]); return Buffer.concat([h, b]); };
-  const say = (k, o) => (net.quiet ? k.out.push(o) : k.write(frame(JSON.stringify(o))));
+  const say = (k, o) => { if (net.quiet) return k.out.push(o); const f = frame(JSON.stringify(o)); return net.lag ? setTimeout(() => k.writable && k.write(f), net.lag) : k.write(f); };
   sim.up = true;
   sim.on('notify', (method, params) => { for (const k of sockets) say(k, { jsonrpc: '2.0', method, params }); });
   const server = http.createServer((q, r) => { r.writeHead(404); r.end(); });
@@ -34,5 +38,5 @@ export function serve(port, options) {
     k.flush = () => { for (const o of k.out.splice(0)) say(k, o); for (const d of k.in.splice(0)) take(d); };
   });
   server.listen(port, '127.0.0.1');
-  return { sim, quiet: () => { net.quiet = true; }, back: () => { net.quiet = false; for (const k of sockets) k.flush(); }, cut: () => { for (const k of sockets) k.destroy(); }, stop: () => { for (const k of sockets) k.destroy(); server.close(); } };
+  return { sim, lag: (ms) => { net.lag = ms; }, quiet: () => { net.quiet = true; }, back: () => { net.quiet = false; for (const k of sockets) k.flush(); }, cut: () => { for (const k of sockets) k.destroy(); }, stop: () => { for (const k of sockets) k.destroy(); server.close(); } };
 }

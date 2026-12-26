@@ -16,12 +16,18 @@ export function motors(steppers) {
 //   print    a print runs                     moving  something moves, or is about to
 //   job      not known whether one runs       on      a motor holds the head
 //                                             motors  not known whether one does
+//   quiet    it has not said a moment ago that it stands still
 // waiting: the dock that the printer waits for (null: none).  busy: the changer.  working: any command
-export function handStep(n, { live, printing, waiting, busy, working, motors: m }) {
+// fresh: it was asked a moment ago, and answered at once.  A printer that says nothing looks the same as one that
+// stands still.  moves: the speed that it measures is not 0, whatever its commands say (null: it doesn't say)
+// (n undefined: a hand at the head that is about no dock)
+export function handStep(n, { live, fresh, printing, waiting, busy, working, moves, motors: m }) {
   if (!live) return 'contact';
+  if (fresh !== true) return 'quiet';
   if (printing !== false) return printing ? 'print' : 'job';
-  if (waiting !== n) return 'other';
-  if (busy !== false || working !== false) return 'moving';
+  if (n !== undefined && waiting !== n) return 'other';
+  if (busy !== false || working !== false || moves === true) return 'moving';
+  if (moves !== false) return 'quiet';
   return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
 }
 // What has to be done by hand before anything here moves the head, or lets it be moved later: a print,

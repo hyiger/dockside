@@ -43,9 +43,10 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
 | `/app/?runout=m600` | a printer that does not go on with another tool by itself |
+| `/app/?port=old` | the macros from before 2026-12-20: their safety check knows only prints of a file |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
-| `/app/?port=next` | the newest port, up to #436: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, and the fan of the heat break is watched |
+| `/app/?port=next` | the newest port, up to #436: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
@@ -349,7 +350,8 @@ Placeholder:
   `files.js`), where the printer notes them with the print (`INDX_TOOL_MAPPING KEEP=1`). A tap on it on
   Home shows which tool prints what. It is canceled when the printer lost what it had noted, when the
   connection broke while it was sent, and shortly before its time when one of its tools has another
-  filament by then: another roll, not another name for the same one. What was wrong with a tool when it
+  filament by then: another roll, not another name for the same one. That also goes for a print that
+  is scheduled as it was sliced (`has` in `plate.js`). What was wrong with a tool when it
   was scheduled can be put right until then. If the printer does not start it after all, its tools are
   not left for the next print. An older printer can only start a file as it was sliced, and "Start
   later" says so (`/app/?keep=0`).

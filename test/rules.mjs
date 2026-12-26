@@ -15,14 +15,15 @@ for (const [said, want] of [
 ]) is(`motors ${JSON.stringify(said)}`, motors(said), want);
 
 // --- a hand at a dock: each fact alone takes the "yes" away, wrong as well as not known
-const FINE = { live: true, printing: false, waiting: 2, busy: false, working: false, motors: 'off' };
+const FINE = { live: true, fresh: true, printing: false, waiting: 2, busy: false, working: false, moves: false, motors: 'off' };
 is('hand: all is well', handStep(2, FINE), '');
-for (const [k, v, want] of [['live', false, 'contact'], ['live', undefined, 'contact'], ['printing', true, 'print'], ['printing', undefined, 'job'], ['printing', null, 'job'], ['waiting', null, 'other'], ['waiting', undefined, 'other'], ['waiting', 3, 'other'], ['waiting', 0, 'other'],
+for (const [k, v, want] of [['live', false, 'contact'], ['live', undefined, 'contact'], ['fresh', false, 'quiet'], ['fresh', undefined, 'quiet'], ['moves', true, 'moving'], ['moves', undefined, 'quiet'], ['moves', null, 'quiet'], ['printing', true, 'print'], ['printing', undefined, 'job'], ['printing', null, 'job'], ['waiting', null, 'other'], ['waiting', undefined, 'other'], ['waiting', 3, 'other'], ['waiting', 0, 'other'],
   ['busy', true, 'moving'], ['busy', undefined, 'moving'], ['working', true, 'moving'], ['working', undefined, 'moving'], ['motors', 'on', 'on'], ['motors', 'unknown', 'motors'], ['motors', undefined, 'motors']]) is(`hand: ${k} ${v}`, handStep(2, { ...FINE, [k]: v }), want);
 is('hand: dock 0 is one', handStep(0, { ...FINE, waiting: 0 }), '');
 // every combination: "yes" for that one only
-let yes = 0; for (const live of [true, false]) for (const printing of [true, false, undefined]) for (const waiting of [2, 3, null]) for (const busy of [true, false, undefined]) for (const working of [true, false]) for (const m of ['on', 'off', 'unknown']) if (handStep(2, { live, printing, waiting, busy, working, motors: m }) === '') yes++;
-is('hand: one combination of 324', yes, 1);
+let yes = 0; for (const live of [true, false]) for (const fresh of [true, false]) for (const moves of [true, false, null]) for (const printing of [true, false, undefined]) for (const waiting of [2, 3, null]) for (const busy of [true, false, undefined]) for (const working of [true, false]) for (const m of ['on', 'off', 'unknown']) if (handStep(2, { live, fresh, moves, printing, waiting, busy, working, motors: m }) === '') yes++;
+is('hand: one combination of 1944', yes, 1);
+is('hand: about no dock', [handStep(undefined, { ...FINE, waiting: null }), handStep(undefined, { ...FINE, waiting: undefined, moves: true })].join(), ',moving');
 
 // --- what a hand has to do first
 const FREE = { waiting: null, dock: null, homed: false, aside: false, screws: false, tools: true, read: true };
@@ -77,16 +78,16 @@ for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, ot
 for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only', 'start'], [undefined, 'now']]) is(`board ${st}`, boardSays(st), want);
 for (const [x, o, want] of [[{ n: 3, target: 210 }, { n: 3, target: 210 }, true], [{ n: 3, target: 210 }, { n: 5, target: 210 }, false], [{ n: 3, target: 210 }, { n: 3, target: 235 }, false], [{ n: 3, target: 0 }, { n: 3, target: 210 }, false], [{ n: 3, target: null }, { n: 3, target: undefined }, true], [{ n: -1, target: 0 }, { n: -1, target: 0 }, true]]) is(`heat ${JSON.stringify([x, o])}`, sameHeat(x, o), want);
 
-for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, fresh: x, moves: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {
   const file = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), 'utf8'), code = [file('app.js'), ...readdirSync(new URL('../app/screens', import.meta.url)).map((f) => file(`screens/${f}`))];
-  const listed = new Set([.../const SENDS = new Set\(\[([\s\S]*?)\]\)/.exec(file('ui.js'))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])), SAYS = /\b(gcode|rpc|turnOff|startFlow|unsure|plateFirst)\(/;   // (the last two send what they are given)
+  const listed = new Set([.../const SENDS = new Set\(\[([\s\S]*?)\]\)/.exec(file('ui.js'))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])), SAYS = /\b(gcode|rpc|turnOff|startFlow|unsure|plateFirst|headOut|refusal|acts\.(\w+))\(/g;   // (the last two before that send what they are given.  An action that goes on to another one sends what that one does)
   let seen = 0; const open = [];
   for (const text of code) for (const m of text.matchAll(/^acts\.(\w+) = /gm)) {
     const rest = text.slice(m.index + 1), end = rest.search(/^(acts|export|const|let|function|async|\/\/ ---)/m), name = m[1];
-    if (!SAYS.test(end < 0 ? rest : rest.slice(0, end))) continue;
+    if (![...(end < 0 ? rest : rest.slice(0, end)).matchAll(SAYS)].some((x) => !x[2] || (x[2] !== name && listed.has(x[2])))) continue;
     seen++; if (listed.has(name)) continue;
     for (const t of code) for (const b of t.matchAll(new RegExp(`(\\bbtn\\([^\\n]{0,160}?, '${name}'|data-act="${name}")([^\\n]{0,160})`, 'g'))) if (!/^(?:(?!\bbtn\().)*(hold: true|data-hold=)/.test(b[2])) open.push(name);
   }

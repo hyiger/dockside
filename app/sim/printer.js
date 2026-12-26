@@ -284,7 +284,8 @@ export class SimPrinter {
   machine() { return this.o.gcode_move.gcode_position.map((v, i) => +(v + (this.shift[i] || 0)).toFixed(3)); }
   async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
   async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.position = this.machine(); }
-  hostJob(on) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
+  // (marked: the host has said that it begins, HOST_PRINT.  Without that a print is seen by its moves only)
+  hostJob(on, marked = true) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
   changerJob() {
     this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger, pr = this.o.pause_resume, runs = this.job || (this.host && `host ${tc.host_prints}`);
     // (each print and each pause has its number)
@@ -330,6 +331,8 @@ export class SimPrinter {
   // --- screen.cfg ---------------------------------------------------------
   // What a screen sends in front of a script that is for a printer at rest.  Its own commands look by
   // themselves (LOST: a head that lost its nozzle in a print may get one in the pause)
+  // (its text is in the printer's configuration, and says what it looks for: here only by the names)
+  checks = '{% if printer.print_stats.state == "printing" or printer.indx_toolchanger.print_active %}…{% endif %}{% if printer.indx_toolchanger.calibrating is not none %}…{% endif %}';
   async _SCREEN_CHECK(a) { this.screenCheck(a?.LOST); }
   screenCheck(lost = false) {
     const { state } = this.o.print_stats, tc = this.o.indx_toolchanger, gone = lost && !(tc.tool >= 0), step = (k) => !['none', '', undefined].includes(this.o[`gcode_macro ${k}`]?.step); this.changerJob();
@@ -539,6 +542,17 @@ export class SimPrinter {
     const m = this.o['gcode_macro M600']; if (this.o.indx_toolchanger.tool !== m.tool) throw new Error(`Tool ${m.tool} is no longer in the head`);
     if (!this.o.indx_nozzle_cleaner.in_cleaner) throw new Error('The nozzle is no longer in the waste bin. Run M600 to move it back there and see the prompt again.');
   }
+  // (the printer's own look before each of those: is it this step of this change?)
+  _PRINT_CHANGE_CHECK(a = {}) {
+    const m = this.o['gcode_macro M600'], tc = this.o.indx_toolchanger, pr = this.o.pause_resume; this.changerJob();
+    if (m.step !== a.STEP) throw new Error('No filament change is waiting for this. During a print, run M600 to start one.');
+    if (!pr.is_paused) throw new Error('The print is no longer paused');
+    if (!this.occupied) throw new Error('The print that this filament change belongs to is over, so its buttons no longer work');
+    if (`${a.PAUSE ?? -1}` !== `${m.pause}` || `${a.JOB ?? m.job}` !== `${m.job}` || `${a.CHANGE ?? m.change}` !== `${m.change}`) throw new Error(`That button belongs to a different filament change. Use the current prompt for tool ${m.tool} (M600 shows it again).`);
+    if (m.pause !== pr.pause_count) throw new Error('That filament change belonged to an earlier pause. Run M600 to start a new one.');
+    if (m.job !== tc.job) throw new Error('That filament change belonged to an earlier print. Run M600 to start a new one.');
+    this.check600();
+  }
   async _PRINT_CHANGE_LOAD() {
     const m = this.o['gcode_macro M600']; this.check600();
     if (!this.o.indx_filament_sensors.filament_detected[m.tool]) throw new Error(`The sensor of tool ${m.tool} sees no filament. Push the filament in, then press Continue again.`);
@@ -639,7 +653,7 @@ export class SimPrinter {
     const j = this.job, g = this.machine(), w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
     ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
-    o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : 0;
+    o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : this.creeps || 0;   // (creeps: it moves, and no command says so)
     if (!j || o.print_stats.state !== 'printing' || !on) return;
     o.print_stats.total_duration += dt;
     if (!j.warm) { if (o.heater_bed.temperature > o.heater_bed.target - 3 && o.extruder.temperature > o.extruder.target - 4) { j.warm = true; this.msg(); o.fan.speed = .6; } return; }
