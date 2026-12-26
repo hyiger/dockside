@@ -282,7 +282,7 @@ await test('Filament DB: in a filament change of a print, another roll of the sa
   await p.tap('Prusament PLA Galaxy Black'); await p.see('New spool'); await p.see('Roll 2'); await on();
   eq([(await kept()).db, (await kept()).label, (await kept()).left, (await slot()).spool_id, (await slot()).filament_id], [{ filament: 'fdb-pla-1', spool: 'sp-2' }, 'Roll 2', 1000, 'sp-2', 'fdb-pla-1'], 'roll 2, at the screen and at the printer');
   // nobody says which spool goes in: the printer forgets the roll that ran out, as the screen does
-  await change(); await on(); eq([await kept(), (({ material, ...x }) => [material, Object.values(x).every((v) => v == null)])(await slot())], [null, ['PLA', true]], 'no spool at the screen, and none at the printer, which keeps the material');
+  await change(); await on(); eq([await kept(), (({ material, changes, ...x }) => [material, Object.values(x).every((v) => v == null)])(await slot())], [null, ['PLA', true]], 'no spool at the screen, and none at the printer, which keeps the material');
   await p.js(`(()=>{const r=${JSON.stringify(r1)};sim.keepSpool(${n},r);dockside.s.spools[${n}]=r;sim.o.filaments.slots[${n}]={material:'PLA',vendor:r.vendor,name:r.name,color:r.color,filament_id:'fdb-pla-1',spool_id:'sp-1'};dockside.set({})})()`);
   // a roll that Filament DB does not have yet: the filament is known, the roll is not
   await change(); await p.tap('Which spool are you loading?'); await sleep(300); eq((await tiles())[1], 'Prusament PLA Galaxy Black Roll 2, 1000 g, Shelf', 'roll 1 again, as it was put back for this test'); await p.tap('Same filament, unlisted spool'); await p.see('New spool'); await on();
