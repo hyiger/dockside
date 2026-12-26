@@ -150,8 +150,10 @@ export function next(sim, docks = true, loads = false) {
     };
   }
 
+  // (also after a restart, which makes every status anew)
+  const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
   // The tool of a pause
-  const alsoOn = (names, first) => { for (const k of names) { const before = sim[k] || ((...a) => was(k, ...a)); sim[k] = async (...a) => { first(k); return before(...a); }; } };
+  const alsoOn = (names, first) => { for (const k of names) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { first(k); return before(...a); }; } };
   if (loads) {
     const pr = () => sim.o.pause_resume, lost = () => /T(\d+)$/.exec(tc().notice || '')?.[1], pick = (n) => `INDX_PICK_TOOL TOOL=${n}), then resume.`;
     sim.lastAbort = sim.goesOn600 = true;
@@ -159,7 +161,7 @@ export function next(sim, docks = true, loads = false) {
     const noted = () => (!sim.job || tc().state === 'unknown_nozzle' ? null : tc().tool >= 0 ? tc().tool : lost() !== undefined ? +lost() : tc().notice ? null : -1);
     // (and which tool of the file it did the work of)
     let due, does = -1; const looks = () => Object.defineProperty(pr(), 'paused_tool', { enumerable: true, configurable: true, get() { if (!this.is_paused) due = undefined; else if (due === undefined) { due = noted(); does = due >= 0 ? map().gcode_to_tool.indexOf(due) : -1; } return this.is_paused ? due : null; } });
-    const fieldsBefore = sim.boot; sim.boot = () => { fieldsBefore(); looks(); }; looks();
+    eachBoot(looks);
     sim.PAUSE = async (a) => { const done = was('PAUSE', a); void pr().paused_tool; return done; };   // (noted at once)
     // (a spool join gives the paused print its other tool)
     sim.join = async (t) => { const done = was('join', t); due = undefined; await done; };
@@ -180,10 +182,11 @@ export function next(sim, docks = true, loads = false) {
 
   // The small fan of the printhead stands still
   if (loads) {
-    let asks = false; const fan = sim.o.indx_heatbreak_fan = { enabled: true, stalled: false };
+    let asks = false; eachBoot(() => { asks = false; sim.o.indx_heatbreak_fan = { enabled: true, stalled: false }; });
     sim._HEATBREAK_FAN_CLOSE = () => sim.end();
     alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
     sim.more = { ...sim.more, fan: async () => {
+      const fan = sim.o.indx_heatbreak_fan;
       if (fan.stalled) { fan.stalled = false; return; }
       fan.stalled = true; sim.respond(say("The heat break fan on the tool head isn't turning. Without it, filament goes soft above the nozzle and clogs it. Check the fan for debris, then check its wiring."));
       if (sim.job && sim.o.print_stats.state === 'printing') {
@@ -196,7 +199,7 @@ export function next(sim, docks = true, loads = false) {
   // A print whose filament does not come ([indx_stuck_filament], hyiger/coreone-indx-klipper#421): the spool is
   // tangled, or the gears have nothing to pull.  It pauses, and the question goes with the pause
   if (loads) {
-    let asks = false;
+    let asks = false; eachBoot(() => { asks = false; });
     const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); asks = true; };
     sim._FILAMENT_STUCK_CLOSE = () => sim.end();
     alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });

@@ -3965,10 +3965,14 @@ await test('434: after a tool change that failed the printer asks which tool it 
 await test('434: the fan of the printhead stops in a print', 'speed=4&scene=print&port=next', async (p) => {
   await p.see('Printing'); await p.js('sim.more.fan();0'); await p.see('The heat break fan isn'); await sleep(600); await p.look('fan-print'); await p.tap('Close'); await p.see('The heat break fan stopped turning'); eq((await p.text()).includes('Heat break fan stopped\n'), false, 'said once');
   await p.js('sim.more.fan();0'); await p.gone('The heat break fan stopped turning'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');
+  // the question goes with a print that is canceled
+  await p.see('Printing'); await p.js('sim.more.fan();0'); await p.see('The heat break fan isn'); await p.js(`void sim.script('CANCEL_PRINT')`); await p.see('Canceled'); await p.gone('Check the fan for debris'); eq(await p.js('sim.o.print_stats.state'), 'cancelled', 'canceled');
 });
 await test('434: ... and without a print, when the nozzle goes off', 'speed=4&port=next', async (p) => {
   await p.see('Ready'); await p.js('sim.o.extruder.target=200;sim.publish()'); await sleep(400); await p.js('sim.more.fan();0'); await p.see('Heat break fan stopped'); await p.see('keeps the nozzle heater off'); await p.look('fan-idle'); eq(await p.js('sim.o.extruder.target'), 0, 'off');
   await p.tap('OK'); await p.see('The heat break fan stopped turning'); await p.js(`sim.up=false;sim.emit('close');sim.start()`); await p.see('The heat break fan stopped turning', 20000); await sleep(800); eq((await p.text()).includes('Check the fan for debris'), false, 'known before: only its line'); await p.js('sim.more.fan();0'); await p.gone('The heat break fan stopped turning');
+  // and after a restart of the printer
+  await p.js('sim.restart()'); await p.see('is starting'); await p.see('Ready', 20000); await sleep(400); await p.js('sim.more.fan();0'); await p.see('The heat break fan stopped turning');
 });
 await test('429: a load is aborted at its last question', 'speed=4&port=next', async (p) => {
   await ear(p); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.look('load-check-abort');
