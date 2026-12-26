@@ -1759,13 +1759,15 @@ const inPrint186 = async (p, labels, cmds, look) => {
   eq([await calls(p, '/_(LOAD|CHANGE|COLD)/'), await p.js('sim.o.extruder.target')], [[], target], `nothing is sent for ${labels}`);
 };
 const noPrint186 = async (p, label) => { await p.js('sim.hostJob(false);sim.publish()'); await p.gone(BUSY186); await p.ready(label); };
-await test('186: the steps of a load do not go on in a print', 'speed=8', async (p) => {
+// (a printer from #429 on ends its last question with an Abort of its own)
+const endLoad = async (p) => p.tap(await p.js('!!sim.lastAbort') ? 'Abort' : 'End load');
+for (const [port, of] of [['', ''], ['&port=next', ' (#429)']]) await test(`186: the steps of a load do not go on in a print${of}`, `speed=8${port}`, async (p) => {
   await spy(p); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Filament detected at the inlet', 20000);
   await inPrint186(p, ['Continue'], ['_LOAD_FILAMENT_RUN'], 'load-in-print'); await p.ready('Abort');
   await noPrint186(p, 'Continue'); await p.tap('Continue'); await p.see('Did filament come out', 20000);
-  // this question has no way out of its own.  The print keeps its heat
+  // this question has no way out of its own before #429.  The print keeps its heat
   await inPrint186(p, ['Yes', 'Feed again'], ['_LOAD_FILAMENT_DONE', '_LOAD_FILAMENT_AGAIN'], 'load-in-print-check'); await p.js('sim.o.extruder.target=210;sim.publish()');
-  await p.tap('End load'); await p.gone('Did filament come out'); eq([await calls(p, '/_LOAD/'), await p.js('sim.o.extruder.target'), await p.js(`sim.o['gcode_macro LOAD_FILAMENT'].check`), await p.js('dockside.ui.flow')], [[`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`], 210, false, null], 'ended');
+  await endLoad(p); await p.gone('Did filament come out'); eq([await calls(p, '/_LOAD/'), await p.js('sim.o.extruder.target'), await p.js(`sim.o['gcode_macro LOAD_FILAMENT'].check`), await p.js('dockside.ui.flow')], [[`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`], 210, false, null], 'ended');
   // an Abort is one all the same
   await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([1]);dockside.acts.pick('change')`); await p.tap('Teal'); await p.tap('Change tool 1'); await p.see('Pull the old filament out', 20000);
   await inPrint186(p, ['Continue'], ['_CHANGE_FILAMENT_LOAD']); await noPrint186(p, 'Continue'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await p.tap('Abort'); await p.gone('Pull the old filament out'); eq(await calls(p, '/_CHANGE/'), ['_CHANGE_FILAMENT_ABORT'], 'aborted');
@@ -3611,8 +3613,8 @@ await test('244: Start held twice while the first is still being checked', 'spee
 await test('235: Filament DB is switched off while a print waits for the plate', 'speed=4&fdb=on', async (p) => {
   await withRoll(p); await waitsPlate(p); await p.js(`void dockside.acts.fdbswitch('0')`); await till(p, `dockside.s.fdb.enabled===false`, 15000); await sleep(1500); await p.js(`dockside.s.errors=[];dockside.acts.go('home')`); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file==='m600_test.gcode'`, 15000);
 });
-await test('232: a load that waits behind tight screws has a way out', 'speed=4', async (p) => {
-  await ear(p); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(800); await p.js(`void sim.script('LOAD_FILAMENT TOOL=0 FILAMENT=PLA')`); await till(p, '!!dockside.s.prompt', 40000); await sleep(800); await p.js(`void sim.script('_LOAD_FILAMENT_RUN LOAD='+sim.o['gcode_macro LOAD_FILAMENT'].load)`); await p.see('Feed again', 60000); await p.look('load-behind-screws'); await p.tap('End load'); await p.gone('Feed again'); eq(await ran(p, '/_LOAD_FILAMENT_(DONE|AGAIN)/'), [], 'nothing is parked');
+for (const [port, of] of [['', ''], ['&port=next', ' (#429)']]) await test(`232: a load that waits behind tight screws has a way out${of}`, `speed=4${port}`, async (p) => {
+  await ear(p); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(800); await p.js(`void sim.script('LOAD_FILAMENT TOOL=0 FILAMENT=PLA')`); await till(p, '!!dockside.s.prompt', 40000); await sleep(800); await p.js(`void sim.script('_LOAD_FILAMENT_RUN LOAD='+sim.o['gcode_macro LOAD_FILAMENT'].load)`); await p.see('Feed again', 60000); await p.look('load-behind-screws'); await endLoad(p); await p.gone('Feed again'); eq(await ran(p, '/_LOAD_FILAMENT_(DONE|AGAIN)/'), [], 'nothing is parked');
 });
 // Every hold says what it is about, so that one that means something else since does not go off
 await test('every button that is held is tied to what it showed', 'speed=1', async (p) => {
