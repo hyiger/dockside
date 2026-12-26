@@ -132,8 +132,9 @@ export function watchPlate() {
   if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
-  // (set again at another screen: it waits for no plate any more, as soon as the note of it says so too)
-  if (file && !s.plate.unread && waiting() && !setting && itsDue(file, id) && isBack(waiting())) unwaited(waiting());
+  // (set again at another screen: it waits for no plate any more, as soon as the note of it says so too.  Not one whose
+  // tools are in doubt, as its setting was cut off: that one is canceled, and waits on)
+  const back = file && !s.plate.unread && !setting ? itsDue(file, id) : null; if (back && !back.plan?.lost && isBack(waiting())) unwaited(waiting());
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
