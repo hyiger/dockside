@@ -4077,7 +4077,7 @@ await test('275: another roll of the same filament, and a name that was only cor
   await MINE275(p, 1, roll(1, 'Prusament PLA Galaxy Black (dried)')); await sleep(500); eq((await p.text()).includes('scheduled, but'), false, 'another name for it'); await MINE275(p, 1, roll(2)); await p.see('scheduled, but T1 has a different spool now'); await p.look('sliced-roll'); await MINE275(p, 1, roll(1)); await p.gone('has a different spool now');
 });
 await test('276: a printer with an older safety check says so', 'speed=4&port=old', async (p) => {
-  await p.see('Ready'); await p.js(`dockside.acts.sheet('about')`); await p.see('Safety check'); await p.see('Older'); await p.see('a print sent from a computer or a dock being calibrated by hand'); await p.look('about-older'); await p.tap('Close');
+  await p.see('Ready'); await p.js(`dockside.acts.sheet('about')`); await p.see('Safety check'); await p.see('Older'); await p.see('a print sent from a computer or a dock being calibrated by hand'); await p.see('Tool assignments that a print leaves behind stay set'); await p.look('about-older'); await p.tap('Close');
   await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');dockside.acts.sheet('about')`); await p.see('This printer doesn’t check by itself'); await p.tap('Close'); await p.js(`dockside.s.cmds.add('_SCREEN_CHECK');dockside.s.guard=null;dockside.acts.sheet('about')`); await p.see('couldn’t read what this printer checks'); await p.look('about-unread');
 });
 await test('276: ... and one with the full check has nothing to add', 'speed=4', async (p) => { await p.see('Ready'); await p.js(`dockside.acts.sheet('about')`); await p.see('Complete'); eq(await p.js(`document.querySelectorAll('.dlg p.w').length`), 0, 'no warning'); await p.look('about-complete'); });
@@ -4173,6 +4173,9 @@ for (const [what, keep, stays] of [['the version before has scheduled stays', ''
 });
 await test('276: a printer without the check is asked right before as well', 'speed=4', async (p) => {
   await p.see('Ready'); await ear(p); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');dockside.set({})`); await p.tap('Preheat'); await p.ready('Heat bed and T3'); await p.js(`(()=>{const c=sim.answer.bind(sim);let n=0;sim.answer=async(m,q)=>{if(m==='printer.objects.query'&&q.objects.print_stats!==undefined&&!n++)sim.hostJob(true);return c(m,q)}})()`); await p.tap('Heat bed and T3'); await p.see('A print has started meanwhile', 9000); await sleep(400); eq(await ran(p, '/M140|SET_INDX_TOOL_TEMP/'), [], 'nothing heats in a print that has just begun');
+});
+await test('276: what the page says of tools that a print leaves behind is true for this printer', 'speed=4&port=next', async (p) => {
+  const LEFT = 'Tool assignments that a print leaves behind'; await p.see('Ready'); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');dockside.acts.sheet('about')`); await p.see('This printer doesn’t check by itself'); eq((await p.text()).includes(LEFT), false, 'the newest printer puts them back itself');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
