@@ -114,14 +114,20 @@ Placeholder:
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
-  screen that only looks has no STOP, and shows that in its place.
+  screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on
+  the glass doesn't keep it from working, nor does a finger that slips a little.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
   and the plain buttons such as the light, pause and cancel. A press says "View-only mode", and
   that is the screen's own word: "Printer rejected the command" is kept for what the printer refuses. Its own
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
-  shows the old readings as old, and sends nothing but STOP.
+  shows the old readings as old, and sends nothing but STOP. A connection that is there but says nothing is
+  asked after 8 seconds, and is over after 8 more. A command that is pressed after 3 seconds of silence goes out
+  only when the printer answers. Otherwise it could be carried out much later, when nobody expects it. What was sent
+  and never confirmed is said, such as "Print not canceled".
+- **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
+  that it is at has ended. The page says that they wait. STOP is the only way to end it sooner.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
   the print takes another one meanwhile, the question is void and has to be asked again. A hold
   ends without doing anything if its button became another one, if a question covers it, or if the

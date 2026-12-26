@@ -8,7 +8,7 @@ import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside } from './screens/flow.js';
 import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
@@ -38,7 +38,7 @@ function view() {
   if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
   if (ui.sleep) return asleep();
-  if (!dead) { safely(followPrompt); safely(watchPull); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
+  if (!dead) { safely(followPrompt); safely(watchPull); } else { putAside(); ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   safely(sample);
   if (occupied()) {
     ui.selecting = false; if (!dead) closeOver();

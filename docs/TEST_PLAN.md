@@ -184,6 +184,8 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-15 | With a reader: **Load** on an empty tool, hold a spool to the reader, then another one | Material, vendor and color are filled in, then those of the other one. Nothing moves | S R D | `nfc: a scan chooses` |
 | FIL-16 | With a reader: a spool that is in another tool, a tag of something else, a spool taken away too early | Each is said in words. What was chosen stays | S R | `nfc: a spool that is in another tool` |
 | FIL-17 | With a reader: hold the new spool to it in a filament change of a print, with the same material and with another | The same one is taken. The other one is refused in words | S R | `nfc: the new spool` |
+| FIL-18 | Start a load, close the printer's question in Mainsail with the X, and wait. Then abort a load, a change and a row of loads on another screen | The question comes back after some seconds. An abort ends it on every screen | S R | `steps:` |
+| FIL-19 | Choose a spool on a phone and start the load. Lock the phone while you push the filament in, unlock it, and go on | The tool gets the spool that was chosen | S P | `steps: the spool that was chosen` |
 
 ### Heat
 
@@ -220,6 +222,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | LATE-4 | Schedule, then change the filament of one of its tools | Home says so. Put right: it starts. Not put right: canceled before its time, with the reason | S R | `again: a scheduled print whose tools have changed` |
 | LATE-5 | Schedule while the plate isn't clear | It asks for **Plate is clear** before it starts, and doesn't start without | S R | `the plate: a delayed print waits for it` |
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
+| LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
 
 ### Printing
 
@@ -229,7 +232,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-2 ◆ | A print with two tools that were matched to other ones | The right colors in the right places | S R | `tools of a file: match, swap, take over, print` |
 | PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer | L R | `71:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
-| PRN-5 | **Adjust** speed, flow and part cooling, then back to 100 % | The printer has the numbers shown. Note whether the next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` |
+| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow` |
 | PRN-6 | **Change filament on T**n in the middle of a print | The steps of a change, then the print goes on without a gap | S R | `69:` |
 | PRN-7 | A plate with several objects: *hold* **Skip this object** on one | That one is skipped and no other. The place on the screen is the place on the bed | S R | `243:` `221:` |
 | PRN-8 | **Cancel print**, **Keep printing**. Then **Cancel print** for good | First nothing. Then it ends, the heat goes off and the head is clear of the plate | S R | `107:` |
@@ -238,6 +241,8 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-11 | The next print, of a file with its own tools, after one with matched tools | It uses its own tools. Nothing of the last print is left | S R | `233:` |
 | PRN-12 | Enlarge the preview, two fingers, **Bed**, the camera | They follow the fingers. The print doesn't stutter | S D P | `pinch on the picture and the bed` |
 | PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
+| PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses | S R | `print: Pause and Cancel` `print: a pause that waits` |
+| PRN-15 | A file with nozzles of two sizes, and another size in one of its tools | **Files** names that tool and the size it needs | S R | `nozzles:` |
 
 ### Filament runs out
 
@@ -258,6 +263,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
 | CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
+| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet | It asks whether the plate is clear before Z is homed | S R | `plate: Home and a cold pull` |
 
 ### Maintenance
 
@@ -312,6 +318,9 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
 | FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Filament stuck** says which tool. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
 | FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **No filament from tool** names it. Then the filament change of that tool, step by step | S R | `421:` |
+| FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little | It counts, each time | D P | `STOP` |
+| FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost | R D | `silence:` |
+| FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
 
 ### Settings
 

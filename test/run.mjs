@@ -71,7 +71,7 @@ await test('temperatures, nozzle and bed each on its own', 'speed=4', async (p) 
   await p.tap('Nozzle T3'); await p.tap('Off'); await p.tap('Turn off'); await p.gone('to 215'); eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target]'), [0, 70], 'nozzle off');
 });
 await test('print, pause, adjust, change, cancel', 'speed=2&scene=print', async (p) => {
-  await p.see('cable_clip_4x'); await p.see(/4\d\s*%/); await p.look('print'); await p.tap('Pause'); await p.see('Paused'); await p.look('print-paused'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Pause');
+  await p.see('cable_clip_4x'); await p.see(/4\d\s*%/); await p.look('print'); await p.tap('Pause'); await p.see('Paused'); await p.look('print-paused'); await p.ready('Resume'); await p.tap('Resume'); await p.gone('Paused');   // (in a pause there is no speed to set)
   await p.tap('Adjust'); await p.slide('speed', .2); await p.see('120%'); await sleep(300); eq(await p.js('sim.o.gcode_move.speed_factor'), 1.2, 'speed'); await p.look('print-adjust'); await p.tap('100%'); await p.tap('Done');
   await p.tap('Change filament on T'); await p.look('print-change'); await p.tap('Change filament'); await p.see('55 mm back'); await p.look('m600-swap'); await p.see('No filament detected at the inlet'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('come out clean'); await sleep(500); await p.look('m600-check'); await p.tap('Resume print');
   await p.see('Printing'); await p.tap('Cancel print'); await p.look('print-cancel'); await p.tap('Cancel print'); await p.see('Canceled'); await sleep(400); await p.tap('Close'); await p.see('Ready');
@@ -3867,7 +3867,7 @@ await test('nozzles: the size for each tool is read from the file, and not that 
   await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Start print'); await sleep(400); eq((await p.text()).includes('mm nozzle'), false, 'T1 is sliced for 0.6 and has it');
   await p.js(`dockside.acts.go('files');sim.o.indx_nozzles.nozzles[1]={diameter:.4,high_flow:false,hardened:false};sim.publish();0`); await p.tap('cable_clip_4x'); await p.see('0.4 mm nozzle'); await p.see('Tool mismatches (1 of 2)');
   // one whose end can't be read
-  await p.js(`dockside.acts.go('files');F('benchy4_224.gcode').nozzles=false;sim.o.indx_nozzles.nozzles[2]={diameter:.6,high_flow:false,hardened:false};sim.publish();dockside.set({view:'files',file:'benchy4_224.gcode'})`); await p.see('Check the 0.6 mm nozzle'); await p.look('nozzle-unread');
+  await p.js(`dockside.acts.go('files');F('benchy4_224.gcode').nozzles=false;sim.o.indx_nozzles.nozzles[2]={diameter:.6,high_flow:false,hardened:false};sim.publish();dockside.set({view:'files',file:'benchy4_224.gcode'})`); await p.see('0.6 mm nozzle?'); await p.look('nozzle-unread');
 });
 await test('schedule: a restart of Klipper is said to cancel it, before and after', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`dockside.acts.later('runout_test.gcode');0`); await p.see('Start later'); await p.tap('2 h'); await p.see('is scheduled for'); await sleep(600);
@@ -3888,6 +3888,45 @@ await test('calibration: a dock that is tried again goes on with the others', 's
 await test('control: chamber fans that the printer controls itself', 'speed=4', async (p) => {
   await p.see('Ready'); await p.tap('Control'); await p.js(`dockside.acts.ctab('air')`); await p.see('Chamber fans'); eq(await p.js(`document.querySelector('[data-slide="chamber"]').getAttribute('aria-disabled')`), 'false', 'no target');
   await p.js(`sim.o.chamber_cooling={target:20,temperature:27};sim.o['fan_generic chamber_fans'].speed=.4;dockside.s.p.chamber_cooling=sim.o.chamber_cooling;sim.publish();0`); await p.see('Chamber fans (automatic)'); await p.see('The print asks for a chamber of 20 °C'); eq(await p.js(`document.querySelector('[data-slide="chamber"]').getAttribute('aria-disabled')`), 'true', 'not by hand'); await p.look('chamber-auto');
+});
+// --- a load or a change, and somebody at another screen or in Mainsail --------------------------------
+// (as Klipper: what it says comes before the status that goes with it.  The simulator has it the other way round)
+const SAYS1ST = `sim.respond=(t)=>{sim.store.push({message:t,type:'response',time:Date.now()/1000});sim.notify('notify_gcode_response',t)};0`;
+const chosen6 = async (p, name = 'Teal') => { await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap(name); await p.tap('Load tool 6'); };
+const flowIs = (p) => p.js(`(({kind,state,step}={})=>[kind??null,state??null,step??null])(dockside.ui.flow||{})`);
+await test('steps: a question that is closed in Mainsail is asked again while the macro waits for it', 'speed=4&closed', async (p) => {
+  await p.see('Ready'); await p.js(SAYS1ST); await chosen6(p); await p.see('Load PLA into tool 6'); await p.see('Continue'); await p.js(`sim.script('RESPOND TYPE=command MSG="action:prompt_end"').catch(()=>sim.respond('// action:prompt_end'));0`); await p.gone('Continue', 3000).catch(() => {});
+  await p.ready('Continue', 9000); eq(await flowIs(p), ['load', 'ask', 'push'], 'asked again'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await till(p, `sim.spoolsKept?.[6]?.name==='Teal'`);
+});
+await test('steps: the same in the filament change of a print', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.js(SAYS1ST); await p.js(`void sim.script('M600');0`); await p.ready('Continue', 20000); await p.js(`sim.respond('// action:prompt_end');0`); await p.gone('Continue', 3000); await p.ready('Continue', 9000); eq(await flowIs(p), ['m600', 'ask', 'swap'], 'asked again');
+});
+for (const at of ['swap', 'check']) await test(`steps: a print that is canceled elsewhere takes its filament change away (${at})`, 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.js(SAYS1ST); await p.js(`void sim.script('M600');0`); await p.ready('Continue', 20000); if (at === 'check') { await p.see('Filament detected', 9000); await p.tap('Continue'); await p.ready('Resume print', 20000); }
+  await sleep(600); await p.js(`sim.script('CANCEL_PRINT');0`); await p.see('Canceled', 6000); await p.ready('Print again', 4000); eq([await flowIs(p), await p.js('dockside.s.prompt')], [[null, null, null], null], 'the way is free');
+  // the same for a page that comes later and hears the question from the console
+  await p.js(`sim.up=false;sim.emit('close');sim.start();0`); await p.see('Canceled', 9000); await p.ready('Print again', 6000); eq(await p.js('dockside.s.prompt'), null, 'not again');
+});
+await test('steps: a row of loads that is aborted elsewhere is over here too', 'speed=4&row', async (p) => {
+  await p.see('Ready'); await p.js(SAYS1ST); await p.js(`sim.o.filaments.loaded[7]='---';sim.publish();0`); await sleep(400); await p.js(`dockside.ui.sel=new Set([6,7]);dockside.acts.pick('load')`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Any PLA'); await p.tap('Load 2 tools'); await p.ready('Continue', 20000);
+  await p.js(`sim.script('_LOAD_FILAMENT_ABORT');0`); await p.see('Ready', 3000); eq(await flowIs(p), [null, null, null], 'over');
+});
+await test('steps: a load that fails after an answer from elsewhere says so and can be closed', 'speed=4&fails', async (p) => {
+  await p.see('Ready'); await p.js(SAYS1ST); await chosen6(p); await p.ready('Continue', 20000); await till(p, 'dockside.ui.flow.tool===6');
+  await p.js(`sim.script((sim._LOAD_FILAMENT_RUN=async function(){this.end();this.o['gcode_macro LOAD_FILAMENT'].waiting=false;throw new Error('X and Y are not homed any more')},'_LOAD_FILAMENT_RUN')).catch(e=>sim.respond('!! '+e.message));0`);
+  await p.see('X and Y are not homed any more', 9000); await p.see('Operation failed', 9000); await p.see('tool 6'); await p.look('flow-failed-elsewhere'); await p.tap('Close'); await p.see('Ready');
+});
+await test('steps: the spool that was chosen survives a lost connection', 'speed=4&cut', async (p) => {
+  await p.see('Ready'); await p.js(SAYS1ST); await chosen6(p); await p.ready('Continue', 20000); const cut = async () => { await p.js(`sim.up=false;sim.emit('close');0`); await p.see('Printer connection lost'); await p.js('sim.start()'); };
+  await cut(); await p.ready('Continue', 9000); await p.see('Filament detected'); await sleep(600); await p.tap('Continue'); await p.see('Did filament', 9000); await cut(); await p.ready('Yes', 9000); await sleep(600); await p.tap('Yes'); await p.see('Tool 6 is loaded', 9000); await sleep(400); eq(await p.js('sim.spoolsKept[6]?.name'), 'Teal', 'the one that was chosen');
+  // but not for another load of that tool: the number tells it
+  await p.tap('Done'); await p.js(`sim.script('CLEAR_FILAMENT TOOL=6');sim.o.indx_filament_sensors.filament_detected[6]=false;dockside.setSpool(6,null);0`); await sleep(500); await chosen6(p); await p.ready('Continue', 20000);
+  await p.js(`sim.up=false;sim.emit('close');0`); await p.see('Printer connection lost'); await p.js(`(async()=>{await sim.script('_LOAD_FILAMENT_ABORT');await sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')})();0`); await sleep(2500); await p.js('sim.start()'); await p.ready('Continue', 20000); eq(await p.js('dockside.ui.flow.to?.name??null'), null, 'somebody else’s');
+});
+await test('steps: a load that is refused, as another screen is at that tool, keeps nothing of its own', 'speed=2&refused', async (p) => {
+  await p.see('Ready'); await p.js(SAYS1ST); await p.js(`(()=>{const f=sim.LOAD_FILAMENT.bind(sim);let on=0;sim.LOAD_FILAMENT=async(a)=>{if(on++)throw new Error('LOAD_FILAMENT: the load of tool 6 waits for an answer: finish it, or _LOAD_FILAMENT_ABORT ends it');return f(a)}})()`);
+  await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.js(HEATS.replace('sim.script=async(t)=>{', 'sim.script=async(t)=>{if(!/TOOL=6 F/.test(t))return f(t);')); await p.tap('Load tool 6'); await p.js(`sim.run('LOAD_FILAMENT TOOL=6 FILAMENT=PLA');0`); await p.ready('Continue', 20000); await p.js('sim.heating=false;0'); await sleep(900);
+  eq([await flowIs(p), await p.js('dockside.ui.flow.to?.name??null')], [['load', 'ask', 'push'], null], 'the other one’s load'); await p.see('waits for an answer');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

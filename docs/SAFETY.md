@@ -38,7 +38,8 @@ within a print don't.
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
 
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
-Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
+While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
+to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
 an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
@@ -66,6 +67,14 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
+
+**When a command arrives late.** A connection can go silent without closing. Whatever is sent into it then arrives
+when it comes back, perhaps minutes later. So after 3 seconds without a word from the printer, a command goes out only
+when the printer has answered a question. If it doesn't within 3 seconds, nothing is sent, and the page says so. After 16
+seconds of silence the connection counts as lost. STOP is sent at once, always.
+
+**What waits in the printer.** While Klipper waits for a temperature, every other command waits behind it, *Pause* and
+*Cancel print* too. Both stay available and say that they wait. Only STOP doesn't wait.
 
 **Versions of the port.** `_SCREEN_CHECK` looks for prints of a file and of a computer, a pause, a dock that waits,
 a load, a change, a cold pull and a setup step. It is the same up to #414 (`faa912e9`, `17f52015`, `a6243b2e`). Since
@@ -107,6 +116,8 @@ run with the new version before it goes on a printer.
 
 | What | How it is told apart | What ends it |
 | --- | --- | --- |
+| A load, a change, a cold pull | the printer's own number for it (`LOAD`, `CHANGE`, `PULL`) | its end, or an abort on any screen. What was chosen for it survives a lost connection, and is dropped when the printer asks about another one |
+| The question of a filament change | the print that it belongs to | the end of that print, also when it was canceled on another screen |
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |

@@ -1,11 +1,11 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork } from '../ui.js';
 import { goesOn } from './setup.js';
 
 const STEPS = {
@@ -46,16 +46,32 @@ export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` 
 export async function startFlow(flow, script) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
   if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
-  set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '' } });
-  await follow(script);
+  set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '', before: counts() } }); kept = null;
+  await follow(script, true);
 }
-async function follow(script) {
+// How many loads and changes the printer has counted: the ones that begin now have the next numbers
+const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE_FILAMENT').change });
+// The connection is lost in the middle of a load or a change, as when a phone goes dark while somebody
+// pushes the filament in.  What was chosen for it is kept here and goes on with its own question, when that
+// is asked again: the same one by its number, and before it had one, a newer one than there was
+let kept = null;
+export function putAside() {
+  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job() }; } else if (s.klippy !== 'ready') kept = null;
+  ui.flow = null;
+}
+function sure(f, p, n) {
+  if (f.kind === 'm600' && kept.job !== job()) return false;
+  return Object.entries(numberOf(p, n)).every(([x, no]) => { const k = x.split(' ')[0], from = f.before?.[k]; return f.numbers?.[x] !== undefined ? f.numbers[x] === no : from === undefined || no > from; });
+}
+async function follow(script, first) {
   const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow;
   // (a purge that fails has nothing that still wants the heat)
   if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
   // (a question that is not of this flow does not keep it open)
-  if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
+  if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
+    // (refused, as the printer is at a load that somebody has begun elsewhere: that one has nothing of what was chosen here)
+    else if (first) { set({ flow: { ...f, to: null, from: undefined, before: undefined, put: null, note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
   else if (!known(s.prompt) && f.state === 'work') ready();
 }
 let late = 0;   // answers to other questions that wait for their turn
@@ -80,15 +96,17 @@ export function followPrompt() {
   // A question of something else came in between, and the macro still waits
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: Date.now() };
+  quiet(); if (overThen()) { s.prompt = null; ui.flow = null; }
   const k = known(s.prompt);
   if (k) {
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
     // (the question can be here before the macro's own words of it: until those are there it can look like
     // another one's.  So the flow that was on the page is kept as long as this question is asked)
-    const p = s.prompt, was = ui.flow?.put?.p === p ? ui.flow.put.f : ui.flow, on = about(k, p), own = isOf(was, k, on, p); if (was) was.put = null;
+    const p = s.prompt, on = about(k, p), back = !ui.flow && kept ? [kept.put?.f, kept].find((x) => x && isOf(x, k, on, p) && sure(x, p, on[0])) : null, was = back || (ui.flow?.put?.p === p ? ui.flow.put.f : ui.flow), own = isOf(was, k, on, p); if (was) was.put = null;
     const kind = own ? was.kind : k[0], n = on.length === 1 ? on[0] : own ? was.tool : on[0] ?? 0;
     if (!ui.flow || own !== (ui.flow === was) || ui.flow.kind !== kind || ui.flow.step !== k[1] || ui.flow.state !== 'ask' || ui.flow.tool !== n)
-      ui.flow = { ...(own ? was : { tools: on.length ? on : [n], put: { p, f: was } }), kind, step: k[1], tool: n, state: 'ask', note: '', gone: false };
+      ui.flow = { ...(own ? was : { tools: on.length ? on : [n], put: { p, f: was } }), kind, step: k[1], tool: n, state: 'ask', note: ui.flow?.shown === p ? ui.flow.note : '', gone: !!back && own && kept.step === k[1] && kept.tool === n && kept.gone };
+    kept = null; ui.flow.asked = k[1];
     ui.flow.numbers = { ...ui.flow.numbers, ...numberOf(p, n) };
     ui.flow.shown = s.prompt; ui.flow.covered = false;
     // The sensor can not tell the new filament from the old: only after
@@ -101,6 +119,26 @@ export function followPrompt() {
   // Led from elsewhere, and over: nobody here waits for its end.  (A load
   // and a change say so, see below.)
   if (ui.flow?.state === 'work' && !s.running && ({ cold: () => (macro('COLD_PULL').step ?? 'none') === 'none', m600: () => !printing() || !macro('M600').step }[ui.flow.kind]?.())) finish(true);
+}
+// "Working" is on the page, and nothing has run for some seconds.  Either the question was put away in another
+// interface (the X in Mainsail) and the macro still waits for its answer: then it is asked here again.  Or the
+// step ended with an error at another screen, and no more is said of it: then nothing goes on
+let idle = 0;
+function quiet() {
+  const f = ui.flow; if (f?.state !== 'work' || f.kind === 'cold' || s.prompt || atWork()) { idle = 0; return; }
+  if (!idle) { idle = Date.now(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (Date.now() - idle < SILENT) return;
+  idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: Date.now() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
+  ui.flow = { ...f, state: 'failed', note: s.errors.at(-1)?.text || 'The printer stopped before this was done.' }; s.errors = [];
+}
+// The question of a filament change whose print is over, canceled at another screen: nothing takes it away
+// at the printer, and no answer to it is taken any more
+let late600 = 0;
+function overThen() {
+  if (known(s.prompt)?.[0] !== 'm600' || (occupied() && macro('M600').step !== '')) { late600 = 0; return false; }
+  if (!late600) { late600 = Date.now(); setTimeout(() => set({}), 1550); }
+  if (Date.now() - late600 < 1500) return false;
+  late600 = 0; return true;
 }
 // The question was taken: the step that the answer begins runs, or the flow
 // is over.  Answered elsewhere, in Mainsail, it is the next one.
@@ -305,7 +343,8 @@ function chosenFor(f, n) {
 }
 // What the macros say at the end of a tool
 onLine((text) => {
-  const f = ui.flow; let m;
+  // (its question was answered, and the connection lost before the end)
+  const f = ui.flow || (kept && kept.numbers?.[`LOAD ${kept.tool}`] === macro('LOAD_FILAMENT').load ? kept : null); let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
   if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameIn(+m[1], f); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
@@ -315,7 +354,9 @@ onLine((text) => {
   // old spool is gone was said when it came out, see watchSpool)
   else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) nameIn(+m[1], { to }); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
-  if (f && !s.running && /^(Tool \d+ is loaded\.|Load aborted|Change aborted|Cold pull (?:aborted|stopped|of tool \d+ ended)|Filament change of tool \d+ done)/.test(text) && !macro('_FILAMENT_QUEUE').loads?.length) set({ flow: null });
+  // (the end of one tool is not that of a row.  Aborted is all of it, though the status can still have the row of before)
+  const all = /^(Load|Change) aborted/.test(text), one = /^(Tool \d+ is loaded\.|Cold pull (?:aborted|stopped|of tool \d+ ended)|Filament change of tool \d+ done)/.test(text);
+  if (f && !s.running && (all || (one && !macro('_FILAMENT_QUEUE').loads?.length))) { kept = null; set({ flow: null }); }
 });
 
 // A command can be done before the screen hears that its question is closed
@@ -424,7 +465,7 @@ export function flow() {
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
-  <div class="art">${art(f.step, oldC, newC, f.tool, f.state)}</div><div class="say">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
+  <div class="art">${art(f.step, esc(oldC), esc(newC), f.tool, f.state)}</div><div class="say">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
   ${f.state === 'ask' && p ? foot(p, wayOut(f, p)) : done ? `<div class="acts two">${tool(f.tool).stale && !['unload', 'purge', 'clean'].includes(f.kind) ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : '<i></i>'}${btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
 }
 function asking(f, p) {
