@@ -181,6 +181,33 @@ await test('faults: shutdown, stop, connection', 'speed=3&scene=print', async (p
   await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.look('stop-done'); await p.tap('Restart firmware'); await p.see('Ready');
   await p.sim('offline'); await p.see('Printer connection lost'); await p.look('fault-offline'); await p.see('Ready');
 });
+// A hand in a hurry: what a browser makes no tap of is a press of STOP all the same
+await test('STOP with a second finger on the glass, or one that slips', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); const { x, y } = await p.find('STOP'), rest = [700, 330, 1], state = () => p.js('sim.o.webhooks.state');
+  const again = async () => { await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('Ready'); await p.see('STOP'); };
+  // a finger is on the page already, or comes down after the one on STOP
+  await p.hands([['Start', [rest]], ['Start', [rest, [x, y, 2]]], ['End', [], 300]]); await p.see('AGAIN'); eq(await state(), 'ready', 'one press');
+  await p.hands([['Start', [[x, y, 2]]], ['Start', [[x, y, 2], rest]], ['End', [], 300]]); await again();
+  // it stays there.  (the browser that is driven here can not lift one of two: that one is told to the page)
+  await p.hands([['Start', [rest]]]); const second = () => p.js(`(async()=>{for(const n of ['pointerdown','pointerup']){document.elementFromPoint(${x},${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:77,isPrimary:false,clientX:${x},clientY:${y}}));await new Promise((f)=>setTimeout(f,80))}})()`);
+  await second(); await p.see('AGAIN'); eq(await state(), 'ready', 'one press beside a finger that stays'); await sleep(200); await second(); await p.hands([['End', []]]); await again();
+  // it slips, further than a tap may
+  for (let i = 0; i < 2; i++) await p.hands([['Start', [[x - 20, y - 20]], 30], ['Move', [[x, y]], 30], ['Move', [[x + 25, y + 20]], 30], ['End', [], 250]]);
+  await again();
+});
+await test('STOP: a palm is one press, and a finger that leaves it none', 'speed=2&scene=print', async (p) => {
+  await p.see('Printing'); const { x, y } = await p.find('STOP'), a = [x - 30, y, 0], b = [x + 30, y, 1], state = () => p.js('sim.o.webhooks.state'), armed = () => p.js('!!dockside.ui.armed');
+  // two spots of one hand, that lift together or one after the other
+  await p.hands([['Start', [a]], ['Start', [a, b]], ['End', [], 400]]); eq([await armed(), await state()], [true, 'ready'], 'both at once'); await sleep(4000);
+  await p.js(`(async()=>{const on=(n,id,x)=>document.elementFromPoint(x,${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:id,isPrimary:id===70,clientX:x,clientY:${y}})),wait=(ms)=>new Promise((f)=>setTimeout(f,ms));on('pointerdown',70,${a[0]});on('pointerdown',71,${b[0]});await wait(80);on('pointerup',70,${a[0]});await wait(500);on('pointerup',71,${b[0]})})()`); eq([await armed(), await state()], [true, 'ready'], 'one after the other'); await sleep(4000);
+  // it goes off the button before it lifts
+  await p.hands([['Start', [[x, y]], 30], ['Move', [[x + 200, y - 100]], 30], ['Move', [[x + 400, y - 200]], 30], ['End', [], 400]]); eq([await armed(), await p.js('dockside.ui.view')], [false, 'home'], 'let go beside it');
+  // a hold that is under way ends with it
+  await p.js(`window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.finish('complete');sim.publish();0`); await p.tap('Control'); const h = await p.find('Home Hold');
+  await p.hands([['Start', [[h.x, h.y, 1]], 100], ['Start', [[h.x, h.y, 1], [x, y, 2]], 900], ['End', [], 300]]); eq([await armed(), (await p.js('ran')).filter((l) => /HOME/.test(l))], [true, []], 'STOP during a hold');
+  // and what a finger does after it is a tap as ever
+  await p.tap('Files'); eq(await p.js('dockside.ui.view'), 'files', 'the next tap');
+});
 await test('stop works inside a flow', 'speed=1', async (p) => { await p.tap('1 PLA'); await p.tap('Unload'); await p.tap('Unload tool 1'); await p.see(/Unloading/); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); });
 await test('control: home, map, arrows, fans', 'speed=4', async (p) => {
   await p.tap('Control'); await p.look('control-move'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.tap('X plus'); await p.see('135.0'); await p.look('control-homed');
