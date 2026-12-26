@@ -2,7 +2,8 @@
 // The printer says what its tag is (printer.filament_stock.scan, with a number that goes up by one for
 // each), and a scan does nothing by itself.  A choice of filament that is open takes it: it is chosen
 // then as if it had been tapped, and what follows is the same, up to the button that is held.
-import { s } from '../store.js';
+import { s, onChange } from '../store.js';
+import { ui } from '../ui.js';
 import { choices } from './fils.js';
 import { rollIn } from './fdb.js';
 
@@ -16,11 +17,13 @@ export const scanMade = () => stock().scan?.last ?? scanNo();
 // Is there a scan for what is open here (o.scan: what it has noted)?  free: it can take one now.  What is held to
 // the reader while it can't is not for it either, also when it comes later.  (Klipper counts from 0 again when it starts)
 export function scanFresh(o, free) {
-  const no = scanNo(), made = scanMade();
+  const no = scanNo(), made = scanMade(); o.shut = !free;
   if (!free || made < o.scan) { o.scan = made; return false; }
   if (no <= o.scan) return false;
   o.scan = no; return true;
 }
+// (noted when the printer says it, and not when the page is drawn: what lies over the choice can be gone by then)
+onChange(() => { for (const o of [ui.picker, ui.sheet]) if (o?.shut) o.scan = scanMade(); });
 // Is there a reader that works?
 export const scans = () => stock().reader === true;
 // (the reader tries a tag when it comes near, and not once more while it stays there)
