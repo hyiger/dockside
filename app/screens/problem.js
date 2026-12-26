@@ -17,13 +17,14 @@ acts.revive = async (k) => {
   if (await rpc(k === 'pi' ? 'machine.reboot' : 'machine.services.restart', k === 'pi' ? {} : { service: 'klipper' }) === null && s.link === 'up') { set({ off: null }); from = 1; toast('That didn’t work. Turn the printer off and on again.'); }
 };
 export function fatal() {
+  if (s.link !== 'up' || s.klippy === 'ready') from = 0;
   if (ui.off === 'off') return page('calm', 'check', 'Raspberry Pi shutting down', `<p>Wait for the green light on the Raspberry Pi to go out before turning off the power.</p>${s.simulated ? '<p class="dimt">Reload the page to restart the simulator.</p>' : ''}`);
   if (ui.off === 'reboot') return page('calm', 'clock', 'Restarting the Raspberry Pi', '<p>This takes about a minute.</p>');
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : '<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>', s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') {
     from ||= Date.now(); if (Date.now() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
-    return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, sub: 'Hold' }));
+    return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }));
   }
   from = 0;
   const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');

@@ -531,4 +531,20 @@ await test('question: one of a Klipper that was killed is not asked again', 'con
 await test('a printer without PRINT_AFTER: the page is drawn all the same', 'control=1', async (p, { s }) => {
   await p.see('Ready'); eq(await p.js(`dockside.s.have.has('gcode_macro PRINT_AFTER')`), false, 'it has none'); await p.tap('Files'); await p.see('cable_clip'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.tap('Home'); await p.see('Cancel print'); await p.tap('STOP'); await p.see('AGAIN');
 }, { before: (sim) => { delete sim.o['gcode_macro PRINT_AFTER']; } });
+// (as Klipper: what it says comes at once, and its status every quarter of a second)
+const asKlipper = (sim) => { const pub = sim.publish.bind(sim); let due = false; sim.publish = () => { due = true; }; const t = setInterval(() => { if (due) { due = false; pub(); } }, 250); t.unref?.(); sim.respond = (x) => { sim.store.push({ message: x, type: 'response', time: Date.now() / 1000 }); sim.notify('notify_gcode_response', x); }; };
+for (const [at, port] of [['pick'], ['feed'], ['dock'], ['dock', 'next'], ['late']]) await test(`load: the spool that was chosen survives a connection that is lost (${at}${port ? `, ${port}` : ''})`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
+  const lost = async (ms) => { await sleep(ms); s.cut(); await p.see('Printer connection lost'); }, st = () => p.js(`dockside.ui.flow?.state??null`);
+  if (at === 'pick') { await lost(300); } await p.ready('Continue', 20000); await p.see('Filament detected', 9000); await sleep(600); await p.tap('Continue');
+  if (at === 'feed') await lost(500); await p.ready('Yes', 20000); await sleep(600);
+  await p.tap('Yes'); if (at === 'dock') await lost(250); if (at === 'late') await lost(120);   // (it is over before the page is back: nobody here has read the last line)
+  for (const end = Date.now() + 15000; s.sim.spoolsKept?.[6]?.name !== 'Teal'; await sleep(200)) if (Date.now() > end) throw new Error(`the tool has ${JSON.stringify(s.sim.spoolsKept?.[6] ?? null)}; the page is at ${await st()}`);
+}, { before: (sim) => { if (port) next(sim, true, true); asKlipper(sim); }, ...(at === 'dock' ? { speed: 2 } : {}) });
+await test('schedule: the first one since Klipper started is not taken for one that a restart has dropped', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js('dockside.acts.plateok();0'); await sleep(500); await inHour(p); await sleep(4500); const t = timer(s); eq([t.file, await p.js('dockside.s.plate.due?.id'), await p.js('dockside.s.errors.length')], [CLIP, t.id, 0], 'set, noted, and nothing said');
+  // canceled in Mainsail: the note goes, and a start of Klipper after it has nothing to say
+  await s.sim.script('PRINT_AFTER CANCEL=1'); for (const end = Date.now() + 9000; await p.js('!!dockside.s.plate.due'); await sleep(200)) if (Date.now() > end) throw new Error('the note is still there');
+  void s.sim.script('SAVE_CONFIG').catch(() => {}); await sleep(1500); await p.see('Ready', 15000); await sleep(4000); eq(await p.js('dockside.s.errors.map((e)=>e.title)'), [], 'nothing to say');
+}, { before: asKlipper });
 process.exit(bad);

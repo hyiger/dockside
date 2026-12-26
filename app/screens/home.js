@@ -75,7 +75,7 @@ export const thumb = (f) => {
 const sent = { pause: 0, cancel: 0 }; let from = 0;
 const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } finally { sent[k]--; set({}); } };
 function waits() {
-  const st = s.p.print_stats?.state, open = st === 'printing' && commandsOpen() > 0;
+  const st = s.p.print_stats?.state, open = (st === 'printing' || (st === 'paused' && sent.cancel > 0)) && commandsOpen() > 0;   // (Resume heats up first, and it is a pause until then)
   if (!open) { from = 0; return ''; }
   if (!from) { from = Date.now(); setTimeout(() => set({}), 1300); } if (Date.now() - from < 1200) return '';
   return sent.cancel ? 'Cancel sent. The printer finishes the current step first. STOP ends it now.' : `${sent.pause ? 'Pause sent' : 'Sent'}. The printer finishes the current step first.`;

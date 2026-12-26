@@ -56,15 +56,24 @@ const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE
 // is asked again: the same one by its number, and before it had one, a newer one than there was
 let kept = null;
 export function putAside() {
-  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job() }; } else if (s.klippy !== 'ready') kept = null;
+  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job(), ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
   ui.flow = null;
 }
 function sure(f, p, n) {
   if (f.kind === 'm600' && kept.job !== job()) return false;
   return Object.entries(numberOf(p, n)).every(([x, no]) => { const k = x.split(' ')[0], from = f.before?.[k]; return f.numbers?.[x] !== undefined ? f.numbers[x] === no : from === undefined || no > from; });
 }
+// The connection went while a command ran: nobody knows how far it is, and it goes on.  That is no failure: see putAside
+const cut = (ok, f) => !ok && s.link !== 'up' && !['purge', 'clean', 'unload'].includes(f?.kind);
+// ... and while the tool was being parked, after somebody has said that the filament came out: no question of it
+// comes any more, and its last line can have come when nobody was here to read it.  Its number says which load it was
+function missed() {
+  const f = ui.flow ? null : kept, n = f?.tool, no = f?.numbers?.[`LOAD ${n}`], lf = macro('LOAD_FILAMENT'); if (f?.step !== 'dock' || no === undefined) return;
+  if (lf.load === no ? lf.waiting || lf.check : !(lf.load > no && lf.tool !== n)) return;
+  if (f.tools.length < 2) kept = null; if (chosenFor(f, n)) nameIn(n, f);
+}
 async function follow(script, first) {
-  const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow;
+  const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow; if (cut(ok, f)) return;
   // (a purge that fails has nothing that still wants the heat)
   if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
@@ -96,7 +105,7 @@ export function followPrompt() {
   // A question of something else came in between, and the macro still waits
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: Date.now() };
-  quiet(); if (overThen()) { s.prompt = null; ui.flow = null; }
+  quiet(); missed(); if (overThen()) { s.prompt = null; ui.flow = null; }
   const k = known(s.prompt);
   if (k) {
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
@@ -409,6 +418,7 @@ acts.prompt = async (g) => {
     shown.then = abort ? null : k[2]; shown.sent = Date.now(); ui.flow.note = ''; set({});
     const ok = await gcode(g);
     if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
+    if (cut(ok, ui.flow)) return;
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
       shown.sent = 0; if (mine() && !ok) { ui.flow.note = s.errors.at(-1)?.text || ''; s.errors = []; }
       return set({});

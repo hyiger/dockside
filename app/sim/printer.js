@@ -122,7 +122,7 @@ export class SimPrinter {
     switch (method) {
       case 'server.connection.identify': return { connection_id: 1 };
       case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state, moonraker_version: 'v0.11.0-4-gb559b9a' };
-      case 'machine.system_info': return { system_info: { network: { wlan0: { mac_address: '00:00:5e:00:53:01', ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
+      case 'machine.system_info': return { system_info: { network: { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
       case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.start(); }, 7000); return;
       case 'machine.shutdown': this.off(); return;
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };

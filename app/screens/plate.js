@@ -158,11 +158,16 @@ function begun(file, id) {
   theirs = null;
 }
 // Klipper forgets a delayed print when it starts again, and says nothing of that: the number of the last one is
-// 0 then, and what is noted here has one, for a time that is still to come
-let told$ = '';
+// 0 then, and what is noted here has one, for a time that is still to come.  Is it the number of the note and there
+// is no print any more, it was canceled somewhere else, and the note is over: the next start has nothing to do with
+// it.  (What is noted here, or at another screen, can come before the printer's status: only what stays so counts)
+let odd = { key: '', at: 0 };
 function restarted(id) {
-  const d = s.plate.due; if (id !== 0 || !d?.id || d.at < Date.now() || own || adrift || setting || occupied() || lookOnly() || waiting() || told$ === `${d.file} ${d.id}`) return;
-  told$ = `${d.file} ${d.id}`; forget(d.file, d.id, d);
+  const d = s.plate.due, key = `${s.era} ${id} ${d?.file} ${d?.id}`;
+  if (!d?.id || (id !== 0 && id !== d.id) || own || adrift || cutOff || setting || occupied() || lookOnly() || waiting()) return void (odd.key = '');
+  if (odd.key !== key) { odd = { key, at: Date.now() }; setTimeout(() => set({}), 3100); return; }
+  if (!odd.at || Date.now() - odd.at < 3000) return;
+  odd.at = 0; forget(d.file, d.id, d); if (id !== 0 || d.at < Date.now()) return;
   addError(`${plainName(d.file)} was scheduled for ${timeText(d.at)} and won’t start. The printer restarted, which cancels a scheduled print. Schedule it again if you still want it.`, 'Scheduled print canceled');
 }
 // (said before a restart that somebody asks for)
