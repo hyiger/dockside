@@ -350,7 +350,7 @@ export class SimPrinter {
   async SCREEN_PARK() { this.screenCheck(); await this.P0(); }
   async SCREEN_MOVE(a) { this.screenCheck(); const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
   async SCREEN_FEED(a) {
-    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, this.fil(held)[0] - 30); this.screenCheck();
+    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, (this.temps(this.o.filaments.loaded[held]) || [0])[0] - 30); this.screenCheck();
     if (!mm || Math.abs(mm) > 10) throw new Error('SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>, at most 10 mm. Use a negative length to pull.');
     if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
     if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);

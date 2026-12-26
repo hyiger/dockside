@@ -98,6 +98,7 @@ export function next(sim, docks = true, loads = false) {
     const label = (x) => x.name.split(' ').filter((w) => w !== x.vendor && w !== x.type).join(' ') || x.name;
     const stock = (type) => (!sim.fdb?.on ? [] : sim.fdb.items.flatMap((x) => x.spools.map((r) => ({ spool_id: r.id, filament_id: x.id, type: x.type, vendor: x.vendor, name: x.name, color: x.color, left_g: r.left_g, label: label(x) }))))
       .filter((x) => !type || (x.type === type && !tools().slots?.some((y) => y?.spool_id === x.spool_id)));
+    const back = {};   // (how far the filament of a tool was pulled back by hand)
     sim.notesLoad = () => {};
     const scan = () => sim.o.filament_stock?.scan || none();
     sim.LOAD_FILAMENT = async (a) => {
@@ -110,7 +111,7 @@ export function next(sim, docks = true, loads = false) {
     };
     // (not when the feed is going to refuse: it feeds nothing then)
     sim.feeds = (l) => {
-      if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true;
+      if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true; back[l.tool] = 0;
       f.loaded[l.tool] = l.material; sim.removed[l.tool] = false; if (!sim.hasSlots) return;
       f.slots[l.tool] = null; sim.slots(); if (spool_id || vendor || name || color) Object.assign(f.slots[l.tool], { vendor: vendor || null, name: name || null, color: color || null, filament_id: filament_id || null, spool_id: spool_id || null }); sim.slots();
     };
@@ -124,7 +125,6 @@ export function next(sim, docks = true, loads = false) {
       if (sim.occupied) return sim.respond(`echo: The load of tool ${l.tool} has ended. A print is active, so its heaters were left alone. ${has}`);
       sim.o.extruder.target = 0; sim.msg(); sim.respond(`echo: Load aborted. Tool ${l.tool} goes back into its dock. ${has}`); if (xy()) await sim.dock();
     };
-    const back = {};
     sim.SCREEN_FEED = async (a) => {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
       if (Math.abs(mm) <= 10 || !m.max_pull) await was('SCREEN_FEED', a);
@@ -136,7 +136,7 @@ export function next(sim, docks = true, loads = false) {
       back[n] = Math.max(0, (back[n] || 0) - mm); if (back[n] < 55) return;
       sim.CLEAR_FILAMENT({ TOOL: `${n}` }); sim.respond(say(`The filament of tool ${n} is ${Math.round(back[n])} mm back from the nozzle, so the tool is now recorded as empty. Pull the filament out of the tool by hand.`)); back[n] = 0;
     };
-    sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
+    sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); back[a.TOOL === undefined ? tc().tool : +a.TOOL] = 0; sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
     // The printer's own questions after its offer
     sim.choose = ' CHOOSE=1';
     const offered = (a) => {

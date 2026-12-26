@@ -3,7 +3,7 @@ import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, sessio
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
-export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, mm: 5, fed: 0, fedOf: null, feedas: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
+export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
 export const set = (o) => { Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What

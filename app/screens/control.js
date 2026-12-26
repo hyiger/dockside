@@ -27,7 +27,7 @@ export function control() {
   const off = occupied() || s.running > 0;
   return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move(off));
 }
-acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ control: k, ...(feed ? { fed: 0, fedOf: null } : {}) }); if (feed) readProfiles(); };
+acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ control: k, ...(feed ? { hand: null } : {}) }); if (feed) readProfiles(); };
 // (a flick sideways: the tab beside it)
 export const tabBeside = (d) => TABS[Math.min(TABS.length - 1, Math.max(0, TABS.findIndex(([k]) => k === ui.control) + d))][0];
 function move(off) {

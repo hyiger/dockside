@@ -181,9 +181,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    pulls, below 0) at most 10 mm. *Longer pulls: hyiger/coreone-indx-klipper#453.* How far it goes is
    read from `gcode_macro SCREEN_FEED` (`max_push`, `max_pull`, in mm); a printer that doesn't have both
    is taken for 10 mm each way. Filament that is 55 mm back is recorded as unloaded by the printer, so a
-   tool can turn empty while its dialog is open, and it can still be pulled further. Refused for a tool that is not in the head, and below the nozzle
-   temperature of its filament less 30 degrees, 170 at least. The screen greys its buttons out by the
-   same rule. A printer without the macro has grey buttons and is told why.
+   tool can turn empty while its dialog is open, and it can still be pulled further. Refused for a tool
+   that is not in the head, and below the nozzle temperature of its filament less 30 degrees, 170 at
+   least. The screen greys its buttons out by the same rule; for a tool without a temperature of its own
+   it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has grey buttons and is told why.
 26. **Releasing a stuck nozzle: `INDX_RELEASE_NOZZLE`.** *Installed, to be tried.* It asks and then puts
    the nozzle into its dock slowly (`INDX_PARK_NOZZLE`, Prusa's `M1984`). If the printer does not know
    the nozzle it offers each calibrated dock. The screen shows these questions; the answer that moves
