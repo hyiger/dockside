@@ -102,6 +102,7 @@ await scene('stop', 'speed=1', async (p) => {
 });
 await scene('control', 'speed=4', async (p) => {
   await p.tap('Control'); await p.see('Not homed'); await p.take('control');
+  await p.tap('Extruder'); await p.see('too cold'); await p.tap('Heat to 230'); await p.see('stays in place', 30000); await p.tap('60 mm'); await p.take('control-feed');
   await p.fingers([p.line([1100, 45], [850, 45])], 200); await p.see('Part cooling'); await p.take('control-air');
 });
 await scene('care', 'speed=6', async (p) => {

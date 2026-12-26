@@ -37,7 +37,7 @@ a real printer.
 - [When the printer asks you something](#when-the-printer-asks-you-something)
 - [When something goes wrong](#when-something-goes-wrong)
 - [STOP](#stop)
-- [Moving the head, fans and light](#moving-the-head-fans-and-light)
+- [Moving the head, the extruder, fans and light](#moving-the-head-the-extruder-fans-and-light)
 - [Care: cleaning and calibration](#care-cleaning-and-calibration)
 - [Cold pull: clean a clogged nozzle](#cold-pull-clean-a-clogged-nozzle)
 - [Setting up a new printer](#setting-up-a-new-printer)
@@ -415,7 +415,7 @@ A print that was running has ended, and cannot be continued. Look at the printer
 whatever was in the way. Then **hold** **Restart firmware**. The printer is ready again a few seconds
 later.
 
-## Moving the head, fans and light
+## Moving the head, the extruder, fans and light
 
 Tap **Control** in the bar on the left.
 
@@ -430,6 +430,17 @@ always asks. Then:
   **50** are how many millimeters each tap moves.
 - **Hold** a place on the drawing of the bed to send the head there.
 - **Motors off** lets you move the head by hand. After that, the printer must home again.
+
+**Extruder** at the top feeds filament by hand, with the tool that is in the head:
+
+![Extruder: the nozzle's temperature, the lengths, Retract and Extrude](tutorial/control-feed.png)
+
+1. **Hold** **Heat to**. Until the nozzle is hot enough, the page says why it can't feed yet.
+2. Choose a length, then tap **Retract** or **Extrude**. Lengths over 10 mm only pull back, and you hold
+   **Retract** for them.
+
+To get a leftover piece out of a tool that is recorded as empty, choose the material that is in it first, then
+heat, and retract 60 mm. If the head has no tool, the page offers to pick one up.
 
 **Fans and light** at the top has the fans, the air filter and the chamber light:
 

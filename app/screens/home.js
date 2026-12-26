@@ -200,4 +200,5 @@ acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('S
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.heat = (what) => { set({ sheet: { k: 'heat', what, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } }); readProfiles(); };
+// (from the dialog Manual feed: back to it)
+acts.heat = (what) => { set({ sheet: { k: 'heat', what, back: ui.sheet?.k === 'feed' ? ui.sheet : null, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } }); readProfiles(); };

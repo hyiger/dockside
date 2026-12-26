@@ -2109,7 +2109,7 @@ await test('51: feeding by hand with the heat of the filament in it', 'speed=6',
   await ear(p); const feed = async () => { await p.tap('3 Active'); await p.tap('Manual feed'); }; await p.js(`sim.profiles['PETG-CF']=[260,90];sim.o.filaments.loaded[3]='PETG-CF'`); await p.see('PETG-CF');
   await feed(); await p.see('PETG-CF preset of 260 °C'); await p.look('feed-own'); await p.tap('Heat to 260 °C'); await p.see('The printhead stays in place', 20000); await p.tap('Extrude'); await p.see('5 mm extruded'); await p.tap('Turn off heater'); await sleep(300); await p.tap('Done');
   await p.js(`sim.o.filaments.loaded[3]='PLA';sim.profiles.PLA=[225,60];sim.o.extruder.temperature=30`); await p.see('Ready'); await sleep(400); await feed(); await p.see('PLA preset of 225 °C'); await p.tap('Heat to 225 °C'); await p.see('The printhead stays in place', 20000); eq(await ran(p, '/TEMPERATURE/'), [260, 0, 225].map((x) => `SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=${x}`), 'heated to'); await p.tap('Turn off heater'); await sleep(300); await p.tap('Done');
-  await p.js(`sim.o.filaments.loaded[3]='PEI-1010';sim.o.extruder.temperature=30`); await p.see('PEI-1010'); await feed(); await p.see('No preset for PEI-1010'); await dead(p, 'Extrude'); await p.look('feed-unknown'); await p.tap('Set temperature'); await p.see('Nozzle T3'); await p.tap('ASA'); await p.tap('Heat to 260 °C'); await p.see('to 260°'); await feed(); await p.see('The printhead stays in place', 20000); await p.find('Extrude');
+  await p.js(`sim.o.filaments.loaded[3]='PEI-1010';sim.o.extruder.temperature=30`); await p.see('PEI-1010'); await feed(); await p.see('No preset for PEI-1010'); await dead(p, 'Extrude'); await p.look('feed-unknown'); await p.tap('Set temperature'); await p.see('Nozzle T3'); await p.tap('ASA'); await p.tap('Heat to 260 °C'); await p.see('Manual feed'); await p.see('The printhead stays in place', 20000); await p.find('Extrude');
 });
 // What the printer is at before it comes to the next command: it ends when it is told
 const hold = (p) => p.js(`(()=>{sim.SLOW=()=>new Promise(r=>{window.release=r});sim.script('SLOW')})()`), release = (p) => p.js('release()');
@@ -4209,6 +4209,56 @@ await test('451: Klipper counts from 0 again when it starts, and a printer from 
   const none = (more) => p.js(`sim.o.filament_stock.scan={number:0,match:null,problem:null,spool:null,loadable:false${more}};sim.publish()`);
   await held423(p, PLA423); await held423(p, PETG423); await chooses(p); await none(',last:0'); await sleep(500); eq((await picked(p))[1], null, 'none yet'); const n = await read451(p); await late451(p, n); eq([n, (await picked(p))[1]], [1, 'Prusament PLA Jungle Green'], 'its first one');
   await p.js('dockside.set({picker:null})'); await none(''); await held423(p, PETG423); await chooses(p); eq((await picked(p))[1], null, 'from before'); await held423(p, PLA423); eq([await p.js('sim.o.filament_stock.scan.last??null'), (await picked(p))[1]], [null, 'Prusament PLA Jungle Green'], 'the port before #451');
+});
+// The extruder on Control, and longer lengths for pulling filament back
+const openFeed = async (p) => { await ear(p); await p.tap('Control'); await p.tap('Extruder'); };
+// (by itself: the label of its tab, Extruder, begins the same)
+const noPush = async (p) => eq(await p.js(`document.querySelector('[data-act="feedgo"][data-arg^="1,"]').disabled`), true, 'Extrude is locked');
+const mms = (p) => p.js(`[...document.querySelectorAll('[data-act="feedmm"]')].map(b=>+b.dataset.arg)`);
+const FED60 = 'speed=6&port=next';
+await test('extruder: on Control, from cold to the filament moving', 'speed=6', async (p) => {
+  await openFeed(p); await p.see('too cold to feed filament'); await p.see('PETG preset of 230 °C'); await noPush(p); await dead(p, 'Retract'); await p.look('ext-cold');
+  await p.tap('Heat to 230 °C'); await p.see('heating to 230°'); await p.see('The printhead stays in place', 20000); await p.ready('Extrude'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm extruded so far'); await p.tap('2 mm'); await p.ready('Retract'); await p.tap('Retract'); await p.see('8 mm extruded so far'); await p.look('ext-hot');
+  eq(await ran(p, '/SCREEN_FEED|TARGET/'), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230', 'SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
+  await p.ready('Turn off heater'); await p.tap('Turn off heater'); await p.see('heater off'); await p.tap('Set temperature'); await p.see('Nozzle T3'); await p.tap('Back'); await p.see('Fans and light');
+});
+await test('extruder: a printer that does not say how far takes 10 mm both ways', 'speed=6&port=415', async (p) => {
+  await openFeed(p); await p.see('Retract'); eq(await mms(p), [2, 5, 10], 'lengths'); await p.js(`dockside.acts.go('home')`); await p.tap('3 Active'); await p.see('Extrude or retract up to 10 mm'); await p.tap('Manual feed'); await p.see('too cold'); eq(await mms(p), [2, 5, 10], 'in the dialog');
+  await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230;ran.length=0;dockside.acts.feedmm(60)`); await p.ready('Retract'); await p.tap('Retract'); await p.see('mm retracted'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=-5'], 'a length it does not have is not sent');
+});
+await test('extruder: 60 mm back, held, and the tool is empty then', FED60, async (p) => {
+  await openFeed(p); await p.see('Retract'); eq(await mms(p), [2, 5, 10, 30, 60], 'lengths'); await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230`); await p.ready('Extrude'); await p.tap('60 mm'); await p.see('then records the tool as empty'); await noPush(p); await p.see('Up to 10 mm'); await p.look('ext-60');
+  await p.js(`dockside.acts.feedgo('1,3')`); await sleep(300); eq(await ran(p, '/SCREEN_FEED/'), [], 'no 60 mm forward');
+  await p.brush('Retract'); await sleep(300); eq(await ran(p, '/SCREEN_FEED/'), [], 'a short tap is not enough');
+  await p.tap('Retract'); await p.see('60 mm retracted so far', 20000); await p.see('now has T3 recorded as empty'); eq(await p.js('sim.o.filaments.loaded[3]'), '---', 'empty by the printer'); await p.look('ext-emptied');
+  await p.ready('Retract'); await p.tap('30 mm'); await p.tap('Retract'); await p.see('90 mm retracted so far', 20000); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=-60', 'SCREEN_FEED TOOL=3 LENGTH=-30'], 'and it goes on');
+  await p.ready('Turn off heater'); await p.tap('Turn off heater'); await p.js(`sim.o.extruder.temperature=60`); await p.see('T3 is recorded as empty. Heat it for PETG'); await p.find('Heat to 230 °C');
+});
+await test('extruder: the dialog outlives the tool that turns empty, too', FED60, async (p) => {
+  await ear(p); await p.tap('3 Active'); await p.see('Extrude up to 10 mm, retract up to 60 mm'); await p.tap('Manual feed'); await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230`); await p.ready('Extrude'); await p.tap('30 mm'); await p.tap('Retract'); await p.see('30 mm retracted so far', 20000); await p.ready('Retract'); await p.see('T3, PETG'); await p.tap('Retract'); await p.see('60 mm retracted so far', 20000); await p.see('T3, empty'); await p.see('go on retracting'); await p.look('ext-dialog-emptied'); await p.ready('Retract'); await p.tap('Retract'); await p.see('90 mm retracted', 20000); await p.tap('Done'); await p.gone('Manual feed');
+});
+await test('extruder: an empty tool with a piece in it', FED60, async (p) => {
+  await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await p.js(`location.reload()`).catch(() => {}); await sleep(1500); await p.see('Ready'); await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await sleep(400);
+  await openFeed(p); await p.see('T3 is recorded as empty'); await p.tap('PETG'); await p.see('Heat it for PETG'); await p.look('ext-empty'); await p.tap('Heat to 230 °C'); await p.see('The printhead stays in place', 20000); await p.tap('60 mm'); await p.ready('Retract'); await p.tap('Retract'); await p.see('60 mm retracted so far', 20000);
+  eq(await ran(p, '/SCREEN_FEED|TARGET/'), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230', 'SCREEN_FEED TOOL=3 LENGTH=-60'], 'sent');
+});
+await test('extruder: no tool in the printhead, and one is picked up from there', 'speed=6', async (p) => {
+  await openFeed(p); await p.see('Retract'); await p.js(`void sim.script('SCREEN_PARK')`); await p.see('No tool in the printhead', 20000); await p.look('ext-none'); await p.js('ran.length=0'); await p.ready('T1'); await p.tap('T1'); await p.see('Galaxy Black', 20000).catch(() => p.see('Retract')); await till(p, 'sim.o.indx_toolchanger.tool===1', 20000); await p.see('Retract'); eq(await ran(p, '/SCREEN_PICK/'), ['SCREEN_PICK TOOL=1'], 'sent');
+});
+await test('extruder: a print, one of a host and a missing command lock it', 'speed=6', async (p) => {
+  await openFeed(p); await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230`); await p.ready('Extrude'); await hostOn(p); await p.see('unavailable during a print'); await noPush(p); await dead(p, 'Turn off heater'); await dead(p, 'Set temperature'); await p.js(`ran.length=0;dockside.acts.feedgo('1,3');dockside.acts.feedheat('0,3')`); await sleep(300); eq(await ran(p, '/SCREEN_FEED|TARGET/'), [], 'of a host'); await p.look('ext-print'); await hostOn(p, false); await p.ready('Extrude');
+  // the tool that was shown is not the one in the head any more
+  await p.js(`ran.length=0;dockside.acts.feedgo('1,5');dockside.acts.feedheat('0,5')`); await sleep(300); eq(await ran(p, '/SCREEN_FEED|TARGET/'), [], 'for another tool');
+  await p.js(`dockside.acts.go('home')`); await without(p, { commands: ['SCREEN_FEED'] }); await p.tap('Control'); await p.see('doesn’t include SCREEN_FEED'); await noPush(p);
+});
+await test('extruder: a temperature set from the dialog leads back to it', 'speed=6', async (p) => {
+  await ear(p); await p.tap('3 Active'); await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await p.see('Manual feed'); await p.tap('Manual feed'); await p.see('T3, empty'); await p.js(`dockside.acts.heat('nozzle')`); await p.see('Nozzle T3'); await p.tap('Back'); await p.see('Manual feed'); await p.js(`dockside.acts.heat('nozzle')`); await p.see('Nozzle T3'); await p.tap('PETG'); await p.tap('Heat to 230 °C'); await p.see('Manual feed'); await p.see('The printhead stays in place', 20000); await p.tap('Done'); await p.gone('Manual feed'); await p.js(`dockside.acts.heat('nozzle')`); await p.see('Nozzle T3'); await p.tap('Back'); await p.gone('Enter temperature'); eq(await p.js('dockside.ui.sheet'), null, 'closed');
+});
+await test('extruder: a flick goes from tab to tab', '', async (p) => {
+  await p.tap('Control'); const at = () => p.js('dockside.ui.control'); for (const want of ['feed', 'air', 'air']) { await p.js('dockside.acts.flick(1)'); eq(await at(), want, 'on'); } for (const want of ['feed', 'move', 'move']) { await p.js('dockside.acts.flick(-1)'); eq(await at(), want, 'back'); }
+});
+await test('extruder: on a phone, upright and on its side', FED60 + '&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await openFeed(p); await p.see('Retract'); await fine(p, 'ext-phone'); await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await p.see('is recorded as empty'); await fine(p, 'ext-phone-empty'); await p.size(844, 390, true); await sleep(400); await fine(p, 'ext-low'); await p.js(`void sim.script('SCREEN_PARK')`); await p.see('No tool in the printhead', 20000); await fine(p, 'ext-low-none');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

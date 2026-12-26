@@ -19,6 +19,9 @@
 //   - the small fan of the printhead is watched (indx_heatbreak_fan): a print pauses for it and asks, and without a
 //     print the nozzle goes off
 //   - the last question of a load can be aborted, too, and M600 asks the last question of a change again, when what came after it has failed
+//   #453:
+//   - SCREEN_FEED says how far it goes at most (max_push, max_pull) and pulls up to 60 mm back at a time.  Filament
+//     that is 55 mm back from the nozzle, in one pull or in several, is unloaded: the tool is empty then
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -43,7 +46,7 @@ export function next(sim, docks = true, loads = false) {
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
   if (docks) sim.counts = [];
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -120,6 +123,18 @@ export function next(sim, docks = true, loads = false) {
       const has = none ? `The tool is recorded as empty, as it was before the load. If filament is stuck in it, run UNLOAD_FILAMENT TOOL=${l.tool}.` : l.fed ? `The tool is now recorded as loaded. If it's empty, run CLEAR_FILAMENT TOOL=${l.tool}.` : "No filament was fed, so the tool's recorded filament hasn't changed.";
       if (sim.occupied) return sim.respond(`echo: The load of tool ${l.tool} has ended. A print is active, so its heaters were left alone. ${has}`);
       sim.o.extruder.target = 0; sim.msg(); sim.respond(`echo: Load aborted. Tool ${l.tool} goes back into its dock. ${has}`); if (xy()) await sim.dock();
+    };
+    const back = {};
+    sim.SCREEN_FEED = async (a) => {
+      const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
+      if (Math.abs(mm) <= 10 || !m.max_pull) await was('SCREEN_FEED', a);
+      else {
+        if (!(mm <= m.max_push && mm >= -m.max_pull)) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
+        await was('SCREEN_FEED', { ...a, LENGTH: -.001 }); sim.msg('Pulling back'); await sim.wait(-mm / 10); sim.msg();
+      }
+      if (tools().loaded[n] === '---') { back[n] = 0; return; }
+      back[n] = Math.max(0, (back[n] || 0) - mm); if (back[n] < 55) return;
+      sim.CLEAR_FILAMENT({ TOOL: `${n}` }); sim.respond(say(`The filament of tool ${n} is ${Math.round(back[n])} mm back from the nozzle, so the tool is now recorded as empty. Pull the filament out of the tool by hand.`)); back[n] = 0;
     };
     sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
     // The printer's own questions after its offer

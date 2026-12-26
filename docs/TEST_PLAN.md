@@ -163,6 +163,9 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | TOOL-4 | **Mark as empty** on a tool that has a name but no filament | The card is striped. Nothing moved or heated | S R | `a tool with no filament in it is marked as empty` |
 | TOOL-5 | **Manual feed** cold, then hot: **Extrude** and **Retract** at 2, 5 and 10 mm | Cold: refused, with the reason. Hot: this length, this way (mark the filament) | S R | `feed by hand` |
 | TOOL-6 | **Offsets** of a measured tool | The numbers of the printer's saved values | S L | `calibration: list, offsets, save` |
+| TOOL-7 | **Control**, **Extruder**: *hold* **Retract** at 60 mm with the nozzle hot | The filament comes back 60 mm. The tool is recorded as empty, and **Retract** still works. **Extrude** is gray above 10 mm | S R | `extruder: 60 mm back` |
+| TOOL-8 | A tool that is recorded as empty, with a piece in it: **Extruder**, choose the material, *hold* **Heat to**, then **Retract** | It heats to that material's temperature, and the piece comes back | S R | `extruder: an empty tool` |
+| TOOL-9 | **Extruder** with no tool in the head, then *hold* a tool there | It says so, and picks up exactly that tool | S R | `extruder: no tool` |
 
 ### Filament
 
