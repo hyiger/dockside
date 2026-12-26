@@ -42,7 +42,7 @@ export const s = {
 
 // The objects the screens need, and no others: less to send, less to draw
 const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx_filament_sensors', 'indx_nozzles',
-  'chamber_protection', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
+  'chamber_protection', 'chamber_cooling', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
   'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
@@ -59,7 +59,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -72,6 +72,7 @@ const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => 
 // the printer has said what it does, the old readings are only that, and
 // nothing but STOP and a restart goes out.  What fails is tried again.
 let conn = 0;   // which connection this is
+let named = false;   // whether it has said who it is: Moonraker hears that once, also when its answer came too late
 let turn = 0;   // an answer to an earlier try does not count any more
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
@@ -83,7 +84,9 @@ async function begin() {
   if (s.fdb && !s.fdb.none) s.fdb = { ...s.fdb, unread: true };   // (so are the grams of its spools)
   try {
     if (s.link !== 'up') {
-      await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000);
+      const c = conn;
+      if (!named) await soon(api.call('server.connection.identify', { client_name: 'Dockside', version: VERSION, type: 'display', url: 'local' }), 10000).catch((e) => { if (!/already identified/i.test(e.message)) throw e; });
+      if (c === conn) named = true;
       if (old()) return;
       s.link = 'up'; changed('link');
     }
@@ -167,6 +170,8 @@ function notify(method, params) {
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
     s.prompt = null; building = null; s.era++;
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
+    // (what the console has until now is of that Klipper.  A service that was restarted leaves no line of it there)
+    if (method === 'notify_klippy_disconnected') { const c = conn; soon(api.call('server.gcode_store', { count: 1 }), 5000).then((r) => { const t = r?.gcode_store?.at(-1)?.time; if (c === conn && t) before = t; }, () => {}); }
     begin(); changed('klippy');
   } else if (method === 'notify_filelist_changed') {
     fileSent(params?.[0]); loadFiles();
@@ -246,8 +251,9 @@ export function promptLine(text) {
   else if (what === 'footer_button') building.footer.push(button(arg));
   // (what the printer refused just before it asks is the reason for the question: "That did not
   // work. The console shows what went wrong".  This screen has no console beside the question,
-  // so the question takes the reason with it)
-  else if (what === 'show') { const e = s.errors.at(-1), why = e && Date.now() - e.at < 10000 ? e.text : ''; s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = []; }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
+  // so the question takes the reason with it.  What was said before that has nothing to do with it, and
+  // nobody may have read it yet: it comes after the question)
+  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
   return true;
 }
 
@@ -255,12 +261,12 @@ export function promptLine(text) {
 // (heard: null when nobody waits for it).  The answer can be older than the question that is shown by
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
-let heard = null;
+let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
 function replay(store, now) {
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
   // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
   // from before that has nobody left who asks it)
-  const said = store.filter((l) => l.type === 'response').flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
+  const said = store.filter((l) => l.type === 'response' && !(l.time <= before)).flatMap((l) => blocks(l.message)), then = said.slice(said.findLastIndex((x) => /^\/\/ Klipper state: /m.test(x)) + 1).filter(single);
   let n = Math.min(then.length, now.length); while (n && now.slice(0, n).some((x, i) => x !== then[then.length - n + i])) n--;
   // (what the printer refuses at this moment has nothing to do with a question of before)
   const { errors } = s; s.errors = []; s.prompt = null; building = null;
@@ -273,13 +279,16 @@ function replay(store, now) {
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
 const UNKNOWN = 'Waiting for printer status. No command was sent.';
+// (how many commands of this screen the printer has not answered yet.  s.running counts questions too)
+let open = 0;
+export const commandsOpen = () => open;
 // Resolves when the g-code has ended: null, or why the printer refused it
 export async function refusal(script) {
   if (!s.synced) return UNKNOWN;
-  s.running++; changed('run');
+  s.running++; open++; changed('run');
   try { await api.call('printer.gcode.script', { script }); return null; }
   catch (e) { return e.message; }
-  finally { s.running--; changed('run'); }
+  finally { s.running--; open--; changed('run'); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
 export async function quietly(script) {
@@ -294,12 +303,18 @@ export async function gcode(script) {
   if (no !== null && live()) addError(no);
   return no === null;
 }
+// A command whose answer was lost with the connection: nobody knows whether the printer got it.  When it has told
+// again for some seconds what it does, still() says whether all goes on as before, and then that is said
+export function afterCut(still, text, title) {
+  let from = 0;
+  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= Date.now(); if (Date.now() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
+}
 export async function rpc(method, params) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
-  s.running++; changed('run');
+  s.running++; open++; changed('run');
   try { return await api.call(method, params) ?? true; }
   catch (e) { if (live()) addError(e.message); return null; }
-  finally { s.running--; changed('run'); }
+  finally { s.running--; open--; changed('run'); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through
 export const estop = () => api.call('printer.emergency_stop').then(() => null, (e) => e.message);
@@ -460,6 +475,20 @@ const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
 // What a file asks of the printer, as text: its tools, each with its material, color and grams, and the
 // nozzles.  Kept with a delayed print: the time and the size of a file can be the same with other tools
 export const needOf = (meta) => (meta?.uses ? JSON.stringify([meta.uses.map((u) => [u.tool, u.type, u.color ?? null, u.weight ?? null]), meta.nozzle_diameter ?? null]) : null);
+// The size of the nozzle for each tool that a file was sliced for.  Moonraker tells the first one only; the
+// whole list is in what the slicer writes at the end of the file.  Asked for once for each version of a file,
+// and only if it uses another tool than the first.  [] when it can't be read
+const sizes = new Map(), sizing = new Map(), oneSize = (v) => !Array.isArray(v) && !/[;,]/.test(String(v ?? ''));
+export const sizesOf = (f) => sizes.get(key(f));
+export function readSizes(f) {
+  if (!f?.meta || !oneSize(f.meta.nozzle_diameter) || !f.meta.uses?.some((u) => u.tool > 0)) return null;
+  const k = key(f), size = f.size || 0, end = f.meta.gcode_end_byte; if (sizes.get(k)?.length || !api.tail) return null;
+  if (!sizing.has(k)) {
+    const from = Math.max(end > 0 && end < size ? end : size - 100000, size - 400000, 0);
+    sizing.set(k, api.tail(f.path, from).then((text) => (/^; nozzle_diameter = (.+)$/m.exec(text)?.[1] || '').split(',').map(Number).filter((x) => x > 0), () => []).then((l) => { sizes.set(k, l); changed('files'); setTimeout(() => sizing.delete(k), l.length ? 0 : 30000); }));
+  }
+  return sizing.get(k);
+}
 async function readList() {
   const c = conn; if (!s.listed) { s.listed = null; changed('files'); }
   const list = await soon(api.call('server.files.list', { root: 'gcodes' }), 20000).catch(() => null);

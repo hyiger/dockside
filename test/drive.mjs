@@ -92,6 +92,8 @@ async function start(own, close, query, base, ms) {
       for (let i = 1; i < n; i++) { await sleep(ms / n); await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) }); }
       await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(250);
     },
+    // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
+    async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
     async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
@@ -109,7 +111,7 @@ async function start(own, close, query, base, ms) {
     async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
     focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),
     at: () => js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':(e.getAttribute('aria-label')||e.innerText||e.tagName).replace(/\\s+/g,' ').trim()})()`),
-    sim: (name) => js(`sim.scenarios[${JSON.stringify(name)}]()`).catch(() => {}),
+    sim: (name) => js(`(sim.scenarios[${JSON.stringify(name)}]||sim.more[${JSON.stringify(name)}]).call(sim)`).catch(() => {}),
     async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },
     // Buttons that are too small for a thumb, and words that do not fit: beside their place, or above
     // and below the row, button or box they are in (what is scrolled, or is cut after some lines, may)

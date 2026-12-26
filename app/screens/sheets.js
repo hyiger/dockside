@@ -11,7 +11,7 @@ import { binFill } from './care.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
 import { pickSheet, pickable } from './problem.js';
-import { joinsItself, keepsPlan } from './plate.js';
+import { joinsItself, keepsPlan, waiting } from './plate.js';
 
 // (with what it is about: the print there is, and for the cleaning the tool in the head and its filament)
 acts.sheet = (k) => set({ sheet: k ? { k, job: job(), ...(k === 'clean' ? inHead() : {}) } : null, guess: null });
@@ -38,13 +38,15 @@ const gone = (o) => box(o.k === 'pick' ? 'No tool needs to be picked up' : o.gon
 // for no print at all.
 // (heat, the change and the adjustments too: they are for the print, or for the time without one, in
 // which they were opened.  The number keys come back to the same question)
-const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
+const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean', 'plate'].includes(o.k)) return false; o.job ??= job(); if (o.job !== job()) o.other = true; return !!o.other; };
 const other = (o) => box(o.job ? 'That print has ended' : 'A new print has started', '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
 const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
 
 const SHEETS = {
   // Before the first move, when nobody knows whether the head was left in a dock (see handFirst in ui.js)
   head: () => { const h = headAsks(), wait = atWork(); return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${h?.k === 'dock' ? 'It may still be in a dock from a calibration that wasn’t finished.' : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p><p>${headHeld() ? 'The X and Y motors are on. Turn them off before you touch the printhead. ' : ''}If it’s in a dock, make sure the motors are off, then pull it straight out by hand and move it to the middle of the bed.</p>`, btn('Back', 'sheet') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub: wait ? 'The printer is busy' : '' }))); },
+  // Before Z is homed (see plateFirst)
+  plate: () => { const wait = atWork(); return box('Is the plate clear?', '<p>A print may still be on it. To home, the bed rises until the nozzle touches it, and the printhead crosses the plate. Both can hit a print.</p><p>Check the plate and remove anything on it.</p>', btn('Back', 'sheet') + btn('Plate is clear', 'platego', { cls: 'primary', ico: 'check', hold: true, tag: seen(job()), off: wait, sub: wait ? 'The printer is still moving' : 'Hold to continue' })); },
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   lfilter: () => filterSheet(box),
@@ -118,6 +120,8 @@ const SHEETS = {
   },
   adjust: () => {
     const g = s.p.gcode_move || {}, sp = Math.round(g.speed_factor * 100), fl = Math.round(g.extrude_factor * 100), row = (bar, act, on) => `<div class="arow">${bar}${btn('100%', act, { arg: 100, off: on })}</div>`;
+    // (a pause has 100 % of its own, and Resume brings back what the print had: what is set now would be lost)
+    if (s.p.pause_resume?.is_paused) return box('Adjust this print', slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }) + '<p>You can change the speed and flow after you resume the print. They stay as they were before the pause.</p>', btn('Done', 'sheet', { cls: 'primary' }), 'wide');
     return box('Adjust this print', row(slider('speed', 'Speed', sp, { min: 50, max: 150 }), 'slide-speed', sp === 100) + row(slider('flow', 'Flow', fl, { min: 80, max: 120, step: 1 }), 'slide-flow', fl === 100) + slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }), btn('Done', 'sheet', { cls: 'primary' }), 'wide');
   },
   fmenu: ({ file }) => box(titled(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
@@ -187,6 +191,8 @@ acts.feed = (n) => { ui.fed = 0; set({ sheet: { k: 'feed', tool: +n, mm: 5 } });
 acts.feedmm = (mm) => set({ sheet: { ...ui.sheet, mm: +mm } });
 acts.feedheat = (v) => { const o = ui.sheet, no = notHot('nozzle', +v); if (moved(o) || changed(o)) return set({}); if (no) { set({}); return toast(no); } const script = `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${v}`; if (+v) gcode(atRest(script)); else coolDown(script); };
 acts.feedgo = async (d) => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); const mm = d * o.mm; if (await gcode(`SCREEN_FEED TOOL=${o.tool} LENGTH=${mm}`)) { ui.fed += mm; set({}); } };
+// (a print that waits for the plate is another question: it stays waiting, and is not set again by this)
+acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };
 acts.yes = () => { const o = ui.sheet; if (replaced(o) || changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tpark = () => { set({ sheet: null }); acts.park(); };

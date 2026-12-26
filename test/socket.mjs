@@ -495,4 +495,56 @@ await test('camera: the printer’s own display, and a printer with another name
   await p.see('Galaxy Black'); await asksFor(p, [['http://workshop.local:1984/stream.html?src=a', 'ws://workshop.local:1984/api/ws?src=a', '']], 'not known yet whose name that is'); s.sim.said = true;
   await asksFor(p, [['http://localhost:1984/stream.html?src=a', 'ws://localhost:1984/api/ws?src=a', '']], 'its own name'); byName(s, 'http://klipper.local:1984/stream.html?src=a'); await asksFor(p, [['http://klipper.local:1984/stream.html?src=a', 'ws://klipper.local:1984/api/ws?src=a', '']], 'that is another one');
 }, { before: (sim) => { sim.cams = [{ ...CAM, stream_url: 'http://workshop.local:1984/stream.html?src=a' }]; const call = sim.call.bind(sim); sim.call = async (m, a) => { if (m !== 'printer.info') return call(m, a); if (!sim.said) throw new Error('Not now'); return { ...await call(m, a), hostname: 'workshop' }; }; } });
+// --- a connection that says nothing any more, and answers that are lost with one ---------------------
+const sentTo = (s) => { const l = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { l.push(a?.script || m); return call(m, a); }; return (re) => l.filter((x) => re.test(x)); };
+await test('silence: the connection is over when nothing comes, and nothing arrives late', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const got = sentTo(s); s.quiet(); await sleep(4000); await p.js(`dockside.acts.home();0`); await p.see('The printer isn’t answering. No command was sent.', 6000); await p.tap('OK');
+  await p.see('Printer connection lost', 20000); s.back(); await p.see('Ready', 20000); await sleep(1500); eq(got(/SCREEN_HOME/), [], 'a press of before');
+});
+await test('silence: STOP goes out all the same, and a printer that is only slow stays connected', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const got = sentTo(s); s.quiet(); await sleep(4000); await p.js(`dockside.acts.home();0`); await sleep(1500); s.back(); await sleep(1000); eq([got(/SCREEN_HOME/), (await p.text()).includes('isn’t answering')], [['SCREEN_HOME'], false], 'it answered in time');
+  s.quiet(); await sleep(9500); s.back(); await sleep(8500); eq((await p.text()).includes('connection lost'), false, 'asked, and answered');
+  s.quiet(); await sleep(3500); await p.tap('STOP'); await p.tap('AGAIN'); s.back(); await p.see('Emergency stop'); eq(got(/emergency_stop/).length, 1, 'STOP');
+});
+await test('connect: Klipper is ready while the page says who it is', 'control=1', async (p) => { await p.see('Ready', 9000); eq(await p.js('dockside.s.link'), 'up', 'connected'); }, { before: (sim) => {
+  const call = sim.call.bind(sim); let first = true; sim.call = async (m, a) => { if (m === 'server.connection.identify' && first) { first = false; sim.notify('notify_klippy_ready', []); await sleep(300); } return call(m, a); }; } });
+await test('connect: the answer to that comes too late', 'control=1', async (p) => { await p.see('Ready', 25000); }, { before: (sim) => { const call = sim.call.bind(sim); let first = true; sim.call = async (m, a) => { if (m === 'server.connection.identify' && first) { first = false; await sleep(11000); } return call(m, a); }; } });
+await test('lost: Cancel, Pause and the end of a scheduled print that never reached the printer', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Cancel print'); const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/print\.(cancel|pause)/.test(m) || /PRINT_AFTER CANCEL/.test(a?.script)) { s.cut(); return new Promise(() => {}); } return call(m, a); };
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes()'); await p.see('Printer connection lost'); await p.see('Print not canceled', 20000); await p.see('It hasn’t ended'); await p.tap('OK');
+  await p.js('dockside.acts.pause();0'); await p.see('Printer connection lost'); await p.see('Print not paused', 20000); await p.tap('OK');
+  // one that did reach it says nothing
+  s.sim.call = (m, a) => { if (/print\.cancel/.test(m)) { call(m, a); s.cut(); return new Promise(() => {}); } return call(m, a); };
+  await p.js('dockside.acts.cancel();dockside.acts.yes();0'); await p.see('Printer connection lost'); await p.see('Canceled', 20000); await sleep(6500); eq(await p.js('dockside.s.errors.length'), 0, 'that one was canceled');
+});
+await test('start: a Klipper that does not come says so, with a way to start it', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const got = sentTo(s), info = s.sim.call; s.sim.call = async (m, a) => (m === 'server.info' ? { klippy_connected: false, klippy_state: 'disconnected' } : m === 'machine.services.restart' ? (info(m, a).catch(() => {}), 'ok') : info(m, a)); s.sim.notify('notify_klippy_disconnected', []);
+  await p.see('The printer is starting'); await sleep(2500); await p.see('The printer is starting'); await p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+61000})()`); await p.see('Klipper hasn’t started', 6000); await p.shot('klipper-missing'); const all = await p.js(`[...document.querySelectorAll('#screen .prob button')].map(b=>[b.innerText.split('\\n')[0],!!b.dataset.hold])`); eq(all, [['Restart Pi', true], ['Restart Klipper', true]], 'the ways out');
+  await p.tap('Restart Klipper'); await sleep(300); eq(got(/services/), ['machine.services.restart'], 'the service'); await p.see('The printer is starting'); s.sim.call = info; await p.see('Ready', 8000);
+});
+await test('question: one of a Klipper that was killed is not asked again', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.sim.push?.(); void s.sim.script('_AUTOLOAD_ASK TOOL=6').catch(() => {}); s.sim.respond?.('// action:prompt_begin Filament in tool 6'); s.sim.respond?.('// action:prompt_text Load it as'); s.sim.respond?.('// action:prompt_button PLA|NOTHING|primary'); s.sim.respond?.('// action:prompt_show'); await p.see('Filament in tool 6');
+  s.sim.notify('notify_klippy_disconnected', []); await sleep(800); s.sim.notify('notify_klippy_ready', []); await p.see('Ready'); await sleep(1500); eq(await p.js('dockside.s.prompt'), null, 'nobody asks it');
+  // one that is asked since, and a page that comes later, as ever
+  await sleep(1100); for (const x of ['begin Filament in tool 2', 'text Load it as', 'button PLA|NOTHING|primary', 'show']) s.sim.respond(`// action:prompt_${x}`); await p.see('Filament in tool 2'); await p.js(`dockside.s.prompt=null;0`); s.sim.notify('notify_klippy_ready', []); await p.see('Filament in tool 2', 6000);
+});
+await test('a printer without PRINT_AFTER: the page is drawn all the same', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); eq(await p.js(`dockside.s.have.has('gcode_macro PRINT_AFTER')`), false, 'it has none'); await p.tap('Files'); await p.see('cable_clip'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.tap('Home'); await p.see('Cancel print'); await p.tap('STOP'); await p.see('AGAIN');
+}, { before: (sim) => { delete sim.o['gcode_macro PRINT_AFTER']; } });
+// (as Klipper: what it says comes at once, and its status every quarter of a second)
+const asKlipper = (sim) => { const pub = sim.publish.bind(sim); let due = false; sim.publish = () => { due = true; }; const t = setInterval(() => { if (due) { due = false; pub(); } }, 250); t.unref?.(); sim.respond = (x) => { sim.store.push({ message: x, type: 'response', time: Date.now() / 1000 }); sim.notify('notify_gcode_response', x); }; };
+for (const [at, port] of [['pick'], ['feed'], ['dock'], ['dock', 'next'], ['late']]) await test(`load: the spool that was chosen survives a connection that is lost (${at}${port ? `, ${port}` : ''})`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6');
+  const lost = async (ms) => { await sleep(ms); s.cut(); await p.see('Printer connection lost'); }, st = () => p.js(`dockside.ui.flow?.state??null`);
+  if (at === 'pick') { await lost(300); } await p.ready('Continue', 20000); await p.see('Filament detected', 9000); await sleep(600); await p.tap('Continue');
+  if (at === 'feed') await lost(500); await p.ready('Yes', 20000); await sleep(600);
+  await p.tap('Yes'); if (at === 'dock') await lost(250); if (at === 'late') await lost(120);   // (it is over before the page is back: nobody here has read the last line)
+  for (const end = Date.now() + 15000; s.sim.spoolsKept?.[6]?.name !== 'Teal'; await sleep(200)) if (Date.now() > end) throw new Error(`the tool has ${JSON.stringify(s.sim.spoolsKept?.[6] ?? null)}; the page is at ${await st()}`);
+}, { before: (sim) => { if (port) next(sim, true, true); asKlipper(sim); }, ...(at === 'dock' ? { speed: 2 } : {}) });
+await test('schedule: the first one since Klipper started is not taken for one that a restart has dropped', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js('dockside.acts.plateok();0'); await sleep(500); await inHour(p); await sleep(4500); const t = timer(s); eq([t.file, await p.js('dockside.s.plate.due?.id'), await p.js('dockside.s.errors.length')], [CLIP, t.id, 0], 'set, noted, and nothing said');
+  // canceled in Mainsail: the note goes, and a start of Klipper after it has nothing to say
+  await s.sim.script('PRINT_AFTER CANCEL=1'); for (const end = Date.now() + 9000; await p.js('!!dockside.s.plate.due'); await sleep(200)) if (Date.now() > end) throw new Error('the note is still there');
+  void s.sim.script('SAVE_CONFIG').catch(() => {}); await sleep(1500); await p.see('Ready', 15000); await sleep(4000); eq(await p.js('dockside.s.errors.map((e)=>e.title)'), [], 'nothing to say');
+}, { before: asKlipper });
 process.exit(bad);

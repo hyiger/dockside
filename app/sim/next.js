@@ -142,6 +142,18 @@ export function next(sim, docks = true, loads = false) {
     };
   }
 
+  // A print whose filament does not come ([indx_stuck_filament], hyiger/coreone-indx-klipper#421): the spool is
+  // tangled, or the gears have nothing to pull.  It pauses, and the question goes with the pause
+  if (loads) {
+    let asks = false;
+    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); asks = true; };
+    sim._FILAMENT_STUCK_CLOSE = () => sim.end();
+    for (const k of ['RESUME', 'CANCEL_PRINT']) sim[k] = async (...a) => { if (asks) sim.end(); asks = false; return was(k, ...a); };
+    sim.more = { ...sim.more,
+      tangled: () => { const t = tc().tool; return stuck(t, `Filament stuck, tool ${t}`, [`The extruder pulls, but no filament comes from the spool of tool ${t}. The print is paused.`, 'Free the filament where it is tangled, and check that the spool turns.', 'Then close this message and resume the print, or change the filament.'], []); },
+      nofeed: () => { const t = tc().tool; return stuck(t, `No filament from tool ${t}`, [`The extruder of tool ${t} turned, but it did not pull any filament. The print is paused.`, 'The filament may be broken or worn away at the gears, or it was not pushed in far enough.', 'Load again takes it out and asks for it. Cut off a worn end first.'], [`Load again|M600 TOOL=${t}|primary`]); } };
+  }
+
   // A spool is held to the reader: { id } one of Filament DB, { spool } what its tag says, or { problem }
   if (loads && sim.reader) {
     let asks = -1; const MATERIALS = ['PLA', 'PETG', 'ASA', 'PC', 'TPU'];

@@ -2,18 +2,18 @@
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
-import { home, afterPrint } from './screens/home.js';
+import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside } from './screens/flow.js';
 import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
-import { fatal, trouble, unstopped, freshGuess } from './screens/problem.js';
+import { fatal, trouble, unstopped, freshGuess, watchChamber } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
 import { viewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
@@ -30,15 +30,16 @@ const safely = (draw, instead) => { try { return draw(); } catch (e) { reportErr
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
-  if (s.synced) { afterPrint(); watchPlate(); watchMap(); watchSpool(); }
+  // (each on its own: a mistake in one of them must not keep the page from being drawn)
+  if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
-  const dead = fatal(); freshGuess();
-  if (!dead) followDock();
+  const dead = fatal(); safely(freshGuess);
+  if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
   if (ui.sleep) return asleep();
-  if (!dead) { followPrompt(); watchPull(); } else { ui.flow = null; ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
-  sample();
+  if (!dead) { safely(followPrompt); safely(watchPull); } else { putAside(); ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
+  safely(sample);
   if (occupied()) {
     ui.selecting = false; if (!dead) closeOver();
     // What was being chosen for a tool was for a printer that prints nothing
@@ -170,7 +171,7 @@ if (q.get('printer')) {
   s.simulated = true;
   // (?catalogue=<path>: the tests' own files of the OpenPrintTag catalogue)
   if (q.get('catalogue')) (await import('./catalogue.js')).useSource(q.get('catalogue'));
-  connect(sim); for (const b of document.querySelectorAll('[data-sim="spool"]')) b.hidden = !sim.holdSpool;
+  connect(sim); for (const b of document.querySelectorAll('[data-sim][hidden]')) b.hidden = !sim.more[b.dataset.sim];
   const go = q.get('scene'); if (go) setTimeout(() => (sim.scenarios[go] || sim.more[go])?.call(sim), 600);
   document.querySelector('#bench')?.addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) { (sim.scenarios[b.dataset.sim] || sim.more[b.dataset.sim])?.call(sim); window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); } });
 }

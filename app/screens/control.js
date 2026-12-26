@@ -3,6 +3,7 @@ import { s, gcode, motorsOff } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atWork, heldUp } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
+import { plateFirst } from './plate.js';
 
 // Nothing here knows a way past the docks and the waste bin.  Where the
 // head is when a button is pressed is not known to this screen (a load
@@ -53,15 +54,16 @@ acts.sendto = async (_, { x, y, el }) => {
   await gcode(`SCREEN_MOVE X=${(t.x - pos(0)).toFixed(1)} Y=${(t.y - pos(1)).toFixed(1)}`);
   set({ aim: null });
 };
-acts.home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
+const home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
+acts.home = () => (occupied() || heldUp(held() < 0) || !plateFirst(home) ? home() : null);
 acts.motors = () => (occupied() ? toast('Print in progress') : gcode(motorsOff('M84')));
 acts.park = () => (occupied() ? toast('Print in progress') : heldUp() ? null : gcode('SCREEN_PARK'));
 acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp()) return; gcode(`SCREEN_PICK TOOL=${n}`); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {
-  const v = (key) => Math.round((s.p[key]?.speed || 0) * 100);
-  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off' })}${slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.</p>`;
+  const v = (key) => Math.round((s.p[key]?.speed || 0) * 100), want = s.p.chamber_cooling?.target, auto = want != null;   // (with a target the printer sets them itself, once a second)
+  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off', off: auto })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
 }
 acts['slide-fan'] = (v) => (stale() ? false : gcode(`M106 S${Math.round(v * 2.55)}`));
 acts['slide-chamber'] = (v) => gcode(`SET_FAN_SPEED FAN=chamber_fans SPEED=${v / 100}`);

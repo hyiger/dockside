@@ -82,7 +82,7 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {
   const file = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), 'utf8'), code = [file('app.js'), ...readdirSync(new URL('../app/screens', import.meta.url)).map((f) => file(`screens/${f}`))];
-  const listed = new Set([.../const SENDS = new Set\(\[([\s\S]*?)\]\)/.exec(file('ui.js'))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])), SAYS = /\b(gcode|rpc|turnOff|startFlow)\(/;
+  const listed = new Set([.../const SENDS = new Set\(\[([\s\S]*?)\]\)/.exec(file('ui.js'))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])), SAYS = /\b(gcode|rpc|turnOff|startFlow|unsure|plateFirst)\(/;   // (the last two send what they are given)
   let seen = 0; const open = [];
   for (const text of code) for (const m of text.matchAll(/^acts\.(\w+) = /gm)) {
     const rest = text.slice(m.index + 1), end = rest.search(/^(acts|export|const|let|function|async|\/\/ ---)/m), name = m[1];

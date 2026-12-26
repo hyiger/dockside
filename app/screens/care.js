@@ -4,6 +4,7 @@ import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tabl
 import { startFlow, pullOpen } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 import { outdated } from './sheets.js';
+import { plateFirst } from './plate.js';
 
 export const binFill = () => { const v = s.p.save_variables?.variables || {}; return (v.wastebin_fill || 0) / (v.wastebin_capacity || 3000); };
 export function care() {
@@ -21,7 +22,8 @@ export function care() {
    <button class="cc" data-act="readings">${icon('eye', 44)}<strong>Readings</strong><span>Sensors, fans and temperatures</span></button></div>`;
 }
 acts.caretab = (k) => set({ care: k });
-acts.coldrun = (n) => { set({ sheet: null }); startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); };
+// (its first step homes Z, unless that is homed)
+acts.coldrun = (n) => { const go = () => startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `COLD_PULL TOOL=${n}`); set({ sheet: null }); if ((s.p.toolhead?.homed_axes || '').includes('z') || !plateFirst(go)) go(); };
 // The macro for the whole of it: home if need be, into the bin, heat and
 // wait, purge, brush, out of the bin, and the tool into its dock.  (The
 // sequence of the cleaner alone heats nothing, and stays in the bin.)

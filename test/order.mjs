@@ -24,7 +24,7 @@ import { open, sleep } from './drive.mjs';
 const STORIES = [
   ['a push against a motor', 4, 'dock 2 1500ms,motors unknown 700ms'],
   ['the tools of a later print', 107, 'other prints 250ms,dock 2 40ms,other ends 40ms,other sets tools 700ms'],
-  ['the heat of a print', 206, 'computer prints 1500ms,other ends 1500ms,home 0ms,other prints 0ms,cool 700ms'],
+  ['the heat of a print', 206, 'computer prints 1500ms,other ends 1500ms,home 0ms,plate clear 0ms,other prints 0ms,cool 700ms'],
   ['a print scheduled with the head in a dock', 213, 'schedule 1500ms,dock 2 1500ms,push 0ms,abort 1500ms'],
   ['a home with the head in a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,late home 700ms'],
   ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
@@ -130,7 +130,7 @@ const EVENTS = {
   'record back': [3, '!!window.answer1', 'sim.answer=answer1;window.answer1=null'],
 };
 // What leads on from each page: the first of them that is there is pressed.  (Whoever says where the head is has moved it)
-const WAYS = { ...Object.fromEntries(['ok', 'answer stop', 'abort', 'motors off', 'in the middle', 'clear'].map((n) => [n, EVENTS[n]])), 'abort a cold pull': [0, ...tap('Abort')], home: EVENTS.home };
+const WAYS = { ...Object.fromEntries(['ok', 'answer stop', 'abort', 'motors off', 'in the middle', 'clear', 'plate clear'].map((n) => [n, EVENTS[n]])), 'abort a cold pull': [0, ...tap('Abort')], close: [0, ...tap('Close')], home: EVENTS.home };
 const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 
 // --- one sequence --------------------------------------------------------

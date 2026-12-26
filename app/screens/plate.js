@@ -22,7 +22,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
+import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -40,6 +40,10 @@ export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s
 let vouch = '';
 export const vouched = () => vouch === session() && plateClear();
 export const waiting = () => s.plate?.wait || null;
+// To home Z the bed rises to the nozzle, and then the head goes over the middle of the plate.  With a print that
+// is still there that is a collision, so nobody homes Z from here before somebody has said that the plate is
+// clear: since the last print, or since the printer was started.  go: what waits for that answer
+export const plateFirst = (go) => { if (plateClear()) return false; set({ sheet: { k: 'plate', go } }); return true; };
 // What goes with "Plate is clear", wherever that button is: the print that waits for it is set again by it
 export const plateTag = () => seen(waiting()?.file ?? null, waiting()?.at ?? null);
 const brief = (x) => (x.length > 16 ? `${x.slice(0, 15)}…` : x);
@@ -73,8 +77,19 @@ export const tidiesUp = () => s.p.indx_tool_mapping?.job !== undefined;
 // not in state 'error').  Whoever says that the plate is clear and starts another one is done with it.  (Only
 // behind a line that is refused in a print: it would end that print)
 export const closeFirst = () => (st().state === 'error' && canTidy() ? 'SDCARD_RESET_FILE\n' : '');
+// The speed and the flow that somebody has set in a print (Adjust) are for that one, and Klipper keeps them
+export const restPace = () => { const g = s.p.gcode_move || {}, off = (v) => typeof v === 'number' && Math.abs(v - 1) > .001; return (off(g.speed_factor) ? '\nM220 S100' : '') + (off(g.extrude_factor) ? '\nM221 S100' : ''); };
 export const tidyUp = () => quietly(atRest(AS_SLICED));
-const nearly = (d) => !!d && d.at - Date.now() < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
+// How long until the delayed print that waits, in ms.  Its time (at) is by the clock of the screen that set it, and
+// a printer without a network can have quite another one.  So if it was set while this screen was connected, that
+// counts with the wait that the printer names
+let newKey = null, newEra = 0, startsAt = null;
+function clocked(key, delay) {
+  if (key !== newKey) startsAt = newKey !== null && newEra === s.era && key && delay > 0 ? Date.now() + delay * 1000 : null;
+  newKey = key; newEra = s.era;
+}
+const until = (d) => (startsAt ?? d.at) - Date.now();
+const nearly = (d) => !!d && until(d) < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
 function beforeDue(file) {
   const d = itsDue(file, macro('PRINT_AFTER').id);
   if (!othersSet() || !canTidy() || occupied() || lookOnly() || !nearly(d) || Date.now() - putBack < 5000) return;
@@ -108,7 +123,8 @@ export function watchPlate() {
   // here: nothing is known of the plate then, and the printer's own check
   // stays as it is.
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
-  if (!s.plate.unread) { named(); if (file) confirmed(file, id); }
+  clocked(key, macro('PRINT_AFTER').delay);
+  if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
   if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
@@ -141,6 +157,21 @@ function begun(file, id) {
   else if (canTidy() && !lookOnly() && asMapped(planMap(f, theirs))) tidyUp();
   theirs = null;
 }
+// Klipper forgets a delayed print when it starts again, and says nothing of that: the number of the last one is
+// 0 then, and what is noted here has one, for a time that is still to come.  Is it the number of the note and there
+// is no print any more, it was canceled somewhere else, and the note is over: the next start has nothing to do with
+// it.  (What is noted here, or at another screen, can come before the printer's status: only what stays so counts)
+let odd = { key: '', at: 0 };
+function restarted(id) {
+  const d = s.plate.due, key = `${s.era} ${id} ${d?.file} ${d?.id}`;
+  if (!d?.id || (id !== 0 && id !== d.id) || own || adrift || cutOff || setting || occupied() || lookOnly() || waiting()) return void (odd.key = '');
+  if (odd.key !== key) { odd = { key, at: Date.now() }; setTimeout(() => set({}), 3100); return; }
+  if (!odd.at || Date.now() - odd.at < 3000) return;
+  odd.at = 0; forget(d.file, d.id, d); if (id !== 0 || d.at < Date.now()) return;
+  addError(`${plainName(d.file)} was scheduled for ${timeText(d.at)} and won’t start. The printer restarted, which cancels a scheduled print. Schedule it again if you still want it.`, 'Scheduled print canceled');
+}
+// (said before a restart that somebody asks for)
+export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = itsDue(file, id); return file ? ` This also cancels the scheduled print of ${plainName(file)}${d ? ` (${timeText(d.at)})` : ''}.` : ''; };
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
 // another screen took it back, as the plate is not clear.  Nobody tells which, and what the other one notes
 // of it can come late.  So the record is read some times more; and as long as it says that one waits for
@@ -193,7 +224,7 @@ async function look(file, id, key, wait = 3000) {
   setTimeout(() => on() && look(file, id, key, Math.min(2 * wait, 60000)), wait);
 }
 export const cancelOf = (id) => `PRINT_AFTER CANCEL=1${id == null ? '' : ` ID=${id}`}`;   // (that one: the printer refuses when another one waits by now)
-const itsDue = (file, id) => { const d = s.plate?.due; return d?.file === file && (d.id == null || id == null || d.id === id) && (d.delay == null || isIt(macro('PRINT_AFTER'), d)) ? d : null; }, isSet = (file, id) => { const m = macro('PRINT_AFTER'); return m.file === file && m.id === id; };
+const itsDue = (file, id) => { const d = s.plate?.due; return d && d.file === file && (d.id == null || id == null || d.id === id) && (d.delay == null || isIt(macro('PRINT_AFTER'), d)) ? d : null; }, isSet = (file, id) => { const m = macro('PRINT_AFTER'); return m.file === file && m.id === id; };
 // What is noted of a delayed print goes with it, and nothing that is noted of another one: the answer of
 // the printer can come late, and another screen can have set the next one by then.  d: what was noted of
 // it (a printer that does not count them, or a note without the number: that same file, version and time)
@@ -205,6 +236,7 @@ const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
   if (await gcode(cancelOf(id))) forget(file, id, d);
+  else if (!live()) afterCut(() => isSet(file, id), `The connection was lost before the scheduled print was canceled. ${plainName(file)} is still scheduled. Cancel it again if you don’t want it.`, 'Print not canceled');
 }
 // What the printer has set now: { file, id, delay }, or null when it does not say
 // (null is not "none": that is an answer with an empty file)
@@ -255,7 +287,7 @@ const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied
 let askedHead = '', blindAt = 0;
 function askSoon(file, id, of) {
   const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
-  if (askedHead === key || (d ? d.at - Date.now() > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
+  if (askedHead === key || (d ? until(d) > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
   if (!blindAt) { blindAt = Date.now(); setTimeout(() => set({}), 5200); } if (Date.now() - blindAt < 5000) return;
   askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
 }
@@ -275,13 +307,13 @@ function outdated(d, file, id, tell) {
   // (a printer that says which tools it keeps knows it better than the connection that was lost)
   const as = keptAs(f, d); if (as === false || (d.plan && s.p.indx_tool_mapping?.kept === false)) return KEPT; if (d.plan?.lost && !as) return LOST;
   // (which commands the printer has is asked for again until it says so: for as long as there is time)
-  if (nearly(d) && othersSet() && !canTidy() && (s.cmds || d.at - Date.now() < 20000)) return 'other tool assignments are set';
+  if (nearly(d) && othersSet() && !canTidy() && (s.cmds || until(d) < 20000)) return 'other tool assignments are set';
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
-  if (!tell && d.at - Date.now() < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
-  return tell || d.at - Date.now() < SOONEST ? unfitNow(d, f, !tell) : '';
+  if (!tell && until(d) < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
+  return tell || until(d) < SOONEST ? unfitNow(d, f, !tell) : '';
 }
 const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
@@ -418,7 +450,7 @@ export async function later({ file, rev, need, seen, plan }, { minutes, at, e = 
   const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
   // (what it refuses is said below, once)
-  const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n'));
+  const no = await quietly([`PRINT_AFTER FILE=${quote(file)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n') + restPace());
   // (cut off: the printer can have set it all the same.  It says so when it answers again)
   // (with tools of its own, and without an answer to them: the lines after the first may not have been done, and
   // nobody can ask for that)

@@ -3,6 +3,7 @@
 import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
+import { lateToo } from './plate.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
@@ -36,7 +37,7 @@ const POWER = {
   reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],
   off: ['Shut down the Raspberry Pi?', 'The heaters will turn off and the Raspberry Pi will shut down. Wait for shutdown to finish before disconnecting power. Restore power to restart.', 'Shut down Pi', 'machine.shutdown'],
 };
-acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text, yes, no: 'Back', good: k !== 'off', run: async () => {
+acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text: text + lateToo(), yes, no: 'Back', good: k !== 'off', run: async () => {
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
   // STOP meanwhile ends it as well: a restart would take the printer out of the stop.

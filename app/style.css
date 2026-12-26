@@ -26,7 +26,7 @@ nav{background:var(--rail);display:flex;flex-direction:column;padding:10px;z-ind
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;color:var(--dim);font-size:20px}
 nav button:active{background:var(--card)}nav .on{background:var(--up);color:var(--ink)}nav .on .ico{color:var(--acc)}
 nav.locked button:not(.stop){opacity:.35}
-nav .stop{flex:1.15;margin-top:10px;background:var(--stop);color:#fff;font-weight:700}nav .stop:active{background:#b93742}nav .stop:disabled{opacity:.35}
+.stop{touch-action:none}nav .stop{flex:1.15;margin-top:10px;background:var(--stop);color:#fff;font-weight:700}nav .stop:active{background:#b93742}nav .stop:disabled{opacity:.35}
 nav .stop.none{opacity:1;background:none;border:2px dashed var(--hot);color:var(--hot);font-weight:600;gap:2px;font-size:20px;letter-spacing:-.035em;white-space:nowrap;margin-inline:-4px}nav .stop.none b{font-weight:700}
 nav .stop.armed{background:#fff;color:#b3202c;box-shadow:inset 0 0 0 7px var(--stop)}
 .arm,.toast{position:absolute;left:144px;bottom:20px;z-index:9;padding:24px 28px;border-radius:var(--r);font-size:26px;font-weight:600;background:#fff;color:#b3202c}.toast{background:var(--ink);color:#0d191e;bottom:auto;top:12px;left:50%;padding:16px 26px;pointer-events:none}
@@ -43,7 +43,7 @@ header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{
 .scroll{overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y}
 
 .btn{min-height:88px;padding:8px 22px;border-radius:var(--r);background:var(--up);display:flex;align-items:center;justify-content:center;gap:12px;font-size:26px;font-weight:600;line-height:1.1;position:relative;overflow:hidden;text-align:center}
-.btn>*{position:relative}.btn small{display:block;font-size:20px;font-weight:500;opacity:.78;margin-top:3px}
+.btn>*{position:relative}.btn small{display:block;font-size:20px;font-weight:500;opacity:.78;margin-top:3px;text-wrap:balance}
 .btn:active{background:#2a4852}.btn.primary{background:var(--acc);color:var(--acc-ink);font-weight:700}.btn.primary:active{background:#57b6c6}
 .btn.bad{background:#4a2329;color:#ffc9cd}.btn.bad:active{background:#642e36}.btn.warn{background:var(--hot);color:#3a2000;font-weight:700}.btn.on{box-shadow:inset 0 0 0 4px var(--acc)}
 .btn:disabled{opacity:.35}
