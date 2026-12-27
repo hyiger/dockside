@@ -505,10 +505,15 @@ function wayOut(f, p) {
 // The way on at the right, the way out at the left
 // (each button of the question for the full bin goes on with the print.  Here it can also be put away: to cancel the print,
 // or to look first.  Resume brings it back)
-// (for as long as it is that pause.  A connection that was lost brings its question back by itself)
-let binLeft = null;
-const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}` }; s.prompt = null; };
-export const binAway = () => { if (binLeft && (!binAsks() || s.prompt || binLeft.of !== `${session()} ${job()}`)) binLeft = null; return binLeft?.p || null; };
+// (for as long as it is that pause.  The status says so a moment after the question: until it has, it may still come.  A
+// connection that was lost brings its question back by itself)
+let binLeft = null; const SOON = 5000;
+const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: Date.now(), told: false }; s.prompt = null; };
+export const binAway = () => {
+  if (binLeft && binAsks()) binLeft.told = true;
+  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || Date.now() - binLeft.at > SOON)))) binLeft = null;
+  return binLeft?.p || null;
+};
 acts.binlater = () => { const p = s.prompt; if (p && !p.sent && binAsks() && binOnly(p)) putAway(p); set({}); };
 acts.binagain = () => { const p = binAway(); if (p) { binLeft = null; p.at = Date.now(); s.prompt = p; } set({}); };
 const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode));
