@@ -5,7 +5,7 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { syncPlate, lookOnly, live, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, HANDS } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -359,7 +359,7 @@ function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_st
 const WHY = [[/motors were on/i, (n) => `Dock ${n} wasn’t measured. The X and Y motors were on, so the printhead couldn’t be pushed.`], [/come to a stop/i, (n) => `Dock ${n} wasn’t measured. The printhead didn’t come to a stop in it.`], [/wasn't found/i, (n) => `Dock ${n} wasn’t measured. The printhead wasn’t found where that dock is.`],
   [/more than [\d.]+ ?mm away/i, (n, t) => `Dock ${n} was found more than ${/more than ([\d.]+)/.exec(t)[1]} mm from where it should be, so nothing was saved. Check the dock, and that the printhead was in dock ${n}.`]];
 const dockNote = (c) => { const t = c.note; if (!t) return ''; const own = WHY.find(([re]) => re.test(t))?.[1](c.at, t) ?? (/INDX_/.test(t) ? `Dock ${c.at} wasn’t measured.` : '');
-  return `<p class="w err">${icon('warn', 30)}<span>${esc(own || t)}</span></p>${own ? `<button class="more" data-act="docktold" aria-expanded="${!!c.told}">${c.told ? 'Hide printer message' : 'Show printer message'}</button>${c.told ? `<p class="dimt told">${esc(t)}</p>` : ''}` : ''}`; };
+  return `<p class="w err">${icon('warn', 30)}<span>${esc(own || messageOf(t))}</span></p>${own ? `<button class="more" data-act="docktold" aria-expanded="${!!c.told}">${c.told ? 'Hide printer message' : 'Show printer message'}</button>${c.told ? `<p class="dimt told">${esc(messageOf(t))}</p>` : ''}` : ''}`; };
 acts.docktold = () => ui.cal && up({ told: !ui.cal.told });
 
 export function calibrate() {
@@ -402,7 +402,7 @@ export function calibrate() {
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off, sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'failed') {
     const hot = [['The nozzle', s.p.extruder], ['The bed', s.p.heater_bed]].filter(([, h]) => h?.target > 0).map(([w, h], i) => `${i ? w.toLowerCase() : w} is set to ${deg(h.target)}`);
-    say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
+    say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
     foot = btn('Back to calibration', 'uncal') + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off, sub: 'Hold' }) : btn('Try again', 'calredo', { cls: 'primary', off }));
   } else {
     const [title, ...rest] = OUT[c.k](c); say = `<h2>${title}</h2>${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
@@ -410,7 +410,7 @@ export function calibrate() {
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
   const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
-  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(c.note)}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
+  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
   else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
    <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;

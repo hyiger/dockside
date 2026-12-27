@@ -6,7 +6,7 @@ import { fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, xy, messageOf, FRESH } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, FRESH } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -66,10 +66,11 @@ export const pickSheet = (box) => (pausedWith() !== null ? box(`Pick up T${pause
 // And an answer counts for a moment only: a connection that has gone silent says nothing of a stand still (last, FRESH)
 //   A command that still runs can move the head next, also one that waits for a temperature now.  And where a hand has to
 // push the head, that is only while the motors of X and Y are off, and as long as the printer asks about that same change
-// (saw: what the last answer said of all that).  A step that the printer has noted says how it was then, and not how it is
-let win = null, eye = 0, dull = 0;   // win: { about, of, at, pos, sure, said, hot, last, saw }, the second that is being watched
+// (saw: what the last answer said of all that).  A step that the printer has noted says how it was then, and not how it is.
+// What an answer leaves out is not known (null), and so no reason to put a hand in
+let win = null, eye = 0, asks = 0, dull = 0;   // win: { about, of, at, pos, sure, said, hot, last, heard, saw }, the second that is being watched
 const LOOK = { motion_report: ['live_velocity', 'live_position'], extruder: ['target'], stepper_enable: ['steppers'], idle_timeout: ['state'], indx_toolchanger: ['busy', 'change_due'] };
-const sawOf = (p) => ({ busy: !!p.indx_toolchanger?.busy, working: p.idle_timeout?.state === 'Printing', number: p.indx_toolchanger?.change_due?.number ?? null, motors: motors(p.stepper_enable?.steppers) });
+const sawOf = (p) => ({ busy: p.indx_toolchanger?.busy ?? null, working: runsCommand(p), number: p.indx_toolchanger?.change_due?.number ?? null, motors: motors(p.stepper_enable?.steppers) });
 // A file that was paused by itself (M25): the head stands where it was in the print, and the printer has not
 // said that this is a pause of the print.  Only that keeps the place to go back to, so nothing goes on here
 // before it is there.  It is asked for (fullpause), and never taken for granted because time has passed
@@ -83,22 +84,28 @@ function still(now) {
   // (whatever says that it can move, the status too, begins the second anew)
   const of = session(), same = win?.about === now && win.of === of;
   if (!same || runsOn() || half() || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, saw: same ? win.saw : null };
+    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
   if (!eye) eye = setTimeout(lookAgain, 0);
-  return win.sure && Date.now() - win.last < FRESH && !win.saw?.working && p.idle_timeout?.state !== 'Printing';
+  return win.sure && Date.now() - win.last < FRESH && win.saw?.working === false && p.idle_timeout?.state !== 'Printing';
 }
-// (by itself, and not by the drawings of the page: they come often or not at all)
-async function lookAgain() {
+// (by itself, and not by the drawings of the page: they come often or not at all.  And the next question doesn't wait for the
+// answer: with a slow connection there would be a gap after each, and the page would send a hand in and take it back every
+// second, with a button that nobody can hold.  Only the first answer is waited for)
+function lookAgain() {
   const w = win; if (!w || fault() !== w.about || ui.hushed === w.about || w.of !== session() || !live()) { if (w && w.of !== session()) win = null; eye = 0; return; }
-  const asked = Date.now(), got = await statusNow(LOOK).catch(() => null), p = Date.now() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
-  if (win === w && w.of === session()) {
-    const was = `${w.sure} ${w.said} ${w.hot} ${asked - w.last < FRESH} ${JSON.stringify(w.saw)}`; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (Date.now() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
+  eye = setTimeout(lookAgain, w.sure ? 500 : 300); if (asks < (w.heard ? 3 : 1)) hear(w);
+}
+async function hear(w) {
+  const asked = Date.now(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
+  const p = Date.now() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
+  // (a later question can be answered first: what comes after that is older, and says nothing any more)
+  if (win === w && w.of === session() && asked >= w.heard) {
+    const was = `${w.sure} ${w.said} ${w.hot} ${Date.now() - w.last < FRESH} ${JSON.stringify(w.saw)}`; w.heard = asked; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (Date.now() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
     else if (!w.pos) { w.pos = at; w.at = Date.now(); }
-    else if (Date.now() - w.at >= 1000) w.sure = true;
+    else if (asked - w.at >= 1000) w.sure = true;
     if (was !== `${w.sure} ${w.said} ${w.hot} ${Date.now() - w.last < FRESH} ${JSON.stringify(w.saw)}`) set({});
   }
-  eye = setTimeout(lookAgain, win?.sure ? 600 : 300);
 }
 // The heater of the nozzle: its target, 0 only when the status and the last answer both say so, null when either says nothing
 const heats = () => { const t = s.p.extruder?.target, a = win?.hot; return t > 0 ? t : a > 0 ? a : t === 0 && a === 0 ? 0 : null; };
@@ -150,7 +157,7 @@ function undone(d, now, safe) {
     const lost = '<p>The print is paused. The printer doesn’t know where the printhead is.</p>';
     if (['hot', 'heat'].includes(why)) return foot(`${lost}${on}<p>Turn the heater off before you move the printhead. The printer heats the nozzle again when it continues.</p>`, off('primary'));
     // (what turns them off is no word about the head, and moves nothing: see changefree)
-    if (why === 'on') return foot(`${lost}${bad('The X and Y motors are on. Don’t push the printhead.')}<p>${freeing() ? 'Turn them off first. That doesn’t move or heat anything. This page then says what to do by hand.' : 'They can’t be turned off from here while the print is paused. If they stay on, cancel the print.'}</p>`, freeing() ? btn('Turn motors off', 'changefree', { arg: d.number, cls: 'primary', off: s.running > 0 }) : wait('Motors are on'));
+    if (why === 'on') return foot(`${lost}${bad('The X and Y motors are on. Don’t push the printhead.')}<p>${freeing() ? 'Turn them off first. That doesn’t move or heat anything. This page then says what to do by hand.' : 'They can’t be turned off from here while the print is paused. If they stay on, cancel the print.'}</p>`, freeing() ? btn('Turn motors off', 'changefree', { arg: d.number, cls: 'primary', off: undoing || s.running > 0 }) : wait('Motors are on'));
     if (why === 'motors') return foot(`${lost}${bad('Couldn’t read whether the X and Y motors are off. Don’t push the printhead.')}<p>Dockside keeps asking the printer. You can also cancel the print.</p>`, wait('Waiting for the motor status'));
     return foot(`${said}${stayedNow(d) ? '<p>The X and Y motors were on, so the printhead couldn’t be moved by hand. They’re off now.</p>' : ''}<p>The print is paused. The printer doesn’t know where the printhead is, so the X and Y motors are off.</p>
       <p>If the printhead is in a dock, pull it straight out. Then push it to the middle of the bed.${maybe}</p><p>${park ? `Check that dock ${n} is empty and clean.` : `Check that the nozzle of tool ${n} sits straight in dock ${n}.`}</p><p>Take your hands out, then hold <b>Printhead is out</b>. The printer homes, repeats the tool change and continues the print.</p>`, go());
@@ -196,17 +203,23 @@ acts.tryagain = (n) => {
 // noted.  With the motors on it turns them off and refuses, which is what is wanted.  With motors that have gone off
 // meanwhile it takes it as the word that the head is out, which nobody has said: so that is noted here, and asked for when
 // the print is over
+//   (once at a time: a second tap while the printer is still being asked would send it twice, and the printer would take the
+// second INDX_DOCK_ASIDE, which finds the motors off, as the word that the head is out)
 const freeing = () => looksFor('change_ask') || toldIn() !== null;
+let undoing = false;
 acts.changefree = async (n) => {
   const d = failedChange(), of = session(), dock = toldIn(), asks = looksFor('change_ask'), here = () => failedChange()?.number === +n && session() === of && (asks || toldIn() === dock), on = async () => here() && (await changeLook(+n, true)).why === 'on' && here();
-  if (!d?.motors_off || !+n || !here() || !freeing() || atWork()) return set({});
-  // (what the status says of them can be older than the answer: the page would go on offering this for nothing)
-  if (!(await on())) { await renew(['stepper_enable', 'extruder'], true); set({}); return toast('The printer status changed. Nothing was sent.'); }
-  const no = await quietly(asks ? `INDX_RETRY_CHANGE CHANGE=${+n} ASK=1` : `INDX_DOCK_ASIDE DOCK=${dock}`, on);
-  if (asks && no === null) { stayed = { of, was: +n, n: null }; await renew(['indx_toolchanger'], true); return set({}); }
-  if (no === null) { await renew(['indx_toolchanger'], true); if (toldIn() === null) stillIn(dock); return set({}); }
-  if (asks || !PUSHED.test(no)) return live() ? addError(no, 'Motors weren’t turned off') : undefined;
-  stayed = { of, was: null, n: +n }; set({});
+  if (undoing || !d?.motors_off || !+n || !here() || !freeing() || atWork()) return set({});
+  undoing = true; set({});
+  try {
+    // (what the status says of them can be older than the answer: the page would go on offering this for nothing)
+    if (!(await on())) { await renew(['stepper_enable', 'extruder'], true); return toast('The printer status changed. Nothing was sent.'); }
+    const no = await quietly(asks ? `INDX_RETRY_CHANGE CHANGE=${+n} ASK=1` : `INDX_DOCK_ASIDE DOCK=${dock}`, on);
+    if (asks && no === null) { stayed = { of, was: +n, n: null }; return void (await renew(['indx_toolchanger'], true)); }
+    if (no === null) { await renew(['indx_toolchanger'], true); if (toldIn() === null) stillIn(dock); return; }
+    if (asks || !PUSHED.test(no)) return live() ? addError(no, 'Motors weren’t turned off') : undefined;
+    stayed = { of, was: null, n: +n };
+  } finally { undoing = false; set({}); }
 };
 // (the printer says that on every screen, and what turned them off can have come from another one: INDX_DOCK_ASIDE, which
 // refuses with it and asks nothing anew, or the change itself, which asks with the next number.  That refusal is no fault,

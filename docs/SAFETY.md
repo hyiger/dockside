@@ -31,13 +31,16 @@ to be pulled out of a dock, for the printer's own setup, and for a nozzle that c
 **May a hand go in for a tool change of a print that failed?** (`changeStep`)
 The print is paused for it (#473), so that is no reason here. It goes by the status and by the last answer, and both
 have to say it. What the printer noted when it asked (`change_due.motors_off`) says how the motors were then, and not
-how they are. All of it is asked once more right before **Printhead is out** or **Try again** goes out.
+how they are. The printer is asked about twice a second, and the next question doesn't wait for the answer, so with a slow
+connection the page doesn't come and go. All of it is asked once more right before **Printhead is out** or **Try again**
+goes out. **Turn motors off** goes out once, however often it is tapped: the printer takes a second `INDX_DOCK_ASIDE`,
+which finds the motors off, as the word that the head is out.
 
 | What is so | What the page says | Its button |
 | --- | --- | --- |
 | It is about that question, nothing works, the head stands still, the nozzle heater is off, and where the head has to be pushed the X and Y motors are too | what to do by hand | **Printhead is out** or **Try again**, held |
 | The answer is older than 1.5 seconds, or doesn't say whether the head moves | Keep your hands out | off |
-| Another question by now, a command that runs, or a head that is measured to move | Keep your hands out | off |
+| Another question by now, a command that runs, no word on whether one does, or a head that is measured to move | Keep your hands out | off |
 | The nozzle heater is on, or can't be read | Don't touch the nozzle or the printhead. No word of pushing the head | **Turn off nozzle heater**. *Try again*, where nobody has to push the head, stays and warns |
 | The head has to be pushed, and a motor is on | Don't push the printhead | **Turn motors off**. It moves and heats nothing, and the page asks anew after it |
 | The head has to be pushed, and the motors can't be read | Don't push the printhead | off |
@@ -166,7 +169,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #434 | `pause_resume.paused_tool`: the tool that was in the head when the print paused | *Resume* with another tool, or with none if there was one | offers **Pick up T**n, held, in place of *Resume*, and sends only that tool. With an empty head it names the tool, and doesn't ask for it. A printer that doesn't know it is asked as before |
 | #429 | an aborted load leaves a tool that was empty recorded as empty, also when filament was fed | - | offers **Unload** for an empty tool whose sensor sees filament. It asks for the material and tells the printer (`SET_FILAMENT`), which heats the nozzle for it |
 | #435 | the pause and the print that a filament change belongs to (`gcode_macro M600`: `pause`, `job`, `step`) | *Resume* before the change is done, and any other pick when its nozzle came off | offers **Continue change**, held, which is `M600`. Only for that pause, and not while the printer is at work: in another one `M600` would begin a new change and take the filament out |
-| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses each print only once | shows it for as long as it lasts, also in a print from a computer and on the dimmed screen, and says it once when no print runs. *Resume* and whatever else heats the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. Turning the heater off never waits for it |
+| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses each print only once | shows it for as long as it lasts, also in a print from a computer and on the dimmed screen, and says it once when no print runs. *Resume* and the other steps that heat the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, or that waited until the printer turned the nozzle off, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. Turning the heater off never waits for it. A temperature that somebody sets by hand on the nozzle's own page is sent as it is |
 | #435 | speed and flow | goes back to 100 % for each print: when its file is loaded, when its host says that it begins, and when it is over | sends that only to a printer that still has them set |
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 

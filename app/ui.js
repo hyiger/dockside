@@ -312,7 +312,9 @@ export async function askNow() {
   if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
   heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)
 }
-const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: p.idle_timeout?.state === 'Printing', moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
+// (does it say that a command runs?  null: it doesn't say, and that is no word that none does)
+export const runsCommand = (p) => (typeof p.idle_timeout?.state === 'string' ? p.idle_timeout.state === 'Printing' : null);
+const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: runsCommand(p), moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
 // Why nobody may put a hand to the head now, for dock n or for no dock ('': go on): the status and the last answer
 // both have to say that it is fine.  sent: a command of this screen that is under way counts, too
 export function handWhy(n, sent = false) {
@@ -345,12 +347,13 @@ export const HANDS = {
 // Push it straight out of the dock ..., then run INDX_DOCK_ASIDE").  Such a message is kept until somebody reads it, by then
 // the head may move, and in a print a hand has nothing to do there but what the page itself says.  So every page shows kept
 // words through this: that sentence only while the printer still waits for a hand and says that it stands still with its
-// motors and the heater of its nozzle off.  What went wrong is always said.  (it goes by the direction, and not by the name of the command: "Dock 3 is
+// motors and the heater of its nozzle off.  What went wrong is always said, and so is what Dockside has put behind it, as the
+// printer's words often end without a period.  (it goes by the direction, and not by the name of the command: "Dock 3 is
 // being calibrated by hand. Run INDX_DOCK_ACCEPT or INDX_DOCK_ABORT first." asks for no hand)
-const HANDWORK = /\bpush (it|the head)\b/i, STEP = /\s*(?:They're off now\.\s*)?\bpush (?:it|the head)\b[^.\n]*\.?/gi;
+const HANDWORK = /\bpush (it|the head)\b/i, STEP = /\s*(?:They're off now\.\s*)?\bpush (?:it|the head)\b[^.\n]*?(?:\bINDX_\w+(?: \([^)\n]*\))?\.?|\.|(?=\n|$))/gi;
 export function messageOf(text) {
   if (!HANDWORK.test(text || '')) return text || '';
-  const waits = () => live() && !occupied() && (toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null), kept = () => [...s.errors.map((e) => e.text), s.prompt?.why, ui.flow?.note].some((x) => HANDWORK.test(x || ''));
+  const waits = () => live() && !occupied() && (toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null), kept = () => [...s.errors.map((e) => e.text), s.prompt?.why, ui.flow?.note, ui.cal?.note].some((x) => HANDWORK.test(x || ''));
   if (waits()) watchHand(() => waits() && kept());
   return waits() && handWhy() === '' && heatNow() === 0 ? text : text.replace(STEP, '');
 }
