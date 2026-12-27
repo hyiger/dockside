@@ -284,7 +284,7 @@ export function next(sim, docks = true, loads = false) {
     };
     sim._TOOL_CHANGE_CANCEL = async (a) => { num(a); if (a.SURE === '1') return sim.CANCEL_PRINT(); sim.prompt('Cancel the print?', ["You won't be able to continue it."], ['Keep print|_TOOL_CHANGE_ASK|primary', `Cancel print|_TOOL_CHANGE_CANCEL CHANGE=${due.number} SURE=1|error`]); };
     // (out of the docks and home, where that goes)
-    const asks = async (off) => { tc().busy = true; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
+    const asks = async (off) => { tc().busy = true; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { put(due.dock); was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
     const fails = async (kind, off) => {
       const j = sim.job, u = j?.used; if (!j || sim.o.print_stats.state !== 'printing' || u.length < 2) return; const at = tc().tool, to = u[(u.indexOf(at) + 1) % u.length];
       due = { to, dock: kind === 'park' ? at : to, kind, number: 0, off: true }; tell(); if (kind === 'pick') sim.hold(-1); await sim.PAUSE(); await asks(off);
@@ -293,7 +293,7 @@ export function next(sim, docks = true, loads = false) {
     sim.more = { ...sim.more, nopark: line('park', false), nopick: line('pick', false), stuck: line('park', true) };
     sim.INDX_RETRY_CHANGE = async (a = {}) => {
       if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
-      if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } }
+      if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } put(null); }
       sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;
       if (sim.failsAgain) { const off = sim.failsAgain === 'in'; sim.failsAgain = false; sim.respond(say(`Tool ${due.dock} wasn't ${due.kind === 'park' ? 'parked' : 'picked up'}`)); return asks(off); }
       sim.o.toolhead.homed_axes = 'xyz'; sim.hold(t); due = null; tell(); if (t >= 0) sim.o.extruder.target = sim.fil(t)[0]; await sim.wait(.8); sim.o.pause_resume.is_paused = false; sim.o.print_stats.state = 'printing';

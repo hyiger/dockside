@@ -124,8 +124,8 @@ function undone(d, now, safe) {
   const on = hot > 0 ? `<p class="w err">${icon('warn', 30)}<span>The nozzle heater is on, set to ${Math.round(hot)} °C. Don’t touch the nozzle or the printhead.</span></p>` : '', off = (cls) => btn('Turn off nozzle heater', 'nozoff', { cls, off: s.running > 0 });
   const first = hot > 0 ? 'turn the heater off and let it cool. Then ' : '';
   const unseen = safe ? '' : '<p class="w">The printer isn’t reporting whether the printhead is moving. Make sure it’s standing still before you reach in.</p>', maybe = hot > 0 ? '' : ' The nozzle may still be hot.';
-  if (d.motors_off) return foot([`${why}<p>The print is paused. The printer doesn’t know where the printhead is, so the X and Y motors are off.</p>${unseen}${on}${hot > 0 ? '<p>Turn the heater off before you move the printhead. The printer heats the nozzle again when it continues.</p>'
-    : `<p>If the printhead is in a dock, pull it straight out. Then push it to the middle of the bed.${maybe}</p><p>${park ? `Check that dock ${n} is empty and clean.` : `Check that the nozzle of tool ${n} sits straight in dock ${n}.`}</p><p>Take your hands out, then hold <b>Printhead is out</b>. The printer homes, repeats the tool change and continues the print.</p>`}`, hot > 0 ? off('primary') : go('Printhead is out')]);
+  if (d.motors_off) return foot([`${why}<p>The print is paused. The printer doesn’t know where the printhead is, so the X and Y motors are off.</p>${unseen}${on}${hot === null ? `<p class="w err">${icon('warn', 30)}<span>Couldn’t read whether the nozzle heater is on.</span></p>` : ''}${hot !== 0 ? '<p>Turn the heater off before you move the printhead. The printer heats the nozzle again when it continues.</p>'
+    : `<p>If the printhead is in a dock, pull it straight out. Then push it to the middle of the bed.${maybe}</p><p>${park ? `Check that dock ${n} is empty and clean.` : `Check that the nozzle of tool ${n} sits straight in dock ${n}.`}</p><p>Take your hands out, then hold <b>Printhead is out</b>. The printer homes, repeats the tool change and continues the print.</p>`}`, hot !== 0 ? off('primary') : go('Printhead is out')]);
   return foot([`${why}<p>The print is paused. ${park ? `The printhead may still be holding the nozzle.${maybe}` : `Check that the nozzle of tool ${n} sits straight in dock ${n}, all the way down, and that nothing is in its way.`}</p>${unseen}${on}
     <p>${park ? `Check that dock ${n} is empty and clean. If the nozzle is loose or fell off, ${first}put it in dock ${n}.` : `If the nozzle fell off or hangs from the printhead, ${first}put it back in dock ${n}.${maybe}`}</p><p>Take your hands out, then hold <b>Try again</b>. The printer homes X and Y, repeats the tool change and continues the print.</p>`, (hot > 0 ? off('') : '') + go('Try again')]);
 }
@@ -133,7 +133,7 @@ acts.nochange = () => { set({ hushed: fault() }); acts.cancel(); };
 // (the number: the printer does nothing for an earlier question.  It takes a while, and the print goes on after it.  When
 // it fails again the printer asks again, with the next number, and that page comes by itself)
 acts.tryagain = (n) => {
-  const now = fault(), here = () => failedChange()?.number === +n; if (!here() || !+n || atWork()) return set({});
+  const now = fault(), here = () => failedChange()?.number === +n && (!failedChange().motors_off || heats() === 0); if (!here() || !+n || atWork()) return set({});
   set({ hushed: now });
   return fanFirst(async () => {
     if (!here() || atWork()) return toast('The printer status changed. Nothing was sent.');

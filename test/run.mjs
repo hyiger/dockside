@@ -4633,6 +4633,17 @@ await test('change: a print from a computer', LATE.replace('&scene=print', ''), 
 await test('change: on a phone', `${LATE}&page&narrow`, async (p) => {
   await p.size(390, 844, true); await runsL(p); await p.sim('stuck'); await p.see('The printer doesn’t know where the printhead is', 9000); await fine(p, 'change-phone-hot'); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out'); await fine(p, 'change-phone'); await p.size(1280, 720, false);
 });
+await test('change: canceled with the printhead in a dock, and the nozzle still hot', LATE, async (p) => {
+  await runsL(p); await p.sim('stuck'); await p.see('The printer doesn’t know where the printhead is', 9000); const d = await due$(p); eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), d.dock, 'the printer notes the dock'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await p.see(new RegExp(`Move the printhead away from dock\\s${d.dock}`), 9000);
+  await p.js(`sim.speed=.01;sim.o.extruder.temperature=172;sim.publish()`); await p.see('The nozzle is still at 172'); await p.see('pull it straight out'); await p.look('change-aside'); await p.js(`sim.o.extruder.target=200;sim.publish()`); await p.see('Turn the heater off before you move the printhead'); await sleep(300); eq([(await p.text()).includes('pull it straight out'), (await p.text()).includes('It’s in the middle')], [false, false], 'no hand at a heated nozzle'); await p.look('change-aside-hot');
+  await p.js('sim.speed=8'); await p.tap('Turn off nozzle heater'); await p.ready('It’s in the middle'); await sleep(550); await p.tap('It’s in the middle'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
+});
+await test('change: a question from before is gone when that change asks', LATE, async (p) => {
+  await runsL(p); await p.js('sim.speed=.1;void sim.more.nopark();0'); await p.see('Keep your hands out of the printer'); await p.tap('Cancel print'); await p.see('Cancel this print?'); eq((await due$(p)).number, 0, 'not asked yet'); await p.js('sim.speed=8'); await p.ready('Try again', 30000); eq(await p.js('dockside.ui.sheet'), null, 'closed'); await sleep(550); await p.js('sim.speed=1'); await p.tap('Try again'); await p.see('Repeating the tool change'); eq((await p.text()).includes('Cancel this print?'), false, 'not under the finger'); await p.js('sim.speed=8'); await p.see('Printing', 20000);
+});
+await test('change: the heater can’t be read, and nobody is asked to push the printhead', LATE, async (p) => {
+  await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out'); await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&r?.status?.extruder)delete r.status.extruder.target;return r}})()`); await p.see('Couldn’t read whether the nozzle heater is on', 9000); eq((await p.text()).includes('pull it straight out'), false, 'no hand'); await p.look('change-heater-unread');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);
