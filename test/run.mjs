@@ -1772,7 +1772,7 @@ for (const [port, of] of [['', ''], ['&port=next', ' (#429)']]) await test(`186:
   await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([1]);dockside.acts.pick('change')`); await p.tap('Teal'); await p.tap('Change tool 1'); await p.see('Pull the old filament out', 20000);
   await inPrint186(p, ['Continue'], ['_CHANGE_FILAMENT_LOAD']); await noPrint186(p, 'Continue'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await p.tap('Abort'); await p.gone('Pull the old filament out'); eq(await calls(p, '/_CHANGE/'), ['_CHANGE_FILAMENT_ABORT'], 'aborted');
   // several, and the offer of the printer
-  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament in tools 2, 3', 30000);
+  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&!dockside.ui.picker.done&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament in tools 2, 3', 30000);
   await inPrint186(p, ['Continue'], ['_CHANGE_ALL_LOAD']); await p.tap('Abort'); await p.gone('Change the filament in tools'); await noPrint186(p, 'Care');
 });
 await test('186: nor do those of a cold pull', 'speed=20', async (p) => {
