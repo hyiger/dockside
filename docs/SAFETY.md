@@ -97,6 +97,7 @@ Some commands name no print, no height and no place: speed, flow, a fan and heat
 *Retract*, the nozzle height and a place on the map. For these the printer is asked every time, not only after a silence.
 For heat, a fan, *Mark as empty* and the settings of a nozzle, another tool in the head is no reason to hold them back:
 the command says itself what it is for.
+An answer that leaves out what the command goes by, such as how far the filament is back, counts as none: nothing is sent.
 
 *Cancel print* needs the printer's answer, for 5 seconds at most. Without one it isn't sent, and the page says *Couldn't
 check…* and to try again. STOP still works then.

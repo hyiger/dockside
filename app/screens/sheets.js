@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, forPrint } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -243,7 +243,7 @@ acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}
 // (from the sheet of a print that is over: not for the next one)
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
 // (a pause by PAUSE has 100 % of its own, and what is set in it is lost with Resume.  One of the file alone, by M25, keeps it)
-const paced = (code, v, what) => (stale() ? false : forPrint(`${code} S${v}`, () => !s.p.pause_resume?.is_paused || 'The print has paused meanwhile. You can change its speed and flow after you resume it.', { state: 'PRINTING,M25', other: justAs(`changed the ${what}`, `Check the ${what} of this print under Adjust.`) }));
+const paced = (code, v, what) => (stale() ? false : forPrint(`${code} S${v}`, (st) => unread(st, 'pause_resume') || !s.p.pause_resume?.is_paused || 'The print has paused meanwhile. You can change its speed and flow after you resume it.', { state: 'PRINTING,M25', other: justAs(`changed the ${what}`, `Check the ${what} of this print under Adjust.`) }));
 acts['slide-speed'] = (v) => paced('M220', v, 'speed');
 acts['slide-flow'] = (v) => paced('M221', v, 'flow');
 acts.zstep = (d) => (stale() || s.p.pause_resume?.is_paused ? set({}) : stepHeight(d));

@@ -230,7 +230,7 @@ export function addError(text, title) {
   // (that this screen only looks is its own word, not the printer's)
   if (text === LOOK_ONLY) [text, title] = ['No command was sent.', 'View-only mode'];
   // (nor is it one of the printer's when a command never went out)
-  else if (!title && text.endsWith(UNSENT)) title = 'Command not sent';
+  else if (!title && text.includes(UNSENT)) title = 'Command not sent';
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
   s.errors.push({ text, title, at: Date.now() });
@@ -342,8 +342,8 @@ export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
 //   The same for a command that is about one print or one step of it, and does harm to the next one, also when it
 // did not have to wait: its sender asks this first (see forPrint, and ask above).
 //   still: is what it is about still so?  true, false, or a sentence that says why not.  It can ask the printer something of
-// its own first.  With one, only that and the print are compared, and not all of facts(): so what only turns heat off goes out
-// whatever else has changed.
+// its own first, and it gets the answer that there is (see unread).  With one, only that and the print are compared, and
+// not all of facts(): so what only turns heat off goes out whatever else has changed.
 // Resolves to null, or why nothing may be sent.  Between this and the printer's own turn for the command there
 // is still a moment, and only the printer can look then: see NEEDS.md
 const SEEN = ['print_stats', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan'];
@@ -357,9 +357,9 @@ export function asSeen(still) {
     if (s.era !== e) return STOPPED + UNSENT;
     if (!ready) return null;   // (a Klipper that has stopped has no print, and is only started again)
     const st = await renew(SEEN, true); if (s.era !== e) return STOPPED + UNSENT;
-    if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether the print has changed. ${UNSENT} Try again.`;
+    if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether ${of ? 'the print has changed' : 'a print has started'}. ${UNSENT} Try again.`;
     if (job() !== of) return `${job() ? of ? 'A different print is running now' : 'A print has started meanwhile' : 'The print has ended meanwhile'}. ${UNSENT}`;
-    const so = await (still ? still() : facts() === was); if (s.era !== e) return STOPPED + UNSENT;
+    const so = await (still ? still(st) : facts() === was); if (s.era !== e) return STOPPED + UNSENT;
     return so && typeof so !== 'string' ? null : so ? `${so} ${UNSENT}` : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
   };
 }
@@ -507,8 +507,11 @@ function told(k, v) {
   return st;
 }
 // Did it say all of it?  What is missing would still be what was known before
-const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'] };
+const TELLS = { filaments: ['loaded'], indx_nozzles: ['nozzles', 'stale_offsets'], indx_filament_sensors: ['filament_detected', 'sensors', 'enabled'], indx_toolchanger: ['docks'], print_stats: ['state'], heater_bed: ['temperature'], pause_resume: ['is_paused'], gcode_move: ['homing_origin', 'position'], indx_auto_retract: ['back_at_least'] };
 export const whole = (st, names) => !!st && names.every((n) => !s.p[n] || (!!st[n] && TELLS[n].every((f) => s.p[n][f] === undefined || st[n][f] !== undefined)));
+// ... for what goes by one of them alone (still of asSeen): '', or that it is not in the answer.  Nothing is decided by what was
+// known before
+export const unread = (st, name) => (whole(st, [name]) ? '' : 'The printer didn’t report all of its status.');
 // A command that fails ends its script, and what the next line was to turn
 // off stays on.  So the heat that it asked for goes off here: the bed if it
 // has that target, the nozzle if its target is another one than before.

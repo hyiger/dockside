@@ -4,7 +4,7 @@
 // refuses more than its limits, another print than the one that is named, and a pause: Resume would bring back what
 // was before.  It is of one print, as speed and flow are.  A printer without the command shows none of this:
 // SET_GCODE_OFFSET alone has no limits, and what it sets goes on in the next print
-import { s, can, quietly, addError, live, job, onChange, looksFor, renew } from '../store.js';
+import { s, can, quietly, addError, live, job, onChange, looksFor, renew, whole, unread } from '../store.js';
 import { set, btn, macro, seen, toast } from '../ui.js';
 
 const CMD = 'SCREEN_LIVE_Z', round = (v) => Math.round(v * 1000) / 1000 || 0;
@@ -60,17 +60,20 @@ async function send() {
       if (paused()) { letHeight(); break; }
       // (the printer is asked before each, and a newer one looks once more itself, FROM: nothing of ours is on its way
       // then, so it has the height of the last answer, or one of somebody else)
-      const mine = want, { chain } = mine; mine.sent = mine.z; chain.ours.push(mine.z);
-      const no = await quietly(`${CMD} Z=${mine.z} JOB=${s.p.indx_toolchanger?.job ?? 0}${looksFor('live_z_from') ? ` FROM=${round(chain.at)}` : ''}`, () => !paused() && same(is(), chain.at), { ask: true });
+      const mine = want, { chain } = mine; let out = false; mine.sent = mine.z;
+      // (out: it goes out, and only from then on the printer can have this one from here)
+      const goes = (st) => { const no = unread(st, 'gcode_move'); out = !no && !paused() && same(is(), chain.at); if (out) chain.ours.push(mine.z); return no || out; };
+      const no = await quietly(`${CMD} Z=${mine.z} JOB=${s.p.indx_toolchanger?.job ?? 0}${looksFor('live_z_from') ? ` FROM=${round(chain.at)}` : ''}`, goes, { ask: true });
       if (no === null) { chain.at = mine.z; continue; }
       // (what was asked for since goes out: it can be of another print, or from the height that somebody else has set)
       if (want?.chain === chain && want.z === mine.z) want = null;
-      // (which height it has now, only the printer can say: one that it can't move to can be set all the same)
-      const told = live() && await renew(['gcode_move'], true); if (!live()) { want = null; break; }
+      // (which height it has now, only the printer can say: one that it can't move to can be set all the same.  One that
+      // didn't go out isn't there from here, also when it is the very same)
+      const told = live() && whole(await renew(['gcode_move'], true), ['gcode_move']); if (!live()) { want = null; break; }
       // (a pause of another screen, or of the file, was before it in the printer: that is no fault)
       if (paused()) { want = null; toast(LEFT); }
       else if (chain.over) continue;   // (that has been said)
-      else if (told && mine.job === job() && !same(is(), chain.at) && !same(is(), mine.z)) breaks(chain);
+      else if (told && mine.job === job() && !same(is(), chain.at) && !(out && same(is(), mine.z))) breaks(chain);
       else { if (told) chain.at = is(); addError(no); }
     }
   } finally { busy = false; }

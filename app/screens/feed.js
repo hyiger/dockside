@@ -1,7 +1,7 @@
 // Filament by hand, forth or back, with the tool that is in the head: the page Extruder of Control, and the
 // dialog of a tool (Home, the tool, Manual feed).  What is too cold, how far at a time and what it means for the
 // tool are the rules of the printer's SCREEN_FEED.  Nothing here moves the head
-import { s, gcode, looksFor, can, notHot, readProfiles, onChange } from '../store.js';
+import { s, gcode, looksFor, unread, can, notHot, readProfiles, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, atWork, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
 import { outdated } from './sheets.js';
 
@@ -100,6 +100,6 @@ acts.feedgo = async (a) => {
   // since, and then the same length unloads it, which takes a hold.  So the printer is asked right before, and a newer one looks
   // once more itself, MAX_BACK.  A tool that is recorded as empty has nothing to unload: its button is never one to hold)
   const h = hand(n), { type, empty } = tool(n), tapped = d < 0 && !empty && !deep(n, mm); h.pulls = d < 0;
-  const still = () => held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`);
+  const still = (st) => (tapped && unread(st, 'indx_auto_retract')) || (held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
   try { if (await gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}${tapped && looksFor('feed_max_back') ? ` MAX_BACK=${NEAR}` : ''}`, still, { ask: true })) h.fed += d * mm; } finally { h.pulls = false; h.at = Date.now(); set({}); }
 };

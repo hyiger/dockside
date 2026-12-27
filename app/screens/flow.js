@@ -583,7 +583,7 @@ acts.flowend = () => set({ flow: null });
 export function closeOver() {
   const f = ui.flow; if (!f || f.kind === 'm600' || !['done', 'failed'].includes(f.state)) return;
   ui.flow = null;
-  setTimeout(() => (f.state === 'failed' && f.note ? addError(`${f.note} A print has started since. Keep your hands out of the printer.`, `${TITLE[f.kind]} T${f.tool} failed`) : toast('A print has started. Keep your hands out of the printer.')), 0);
+  setTimeout(() => (f.state === 'failed' && f.note ? addError(`${f.note.replace(/[^.!?]$/, '$&.')} A print has started since. Keep your hands out of the printer.`, `${TITLE[f.kind]} T${f.tool} failed`) : toast('A print has started. Keep your hands out of the printer.')), 0);
 }
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
