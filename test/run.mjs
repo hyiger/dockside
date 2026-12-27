@@ -4700,6 +4700,57 @@ await test('later: not while the dock screws are tight', LATE.replace('&scene=pr
 await test('bin and fans: on a phone', `${LATE}&page&narrow`, async (p) => {
   await p.size(390, 844, true); await runsL(p); for (let i = 0; i < 4; i++) await p.sim('fans'); await p.see('4 fans aren’t turning'); await fine(p, 'fans-phone'); await p.sim('binfull'); await p.see('Empty the bin and put it back', 9000); await sleep(550); await fine(p, 'bin-phone'); await p.size(1280, 720, false);
 });
+// --- 284: the time of a print, and where it comes from ----------------------------------------------------
+// (the screen is told what it has to show.  est: the slicer's seconds, run: those of printing, prog: how far the file is)
+const TIMES = 'speed=1&scene=print', timed = async (p, est, run, prog, { state = 'printing', speed = 1, skip = 0 } = {}) => { await told(p, `const f=s.files.find(f=>f.path===s.p.print_stats.filename),x=s.p.exclude_object;if(f.meta)f.meta.estimated_time=${est};Object.assign(s.p.print_stats,{print_duration:${run},total_duration:${run}+420,state:'${state}'});s.p.virtual_sdcard.progress=${prog};s.p.gcode_move.speed_factor=${speed};x.excluded_objects=x.objects.slice(0,${skip}).map(o=>o.name)`); };
+const cells = (p) => p.js(`Object.fromEntries([...document.querySelectorAll('.spent div')].map(d=>[d.children[0].innerText,d.children[1].innerText]))`), homeSays = (p) => p.js(`[...document.querySelectorAll('.prog dl dd')].slice(0,2).map(d=>d.innerText.trim())`);
+const sameTimes = async (p, what) => { const c = await cells(p), h = await homeSays(p); eq([c['Time left'].replace('Unknown', '--'), /\d/.test(c['Estimated finish']) ? c['Estimated finish'] : '--'], h, `${what}: as on Home`); return c; };
+await test('time: what is behind the time left', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await timed(p, 7200, 2400, .3); await p.look('time-home'); await p.tap('Print time details'); await p.see('How the time left is estimated'); await sleep(400);
+  let c = await sameTimes(p, 'the slicer'); eq([c.Elapsed, c['Active printing'], c['Time left'], /^\d/.test(c['Estimated finish'])], ['47 min', '40 min', '1 h 20 min', true], 'the slicer'); await p.see('The slicer estimated 2 h 0 min for this file. The time left is that, minus the time spent printing.'); await p.look('time-slicer');
+  await timed(p, 7200, 2400, .3, { speed: 1.5 }); c = await sameTimes(p, 'faster'); eq([c['Time left'], /^about \d/.test(c['Estimated finish'])], ['about 56 min', true], 'faster'); await p.see('70% of the file is left'); await p.see('Print speed 150%. The printer can’t go faster everywhere'); eq((await p.text()).includes('objects skipped'), false, 'nothing is skipped');
+  await timed(p, 7200, 2400, .3, { speed: .5 }); c = await sameTimes(p, 'slower'); eq(c['Time left'], 'about 2 h 48 min', 'slower'); await p.see('Print speed 50%'); eq((await p.text()).includes('go faster'), false, 'only for a higher speed');
+  await timed(p, 7200, 2400, .3, { speed: 1.5, skip: 1 }); c = await sameTimes(p, 'both'); eq(c['Time left'], 'about 42 min', 'both'); await p.see('1 of 4 objects skipped. Each counts the same, so this is less accurate if their sizes differ.'); await p.look('time-adjusted');
+  eq(await p.js(`(()=>{const b=document.querySelector('.dlg .body');return b.scrollHeight<=b.clientHeight+1})()`), true, 'all of it without scrolling');
+  await timed(p, 7200, 2400, .3, { skip: 4 }); c = await sameTimes(p, 'all skipped'); eq([c['Time left'], c['Estimated finish']], ['Unknown', 'Unknown'], 'all skipped'); await p.see('All objects are skipped. The printer runs through the rest of the file'); await p.tap('Close'); await p.gone('How the time left'); eq(await homeSays(p), ['--', '--'], 'and Home doesn’t say "about Less than 1 min"');
+});
+await test('time: overrun, no time from the slicer, too early, and almost done', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await timed(p, 3600, 7200, .4); await p.tap('Print time details'); await p.see('Print time'); await sleep(400); let c = await sameTimes(p, 'overrun'); eq(c['Time left'], 'about 3 h 0 min', 'overrun');
+  await p.see('The slicer estimated 1 h 0 min for this file. The print has used that up, or nearly so'); await p.see('the first 40% took 2 h 0 min of printing'); await p.look('time-overrun');
+  await timed(p, 0, 600, .5); c = await sameTimes(p, 'no slicer'); eq(c['Time left'], 'about 10 min', 'no slicer'); await p.see('This file has no time estimate from the slicer. So the time left goes by the file'); eq((await p.text()).includes('used that up'), false, 'there was none');
+  await timed(p, 0, 30, .01); c = await sameTimes(p, 'too early'); eq([c['Time left'], c['Estimated finish']], ['Unknown', 'Unknown'], 'too early'); await p.see('once more than 2% of the file is printed'); eq((await p.text()).includes('almost done'), false, 'that is not the end');
+  await timed(p, 0, 0, 0); c = await cells(p); eq([c['Active printing'], c['Time left']], ['Not yet', 'Unknown'], 'it still heats'); await p.look('time-early');
+  await timed(p, 3600, 3700, .99); c = await sameTimes(p, 'the end'); eq([c['Time left'], c['Estimated finish']], ['Less than 1 min', 'Any moment'], 'the end'); await p.see('The print is almost done. The file is at 99%, and the slicer’s estimate is used up.'); eq((await p.text()).includes('once more than 2%'), false, 'that is not the beginning');
+  await timed(p, 3600, 600, .2); await told(p, `s.files.find(f=>f.path===s.p.print_stats.filename).meta=null`); await p.see('Dockside couldn’t read the slicer’s estimate for this file. So the time left goes by the file'); await sameTimes(p, 'not read');
+});
+await test('time: a pause has no finish time, and the speed from before it', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await timed(p, 7200, 2400, .3, { speed: 1.5 }); await p.tap('Print time details'); await p.see('Print speed 150%'); await timed(p, 7200, 2400, .3, { speed: 1, state: 'paused' }); await sleep(300);
+  let c = await sameTimes(p, 'paused'); eq([c['Time left'], c['Estimated finish']], ['about 56 min', 'Paused'], 'paused'); await p.see('The finish time depends on when you resume the print.'); await p.see('Print speed 150%'); eq((await p.text()).includes('opened during the pause'), false, 'it was there before'); await p.look('time-paused');
+  await timed(p, 7200, 2400, .3); c = await sameTimes(p, 'resumed'); eq([c['Time left'], /^\d/.test(c['Estimated finish'])], ['1 h 20 min', true], 'resumed');
+});
+await test('time: a screen that is opened in a pause says that it doesn’t know the speed', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await timed(p, 7200, 2400, .3, { state: 'paused' }); await told(p, `s.p.print_stats.job_count=77`); await p.tap('Print time details'); await p.see('This screen was opened during the pause, so it doesn’t know the print speed. The estimate assumes 100%.'); eq((await cells(p))['Time left'], '1 h 20 min', 'by the slicer');
+});
+await test('time: the details end with their print, and the next one has its own', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await runsL(p); await p.js(`sim.script('M220 S150');0`); await sleep(500); await p.tap('Print time details'); await p.see('Print speed 150%'); await sleep(300); const n = await p.js('ran.length');
+  await p.js(`sim.finish('complete');0`); await p.see('Finished'); eq([await p.js('!!dockside.ui.sheet'), (await p.text()).includes('How the time left')], [false, false], 'closed with the print'); eq((await p.text()).includes('Total time'), true, 'Home has the total'); eq(await p.js(`!!document.querySelector('.opener')`), false, 'nothing is left to estimate');
+  await p.js(`sim.script('M220 S100');0`); await p.sim('print'); await p.see('Printing'); await sleep(500); eq(await p.js('!!dockside.ui.sheet'), false, 'it doesn’t come up by itself'); await p.tap('Print time details'); await p.see('How the time left is estimated'); eq([(await p.text()).includes('150%'), await p.js('sim.o.gcode_move.speed_factor')], [false, 1], 'the speed of the print before is not for this one');
+  eq((await p.js('ran.slice(' + n + ')')).filter((l) => !/^M220|^SDCARD|^PRINT|^M86|^SET_|^_/.test(l)), [], 'looking at the time sends nothing');
+});
+await test('time: by keyboard, for a screen reader, and STOP stays in reach', TIMES, async (p) => {
+  await p.see('Printing'); const mine = (await p.ax()).filter((n) => n.name === 'Print time details'); eq([mine.length, mine[0]?.role], [1, 'button'], 'a button with a name'); await p.focus('.opener'); await p.key('Enter'); await p.see('How the time left is estimated'); await sleep(300);
+  eq((await p.ax()).some((n) => n.role === 'dialog' && n.name === 'Print time'), true, 'a dialog with a name'); await p.key('Escape'); await p.gone('How the time left'); await sleep(200); eq(await p.at(), 'Print time details', 'the focus is back');
+  // a tap anywhere beside the percentage, as well as on the arrow
+  for (const at of ['.pct', '.prog dl', '.opener .ico']) { const b = await p.js(`(()=>{const r=document.querySelector('${at}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('How the time left is estimated'); await sleep(300); await p.tap('Close'); await p.gone('How the time left'); await sleep(200); }
+  await p.tap('Print time details'); await p.see('How the time left is estimated'); await sleep(400); await p.tap('STOP'); await p.see('AGAIN'); eq(await p.js('sim.o.webhooks.state'), 'ready', 'one tap is not enough'); await p.tap('AGAIN'); await till(p, `sim.o.webhooks.state==='shutdown'`);
+});
+await test('time: a print of a computer has no estimate, so no details', 'speed=4&scene=hostprint', async (p) => {
+  await p.js(`sim.o.indx_toolchanger.host_print=true;sim.o.indx_toolchanger.print_active=true;sim.publish();0`); await sleep(500); eq([await p.js(`!!document.querySelector('.opener')`), (await p.text()).includes('Time left')], [false, false], 'none');
+});
+await test('time: on a phone', `${TIMES}&page&narrow`, async (p) => {
+  await p.see('Printing'); await p.size(390, 844, true); await still(p); await timed(p, 72000, 24000, .3, { speed: 1.5, skip: 1 }); await fine(p, 'time-home'); await p.tap('Print time details'); await p.see('How the time left is estimated'); await sleep(400); await sameTimes(p, 'phone'); await fine(p, 'time-phone'); await p.ready('STOP');
+  await p.size(844, 390, true); await sleep(400); await p.ready('Close'); await p.ready('STOP'); await p.tap('Close'); await p.gone('How the time left'); await p.size(1280, 720, false);
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

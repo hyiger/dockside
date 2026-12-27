@@ -1,6 +1,6 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
-import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
+import { s, connect, onChange, estop, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
 import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
@@ -42,6 +42,7 @@ function view() {
   const dead = fatal(); safely(freshGuess);
   if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
+  if (ui.sheet?.k === 'times' && ui.sheet.job !== job()) ui.sheet = null;   // (the time of a print goes with it)
   if (ui.sleep) return asleep();
   if (!dead) { safely(followPrompt); safely(watchPull); } else { putAside(); ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   safely(sample);
