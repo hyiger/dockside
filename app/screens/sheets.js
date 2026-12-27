@@ -10,6 +10,7 @@ import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
 import { binFill, binPauses } from './care.js';
+import { timesSheet } from './times.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
 import { fanStopped, fansOut, fansText, FANS } from './home.js';
@@ -61,6 +62,7 @@ const SHEETS = {
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   lfilter: () => filterSheet(box),
+  times: () => timesSheet(box),
   // Everything about one tool
   tool: ({ tool: n }) => {
     const t = tool(n), off = occupied() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
