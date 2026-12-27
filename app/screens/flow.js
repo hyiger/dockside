@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, asSeen, live } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -230,6 +230,15 @@ async function nameIn(n, { to, tools = [n] }) {
   const is = rollIs({ read, others: withRoll(n, id) });
   if (is === 'free') return keepRoll(n, to, was);
   names(n, { ...noRoll(to), db: { filament: to.db.filament, ...(is === 'unknown' ? { maybe: id } : {}) } }); doubtRoll(n, to, withRoll(n, id)[0], is === 'unknown');
+}
+// The filament that is in a tool already, as somebody says: only what is noted of it changes.  (other: it is another
+// material than the one that is noted.  The printer forgets the spool of a tool whose material is set, also when it is
+// the same: so it is set only then, and the spool comes after it)
+export async function assign(n, to, other) {
+  const was = begins[n];
+  if (other && !(await gcode(atRest(`SET_FILAMENT TOOL=${n} TYPE=${to.type}`)))) return false;
+  if (begins[n] !== was) return false;   // (a load of it has begun: that says what is in it)
+  nameIn(n, { to }); return true;
 }
 // It is written, and then looked at once more.  Another screen can have said the same of another tool in this
 // very moment and found nothing either, or meanwhile, when this one could write it only later: the one that

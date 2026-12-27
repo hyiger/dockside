@@ -158,7 +158,8 @@ Placeholder:
   leads on to its vendor and color, as Load does; while a load of that tool is being chosen, the
   offer stays behind it and the load answers it. A load that is aborted here before anything was fed
   leaves the tool empty again (since #417 the printer sees to that itself: the tool keeps what it had), and "Mark as empty" on a tool's page clears a filament that is
-  assigned but not there (both by `CLEAR_FILAMENT`: nothing moves or heats).
+  assigned but not there (both by `CLEAR_FILAMENT`: nothing moves or heats). "Filament" on that page says which
+  filament and spool a loaded tool has (`SET_FILAMENT` for another material, `SET_FILAMENT_SPOOL`).
 - **Setting up a new printer** is led by the printer itself, where its firmware can (the port's
   `SETUP_PRINTER`, `SELFTEST_PRINTER` and `CALIBRATE_PRINTER`): a self-test in which nothing moves,
   then every calibration in the order of what needs what, each with a question before anything

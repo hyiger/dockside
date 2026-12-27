@@ -4,10 +4,10 @@ import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable } from '../ui.js';
-import { startFlow, offerOf, offerIs, answerTo, notTaken } from './flow.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork } from '../ui.js';
+import { startFlow, offerOf, offerIs, answerTo, notTaken, assign } from './flow.js';
 
-export const filling = () => (ui.picker.to || ui.picker.keep ? review() : picker());
+export const filling = () => (ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
 
 // Stands at the left of Home while tools are selected
 export function selection() {
@@ -32,12 +32,13 @@ export function openPicker(kind, list, want) {
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), type: want && kind !== 'unload' && materials().includes(want) ? want : kind === 'change' && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanMade() } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), was: kind === 'name' ? whole(ts[0]) : '', type: want && kind !== 'unload' && materials().includes(want) ? want : ['change', 'name'].includes(kind) && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanMade() } });
 }
 // What was chosen is for the tools as they were then: an empty one to load, or the material that is
 // changed, taken out or purged.  Another screen can have filled or changed one meanwhile.  Which one
 // it is, or -1.  (The sensor alone does not count: filament that was pushed in has no material yet.)
 const has = (n) => tool(n).type;
+const whole = (n) => { const t = tool(n); return JSON.stringify([t.type, t.name, t.vendor, t.color, t.sid, t.db]); };   // (all that says which spool it has, and not what is left on it)
 export const strayed = () => { const p = ui.picker, i = p?.had ? p.tools.findIndex((n, j) => has(n) !== p.had[j]) : -1; return i < 0 ? -1 : p.tools[i]; };
 // The choice is put away, and what that tool has now is shown
 export function stray() {
@@ -87,10 +88,10 @@ export function scanFor(covered) {
 
 function picker() {
   const { kind, tools: ts, type, tag, strange, note } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
-  return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1>${scans() ? '<span class="sub">Or hold the spool to the reader</span>' : ''}</header>${noted(note)}
+  return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 || kind === 'name' ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1>${scans() ? '<span class="sub">Or hold the spool to the reader</span>' : ''}</header>${noted(note)}
    <div class="types ${types.length > 10 ? 'many scroll' : ''}" ${radios('Material')}>${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" ${radio(t === type || (!types.includes(type) && sameAs(t, type)))} data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${[...(tag && (strange || sameAs(tag.type, type)) ? [{ ...tag, key: 'tag' }] : []), ...choices(ts.length > 1).filter((x) => sameAs(x.type, type) && !(tag?.db?.spool && x.db?.spool === tag.db.spool))].map((x) => [x, rollIn(x.db?.spool, ts)]).map(([x, at]) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}" ${at >= 0 ? 'disabled' : ''}><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${at >= 0 ? `In T${at}. ` : ''}${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
-   <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>Any ${esc(type)}</strong><span>No color</span></button>
+   <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>${kind === 'name' ? 'Other' : 'Any'} ${esc(type)}</strong><span>No color</span></button>
    ${fdbOn() ? '' : '<button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add filament"><i aria-hidden="true">+</i><strong>Add filament</strong><span>Name and color</span></button>'}</div>`;
 }
 acts.unpick = () => set({ picker: null });
@@ -102,6 +103,26 @@ acts.spool = (key) => { const x = key === 'tag' ? ui.picker.tag : choice(key), a
 // A new one of your own, for this material: when it is kept, it is the one that goes in
 acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: { ...p, type: one.type, to: { ...one }, note: '' } })); };
 acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null, note: '' } });
+
+// What is in a tool already, and nobody has said which spool it is, or somebody was wrong: only the record changes.
+// (Nothing moves or heats, so this is a tap.  A material that the printer has no temperatures for is none to note:
+// it could not take that filament out again)
+function named() {
+  const { tools: [n], to, note } = ui.picker, t = tool(n), other = !same(to.type, t.type), odd = other && !loadable(to.type);
+  const blob = (x, roll, more = '') => `<div class="blob" ${more}><i style="background:${esc(x.color)}"></i><strong>${esc(x.type)}</strong><span>${esc(x.name)}</span>${roll ? `<span class="roll">${esc(roll)}</span>` : ''}</div>`;
+  return `<header>${back('respool')}<h1>Filament in tool ${n}</h1></header>${noted(note)}<div class="rev"><div class="swap">${blob(t, '')}${icon('right', 56)}${blob(to, rollText(to), 'role="status" aria-label="Filament to record"')}</div>
+   <div class="says"><p>This only changes what the printer has on record for this tool. Nothing moves or heats.</p>${odd ? `<p class="w">The printer has no temperatures for ${esc(to.type)}, so it can’t be recorded. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : other ? `<p class="w">From now on the printer heats this tool for ${esc(to.type)}. If it still has ${esc(t.type)} in it, go back and use Change instead.</p>` : ''}</div></div>
+   <div class="acts two">${btn('Back', 'respool')}${btn('Save', 'record', { cls: 'primary', ico: 'check', off: odd || atWork(), sub: atWork() ? 'The printer is busy' : '' })}</div>`;
+}
+const same = (a, b) => String(a || '').toUpperCase() === String(b || '').toUpperCase();   // (by its name: two names of a material can have temperatures of their own)
+acts.record = async () => {
+  const p = ui.picker; if (p?.kind !== 'name' || !p.to || stray() || atWork()) return set({});
+  const [n] = p.tools, at = rollIn(p.to.db?.spool, p.tools), sheet = { k: 'tool', tool: n };
+  if (whole(n) !== p.was) { set({ picker: null, sheet }); return toast('This tool changed meanwhile. Nothing was sent.'); }
+  if (at >= 0) { set({ picker: { ...p, to: null } }); return taken(at); }
+  const other = !same(p.to.type, tool(n).type); if (other && !loadable(p.to.type)) return set({});
+  set({ picker: null, sheet }); if (await assign(n, p.to, other)) toast(`Saved for tool ${n}`);
+};
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];
 function review() {
