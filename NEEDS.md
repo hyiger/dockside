@@ -333,6 +333,12 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    change. **This version of Dockside has to be on the Pi before that one of the port**: an older Dockside asks for the
    nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key gets the page of before.
 
+## The full waste bin and the fans, in a print
+
+43. **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
+   **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), open on 2026-12-26. Without them Dockside
+   shows the printer's question as it comes, no switch, and no word of those fans.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

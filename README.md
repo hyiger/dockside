@@ -143,6 +143,9 @@ Placeholder:
   nozzle is heated, and **Try again**, which is held. The printer then repeats that change and goes on. Until
   then it takes nothing else that would go on, so *Resume* and *Change filament* aren't offered. When the
   printhead has to be pushed by hand, the heater has to be off first.
+- **A print that paused because the waste bin is full** asks to empty it, and each answer goes on with the print:
+  they are held. *Later* puts the question away and *Resume* brings it back. *Care*, *Waste bin* has a switch for
+  that pause. **Other fans** that stand still in a print (print, dock, chamber and filter fan) are named at the top.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in

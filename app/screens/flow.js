@@ -1,11 +1,12 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, asSeen, live, atRest } from '../store.js';
+import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, binAsks } from '../ui.js';
+import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
 
@@ -434,6 +435,9 @@ acts.prompt = async (g) => {
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && fanStopped() && fanSaid !== shown) return fanFirst(() => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = shown; return acts.prompt(g); },
     { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it doesn’t pause this print for the fan a second time. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
+  // (this question lies over all other windows, so it is put away for that long)
+  if (binGoes(g) && fanStopped() && fanSaid !== shown) { putAway(shown); return fanFirst(() => { if (binAway() !== shown) return toast('The printer status changed. Nothing was sent.'); binLeft = null; fanSaid = s.prompt = shown; return acts.prompt(g); },
+    { text: 'The printer saw it stop. Continuing the print heats the nozzle. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }); }
   // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
   // setup asks for its hands itself)
@@ -483,7 +487,10 @@ const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', seco
 // Answers that start a print or send the head into a dock are held, as on a page.  So is the load of a spool
 // that was held to the reader, or chosen from the printer's own list: nothing is asked after it
 const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN|M600)$/i, LOADS = /^\s*_AUTOLOAD_SPOOL\b.*\b(SCAN|SPOOL)=/i;
-const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)) || LOADS.test(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || !!barred(p, b.gcode) }); };
+// (each of these lets a print go on that was paused for the full bin.  Without such a pause they only set the count.  The
+// question comes a moment before the status that says so: "Go on anyway" is there in such a pause only)
+const binGoes = (g) => (binAsks() || (occupied() && !!s.prompt && buttons(s.prompt).some((b) => /^_WASTEBIN_GO_ON$/i.test(word(b.gcode))))) && /^_WASTEBIN_(EMPTIED|GO_ON|EXTENDED)$/i.test(word(g));
+const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)) || LOADS.test(b.gcode) || binGoes(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || !!barred(p, b.gcode) }); };
 // (said once, for the first of its buttons that is off.  The ways out stay)
 const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
@@ -496,7 +503,22 @@ function wayOut(f, p) {
   return [{ label: e[0], color: 'error', gcode: `${e[1]}${no ? ` ${no}` : ''}` }];
 }
 // The way on at the right, the way out at the left
-const foot = (p, more = []) => `<div class="acts two">${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
+// (each button of the question for the full bin goes on with the print.  Here it can also be put away: to cancel the print,
+// or to look first.  Resume brings it back)
+// (for as long as it is that pause.  The status says so a moment after the question: until it has, it may still come.  A
+// connection that was lost brings its question back by itself)
+let binLeft = null; const SOON = 5000;
+const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: Date.now(), told: false }; s.prompt = null; };
+export const binAway = () => {
+  if (binLeft && binAsks()) binLeft.told = true;
+  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || Date.now() - binLeft.at > SOON)))) binLeft = null;
+  return binLeft?.p || null;
+};
+acts.binlater = () => { const p = s.prompt; if (p && !p.sent && binAsks() && binOnly(p)) putAway(p); set({}); };
+acts.binagain = () => { const p = binAway(); if (p) { binLeft = null; p.at = Date.now(); s.prompt = p; } set({}); };
+const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode));
+export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.binagain(); return true; };
+const foot = (p, more = []) => `<div class="acts two">${binOnly(p) ? btn('Later', 'binlater', { off: !!p.sent || !binAsks() }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
 const queued = (p) => (p.sent && Date.now() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
 

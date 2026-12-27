@@ -1,6 +1,6 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist, binAsks } from '../ui.js';
 import { startFlow, pullOpen } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 import { outdated } from './sheets.js';
@@ -34,4 +34,8 @@ acts.coldrun = (n) => { const go = () => startFlow({ kind: 'cold', tool: +n, too
 const CLEAN = (n) => `SCREEN_PICK TOOL=${n}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nM104 S0\nSCREEN_PARK`;
 // (the tool that the dialog names, with the filament that it had then)
 acts.cleanrun = () => { const o = ui.sheet, n = o?.tool; if (o?.k !== 'clean' || outdated(o) || !(n >= 0) || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, CLEAN(n)); };
-acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast('Waste bin count reset to 0')); };
+// (in a pause for the full bin it is not the answer to that question: the print stays paused)
+acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast(`Waste bin count reset to 0${binAsks() ? '. Resume the print when you’re ready.' : ''}`)); };
+// Whether a print pauses when the bin is full.  The printer keeps it (undefined: it doesn't do that yet)
+export const binPauses = () => (s.p.indx_waste_bin ? Number(s.p.save_variables?.variables?.wastebin_pause ?? 1) !== 0 : undefined);
+acts.binpause = (v) => gcode(`WASTEBIN PAUSE=${v === '1' ? 1 : 0}`);
