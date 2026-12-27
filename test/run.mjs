@@ -4762,6 +4762,81 @@ await test('time: on a phone', `${TIMES}&page&narrow`, async (p) => {
   await p.see('Printing'); await p.size(390, 844, true); await still(p); await timed(p, 72000, 24000, .3, { speed: 1.5, skip: 1 }); await fine(p, 'time-home'); await p.tap('Print time details'); await p.see('How the time left is estimated'); await sleep(400); await sameTimes(p, 'phone'); await fine(p, 'time-phone'); await p.ready('STOP');
   await p.size(844, 390, true); await sleep(400); await p.ready('Close'); await p.ready('STOP'); await p.tap('Close'); await p.gone('How the time left'); await p.size(1280, 720, false);
 });
+// --- an order of backup spools (281)
+// (at the printer, too: the screen reads the spools again when a file is opened)
+const lefts = (p, o, more = {}) => p.js(`(()=>{for(const [n,g] of Object.entries(${JSON.stringify(o)})){const x={...dockside.s.spools[n],left:g,...${JSON.stringify(more)}};sim.keepSpool(+n,x);dockside.s.spools[n]=x}dockside.set({})})()`), joinL = (p) => p.js('dockside.ui.map?.join');
+const picker = async (p, g = 0) => { await p.js(`dockside.acts.maptool('${g}')`); await p.see(/If T\d runs out/); await sleep(250); }, after = async (p, n, t) => { await till(p, `!!document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]')`); await p.js(`document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').scrollIntoView({block:'center'})`); await sleep(100); const b = await p.js(`(()=>{const r=document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await sleep(250); };
+const offered = (p, n) => p.js(`[...document.querySelectorAll('[data-act="mapjoin"]')].map(b=>b.dataset.arg.split(',').map(Number)).filter(([a,b])=>a===${n}&&b>=0).map(([,b])=>b)`);
+const ORDER = async (p, left = { 0: 6, 2: 2, 1: 5 }) => { await openFile(p, 'runout_test.gcode', 'T0 has too little filament'); await lefts(p, left); await picker(p); await after(p, 0, 2); await after(p, 2, 1); };
+await test('order: a print that fits only with two backups, and two runouts one after the other', 'speed=4', async (p) => {
+  await ear(p); await openFile(p, 'runout_test.gcode', 'T0 has too little filament'); await lefts(p, { 0: 6, 2: 2, 1: 5 }); await picker(p); eq(await offered(p, 2), [], 'no second row before there is a first backup');
+  await after(p, 0, 2); await p.see('Needs 9.2 g, but T0 and T2 have 8 g together. That’s 1.2 g too little.'); await p.see('Then, if T2 runs out'); eq([await offered(p, 2), await joinL(p)], [[1], { 0: 2 }], 'the one that is left'); await p.look('order-short'); await p.tap('Done'); await p.see('T0 has too little filament'); await p.find('Print anyway'); await p.tap('Start later'); await p.see('T0 and its backup have 8 g left and need 9.2 g'); await p.tap('Back');
+  await picker(p); await after(p, 2, 1); await p.see('T0, T2 and T1 have 13 g together. The print should finish on T1.'); eq(await joinL(p), { 0: 2, 2: 1 }, 'in this order'); await p.look('order-two'); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await p.gone('too little'); await p.see('Ready to print'); await p.look('order-file');
+  await p.tap('Start print'); await p.see('Printing', 60000); eq([await ran(p, '/M864 J/'), await p.js('sim.o.indx_tool_mapping.joins')], [['M864 J A0 B2', 'M864 J A2 B1'], [[0, 2], [2, 1]]], 'sent'); eq(await p.js('dockside.s.errors.length'), 0, 'nothing to say');
+  await p.js(`dockside.acts.tool(0)`); await p.see('Switch to T2, then T1'); await p.look('order-tool'); await p.tap('Close'); await p.see('Backup T0'); await p.see('Backup T2');
+  await p.sim('runout'); await p.see('T2 goes on for T0'); await till(p, `sim.job.used[0]===2&&!sim.o.pause_resume.is_paused`); await p.gone('Backup T0'); await p.see('Backup T2'); await p.js(`dockside.acts.tool(2)`); await p.see('Switch to T1'); eq((await p.text()).includes('then T'), false, 'one is left'); await p.tap('Close');
+  await p.sim('runout'); await p.see('T1 goes on for T2'); await till(p, `sim.job.used[0]===1&&!sim.o.pause_resume.is_paused`); await p.gone('Backup T'); eq(await p.js('[sim.o.indx_tool_mapping.join_count,sim.o.print_stats.state]'), [2, 'printing'], 'both took over'); await p.js(`dockside.acts.tool(1)`); await p.see('Prompt for filament'); await p.tap('Close');
+  // nobody is left: the filament change
+  await p.sim('runout'); await till(p, 'sim.o.pause_resume.is_paused'); eq(await p.js('sim.o.indx_tool_mapping.join_count'), 2, 'no third one');
+});
+await test('order: the second one can’t take over, before the start and in the print', 'speed=4', async (p) => {
+  await ear(p); await ORDER(p); await p.tap('Done'); await p.see('then T2, T1, 7 g');
+  // another filament in it, and then it is empty: the order ends before it, and nobody is put in its place
+  for (const [js, back, why] of [[`sim.o.filaments.loaded[1]='PETG'`, `sim.o.filaments.loaded[1]='PLA'`, 'PETG loaded'], [`sim.o.indx_filament_sensors.filament_detected[1]=false`, `sim.o.indx_filament_sensors.filament_detected[1]=true`, 'no filament at its inlet'], [`sim.o.indx_filament_sensors.enabled=Array.from({length:8},(_,i)=>i!==2)`, `sim.o.indx_filament_sensors.enabled=Array(8).fill(true)`, 'T2 has no working filament sensor']]) {
+    await p.js(`${js};sim.publish()`); await p.see(`T1: ${why}`); await p.see('then T2, 2 g'); await p.see('T0 has too little filament'); eq(await joinL(p), { 0: 2 }, why); if (why === 'PETG loaded') await p.look('order-broken'); await picker(p); await p.see('Choose another backup tool'); eq(await offered(p, 2), [], 'not offered'); await p.js(`${back};sim.publish()`); await sleep(400); eq(await joinL(p), { 0: 2 }, 'it doesn’t come back by itself'); await after(p, 2, 1); await p.gone('Choose another'); await p.tap('Done'); await p.see('then T2, T1, 7 g');
+  }
+  // in the moment of the start, before the screen has heard of it
+  await p.js(`window.pub=sim.publish;sim.publish=()=>{};sim.o.filaments.loaded[1]='PETG';ran.length=0`); await p.tap('Start print'); await p.see('The print settings changed'); await p.see('T1: PETG loaded'); eq([await ran(p, '/M864 J|SDCARD/'), await p.js('sim.o.print_stats.state')], [[], 'standby'], 'nothing is sent');
+  await p.js(`sim.publish=pub;sim.publish();sim.o.filaments.loaded[1]='PLA';sim.publish()`); await sleep(400); await picker(p); await after(p, 2, 1); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await p.tap('Start print'); await p.see('Printing', 60000);
+  // in the print: said at the tool, for as long as it is so, and the printer goes to the filament change then
+  await p.sim('runout'); await till(p, `sim.job.used[0]===2&&!sim.o.pause_resume.is_paused`); await p.js(`sim.o.indx_nozzles={...sim.o.indx_nozzles,nozzles:sim.o.indx_nozzles.nozzles.map((x,i)=>i===1?{...x,diameter:.6}:x)};sim.publish()`); await p.js(`dockside.acts.tool(2)`); await p.see('T1 can’t take over: 0.6 mm nozzle'); await p.look('order-second-fails'); await p.tap('Close');
+  await p.sim('runout'); await till(p, 'sim.o.pause_resume.is_paused'); await sleep(500); eq(await p.js('[sim.o.indx_tool_mapping.join_count,sim.job.used[0]]'), [1, 2], 'T1 did not go on'); await p.look('order-declined');
+});
+await test('order: a tool in the middle that gets work of its own', 'speed=4', async (p) => {
+  await ear(p); await openFile(p, 'cable_clip_petg.gcode', 'Tool mismatches'); await p.js(`sim.o.filaments.loaded[3]='PLA';sim.o.filaments.loaded[5]='PLA';for(const n of [3,5])sim.o.indx_nozzles.nozzles[n]={...sim.o.indx_nozzles.nozzles[0]};sim.publish()`); await sleep(400);
+  const uses = await p.js(`dockside.s.files.find(f=>f.path==='cable_clip_petg.gcode').meta.uses.map(u=>[u.tool,u.type])`), pla = uses.find((u) => u[1] === 'PLA')[0], other = uses.find((u) => u[1] !== 'PLA')[0];
+  await p.js(`dockside.acts.maptool('${pla}')`); await sleep(200); const root = await p.js(`dockside.ui.map?.to[${pla}]??${pla}`), chain = [0, 1, 2, 3, 5].filter((n) => n !== root && n !== other).slice(0, 3);
+  await after(p, root, chain[0]); await after(p, chain[0], chain[1]); await after(p, chain[1], chain[2]); eq(await joinL(p), { [root]: chain[0], [chain[0]]: chain[1], [chain[1]]: chain[2] }, 'three of them'); await p.tap('Done');
+  // the file prints with the one in the middle: the order ends before it, and it is said why
+  await p.js(`dockside.acts.maptool('${other}');dockside.acts.mapto('${other},${chain[1]}')`); await sleep(300); await p.tap('Done'); eq(await joinL(p), { [root]: chain[0] }, 'cut there'); await p.see(`T${chain[1]}: already assigned`); await p.see(`then T${chain[0]}`); await p.look('order-reassigned');
+  // with it back, no order comes back by itself, and it can be chosen again
+  await p.js(`dockside.acts.maptool('${other}');dockside.acts.mapto('${other},${other}')`); await sleep(300); await p.tap('Done'); eq(await joinL(p), { [root]: chain[0] }, 'still'); await picker(p, pla); await after(p, chain[0], chain[1]); eq(await joinL(p), { [root]: chain[0], [chain[0]]: chain[1] }, 'chosen again');
+});
+await test('order: it can be changed, has no loops, and no tool is in it twice', 'speed=4', async (p) => {
+  await openFile(p, 'runout_test.gcode', 'T0 has too little filament'); await p.js(`sim.o.filaments.loaded[3]='PLA';sim.o.indx_nozzles.nozzles[3]={...sim.o.indx_nozzles.nozzles[0]};sim.publish()`); await sleep(400); await picker(p);
+  await after(p, 0, 1); await after(p, 1, 2); await after(p, 2, 3); eq(await joinL(p), { 0: 1, 1: 2, 2: 3 }, 'three'); eq([await offered(p, 0), await offered(p, 1), await offered(p, 2), await offered(p, 3)], [[1, 2, 3], [2, 3], [3], []], 'each row has what is not before it'); await p.look('order-three');
+  await after(p, 0, 3); eq(await joinL(p), { 0: 3, 3: 2, 2: 1 }, 'the last one first: the two change places'); await after(p, 3, -1); eq(await joinL(p), { 0: 3 }, 'nobody after it'); await after(p, 3, 1); await after(p, 0, -1); eq(await joinL(p), {}, 'Prompt me ends all of it'); await p.gone('Then, if');
+  // a press that comes late, for a place that is not there any more
+  await p.js(`dockside.acts.mapjoin('1,2')`); eq(await joinL(p), {}, 'nothing'); await p.js(`dockside.acts.mapjoin('0,2');dockside.acts.mapjoin('2,0')`); eq(await joinL(p), { 0: 2 }, 'not back to the first one');
+});
+await test('order: each roll counts once, and an amount that nobody knows is said', 'speed=4', async (p) => {
+  await ORDER(p, { 0: 6, 2: null, 1: 5 }); await p.see('Needs 9.2 g. How much is left on T2 isn’t known.'); await p.tap('Done'); await p.see('then T2, T1'); eq(/then T2, T1, /.test(await p.text()), false, 'no sum'); await p.gone('too little');
+  await lefts(p, { 2: 3 }); await sleep(150); await picker(p); await p.see('The print should finish on T1'); await lefts(p, { 2: 4 }); await p.see('The print should finish on T2'); await lefts(p, { 0: 40 }); await p.see('T0 has enough by itself');
+  // one roll that is noted in two tools is there once
+  await lefts(p, { 0: 6, 1: 6 }, { db: { filament: 'fdb-pla-1', spool: 'sp-1' } }); await p.see('T1: same spool as T0'); eq([await joinL(p), await offered(p, 0), await offered(p, 2)], [{ 0: 2 }, [2], []], 'not a backup for itself'); await p.look('order-same-roll'); await p.tap('Done'); await p.see('T1: same spool as T0');
+});
+await test('order: a print that starts later keeps all of it', 'speed=4', async (p) => {
+  await ear(p); await ORDER(p); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await p.tap('Start later'); await p.see('Clear the plate'); eq(await p.js(`document.querySelector('.dlg .brief .nums').getAttribute('aria-label')`), 'Tool 0 in the file, T0 in the printer, backup T2, then T1', 'in short'); await p.look('order-later'); await p.tap('1 h'); await p.see('is scheduled for'); await sleep(400);
+  eq([await p.js('sim.kept.joins'), await p.js('Object.keys(dockside.s.plate.due.has||{}).map(Number)')], [[[0, 2], [2, 1]], [0, 1, 2]], 'kept, and what was seen in each of them'); await p.js('dockside.acts.sheet("pending")'); await p.see('Backup T2, PLA Vanilla White'); await p.see('Then T1, PLA Lipstick Red'); await p.look('order-pending'); await p.tap('Back');
+  // another filament in the last one: said at once, and shortly before it is canceled
+  await p.js(`sim.o.filaments.loaded[1]='PETG';sim.publish()`); await p.see('scheduled, but T1 '); await p.js(`sim.o.filaments.loaded[1]='PLA';sim.publish()`); await p.gone('scheduled, but');
+  await itsTime(p); await p.see('Preparing'); await sleep(3000); eq([await p.js('sim.o.indx_tool_mapping.joins'), await p.js('dockside.s.errors.length')], [[[0, 2], [2, 1]], 0], 'it prints with them');
+});
+await test('order: a printer that keeps no assignments, and one that doesn’t switch by itself', 'speed=4&keep=0', async (p) => {
+  await ear(p); await ORDER(p); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await p.see('Original tool assignments only'); await p.look('order-older'); await p.tap('Start print'); await p.see('Printing', 60000); eq(await p.js('sim.o.indx_tool_mapping.joins'), [[0, 2], [2, 1]], 'at once it can');
+  await p.js(`sim.runoutGcode='M600';dockside.s.runout='M600';dockside.set({})`); await p.gone('Backup T'); await p.js(`dockside.acts.tool(0)`); await p.see('Prompt for filament');
+});
+await test('order: offsets and nozzles of every tool in it are said', 'speed=4', async (p) => {
+  await ORDER(p); await p.js(`sim.o.indx_nozzles={...sim.o.indx_nozzles,nozzles:sim.o.indx_nozzles.nozzles.map((x,i)=>i===1?{...x,high_flow:false}:i===0?{...x,high_flow:true}:x)};sim.publish()`); await p.see('The nozzle in T1 isn’t high-flow'); await p.tap('Done'); await p.see('then T2, T1, check nozzle');
+  await p.js(`sim.o.indx_nozzles={...sim.o.indx_nozzles,stale_offsets:sim.o.indx_nozzles.stale_offsets.map((x,i)=>i===1)};sim.publish()`); await p.see('then T2, T1, check offsets'); await picker(p); await p.see('The offsets for T1 aren’t measured'); await p.look('order-offsets'); await p.tap('Done');
+});
+await test('order: the simulated printer joins as the real one', 'speed=4', async (p) => {
+  const join = (l) => p.js(`(async()=>{await sim.M864({R:''});const out=[];for(const [A,B] of ${JSON.stringify(l)})try{await sim.M864({A:String(A),B:String(B)})}catch(e){out.push(e.message)}return [sim.o.indx_tool_mapping.joins,out.length]})()`);
+  eq(await join([[0, 2], [2, 1]]), [[[0, 2], [2, 1]], 0], 'one after the other'); eq(await join([[2, 1], [0, 2]]), [[[2, 1], [0, 2]], 0], 'the second one first'); eq(await join([[0, 2], [0, 1]]), [[[0, 2], [2, 1]], 0], 'to the end of the order'); eq(await join([[0, 2], [2, 0]]), [[[0, 2]], 1], 'no loop'); eq(await join([[0, 2], [1, 2]]), [[[0, 2]], 1], 'for one only'); eq(await join([[0, 0], [0, 9]]), [[], 2], 'no such tool'); eq((await join([[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]]))[0].length, 7, 'all of them');
+});
+await test('order: on a phone', 'speed=4&page&narrow', async (p) => {
+  await p.size(390, 844, true); await ORDER(p); await p.see('The print should finish on T1'); await fine(p, 'order-phone'); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await fine(p, 'order-phone-file'); await p.size(1280, 720, false);
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat } from '../app/rules.js';
+import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -55,6 +55,25 @@ for (const [what, o, want] of [
   ['not counted', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: undefined }, false], ['counted back', { set: FOUR, now: [1, -1, 2, 3], joins: [[0, 1]], count: -1 }, false], ['not told', { set: FOUR, now: undefined, joins: [[0, 1]], count: 1 }, false], ['cut short', { set: FOUR, now: [1, -1], joins: [[0, 1]], count: 1 }, false], ['joins not told', { set: FOUR, now: [1, -1, 2, 3], joins: undefined, count: 1 }, false],
 ]) is(`took over: ${what}`, tookOver(o), want);
 is('took over: eight tools, all of them', tookOver({ set: [0, 1, 2, 3, 4, 5, 6, 7], now: [7, -1, -1, -1, -1, -1, -1, -1], joins: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]], count: 7 }), true);
+
+// --- an order of backup spools
+for (const [join, n, want] of [[{}, 0, []], [undefined, 0, []], [{ 0: 2 }, 0, [2]], [{ 0: 2, 2: 1 }, 0, [2, 1]], [{ 0: 2, 2: 1 }, 2, [1]], [{ 0: 2, 2: 1 }, 1, []], [{ 3: 0, 0: 1 }, 3, [0, 1]], [{ 0: 1, 1: 0 }, 0, [1]], [{ 0: 1, 1: 2, 2: 1 }, 0, [1, 2]], [{ 0: 0 }, 0, []], [{ 0: null }, 0, []]]) is(`order after T${n} in ${JSON.stringify(join)}`, chainOf(join, n), want);
+for (const [what, join, i, t, want] of [
+  ['the first one', {}, 0, 2, { 0: 2 }], ['another first one', { 0: 2 }, 0, 1, { 0: 1 }], ['one after it', { 0: 2 }, 1, 1, { 0: 2, 2: 1 }], ['nobody after it', { 0: 2, 2: 1 }, 1, -1, { 0: 2 }], ['nobody at all', { 0: 2, 2: 1 }, 0, -1, {}],
+  ['the second one first: they change places', { 0: 2, 2: 1 }, 0, 1, { 0: 1, 1: 2 }], ['the last of three first', { 0: 1, 1: 2, 2: 3 }, 0, 3, { 0: 3, 3: 2, 2: 1 }], ['another one in the middle, and the last one stays', { 0: 1, 1: 2, 2: 3 }, 1, 4, { 0: 1, 1: 4, 4: 3 }], ['the same again', { 0: 2, 2: 1 }, 0, 2, { 0: 2, 2: 1 }],
+  ['one that comes before: no loop', { 0: 2, 2: 1 }, 2, 2, { 0: 2, 2: 1 }], ['the tool itself: no loop', { 0: 2 }, 1, 0, { 0: 2 }], ['behind a gap', {}, 1, 2, {}], ['the order of another tool stays', { 0: 2, 2: 1, 5: 6 }, 0, 3, { 0: 3, 3: 1, 5: 6 }],
+]) { const was = JSON.stringify(join); is(`place ${i} is T${t}: ${what}`, chainPut(join, 0, i, t), want); is(`... and what there was is left alone (${what})`, JSON.stringify(join), was); }
+// (whatever is pressed, in any order: each tool has one place at most, and the order never comes back to where it was)
+{ let join = {}, seed = 7, wrong = 0; const any = (k) => (seed = (seed * 1103515245 + 12345) % 2147483648) % k;
+  for (let i = 0; i < 4000; i++) { join = chainPut(join, 0, any(8), any(9) - 1); const l = chainOf(join, 0); if (new Set([0, ...l]).size !== l.length + 1 || Object.keys(join).length !== l.length || l.length > 7) wrong++; }
+  is('4000 random presses: one order, no loops', wrong, 0); }
+const sp = (n, left, o = {}) => ({ n, left, ...o });
+for (const [what, need, list, want] of [
+  ['one is enough', 9, [sp(0, 12)], { have: 12, ends: 0, unknown: null }], ['one is not', 9, [sp(0, 6)], { have: 6, ends: null, unknown: null }], ['two are', 9, [sp(0, 6), sp(2, 3)], { have: 9, ends: 2, unknown: null }], ['only three are', 9, [sp(0, 6), sp(2, 2), sp(1, 2)], { have: 10, ends: 1, unknown: null }],
+  ['three are not', 9, [sp(0, 6), sp(2, 1), sp(1, 1)], { have: 8, ends: null, unknown: null }], ['one behind the end', 9, [sp(0, 6), sp(2, 5), sp(1, 100)], { have: 111, ends: 2, unknown: null }], ['one behind the end, not known', 9, [sp(0, 6), sp(2, 5), sp(1, null)], { have: 11, ends: 2, unknown: null }],
+  ['not known in the middle', 9, [sp(0, 6), sp(2, null), sp(1, 100)], { have: 106, ends: null, unknown: 2 }], ['the first is not known', 9, [sp(0, null), sp(2, 100)], { have: 100, ends: null, unknown: 0 }], ['one that is gone has nothing', 9, [sp(0, 6), sp(2, null, { gone: true }), sp(1, 4)], { have: 10, ends: 1, unknown: null }],
+  ['one roll in two tools', 9, [sp(0, 6, { roll: 'a' }), sp(2, 6, { roll: 'a' })], { have: 6, ends: null, unknown: null }], ['... and another one', 9, [sp(0, 6, { roll: 'a' }), sp(2, 6, { roll: 'a' }), sp(1, 3, { roll: 'b' })], { have: 9, ends: 1, unknown: null }], ['two without a number are two', 9, [sp(0, 6), sp(2, 6)], { have: 12, ends: 2, unknown: null }], ['none', 9, [], { have: 0, ends: null, unknown: null }],
+]) is(`filament: ${what}`, lasting(need, list), want);
 
 // --- whose roll it is
 for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'unknown'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);

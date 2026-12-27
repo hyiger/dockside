@@ -219,6 +219,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FILE-8 | Choose a backup tool. Then one with another nozzle, and one that is empty | The first is taken. The others are refused, or said before the start | S L | `238:` `239:` |
 | FILE-9 | Load and change a tool from the page of a file | Back on the file, with what was chosen | S R | `73:` |
 | FILE-10 | Send the file again with other settings while its page is open | The page shows the new one, or says that it was replaced. It never starts the old look at it | S L | `35:` `137:` |
+| FILE-11 | Choose two backups, one after the other, for a tool with too little filament. Then load another material into the second one. Then give the first one to another part of the file | The row names both in their order, and the dialog says on which spool the print should finish. Each time the order ends before the tool that doesn't fit, and the row says why. It doesn't come back by itself | S L | `order:` |
 
 ### Start later
 
@@ -263,6 +264,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
 | RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
 | RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It waits, then goes on. The count starts at zero | S R | `prompts: autoload and waste bin` |
+| RUN-5 | Two backups. Cut the filament of the printing tool, then that of the first backup. Then the same with a nozzle of another size in the second one | Both go on, one after the other, and Home names who waits for whom. With the other nozzle the second one is refused, and the print pauses for a filament change | S R | `order: a print that fits` `order: the second one` |
 
 ### Control
 

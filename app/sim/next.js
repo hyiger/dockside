@@ -24,22 +24,22 @@
 //     that is 55 mm back from the nozzle, in one pull or in several, is unloaded: the tool is empty then
 //   - [indx_auto_retract] says how far the filament of each tool is back at least (back_at_least, in mm), also what it
 //     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
-//   For hyiger/dockside#251, not in the port yet: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
+//   For hyiger/dockside#251, in the port by 2026-12-27: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
 //     limits (max_down, max_up), and it is 0 again for the next one.  LOAD_ALL and CHANGE_ALL take a material for each
 //     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool)
-//   #468, #470 and #472, not merged yet on 2026-12-26:
+//   #468, #470 and #472, merged by 2026-12-27:
 //   - PAUSE, RESUME and CANCEL_PRINT, sent alone, are for the print that there was when they came, or for the one that
 //     JOB=<n> names.  What waits for its turn is said (pause_resume.cancel_job, pause_job), and a cancel ends a wait
 //     for a temperature
 //   - what the printer looks for in the moment in which it runs a command (_SCREEN_CHECK.covers): M600 JOB=<n> and
 //     EXCLUDE_OBJECT NAME= JOB=<n> do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins
 //     none.  With JOB the last object of a print can't be skipped
-//   #467, #469 and #474, not merged yet on 2026-12-26:
+//   #467, #469 and #474, merged by 2026-12-27:
 //   - the other fans of a print are watched (indx_fan_watch), and it is said when one stands still.  The print goes on
 //   - a print pauses when the waste bin is full (indx_waste_bin.asking, WASTEBIN PAUSE=0 turns it off), and the answer
 //     to that question goes on with it
 //   - no delayed print is taken, or begun, while the dock screws are tight
-//   #473, not merged yet on 2026-12-26:
+//   #473, merged by 2026-12-27:
 //   - a tool change of a print that fails pauses it, asks, and waits (indx_toolchanger.change_due).  Until it is
 //     repeated (INDX_RETRY_CHANGE) or the print is over, nothing else resumes it or fetches a tool
 //   #415:
