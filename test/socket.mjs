@@ -239,7 +239,7 @@ await test('158: a cancellation that is answered late leaves what another screen
     await b.js(`dockside.s.errors=[];dockside.set({sheet:null})`); await inHour(b); await sleep(500); const next = s.sim.db.plate.due; eq([next.id === timer(s).id, next.id > was], [true, true], `${how}: the next one is noted`);
     go(); await sleep(1500); eq([timer(s).file, s.sim.db.plate.due], [CLIP, next], `${how}: and stays noted`); eq(await a.js('dockside.s.plate.due'), next, `${how}: here too`); await a.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await a.see(/for \d+:\d\d/);
     // so a file that is replaced now is noticed
-    s.sim.edit(CLIP, { referenced_tools: [how === 'by hand' ? 6 : 5] }); for (let i = 0; i < 60 && timer(s).file; i++) await sleep(100); await sleep(600); eq(timer(s).file, '', `${how}: noticed`); for (const w of [p, q]) await w.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await sleep(500);
+    s.sim.edit(CLIP, { referenced_tools: [how === 'by hand' ? 6 : 5] }); for (let i = 0; i < 60 && timer(s).file; i++) await sleep(100); await sleep(600); eq(timer(s).file, '', `${how}: noticed`); for (const w of [p, q]) await w.see('was canceled'); for (const w of [p, q]) await w.js(`dockside.s.errors=[];dockside.set({sheet:null});dockside.acts.go('home')`); await sleep(500);
   }
 }));
 await test('158: a print that is set, and answered late, is not taken for the one that another screen has set since', 'control=1', async (p, { s }) => two(p, s, async (q) => {
@@ -293,8 +293,8 @@ await test('157: whoever sees that the file was replaced cancels that print, and
   // set at one screen that is gone by then
   const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); await inHour(r); await sleep(300); } finally { await r.close(); }
   await p.see('is scheduled'); await sleep(2500); const sent = cmds(s), was = timer(s).id; s.sim.edit(CLIP, { referenced_tools: [7] });
-  // (it is said at the one that was first)
-  const first = await Promise.any([p, q].map(async (x) => { await x.see('was canceled'); return x; })); eq([timer(s).file, new Set(sent).size, sent[0]], ['', 1, `PRINT_AFTER CANCEL=1 ID=${was}`], 'canceled'); await first.tap('OK'); await q.see('Print a file'); for (const x of [p, q]) await x.js('dockside.s.errors=[];dockside.set({sheet:null})');
+  // (either of them can be the first, and both say it)
+  for (const x of [p, q]) await x.see('was canceled'); eq([timer(s).file, new Set(sent).size, sent[0]], ['', 1, `PRINT_AFTER CANCEL=1 ID=${was}`], 'canceled'); for (const x of [p, q]) { await x.tap('OK'); await x.see('Print a file'); }
   // canceled at the other screen and another file set: the first file changes, and this one stays
   await inHour(p); await sleep(300); await q.tap('Cancel'); await q.gone('is scheduled'); await q.js(`dockside.acts.go('files')`); await q.tap('m600_test, 9 min'); await q.tap('Start later'); await q.tap('1 h'); await p.see(/m600_test\s+is scheduled/); sent.length = 0; s.sim.edit(CLIP, { referenced_tools: [6] }); await sleep(1500); eq([timer(s).file, sent], ['m600_test.gcode', []], 'another file');
   // ... and the same file, set at the other screen as it is now
@@ -686,4 +686,104 @@ await test('158: an answer from before the plate was said to be clear does not c
     const last = /post_item/.test(m) && a.key === 'plate.clear'; if (last) await sleep(80); const r = await call(m, a); if (last) { over = true; kept(); } return r; };
   await p.js('void dockside.acts.plateok()'); await p.see('is scheduled', 9000); await sleep(600); eq([late > 0, timer(s).file, await p.js('dockside.ui.sheet?.k??null'), await p.js('dockside.s.plate.clear')], [true, CLIP, null, true], 'set again');
 }));
+// --- a scheduled print that one screen cancels by itself is said at every screen that showed it ---
+// (what each screen says of it.  behind: that one reads the record of the plate later, so the other one is first and has canceled it by then)
+const goneAt = (w) => w.js(`dockside.s.errors.filter((e)=>e.title==='Scheduled print canceled').map((e)=>e.text)`), behind = (w, ms = 900) => w.js(`(()=>{const f=WebSocket.prototype.send;WebSocket.prototype.send=function(x){if(/get_item/.test(x)&&/"key":"plate"/.test(x))setTimeout(()=>f.call(this,x),${ms});else f.call(this,x)}})();0`);
+const wasGone = (what, then = '', f = 'cable_clip_4x') => `${f} ${what}, so the scheduled print was canceled.${then}`, REPLACED = wasGone('was replaced after it was scheduled', ' Review the new file, then schedule it again.');
+// (each says it, with the same words, and once: also when all of it is read some times more)
+const allSay = async (pages, text, ms = 12000) => { for (const end = Date.now() + ms; (await Promise.all(pages.map(goneAt))).some((l) => !l.length) && Date.now() < end;) await sleep(50); await sleep(4200); const l = await Promise.all(pages.map(goneAt)); eq(l, pages.map(() => [text ?? l[0][0]]), 'said once at each'); return l[0][0]; };
+const noneSay = async (pages, what) => { await sleep(4600); eq(await Promise.all(pages.map(goneAt)), pages.map(() => []), what); };
+const bothShow = async (p, q) => { await inHour(p); for (const w of [p, q]) { await w.js(`dockside.acts.go('home')`); await w.see(/for \d+:\d\d/); } }, okAt = async (pages) => { for (const w of pages) await w.js(`dockside.s.errors=[];dockside.set({sheet:null,flow:null,cal:null});dockside.acts.go('home');0`); };
+const dropsClip = async (p, q, s) => { s.sim.edit(CLIP, { referenced_tools: [timer(s).id % 2 ? 7 : 6] }); for (const w of [p, q]) await w.see('was replaced after it was scheduled'); await okAt([p, q]); };
+const elsewhere = (name, fn, more) => test(`canceled elsewhere: ${name}`, 'control=1', async (p, { s }) => two(p, s, (q) => fn(p, q, s)), more);
+for (const [name, at] of [['the one where it was set', 0], ['the other one', 1]]) await elsewhere(`a file that was replaced, and first to see it is ${name}`, async (p, q, s) => {
+  await bothShow(p, q); const sent = cmds(s), id = timer(s).id; await behind([q, p][at]); s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p, q], REPLACED);
+  eq([timer(s).file, sent, s.sim.db.plate.dropped?.id, s.sim.db.plate.due], ['', [`PRINT_AFTER CANCEL=1 ID=${id}`], id, null], 'canceled by one of them, and noted'); await [q, p][at].shot('canceled-elsewhere');
+  // one more, and it is said again: also of the same file
+  await okAt([p, q]); await bothShow(p, q); s.sim.edit(CLIP, { referenced_tools: [6] }); await allSay([p, q], REPLACED);
+});
+await elsewhere('closed at once, it does not come again', async (p, q, s) => {
+  await bothShow(p, q); s.sim.edit(CLIP, { referenced_tools: [7] }); await Promise.all([p, q].map(async (w) => { await w.see('was replaced after it was scheduled'); await okAt([w]); })); await noneSay([p, q], 'said once');
+});
+await elsewhere('a file that was deleted', async (p, q, s) => { await bothShow(p, q); await behind(q); await s.sim.call('server.files.delete_file', { path: `gcodes/${CLIP}` }); await allSay([p, q], wasGone('was deleted after it was scheduled')); });
+await elsewhere('its tools do not match any more', async (p, q, s) => {
+  // (a minute before its time at the one screen, and for the other one there is still time to put it right)
+  await bothShow(p, q); for (const [w, sec] of [[p, 3540], [q, 3480]]) await w.js(`(()=>{const now=Date.now.bind(Date);Date.now=()=>now()+${sec}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
+  s.sim.o.filaments.loaded[1] = 'ASA'; s.sim.publish(); await allSay([p, q], wasGone('no longer matches the tools (T1: ASA loaded)', ' Check the tools, then schedule it again.'));
+});
+await elsewhere('the printhead was left in a dock', async (p, q, s) => {
+  await bothShow(p, q); await hand280(p); await p.js('dockside.acts.dockabort();0'); await allSay([p, q], wasGone('can’t start while the printhead may be in dock 2', ' Move the printhead away from the dock, then schedule it again.'), 20000); eq(timer(s).file, '', 'canceled');
+});
+await test('canceled elsewhere: one that was scheduled outside Dockside, and why it was canceled is noted late', '', async (p, { s }) => two(p, s, async (q) => {
+  await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); for (const w of [p, q]) await w.see('is scheduled'); const call = s.sim.call; s.sim.call = async (m, a) => { if (/post_item/.test(m) && a.key === 'plate.dropped') await sleep(2000); return call.call(s.sim, m, a); };
+  await hand280(q); await q.js('dockside.acts.dockabort();0'); await allSay([p, q], wasGone('can’t start while the printhead may be in dock 2', ' Move the printhead away from the dock, then schedule it again.'), 20000);
+}));
+await test('canceled elsewhere: the dock screws are tight', '', async (p, { s }) => two(p, s, async (q) => {
+  // (scheduled outside Dockside: nobody knows when it starts, so it is not kept until shortly before)
+  await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); for (const w of [p, q]) await w.see('is scheduled'); s.sim.keep('calibrate_screws', 1); s.sim.publish(); await allSay([p, q], wasGone('can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'), 20000); eq(timer(s).file, '', 'canceled');
+}));
+await elsewhere('its tool assignments are lost', async (p, q, s) => {
+  await p.js(`dockside.acts.go('files')`); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.js(`dockside.acts.maptool('0')`); await sleep(200); await p.js(`dockside.acts.mapto('0,2')`); await sleep(100); await p.tap('Switch to T1'); await p.tap('Done'); await p.see('Ready to print'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled for'); await q.see(/for \d+:\d\d/);
+  eq(await q.js('!!dockside.s.plate.due.plan'), true, 'set with tools of its own'); await behind(q, 1500); await s.sim.INDX_TOOL_MAPPING({ RESTORE: '1' }); s.sim.publish(); await allSay([p, q], wasGone('lost its tool assignments at the printer', ' Schedule it again.', 'runout_test'));
+});
+await elsewhere('Klipper started again, and this screen reads the record later', async (p, q, s) => {
+  await bothShow(p, q); await behind(q, 4000); await s.sim.call('printer.firmware_restart'); const text = await allSay([p, q], undefined, 25000); eq([/^cable_clip_4x was scheduled for \d+:\d\d.* and won’t start\. The printer restarted/.test(text), s.sim.db.plate.dropped?.restart, s.sim.db.plate.due], [true, true, null], text);
+});
+await test('canceled elsewhere: a screen that only looks says it too, whatever the reason', '', async (p, { s }) => two(p, s, async (q) => {
+  await inHour(q); await p.see(/for \d+:\d\d/); s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p, q], REPLACED); await okAt([p, q]);
+  await inHour(q); await p.see(/for \d+:\d\d/); await s.sim.call('printer.firmware_restart'); await allSay([p, q], undefined, 25000);
+}));
+// (q was away: its connection was lost, and comes back when it is told to)
+const awayFor = async (p, q, s, fn) => {
+  await q.js(`window.WS=WebSocket;window.WebSocket=class{constructor(){setTimeout(()=>this.onclose?.({}),50)}send(){}close(){}};0`); s.cut(); await q.see('Printer connection lost'); await p.see('is scheduled', 20000); await p.js('dockside.s.synced') || await p.see('Ready', 20000); for (const end = Date.now() + 15000; !(await p.js('dockside.s.synced&&!dockside.s.plate.unread&&!!dockside.s.listed')) && Date.now() < end;) await sleep(50);
+  await fn(); await q.js('window.WebSocket=WS;0'); await q.gone('Printer connection lost', 20000);
+};
+const dropsAt = async (p, s) => { s.sim.edit(CLIP, { referenced_tools: [timer(s).id % 2 ? 7 : 6] }); await p.see('was replaced after it was scheduled'); await okAt([p]); };
+await elsewhere('a screen that was away says it when it is back, and not after a reload', async (p, q, s) => {
+  await bothShow(p, q); await awayFor(p, q, s, () => dropsAt(p, s)); await allSay([q], REPLACED, 20000); eq(await goneAt(p), [], 'not again at the first one'); await q.reload(); await q.see('Ready', 20000); await noneSay([p, q], 'it was said');
+});
+await elsewhere('... and not when somebody has scheduled it again and canceled that one by hand', async (p, q, s) => {
+  await bothShow(p, q); await awayFor(p, q, s, async () => { await dropsAt(p, s); await inHour(p); await sleep(300); await p.tap('Cancel'); await p.gone('is scheduled'); }); await noneSay([p, q], 'that is over');
+});
+await elsewhere('... and not when that one was canceled by a screen: it is not the one that was shown here', async (p, q, s) => {
+  await bothShow(p, q); const was = timer(s).id; await awayFor(p, q, s, async () => { await p.tap('Cancel'); await p.gone('is scheduled'); await inHour(p); await sleep(300); await dropsAt(p, s); }); eq([s.sim.db.plate.dropped.id > was, timer(s).id], [true, s.sim.db.plate.dropped.id], 'the next one'); await noneSay([p, q], 'another one');
+});
+await elsewhere('... and not when it has the same number, after another start of Klipper', async (p, q, s) => {
+  await bothShow(p, q); const { id } = timer(s), count = s.sim.question; await awayFor(p, q, s, async () => {
+    await s.sim.call('printer.firmware_restart'); await p.see('The printer restarted', 20000); await okAt([p]); await p.js('void dockside.acts.plateok()'); await sleep(500); s.sim.question = () => id; await inHour(p); await sleep(300); s.sim.question = count; await dropsAt(p, s); });
+  eq([s.sim.db.plate.dropped.id, s.sim.db.plate.dropped.restart ?? null], [id, null], 'the same number'); await noneSay([p, q], 'another one');
+});
+await elsewhere('... and not when another print has run since', async (p, q, s) => {
+  await bothShow(p, q); await awayFor(p, q, s, async () => { await dropsAt(p, s); s.sim.scenarios.print(); await p.see('Printing'); await s.sim.script('CANCEL_PRINT'); await p.see('Canceled'); }); await noneSay([p, q], 'that is over');
+});
+await elsewhere('the connection is lost before the answer to the cancel', async (p, q, s) => {
+  await bothShow(p, q); await behind(q); const call = s.sim.call; let cut = 0; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (/CANCEL=1/.test(a?.script) && !cut++) { s.cut(); await sleep(100); } return r; };
+  s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p, q], REPLACED, 25000); eq([cut, timer(s).file], [1, ''], 'sent once');
+});
+// ... and nothing of the kind.  (Before each of them the same file was canceled by a screen once: that note is still there)
+await elsewhere('nothing is said when the print begins', async (p, q, s) => {
+  await bothShow(p, q); await dropsClip(p, q, s); await bothShow(p, q); eq(!!s.sim.db.plate.dropped, true, 'the old note'); timer(s).file = ''; void s.sim.late(CLIP).catch(() => {}); for (const w of [p, q]) await w.see('Printing'); await noneSay([p, q], 'it prints');
+  await s.sim.script('CANCEL_PRINT'); for (const w of [p, q]) await w.see('Canceled'); await noneSay([p, q], 'and after it');
+});
+await elsewhere('nothing is said when it waits for the plate, and when that is canceled', async (p, q, s) => {
+  await bothShow(p, q); await dropsClip(p, q, s); await waits158(p, q, s); await noneSay([p, q], 'it waits'); await q.tap('Cancel'); await p.gone('needs a clear plate', 40000); await noneSay([p, q], 'canceled by hand');
+});
+await elsewhere('nothing is said when somebody cancels it, or sets it for another time', async (p, q, s) => {
+  await bothShow(p, q); await dropsClip(p, q, s); await bothShow(p, q); await q.tap('Cancel'); for (const w of [p, q]) await w.gone('is scheduled'); await noneSay([p, q], 'canceled by hand');
+  await bothShow(p, q); await q.tap('Cancel'); await q.gone('is scheduled'); await q.js(`dockside.acts.go('files')`); await q.tap('cable_clip_4x'); await q.tap('Start later'); await q.tap('2 h'); for (const w of [p, q]) await w.see('is scheduled'); await noneSay([p, q], 'another time'); eq(timer(s).file, CLIP, 'and it stays');
+});
+await elsewhere('the same number after another start of Klipper is another print', async (p, q, s) => {
+  await bothShow(p, q); await dropsClip(p, q, s); const { id } = s.sim.db.plate.dropped; await s.sim.call('printer.firmware_restart'); await sleep(4500); for (const w of [p, q]) await w.see('Ready', 20000); await sleep(500); await p.js('void dockside.acts.plateok()'); await sleep(500);
+  const count = s.sim.question; s.sim.question = () => id; await bothShow(p, q); s.sim.question = count; eq([timer(s).id, s.sim.db.plate.dropped.id], [id, id], 'the same number'); await q.tap('Cancel'); for (const w of [p, q]) await w.gone('is scheduled'); await noneSay([p, q], 'canceled by hand');
+});
+await elsewhere('who cancels it by hand hears nothing of another screen that did it at that moment', async (p, q, s) => {
+  await bothShow(p, q); const o = s.sim.o, { file, id } = timer(s); s.sim.db.plate.dropped = { file, id, at: s.sim.db.plate.due.at, mark: { hosts: o.indx_toolchanger.host_prints, jobs: o.print_stats.job_count ?? null, id: o.indx_toolchanger.extruded_id }, what: 'was replaced after it was scheduled', then: ' Review the new file, then schedule it again.', more: 'of a later version' };
+  await noneSay([p, q], 'it is still scheduled'); await p.tap('Cancel'); await allSay([q], REPLACED); eq(await goneAt(p), [], 'canceled here');
+});
+await elsewhere('without a reason in the record nothing is guessed', async (p, q, s) => {
+  // (the first screen is a page from before there was that note)
+  const call = s.sim.call; s.sim.call = (m, a) => (/post_item/.test(m) && a.key === 'plate.dropped' ? Promise.resolve({}) : call.call(s.sim, m, a));
+  await bothShow(p, q); await behind(q); s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p], REPLACED); eq([await goneAt(q), timer(s).file, 'dropped' in s.sim.db.plate], [[], '', false], 'silent as before'); await okAt([p, q]);
+  await bothShow(p, q); await p.tap('Cancel'); for (const w of [p, q]) await w.gone('is scheduled'); await noneSay([p, q], 'and it goes on as ever');
+});
 process.exit(bad);

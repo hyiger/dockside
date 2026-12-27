@@ -343,6 +343,12 @@ Placeholder:
   it was when somebody said it is clear, and whether another screen has set one meanwhile. What the
   file asks for is kept with it, and compared again after a lost connection and on a screen that was
   just opened.
+- **A scheduled print that is canceled without anybody asking for it is said on every screen that showed it.**
+  The screen that cancels it (the file was replaced or deleted, the tools do not match any more, the printhead
+  may be in a dock) notes which one it was and why next to the plate (`dropped` in `plate.js`), and so does
+  one that sees that a restart of Klipper has. The other screens say the same, once, also when they were
+  away for a while. Nothing is said when it began, when it waits for the plate, or when somebody canceled it
+  by hand; and without a note no reason is guessed.
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
   forgetting an old spool deletes that one and never one that was named since. A load is named
