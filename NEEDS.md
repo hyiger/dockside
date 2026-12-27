@@ -178,10 +178,12 @@ of a material (`TPU` for `FLEX`), which the screen has to know by itself now. No
 rest, and takes the offsets as not measured, as for any other nozzle. Not tried on the printer.
 
 25. **Feeding by hand: `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** *Installed, to be tried.* Pushes (or
-   pulls, below 0) at most 10 mm. *Longer pulls: hyiger/coreone-indx-klipper#453.* How far it goes is
+   pulls, below 0) at most 10 mm. *Longer pulls: hyiger/coreone-indx-klipper#453, merged, not installed.* How far it goes is
    read from `gcode_macro SCREEN_FEED` (`max_push`, `max_pull`, in mm); a printer that doesn't have both
    is taken for 10 mm each way. Filament that is 55 mm back is recorded as unloaded by the printer, so a
-   tool can turn empty while its dialog is open, and it can still be pulled further. Refused for a tool
+   tool can turn empty while its dialog is open, and it can still be pulled further. How far it is back
+   already is read from `indx_auto_retract` (`back_at_least`, per tool, in mm): the screen keeps no count
+   of its own, so a restart of the display or a pull from another screen loses nothing. Refused for a tool
    that is not in the head, and below the nozzle temperature of its filament less 30 degrees, 170 at
    least. The screen greys its buttons out by the same rule; for a tool without a temperature of its own
    it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has grey buttons and is told why.

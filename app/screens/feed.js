@@ -9,25 +9,25 @@ import { outdated } from './sheets.js';
 export const far = () => { const { max_push: push, max_pull: pull } = s.p['gcode_macro SCREEN_FEED'] || {}; return push > 0 && pull > 0 ? { push: +push, pull: +pull } : { push: 10, pull: 10 }; };
 const lengths = () => { const max = Math.max(...Object.values(far())); return [...[2, 5, 10, 30].filter((x) => x < max), max]; };
 const length = (n) => { const all = lengths(), { mm } = hand(n); return all.includes(mm) ? mm : all.filter((x) => x <= 5).at(-1) ?? all[0]; };
-// Filament that is about 55 mm back is unloaded for a printer that pulls that far.  A length over 10 mm is held, and
-// so is a short one that brings it past 40 mm (the printer may have pulled it back a little by itself before)
-const SHORT = 10, NEAR = 40;
-const deep = (n, mm) => mm > SHORT || (far().pull > SHORT && !tool(n).empty && (last[n]?.back || 0) + mm > NEAR);
+// Filament that is 55 mm back is unloaded for a printer that pulls that far.  A length over 10 mm is held, and so is
+// a short one that brings it near that.  How far it is back is the printer's to say: it goes on counting when this
+// page doesn't, and counts what it pulled back by itself.  Not known: held, too
+const SHORT = 10, NEAR = 50;
+const back = (n) => s.p.indx_auto_retract?.back_at_least?.[n] ?? NaN;
+const deep = (n, mm) => mm > SHORT || (far().pull > SHORT && !tool(n).empty && !(back(n) + mm <= NEAR));
 
 // What was done by hand, with one tool and one filament: the length that is chosen, how much was fed in all, and the
 // material that somebody said is in a tool without one.  Over with another tool or filament, and with the page
 const hand = (n) => (ui.hand?.n === n ? ui.hand : ui.hand = { n, mm: 5, fed: 0, as: null, out: false, pulls: false, at: 0 });
-// What was in each tool last: a piece that is stuck in there is most likely of that.  And how far it was pulled back
-// by hand (back): what goes through the nozzle first doesn't make that less, and it stays when the page is left.  A
-// print and another filament begin it anew
+// What was in each tool last: a piece that is stuck in there is most likely of that
 const last = {};
 onChange(() => {
   if (!s.synced) return;
   const now = s.p.filaments?.loaded || [], h = ui.hand;
   if (h && held() !== h.n && !h.pulls) ui.hand = null;
   now.forEach((type, n) => {
-    const t = !type || type === '---' ? null : type, o = last[n] ??= { type: t, now: t, back: 0 }; if (occupied()) o.back = 0; if (t === o.now) return;
-    o.now = t; o.back = 0; if (t) o.type = t; if (ui.hand?.n !== n) return;
+    const t = !type || type === '---' ? null : type, o = last[n] ??= { type: t, now: t }; if (t === o.now) return;
+    o.now = t; if (t) o.type = t; if (ui.hand?.n !== n) return;
     // (the printer has it as empty by what was pulled back here: that goes on)
     if (!t && (h.pulls || Date.now() - h.at < 3000)) Object.assign(h, { out: true, as: null }); else ui.hand = null;
   });
@@ -97,5 +97,5 @@ acts.feedheat = (a) => {
 acts.feedgo = async (a) => {
   const [d, of] = String(a).split(',').map(Number), n = meant(of), mm = length(n ?? held()), { push, pull } = far(); if (n === null || mm > (d > 0 ? push : pull)) return set({});
   const h = hand(n); h.pulls = d < 0;
-  try { if (await gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}`)) { h.fed += d * mm; if (last[n]) last[n].back = Math.max(0, last[n].back - d * mm); } } finally { h.pulls = false; h.at = Date.now(); set({}); }
+  try { if (await gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}`)) h.fed += d * mm; } finally { h.pulls = false; h.at = Date.now(); set({}); }
 };

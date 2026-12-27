@@ -116,6 +116,8 @@ async function printerState(old) {
   if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
   // (and the whole inventory in [filament_stock]: only what is held to its reader)
   if (have.has('filament_stock')) want.filament_stock = ['reader', 'scan'];
+  // (the rest of it changes with every retraction of a print)
+  if (have.has('indx_auto_retract')) want.indx_auto_retract = ['back_at_least'];
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
