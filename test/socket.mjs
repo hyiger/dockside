@@ -292,7 +292,9 @@ await test('157: a note that comes late, or can not be read at first, is still l
 await test('157: whoever sees that the file was replaced cancels that print, and no other one', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   // set at one screen that is gone by then
   const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); await inHour(r); await sleep(300); } finally { await r.close(); }
-  await p.see('is scheduled'); await sleep(2500); const sent = cmds(s), was = timer(s).id; s.sim.edit(CLIP, { referenced_tools: [7] }); await p.see('was canceled'); eq([timer(s).file, new Set(sent).size, sent[0]], ['', 1, `PRINT_AFTER CANCEL=1 ID=${was}`], 'canceled'); await p.tap('OK'); await q.see('Print a file'); await q.js('dockside.s.errors=[];dockside.set({sheet:null})');
+  await p.see('is scheduled'); await sleep(2500); const sent = cmds(s), was = timer(s).id; s.sim.edit(CLIP, { referenced_tools: [7] });
+  // (it is said at the one that was first)
+  const first = await Promise.any([p, q].map(async (x) => { await x.see('was canceled'); return x; })); eq([timer(s).file, new Set(sent).size, sent[0]], ['', 1, `PRINT_AFTER CANCEL=1 ID=${was}`], 'canceled'); await first.tap('OK'); await q.see('Print a file'); for (const x of [p, q]) await x.js('dockside.s.errors=[];dockside.set({sheet:null})');
   // canceled at the other screen and another file set: the first file changes, and this one stays
   await inHour(p); await sleep(300); await q.tap('Cancel'); await q.gone('is scheduled'); await q.js(`dockside.acts.go('files')`); await q.tap('m600_test, 9 min'); await q.tap('Start later'); await q.tap('1 h'); await p.see(/m600_test\s+is scheduled/); sent.length = 0; s.sim.edit(CLIP, { referenced_tools: [6] }); await sleep(1500); eq([timer(s).file, sent], ['m600_test.gcode', []], 'another file');
   // ... and the same file, set at the other screen as it is now
