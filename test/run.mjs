@@ -4385,6 +4385,57 @@ await test('name: what somebody says of the tool meanwhile, elsewhere or here, i
   // and with nobody else it is kept, also when it takes a moment
   await page(); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Save'); await sleep(550); await holdRead(); await p.tap('Save'); await holds(p); await sleep(400); await p.js('letGo()'); await p.see('Saved for tool 1'); await sleep(700); eq((await now())[2], 'sp-3', 'that roll');
 });
+// --- the height of the nozzle in a print (SCREEN_LIVE_Z) -------------------------------------------------------
+const LIVEZ = 'speed=2&scene=print&port=next', zs = (p) => ran(p, '/SCREEN_LIVE_Z|SET_GCODE_OFFSET/'), zAt = (p) => p.js(`sim.o.gcode_move.homing_origin[2]`), zJob = (p) => p.js('sim.o.indx_toolchanger.job');
+await test('height: the nozzle goes a little lower or higher in a print, step by step', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.see('0.00 mm'); await dead(p, '0 mm'); await fine(p, 'height-zero'); await p.look('height-zero'); const n = await zJob(p);
+  await p.tap('−0.01'); await p.see('−0.01 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.01'); await p.tap('−0.05'); await p.see('−0.06 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.06'); await p.tap('+0.01'); await p.see('−0.05 mm'); await p.look('height-low');
+  await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.05'); eq(await zs(p), [`SCREEN_LIVE_Z Z=-0.01 JOB=${n}`, `SCREEN_LIVE_Z Z=-0.06 JOB=${n}`, `SCREEN_LIVE_Z Z=-0.05 JOB=${n}`], 'the whole height, for this print');
+  await p.tap('Done'); await p.see('Z −0.05 mm'); await p.look('height-page'); await p.tap('Adjust'); await p.tap('0 mm'); await p.see('0.00 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===0'); await p.tap('Done'); await till(p, `!document.body.innerText.includes('Z −')`);
+});
+await test('height: far down it takes a hold, and the limits are the printer’s', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`void sim.script('SCREEN_LIVE_Z Z=-0.14')`); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.14'); await p.tap('Adjust'); await p.see('−0.14 mm'); await sleep(550); await p.js('ran.length=0');
+  await p.brush('−0.05'); await sleep(600); eq([await zs(p), await zAt(p)], [[], -.14], 'a short tap'); await p.look('height-hold'); await p.tap('−0.05'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.19'); await p.tap('+0.01'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.18');
+  await p.js(`void sim.script('SCREEN_LIVE_Z Z=0.97')`); await p.see('+0.97 mm'); await dead(p, '+0.05'); await p.tap('+0.01'); await p.see('+0.98 mm'); await p.js(`sim.o['gcode_macro SCREEN_LIVE_Z'].max_up=.2;sim.publish();ran.length=0`); await sleep(400); await dead(p, '+0.01'); await p.js('dockside.acts.zstep(0.01)'); await sleep(300); eq(await zs(p), [], 'over the limit');
+  // (from out there there is a way back)
+  await p.tap('0 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===0');
+});
+await test('height: while the printer heats only the last one goes out', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.js(`window.setsZ=sim.SCREEN_LIVE_Z;window.gate=new Promise(r=>window.go=r);sim.SCREEN_LIVE_Z=async(a)=>{await gate;return setsZ(a)}`);
+  await p.tap('−0.01'); await p.see('−0.01 mm'); await p.tap('−0.01'); await p.see('−0.02 mm'); await p.tap('−0.05'); await p.see('−0.07 mm'); await sleep(400); eq([(await zs(p)).length, await zAt(p)], [1, 0], 'one waits'); await p.look('height-waits');
+  await p.js('go()'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.07'); eq((await zs(p)).map((l) => /Z=(\S+)/.exec(l)[1]), ['-0.01', '-0.07'], 'the last one'); await sleep(2300); await p.see('−0.07 mm');
+  // what the printer refuses is said, and the height is what it was
+  await p.js(`sim.SCREEN_LIVE_Z=()=>{throw new Error('Not here')}`); await p.tap('+0.01'); await p.see('Not here'); await sleep(300); await p.js(`dockside.acts.adjust()`); await p.see('−0.07 mm');
+});
+await test('height: a pause keeps it, and the next print begins at 0', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.tap('−0.05'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.05'); await p.tap('Done'); await p.tap('Pause'); await p.see('Paused'); await p.tap('Adjust'); await p.see('speed, flow, and nozzle height'); if ((await p.text()).includes('0 mm')) throw new Error('offered in a pause'); await p.look('height-pause'); await p.js('ran.length=0;dockside.acts.zstep(-0.01)'); await sleep(300); eq(await zs(p), [], 'in a pause'); await p.tap('Done');
+  await p.tap('Resume'); await p.see('Printing', 20000); await p.tap('Adjust'); await p.see('−0.05 mm'); await p.js(`window.step=()=>dockside.acts.zstep(-0.01);sim.script('CANCEL_PRINT')`); await p.see('That print has ended'); await till(p, 'sim.o.gcode_move.homing_origin[2]===0'); await p.js('ran.length=0;step()'); await sleep(300); eq(await zs(p), [], 'of the print that is over');
+  await p.js(`dockside.set({sheet:null})`); await p.sim('print'); await p.see('Printing'); await p.js('dockside.acts.adjust()'); await p.see('0.00 mm');
+});
+await test('height: not for a printer without the command, and on a screen that only looks', 'speed=2&scene=print&port=415', async (p) => {
+  await p.see('Printing'); await p.tap('Adjust'); await p.see('Cooling'); if ((await p.text()).includes('Nozzle height')) throw new Error('offered');
+});
+await test('height: a screen that only looks', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await p.js('dockside.acts.adjust()'); await p.see('Nozzle height'); await p.tap('−0.01'); await p.see('View-only mode'); await sleep(300); eq(await zs(p), [], 'nothing is sent');
+});
+await test('height: on a phone, upright', LIVEZ + '&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Printing'); await p.js('dockside.acts.adjust()'); await p.see('Nozzle height'); await fine(p, 'height-phone'); await p.size(1280, 720, false);
+});
+const gateZ = (p) => p.js(`window.setsZ??=sim.SCREEN_LIVE_Z;window.gate=new Promise(r=>window.go=r);sim.SCREEN_LIVE_Z=async(a)=>{await gate;return setsZ(a)}`);
+await test('height: what still waits when the print pauses is not sent behind that, and the page says what the printer has', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await gateZ(p); await p.tap('−0.05'); await p.tap('−0.05'); await p.see('−0.10 mm'); await p.tap('Done'); await sleep(400); if (/Z −0/.test(await p.text())) throw new Error('said as if it were so');
+  await p.js('dockside.acts.pause();0'); await p.see('your last change of the nozzle height wasn’t made'); await p.js('go()'); await p.see('Paused'); await sleep(900); eq([(await zs(p)).map((l) => /Z=(\S+)/.exec(l)[1]), await p.js('dockside.s.errors.length'), await zAt(p)], [['-0.05'], 0, -.05], 'one, and no error');
+  // the same when another screen pauses it
+  await p.tap('Resume'); await p.see('Printing', 20000); await p.js('ran.length=0'); await gateZ(p); await p.tap('Adjust'); await p.see('−0.05 mm'); await p.tap('−0.05'); await p.tap('+0.01'); await p.js(`void sim.script('PAUSE');0`); await sleep(300); await p.js('go()'); await p.see('your last change of the nozzle height wasn’t made'); await p.see('after you resume'); await sleep(900); eq([await p.js('dockside.s.errors.length'), await zAt(p)], [0, -.1], 'no error for the pause of another screen');
+});
+await test('height: not in a pause of the file alone', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js('dockside.acts.adjust()'); await p.see('Nozzle height'); await dead(p, '−0.01'); await dead(p, '+0.05'); await p.js('dockside.acts.zstep(-0.01)'); await sleep(400); eq(await zs(p), [], 'nothing is sent'); await p.look('height-file-pause');
+});
+await test('height: a refusal for the print before leaves what was asked for in this one', LIVEZ, async (p) => {
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.js(`(()=>{const c=sim.call;window.held=0;let on=true;sim.call=async(m,q)=>{if(on&&/SCREEN_LIVE_Z/.test(q?.script||'')){on=false;window.held++;await new Promise(f=>window.letGo=f)}return c.call(sim,m,q)}})()`); await p.tap('−0.05'); await holds(p);
+  await p.js(`(async()=>{await sim.script('CANCEL_PRINT');await sim.script('SDCARD_RESET_FILE');await sim.script('SDCARD_PRINT_FILE FILENAME="benchy4_224.gcode"')})()`); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await sleep(600); await p.js(`dockside.set({sheet:null});dockside.acts.adjust()`); await p.see('Nozzle height'); const n = await zJob(p); await p.js('dockside.acts.zstep(-0.01);0'); await sleep(200); await p.js('letGo()');
+  await p.see('That print is over'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.01', 6000); eq((await zs(p)).at(-1), `SCREEN_LIVE_Z Z=-0.01 JOB=${n}`, 'the one for this print');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

@@ -1,4 +1,5 @@
 // Home: the printer when it does not print, and the print when it does
+import { heightText, letHeight } from './height.js';
 import { backs } from './files.js';
 import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen } from '../store.js';
 import { filling, selection } from './filament.js';
@@ -95,7 +96,7 @@ function waits() {
   if (!from) { from = Date.now(); setTimeout(() => set({}), 1300); } if (Date.now() - from < 1200) return '';
   return sent.cancel ? 'Cancel sent. The printer finishes the current step first. STOP ends it now.' : `${sent.pause ? 'Pause sent' : 'Sent'}. The printer finishes the current step first.`;
 }
-const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round((v ?? 1) * 100), a = at(g.speed_factor), b = at(g.extrude_factor); return [a !== 100 && `Speed ${a}%`, b !== 100 && `Flow ${b}%`].filter(Boolean).join(', '); };
+const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round((v ?? 1) * 100), a = at(g.speed_factor), b = at(g.extrude_factor); return [a !== 100 && `Speed ${a}%`, b !== 100 && `Flow ${b}%`, heightText()].filter(Boolean).join(', '); };
 // The word on the printer's display that was there before a print: a step that failed has left it
 let stale = '';
 export function watchWord() { const word = s.p.display_status?.message || ''; if (!printing()) stale = atWork() ? '' : word; else if (word !== stale) stale = ''; }
@@ -172,7 +173,7 @@ const unsure = async (method, still, text, title) => {
   const done = await order(k, async () => { const no = k === 'cancel' ? await sure() : null; if (no && live()) return addError(no, title), false; return no ? null : rpc(method, {}, any); });
   if (done === null && !live()) afterCut(() => job() === of && still(), text, title);
 };
-acts.pause = () => { s.errors = []; return unsure('printer.print.pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
+acts.pause = () => { s.errors = []; letHeight(); return unsure('printer.print.pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again

@@ -1,5 +1,6 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION } from '../store.js';
+import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
@@ -125,8 +126,8 @@ const SHEETS = {
   adjust: () => {
     const g = s.p.gcode_move || {}, sp = Math.round(g.speed_factor * 100), fl = Math.round(g.extrude_factor * 100), row = (bar, act, on) => `<div class="arow">${bar}${btn('100%', act, { arg: 100, off: on })}</div>`;
     // (a pause has 100 % of its own, and Resume brings back what the print had: what is set now would be lost)
-    if (s.p.pause_resume?.is_paused) return box('Adjust this print', slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }) + '<p>You can change the speed and flow after you resume the print. They stay as they were before the pause.</p>', btn('Done', 'sheet', { cls: 'primary' }), 'wide');
-    return box('Adjust this print', row(slider('speed', 'Speed', sp, { min: 50, max: 150 }), 'slide-speed', sp === 100) + row(slider('flow', 'Flow', fl, { min: 80, max: 120, step: 1 }), 'slide-flow', fl === 100) + slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }), btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+    if (s.p.pause_resume?.is_paused) return box('Adjust this print', slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }) + '<p>You can change the ' + (heightThere() ? 'speed, flow, and nozzle height' : 'speed and flow') + ' after you resume the print. They stay as they were before the pause.</p>', btn('Done', 'sheet', { cls: 'primary' }), 'wide');
+    return box('Adjust this print', row(slider('speed', 'Speed', sp, { min: 50, max: 150 }), 'slide-speed', sp === 100) + row(slider('flow', 'Flow', fl, { min: 80, max: 120, step: 1 }), 'slide-flow', fl === 100) + slider('fan', 'Cooling', Math.round((s.p.fan?.speed || 0) * 100), { zero: 'Off' }) + heightRow(), btn('Done', 'sheet', { cls: 'primary' }), 'wide');
   },
   fmenu: ({ file }) => box(titled(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>${fanStopped() ? '<p class="w">The heat break fan stopped turning. Check it first. The printer heats the nozzle for this change, and without the fan the filament softens above it and clogs it.</p>' : ''}`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, tag: seen(t.type, t.name, job(), fanStopped()), sub: 'Hold to start' })); },
@@ -232,6 +233,7 @@ acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
 acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));
 acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
+acts.zstep = (d) => (stale() || s.p.pause_resume?.is_paused ? set({}) : stepHeight(d));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
 acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanMade() }, guess: null }); readOwn(); };
 // (a spool that is held to the printer's reader while this is asked: the same as a tap on it.  Called while the page is drawn)
