@@ -305,11 +305,15 @@ export async function quietly(script, still) {
   if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
   return no;
 }
-// ... the same, and what was refused is shown: true or false
+// Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an
+// answer to that command, and it is no fault
+const ended = (no) => /^Print (canceled|paused) during /.test(no);
+// ... the same, and what was refused is shown: true or false, or null where a cancel or a pause has ended it
 export async function gcode(script, still) {
-  const no = await refusal(script, still);
-  if (no !== null && live()) addError(no);
-  return no === null;
+  const no = await refusal(script, still); if (no === null) return true;
+  if (ended(no)) return null;
+  if (live()) addError(no);
+  return false;
 }
 // A command whose answer was lost with the connection: nobody knows whether the printer got it.  When it has told
 // again for some seconds what it does, still() says whether all goes on as before, and then that is said
@@ -321,7 +325,7 @@ export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
   s.running++; open++; changed('run');
   try { return await api.call(method, params, asSeen(still)) ?? true; }
-  catch (e) { if (live()) addError(e.message); return null; }
+  catch (e) { if (live() && !ended(e.message)) addError(e.message); return null; }
   finally { s.running--; open--; changed('run'); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through
@@ -408,9 +412,11 @@ export const covers = (what) => !!s.cmds?.has('_SCREEN_CHECK') && !!s.guard?.[wh
 // 'change' (M600 CHANGE=<n>: goes on with that change, and never begins one), 'last_object'.  It looks in the moment in
 // which it runs the command, so nothing can come in between.  One that doesn't say so gets what it always got
 export const looksFor = (what) => [].concat(s.p['gcode_macro _SCREEN_CHECK']?.covers ?? []).includes(what);
-// (the number of this print, to be noted when somebody decides, and not when the command goes out)
-export const thisJob = () => { const n = s.p.indx_toolchanger?.job; return runs(s.p) && looksFor('job') && Number.isInteger(n) ? ` JOB=${n}` : ''; };
-// Pause, resume and cancel.  of: thisJob(), as it was then
+// (the number of this print, to be noted when somebody decides, and not when the command goes out.  A pause that no print
+// has is of none)
+export const thisJob = () => { const tc = s.p.indx_toolchanger || {}; return runs(s.p) && looksFor('job') && Number.isInteger(tc.job) && !tc.pause_without_print ? ` JOB=${tc.job}` : ''; };
+// Pause, resume and cancel.  of: thisJob(), as it was then.  Each is a script of its own: the printer notes it for that
+// print when it comes, before it waits for its turn, and in a longer script it would be an ordinary line
 const PRINT = { pause: 'PAUSE', resume: 'RESUME', cancel: 'CANCEL_PRINT' };
 export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[what]}${of}`, still) || null : rpc(`printer.print.${what}`, {}, still));
 const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;

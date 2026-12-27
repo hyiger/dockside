@@ -116,7 +116,9 @@ To close the gap, update the printer's macros.
 A newer macro says itself what it looks for (`_SCREEN_CHECK.covers`): `job`, `change` and `last_object`. The printer looks in
 the moment in which it runs the command, so nothing can come in between. The number of the print is the one that was shown
 when somebody decided, not the one of the moment in which the command goes out. A printer that doesn't say so gets the
-commands as before, without a number: it would ignore it, and nobody would know.
+commands as before, without a number: it would ignore it, and nobody would know. *Cancel print*, *Pause* and *Resume* go out
+as scripts of their own, since the printer notes those when they come and before they have their turn: a cancel then ends a
+wait for a temperature. While one waits (`pause_resume.cancel_job`, `pause_job`), every screen says so.
 
 **What the port closes by itself**, where a page can't: the prints and their tools
 (hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24. Dockside goes by the fields that

@@ -4539,7 +4539,7 @@ const runsL = async (p) => { await till(p, `sim.o.print_stats.state==='printing'
 await test('late: a cancel and a pause that arrive after another print has begun', LATE, async (p) => {
   await runsL(p); let n = await jobL(p);
   await onWay(p, '/^CANCEL_PRINT/'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(700);
-  eq([await ran(p, '/^CANCEL_PRINT JOB/'), await stateL(p)], [[`CANCEL_PRINT JOB=${n}`], ['benchy4_224.gcode', 'printing']], 'the next print goes on'); await p.see('Nothing was done'); await p.look('late-cancel'); await p.js('dockside.s.errors.length=0;dockside.set({})');
+  eq([await ran(p, '/^CANCEL_PRINT JOB/'), await stateL(p)], [[`CANCEL_PRINT JOB=${n}`], ['benchy4_224.gcode', 'printing']], 'the next print goes on'); await p.see('Another print has started since'); await p.look('late-cancel'); await p.js('dockside.s.errors.length=0;dockside.set({})');
   n = await jobL(p); await onWay(p, '/^PAUSE/'); await p.js('dockside.acts.pause();0'); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(700);
   eq([await ran(p, '/^PAUSE JOB/'), await stateL(p), await p.js('sim.o.pause_resume.is_paused')], [[`PAUSE JOB=${n}`], ['benchy4_224.gcode', 'printing'], false], 'not paused');
   // ... and a pause after the end leaves no printer that is paused without a print
@@ -4570,7 +4570,7 @@ await test('late: the same change goes on, also with the nozzle out of the waste
 });
 await test('late: two screens each skip another one of the last two objects', LATE, async (p) => {
   await runsL(p); const n = await jobL(p), [a, b] = await p.js(`(()=>{const e=sim.o.exclude_object,l=e.objects.map(x=>x.name);e.excluded_objects=l.slice(2);sim.publish();return l})()`); await sleep(400); await onWay(p, '/^EXCLUDE_OBJECT/'); await p.js(`dockside.acts.viewbed(sim.o.print_stats.filename);dockside.acts.object(${JSON.stringify(a)});dockside.acts.skip(${JSON.stringify(a)});0`); await holds(p); await p.js(`sim.script('EXCLUDE_OBJECT NAME=${b}')`); await p.js('letGo()'); await sleep(700);
-  eq([await ran(p, '/^EXCLUDE_OBJECT.*JOB/'), await p.js(`sim.o.exclude_object.excluded_objects.includes(${JSON.stringify(a)})`)], [[`EXCLUDE_OBJECT NAME="${a}" JOB=${n}`], false], 'one is left'); await p.see('Run CANCEL_PRINT to end the print'); await p.look('late-skip');
+  eq([await ran(p, '/^EXCLUDE_OBJECT.*JOB/'), await p.js(`sim.o.exclude_object.excluded_objects.includes(${JSON.stringify(a)})`)], [[`EXCLUDE_OBJECT NAME="${a}" JOB=${n}`], false], 'one is left'); await p.see('is the last object of this print'); await p.look('late-skip');
 });
 await test('late: a printer that doesn’t say what it looks for gets what it always got', 'speed=8&port=415&scene=print', async (p) => {
   await runsL(p); await p.js(`window.asked=[];(()=>{const c=sim.call;sim.call=(m,q)=>{if(/^printer\\.print\\./.test(m))asked.push(m);return c.call(sim,m,q)}})()`); await p.js('dockside.acts.pause();0'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(700); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await p.see('Canceled'); eq([await p.js('asked'), await ran(p, '/JOB=/')], [['printer.print.pause', 'printer.print.resume', 'printer.print.cancel'], []], 'as before');
@@ -4580,6 +4580,17 @@ await test('late: Load again of the printer’s question, for the print before',
   eq([await ran(p, '/^M600/'), await stateL(p), await p.js(`sim.o['gcode_macro M600'].step`)], [[`M600 TOOL=${t} JOB=${n}`], ['benchy4_224.gcode', 'printing'], ''], 'the next print goes on');
   // ... and for this one it does what it says
   await p.js('dockside.s.errors.length=0;dockside.set({})'); await p.js(`sim.o.indx_toolchanger.tool`); await sleep(500); await p.sim('nofeed'); await p.see('feeding'); await sleep(700); await p.js('ran.length=0'); await p.tap('Load again'); await p.see('55 mm back', 20000); eq((await ran(p, '/^M600/'))[0], `M600 TOOL=${await p.js(`sim.o['gcode_macro M600'].tool`)} JOB=${await jobL(p)}`, 'its own');
+});
+// (a step that takes a while, for what has to wait for its turn: free() ends it)
+const step$ = (p) => p.js(`sim.STEP=()=>new Promise((f)=>window.free=f);void sim.script('STEP');0`);
+await test('late: what another screen has sent and waits for its turn', LATE, async (p) => {
+  await runsL(p); await step$(p); await p.js(`void sim.script('PAUSE');0`); await p.see('Pause sent. The printer finishes the current step first', 5000); await dead(p, 'Pause'); await p.look('late-pause-waits');
+  await p.js(`void sim.script('CANCEL_PRINT');0`); await p.see('Cancel sent. The printer finishes the current step first', 5000); await dead(p, 'Cancel print'); eq(await p.js(`[sim.o.pause_resume.pause_job,sim.o.pause_resume.cancel_job]`), [await jobL(p), await jobL(p)], 'both wait');
+  await p.js('free()'); await p.see('Canceled'); eq(await p.js(`[sim.o.pause_resume.is_paused,sim.o.pause_resume.cancel_job,dockside.s.errors.length]`), [false, null, 0], 'the pause has come too late, and nobody is told of a fault');
+});
+await test('late: a cancel ends the wait for a temperature, and nothing has failed', LATE, async (p) => {
+  await runsL(p); await p.js(`sim.o.extruder.temperature=40;sim.speed=1`); await p.tap('Change filament'); await p.see('Change filament in tool'); await sleep(550); await p.js(`dockside.acts.m600go(sim.o.indx_toolchanger.tool);0`); await p.see('Nozzle heating to'); await p.js(`sim.script('CANCEL_PRINT')`); await p.see('Canceled', 5000); await sleep(700);
+  eq(await p.js(`[dockside.ui.flow,dockside.s.errors.length,sim.o.print_stats.state,sim.o['gcode_macro M600'].step]`), [null, 0, 'cancelled', ''], 'the page of the change is gone'); await p.look('late-heat-canceled');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

@@ -26,10 +26,14 @@
 //     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
 //   For hyiger/dockside#251, not in the port yet: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
 //     limits (max_down, max_up), and it is 0 again for the next one.  LOAD_ALL and CHANGE_ALL take a material for each
-//     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool).  And what it looks for itself, in the
-//     moment in which it runs a command (_SCREEN_CHECK.covers): with JOB=<n>, PAUSE, RESUME, CANCEL_PRINT, M600 and
-//     EXCLUDE_OBJECT do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins none.  The last
-//     object of a print can't be skipped
+//     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool)
+//   #468, #470 and #472, not merged yet on 2026-12-26:
+//   - PAUSE, RESUME and CANCEL_PRINT, sent alone, are for the print that there was when they came, or for the one that
+//     JOB=<n> names.  What waits for its turn is said (pause_resume.cancel_job, pause_job), and a cancel ends a wait
+//     for a temperature
+//   - what the printer looks for in the moment in which it runs a command (_SCREEN_CHECK.covers): M600 JOB=<n> and
+//     EXCLUDE_OBJECT NAME= JOB=<n> do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins
+//     none.  With JOB the last object of a print can't be skipped
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -227,14 +231,37 @@ export function next(sim, docks = true, loads = false) {
   if (loads) {
     const m6 = () => sim.o['gcode_macro M600'], mine = () => { const m = m6(), pr = sim.o.pause_resume; return pr.is_paused && !!m.step && m.pause === pr.pause_count && m.job === tc().job; };
     eachBoot(() => { m6().change = 0; });
-    const ofJob = (cmd, a) => { sim.changerJob(); if (a.JOB === undefined) return; if (!sim.occupied) throw new Error(`${cmd}: the print that this was for is over. Nothing was done.`); if (+a.JOB !== tc().job) throw new Error(`${cmd}: this was for another print than the one that is on now. Nothing was done.`); };
-    for (const k of ['PAUSE', 'RESUME', 'CANCEL_PRINT', 'EXCLUDE_OBJECT']) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (a = {}) => {
-      ofJob(k, a); if (k === 'EXCLUDE_OBJECT') { const e = sim.o.exclude_object, left = e.objects.map((x) => x.name).filter((x) => !e.excluded_objects.includes(x)); if (left.length === 1 && left[0] === a.NAME) throw new Error(`${a.NAME} is the last object that is still printed. Run CANCEL_PRINT to end the print.`); }
-      return before(a);
-    }; }
+    // (a script with nothing else in it.  In any other one the macros don't look at JOB)
+    const SENT = /^\s*(CANCEL_PRINT|PAUSE|RESUME)(?:\s+JOB=(\d+))?\s*$/i, DONE = { CANCEL_PRINT: 'canceled', PAUSE: 'paused', RESUME: 'resumed' }, now = () => { sim.changerJob(); return sim.job || sim.host ? tc().job : null; };
+    let sent = [], cancels = false;
+    const tell = () => { const of = (k) => sent.find((x) => x.k === k)?.job ?? null; Object.assign(sim.o.pause_resume, { cancel_job: of('CANCEL_PRINT'), pause_job: of('PAUSE') }); }, waiting = () => !cancels && now() !== null && sent.some((x) => x.k === 'CANCEL_PRINT' && x.job === now());
+    eachBoot(() => { sent = []; tell(); });
+    sim.script = (text) => {
+      const m = SENT.exec(text); if (!m || sim.o.webhooks.state !== 'ready') return was('script', text);
+      const x = { text, k: m[1].toUpperCase(), job: m[2] === undefined ? now() : +m[2] }; sent.push(x); tell(); return was('script', text);
+    };
+    sim.run = async (line) => {
+      const x = sent[0]?.text === line ? sent[0] : null; if (!x) return was('run', line);
+      const at = now(), how = DONE[x.k]; sent = sent.filter((y) => y !== x); tell();
+      if (x.job !== at) { if (at === null) return sim.respond(say(`That print is already over, so it wasn't ${how}`)); throw new Error(`Another print has started since, so it wasn't ${how}. Try again if you mean this one`); }
+      if (x.k !== 'CANCEL_PRINT' && waiting()) return sim.respond(say(`The print is being canceled, so it wasn't ${how}`));
+      cancels = x.k === 'CANCEL_PRINT'; try { return await sim[x.k]({}); } finally { cancels = false; }
+    };
+    // (that somebody has asked for it is no error, and the console has none)
+    sim.heat = async (t) => { sim.o.extruder.target = t; if (tc().tool >= 0) tc().targets[tc().tool] = t; await sim.until(() => waiting() || sim.o.extruder.temperature >= t - 1.5); if (waiting()) throw Object.assign(new Error('Print canceled during heat wait'), { asked: true }); };
+    const skip = Object.hasOwn(sim, 'EXCLUDE_OBJECT') ? sim.EXCLUDE_OBJECT : (a) => was('EXCLUDE_OBJECT', a);
+    sim.EXCLUDE_OBJECT = async (a) => {
+      if (a.JOB !== undefined) {
+        const e = sim.o.exclude_object, all = e.objects.map((x) => x.name); if (+a.JOB !== now()) throw new Error('That print is already over, so no object was skipped');
+        if (!all.includes(a.NAME)) throw new Error(`This print has no object ${a.NAME}, so no object was skipped`);
+        if (!all.some((x) => x !== a.NAME && !e.excluded_objects.includes(x))) throw new Error(`${a.NAME} is the last object of this print, so it wasn't skipped. Cancel the print instead`);
+      }
+      return skip(a);
+    };
     const m600 = Object.hasOwn(sim, 'M600') ? sim.M600 : (a) => was('M600', a);
     sim.M600 = async (a = {}) => {
-      ofJob('M600', a); if (a.CHANGE !== undefined && !(mine() && +a.CHANGE === m6().change)) throw new Error('M600: that filament change is over. No filament was changed.');
+      if (a.JOB !== undefined && now() !== null && +a.JOB !== now()) throw new Error('M600: the print that this was for is over. No filament was changed.');
+      if (a.CHANGE !== undefined && now() !== null && !(mine() && +a.CHANGE === m6().change)) throw new Error('M600: the filament change that this was for is over. No filament was changed.');
       if (!mine()) m6().change++; return m600(a);
     };
   }

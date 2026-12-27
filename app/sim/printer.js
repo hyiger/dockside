@@ -242,7 +242,7 @@ export class SimPrinter {
       // (idle_timeout says "Printing" while commands run, whatever they are)
       const o = this.o; o.idle_timeout.state = 'Printing';
       try { for (const l of text.split('\n')) await this.run(l); }
-      catch (e) { if (!(e instanceof Stopped)) this.respond('!! ' + e.message); throw e; }
+      catch (e) { if (!(e instanceof Stopped) && !e.asked) this.respond('!! ' + e.message); throw e; }
       finally { o.idle_timeout.state = 'Ready'; }
     });
     this.mutex = run.catch(() => {});

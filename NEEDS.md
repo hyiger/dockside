@@ -294,10 +294,13 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 39. **A command for this print, and for no other** (hyiger/dockside#251, #272). Dockside asks the printer right before it
    sends *Cancel print*, *Resume*, *Skip object* or *Continue change*, and sends nothing if it is another print by then.
-   Between that and the printer's turn for the command there is still a moment, which only the printer can close.
-   Dockside and its simulator are ready for it:
-   - `JOB=<n>` for `CANCEL_PRINT`, `PAUSE`, `RESUME`, `M600` and `EXCLUDE_OBJECT`: refused, with nothing done, when
-     `indx_toolchanger.job` is another one or no print is on. Without it, as now.
+   Between that and the printer's turn for the command there is still a moment, which only the printer can close. It
+   does in hyiger/coreone-indx-klipper#468, #470 and #472 (open on 2026-12-26), and Dockside and its simulator are ready:
+   - `CANCEL_PRINT JOB=<n>`, `PAUSE JOB=<n>` and `RESUME JOB=<n>`, each as a script of its own: for the print with that
+     number (`indx_toolchanger.job`), and for no other one. The printer notes them when they come. A cancel ends a wait
+     for a temperature, and `pause_resume.cancel_job` and `pause_job` say what still waits, for all screens.
+   - `M600 JOB=<n>` and `EXCLUDE_OBJECT NAME=<x> JOB=<n>`: refused in another print. With `JOB` the last object of a print
+     isn't skipped either.
    - `EXCLUDE_OBJECT NAME=<x>` refused for the last object that is left, with `CANCEL_PRINT` as the way out. Two screens
      that each skip one of the last two objects leave a print with nothing to print.
    - `M600 TOOL=<n> CHANGE=<n>` goes on with that change (`gcode_macro M600`: `change`), also after its nozzle came off or
@@ -306,7 +309,7 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      Dockside sends the numbers only to one that says so. A printer that doesn't know them would ignore them, and a print
      that is canceled by mistake can't be brought back. For the rest Dockside still looks for `print_active` and
      `calibrating` in the text of the macro (`docs/SAFETY.md`, "Versions of the port").
-   - A scheduled print that is due (`_PRINT_AFTER_START`) refused while the dock screws are tight.
+   - A scheduled print that is due is refused while the dock screws are tight: hyiger/coreone-indx-klipper#474.
 
 ## A print's nozzle height
 

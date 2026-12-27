@@ -75,6 +75,8 @@ function missed() {
 }
 async function follow(script, first) {
   const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow; if (cut(ok, f)) return;
+  // (the print was canceled while the change waited for a temperature.  What there is to say of it is on the print's page)
+  if (ok === null && f?.kind === 'm600') return finish();
   // (a purge that fails has nothing that still wants the heat)
   if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
@@ -457,6 +459,7 @@ acts.prompt = async (g) => {
       return set({});
     }
     if (mine()) goOn();
+    if (ok === null && ui.flow?.kind === 'm600') return finish();
     if (!ok && ui.flow && !known(s.prompt)) { set({ flow: { ...ui.flow, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
     else if (ok && !known(s.prompt) && ui.flow?.state === 'work') ready();
     else set({});
