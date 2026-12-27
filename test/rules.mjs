@@ -71,9 +71,10 @@ const sp = (n, left, o = {}) => ({ n, left, ...o });
 for (const [what, need, list, want] of [
   ['one is enough', 9, [sp(0, 12)], { have: 12, ends: 0, unknown: null }], ['one is not', 9, [sp(0, 6)], { have: 6, ends: null, unknown: null }], ['two are', 9, [sp(0, 6), sp(2, 3)], { have: 9, ends: 2, unknown: null }], ['only three are', 9, [sp(0, 6), sp(2, 2), sp(1, 2)], { have: 10, ends: 1, unknown: null }],
   ['three are not', 9, [sp(0, 6), sp(2, 1), sp(1, 1)], { have: 8, ends: null, unknown: null }], ['one behind the end', 9, [sp(0, 6), sp(2, 5), sp(1, 100)], { have: 111, ends: 2, unknown: null }], ['one behind the end, not known', 9, [sp(0, 6), sp(2, 5), sp(1, null)], { have: 11, ends: 2, unknown: null }],
-  ['not known in the middle', 9, [sp(0, 6), sp(2, null), sp(1, 100)], { have: 106, ends: null, unknown: 2 }], ['the first is not known', 9, [sp(0, null), sp(2, 100)], { have: 100, ends: null, unknown: 0 }], ['one that is gone has nothing', 9, [sp(0, 6), sp(2, null, { gone: true }), sp(1, 4)], { have: 10, ends: 1, unknown: null }],
+  ['not known in the middle', 9, [sp(0, 6), sp(2, null), sp(1, 100)], { have: 106, ends: null, unknown: 2 }], ['the first is not known', 9, [sp(0, null), sp(2, 100)], { have: 100, ends: null, unknown: 0 }], ['one that is gone has nothing', 9, [sp(0, 6), sp(2, null, { gone: true }), sp(1, 4)], { have: 10, ends: 1, unknown: null, gone: 2 }],
   ['one roll in two tools', 9, [sp(0, 6, { roll: 'a' }), sp(2, 6, { roll: 'a' })], { have: 6, ends: null, unknown: null }], ['... and another one', 9, [sp(0, 6, { roll: 'a' }), sp(2, 6, { roll: 'a' }), sp(1, 3, { roll: 'b' })], { have: 9, ends: 1, unknown: null }], ['two without a number are two', 9, [sp(0, 6), sp(2, 6)], { have: 12, ends: 2, unknown: null }], ['none', 9, [], { have: 0, ends: null, unknown: null }],
-]) is(`filament: ${what}`, lasting(need, list), want);
+  ['one that is gone, and not enough', 9, [sp(0, 6), sp(2, null, { gone: true })], { have: 6, ends: null, unknown: null, gone: 2 }], ['one that is gone behind the end', 9, [sp(0, 9), sp(2, null, { gone: true })], { have: 9, ends: 0, unknown: null }],
+]) is(`filament: ${what}`, lasting(need, list), { have: want.have, ends: want.ends, unknown: want.unknown, gone: want.gone ?? null });
 
 // --- whose roll it is
 for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, others: [3] }, 'taken'], [{ read: false, others: [3] }, 'unknown'], [{ read: false, others: [] }, 'unknown'], [{ read: undefined, others: [] }, 'unknown']]) is(`roll ${JSON.stringify(o)}`, rollIs(o), want);

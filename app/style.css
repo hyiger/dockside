@@ -363,4 +363,4 @@ button.late{display:inline-grid;align-content:center;min-height:64px;margin:-2px
 /* The times of a print: the whole row is the button that opens the details, laid over it */
 .row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{gap:12px;padding-right:44px}html.narrow .row.opens .pct{font-size:88px}html.narrow .row.opens .pct small{font-size:40px}html.narrow .row.opens dl div{gap:12px}html.narrow .row.opens dd{font-size:26px}html.narrow .row.opens dt{font-size:21px;white-space:nowrap}
 .dlg:has(.spent) .body{gap:14px}.dlg:has(.spent) .need{gap:8px}.spent dt{font-size:22px}.spent .dimt{font-weight:500}.dlg h3{font-size:25px;font-weight:600}
-.trow.long span{flex:1 0 42%}.trow.long b{text-align:right}html.narrow .mrow .then{white-space:normal}
+.trow.long span{flex:1 0 42%}.trow.long b{text-align:right}.mrow em small.then{white-space:normal}

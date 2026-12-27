@@ -264,7 +264,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
 | RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
 | RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It waits, then goes on. The count starts at zero | S R | `prompts: autoload and waste bin` |
-| RUN-5 | Two backups. Cut the filament of the printing tool, then that of the first backup. Then the same with a nozzle of another size in the second one | Both go on, one after the other, and Home names who waits for whom. With the other nozzle the second one is refused, and the print pauses for a filament change | S R | `order: a print that fits` `order: the second one` |
+| RUN-5 | Two backups. Cut the filament of the printing tool, then that of the first backup. Then the same with a nozzle of another size in the second one | Both go on, one after the other, and Home names who waits for whom. With the other nozzle the second one is refused, and the print pauses for a filament change. While it prints, the card of each tool says what is wrong with the one that follows | S R | `order: a print that fits` `order: the second one` |
 
 ### Control
 

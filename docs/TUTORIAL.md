@@ -337,8 +337,10 @@ says so at the top. Only [STOP](#stop) works at once.
 
 **The spool is empty.** If you chose a [backup](#print-a-file) for that tool, the backup goes on by
 itself. While it waits, its card says **Backup** and the tool that it is for. Tap the card to see whether
-it can take over. The card of the tool that is printing lists all that go on after it. Without a backup the
-print pauses, and Dockside leads you through putting new filament in:
+it can take over. The card of the tool that is printing lists all that go on after it. **Check T2** there means
+that the printer would switch to that tool, but it holds another material or nothing, so put that right in time.
+
+Without a backup the print pauses, and Dockside leads you through putting new filament in:
 
 ![Filament change, tool 1: pull the old filament out, then push the new one in](tutorial/pause-change.png)
 

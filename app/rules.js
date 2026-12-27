@@ -86,18 +86,20 @@ export function chainPut(join, n, i, t) {
   return out;
 }
 // How far does the filament go?  need: grams, spools: [{ n, left, roll, gone }] in the order that they are used
-// (left: null is not known.  A roll that is registered in two tools is there once, and one that is gone has nothing)
+// (left: null is not known.  A roll that is registered in two tools is there once, and one that is gone counts for nothing)
 // have: what is known of them together, ends: the tool that the last gram comes from, or null, and unknown: the
-// first one before that of which nobody knows how much is on it.  Neither of them: it is not enough
+// first one before that of which nobody knows how much is on it.  Neither of them: it is not enough, as far as anybody
+// knows (gone: the first one that did not count, before the end)
 export function lasting(need, spools) {
-  let have = 0, ends = null, unknown = null; const rolls = new Set();
+  let have = 0, ends = null, unknown = null, lost = null; const rolls = new Set();
   for (const { n, left, roll, gone } of spools) {
-    if (gone || (roll && rolls.has(roll))) continue;
+    if (gone) { if (ends === null) lost ??= n; continue; }
+    if (roll && rolls.has(roll)) continue;
     if (roll) rolls.add(roll);
     if (left == null) { if (ends === null) unknown ??= n; continue; }
     have += left; if (ends === null && unknown === null && have >= need) ends = n;
   }
-  return { have, ends, unknown };
+  return { have, ends, unknown, gone: lost };
 }
 
 // --- spools --------------------------------------------------------------

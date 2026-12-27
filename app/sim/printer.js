@@ -635,6 +635,8 @@ export class SimPrinter {
     this.respond(say(`Joining spools: tool ${to} is taking over for tool ${t}`));
     m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
     this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: now printing with tool ${to}`));
+    // (it goes to a tool without filament, too, and finds that out then: the next one of the order, or the change)
+    if (this.o.indx_filament_sensors.filament_detected[to] === false && this.job) this.scenarios.runout();
   }
   // M25 pauses the file only: no PAUSE_STATE, so RESUME does nothing; M24 goes on
   async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }
