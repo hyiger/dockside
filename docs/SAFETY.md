@@ -97,7 +97,12 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
 | Start later | same | a print runs | same |
 | A scheduled print that is due | hands, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
-| Nozzle height in a print (`SCREEN_LIVE_Z`, #463) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0 | not offered |
+| Speed, flow, part cooling and heat in a print (`M220`, `M221`, `M106`, `M140`, `SET_INDX_TOOL_TEMPERATURE`) | asked anew each time: still that print. Speed and flow also: not in a pause, as *Resume* brings back what was before it. (After an `M25` they are kept.) | nothing yet. Asked for as `print_check` (`NEEDS.md`, 45): another print, and for speed and flow a pause | the print that is on when it arrives takes it. The page looks afterwards, and says which value to check |
+| Part cooling, *Mark as empty* and the nozzle of a tool, without a print (`M106`, `CLEAR_FILAMENT`, `SET_NOZZLE`) | asked anew each time: no print has begun. *Mark as empty* also: the tool has the filament that was shown | nothing yet. Asked for as `print_check` with `JOB=none`: a print that has begun | same |
+| *Extrude* and *Retract* (`SCREEN_FEED`, #453) | asked anew each time: the same tool in the head, with the same material. A tap also: it doesn't bring the filament past 50 mm back. A pull that is held may | a print, a pause, another tool in the head, a nozzle that is too cold, more than its limits. Asked for as `feed_max_back` (`NEEDS.md`, 47): a tap that would bring it past 50 mm | a tap on its way while another screen pulls can unload the tool |
+| *Unload* for a tool that is recorded as empty (`SET_FILAMENT`, then `UNLOAD_FILAMENT`) | no print, nothing at work | `_SCREEN_CHECK` before the first of the two: the material isn't written into a print | asked anew right before |
+| A place on the map of the bed (`SCREEN_MOVE`) | asked anew each time: the printhead is still where it was when somebody pointed. What goes out is a distance, and from another place it leads elsewhere | a print, a pause, a dock or a load that waits. Not that the head has moved | the command doesn't exist, and nothing moves |
+| Nozzle height in a print (`SCREEN_LIVE_Z`, #463) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. Asked anew before each step: the height is still the one that the step was made from. If somebody else has set one, nothing is sent, and the page shows that one and says so. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0. Asked for as `live_z_from` (`NEEDS.md`, 46): another height than `FROM` | not offered. Without `FROM`, a step on its way overwrites what another screen sets in that moment |
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
@@ -111,6 +116,12 @@ The answer has to be the same, too. A command that had to wait goes out only if 
 so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For
 *Cancel print* and *Pause* only the print itself has to be the same: a tool change in between is no reason to print on.
 Otherwise nothing is sent, and the page says what has changed. And nothing that waited goes out after STOP.
+
+Some commands name no print, no height and no place: speed, flow, a fan and heat in a print, *Mark as empty*, *Extrude* and
+*Retract*, the nozzle height and a place on the map. For these the printer is asked every time, not only after a silence.
+For heat, a fan, *Mark as empty* and the settings of a nozzle, another tool in the head is no reason to hold them back:
+the command says itself what it is for.
+An answer that leaves out what the command goes by, such as how far the filament is back, counts as none: nothing is sent.
 
 *Cancel print* needs the printer's answer, for 5 seconds at most. Without one it isn't sent, and the page says *Couldn't
 check…* and to try again. STOP still works then.
@@ -148,6 +159,14 @@ commands as before, without a number: it would ignore it, and nobody would know.
 as scripts of their own, since the printer notes those when they come and before they have their turn: a cancel then ends a
 wait for a temperature. While one waits (`pause_resume.cancel_job`, `pause_job`), every screen says so.
 
+**Asked for, and not in the port yet**: `print_check`, `live_z_from`, `feed_max_back`, `join_material` and `change_ask`
+(`NEEDS.md`, 44 to 48). Dockside uses each of them as soon as the printer lists it, and says nothing about it until then.
+Without them a gap stays between the printer's answer and its turn for the command. What is on its way in that moment
+can reach the next print (speed, flow, a fan, heat, `M24`), overwrite a nozzle height that another screen sets, or unload a
+tool with a tap. A backup with another filament takes over. And where an X or Y motor comes on while a hand should
+push the printhead, Dockside sends `INDX_DOCK_ASIDE` to turn it off, never `INDX_RETRY_CHANGE`, which could home. *Cancel
+print*, *Pause* and *Resume* need none of this: they have had their own number since #468 and #470.
+
 This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
 #473 and #474 of the table above. The simulator has them at `?port=next`. On that day none of them had been tried on a
 real printer.
@@ -174,7 +193,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:`, `435:`, `height:`, `each:` and `late:` always run with them. All others run with
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five words that are only asked for. The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:`, `435:`, `height:`, `each:` and `late:` always run with them. All others run with
 the version before both, or with the one that is asked for:
 
 ```bash

@@ -1,11 +1,11 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
@@ -44,12 +44,12 @@ export const offerIs = (p) => (offerOf(p) < 0 ? '' : `T${offerOf(p)} ${offerNo(p
 export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` OFFER=${offerNo(p)}`}`;
 
 // (all but the filament change of a print are for a printer that prints nothing, whoever sends the
-// print: a review can be open since before it began)
-export async function startFlow(flow, script) {
+// print: a review can be open since before it began.  how: see gcode)
+export async function startFlow(flow, script, how) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
   if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '', before: counts() } }); kept = null;
-  await follow(script, true);
+  await follow(script, true, how);
 }
 // How many loads and changes the printer has counted: the ones that begin now have the next numbers
 const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE_FILAMENT').change });
@@ -74,8 +74,8 @@ function missed() {
   if (lf.load === no ? lf.waiting || lf.check : !(lf.load > no && lf.tool !== n)) return;
   if (f.tools.length < 2) kept = null; if (chosenFor(f, n)) nameIn(n, ofTool(f, n));
 }
-async function follow(script, first) {
-  const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow; if (cut(ok, f)) return;
+async function follow(script, first, how) {
+  const nozzle = s.p.extruder?.target, ok = await gcode(script, undefined, how); let f = ui.flow; if (cut(ok, f)) return;
   // (the print was canceled while the change waited for a temperature.  What there is to say of it is on the print's page)
   if (ok === null && f?.kind === 'm600') return finish();
   // (a purge that fails has nothing that still wants the heat)
@@ -351,9 +351,11 @@ function watchChange(first) {
 
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
 // heats), and so does the spool here once the printer says so, unless a load has begun since.
-export async function forget(n) {
-  const still = unnamed(n);
-  if (!(await gcode(`CLEAR_FILAMENT TOOL=${n}`))) return false;
+// (it is for the time without a print: one that has begun meanwhile can be printing with this tool.  same: what else has to
+// be as it was, by itself the material that is forgotten)
+export async function forget(n, same) {
+  const still = unnamed(n), { type } = tool(n);
+  if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
   for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   past.set(n, { always: true, still }); forgetOver();
   return true;
@@ -588,7 +590,7 @@ acts.flowend = () => set({ flow: null });
 export function closeOver() {
   const f = ui.flow; if (!f || f.kind === 'm600' || !['done', 'failed'].includes(f.state)) return;
   ui.flow = null;
-  setTimeout(() => (f.state === 'failed' && f.note ? addError(`${f.note} A print has started since. Keep your hands out of the printer.`, `${TITLE[f.kind]} T${f.tool} failed`) : toast('A print has started. Keep your hands out of the printer.')), 0);
+  setTimeout(() => (f.state === 'failed' && f.note ? addError(`${f.note.replace(/[^.!?]$/, '$&.')} A print has started since. Keep your hands out of the printer.`, `${TITLE[f.kind]} T${f.tool} failed`) : toast('A print has started. Keep your hands out of the printer.')), 0);
 }
 acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 

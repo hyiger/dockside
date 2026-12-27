@@ -1,6 +1,6 @@
 // Control: move, the extruder (feed.js), fans and light
-import { s, gcode, motorsOff, readProfiles } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atWork, heldUp } from '../ui.js';
+import { s, gcode, forPrint, unread, motorsOff, readProfiles } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atWork, heldUp, justAs } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 import { plateFirst } from './plate.js';
@@ -54,7 +54,9 @@ acts.sendto = async (_, { x, y, el }) => {
   const t = placeOf(el, { x, y });
   if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
   set({ aim: t });
-  await gcode(`SCREEN_MOVE X=${(t.x - pos(0)).toFixed(1)} Y=${(t.y - pos(1)).toFixed(1)}`);
+  // (another screen can have moved it since: the same distance from there is another place)
+  const from = [pos(0), pos(1)], still = (st) => unread(st, 'gcode_move') || from.every((v, i) => placed(i) && Math.abs(pos(i) - v) < .05) || 'The printhead has moved meanwhile.';
+  await gcode(`SCREEN_MOVE X=${(t.x - from[0]).toFixed(1)} Y=${(t.y - from[1]).toFixed(1)}`, still, { ask: true });
   set({ aim: null });
 };
 const home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
@@ -68,7 +70,9 @@ function air() {
   const v = (key) => Math.round((s.p[key]?.speed || 0) * 100), want = s.p.chamber_cooling?.target, auto = want != null;   // (with a target the printer sets them itself, once a second)
   return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off', off: auto })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
 }
-acts['slide-fan'] = (v) => (stale() ? false : gcode(`M106 S${Math.round(v * 2.55)}`));
+// (from here and from Adjust, for the print that runs or for the time without one.  A print that a computer sends has no
+// Adjust: this page is there in all of them)
+acts['slide-fan'] = (v) => (stale() ? false : forPrint(`M106 S${Math.round(v * 2.55)}`, () => true, { other: justAs('changed the part cooling', 'Check it on the Control page, under Fans and light.') }));
 acts['slide-chamber'] = (v) => gcode(`SET_FAN_SPEED FAN=chamber_fans SPEED=${v / 100}`);
 acts['slide-filter'] = (v) => gcode(`SET_FAN_SPEED FAN=filtration_fan SPEED=${v / 100}`);
 acts['slide-light'] = (v) => gcode(`SET_LED LED=chamber_light WHITE=${v / 100}`);
