@@ -760,6 +760,14 @@ await elsewhere('the connection is lost before the answer to the cancel', async 
   await bothShow(p, q); await behind(q); const call = s.sim.call; let cut = 0; s.sim.call = async (m, a) => { const r = await call.call(s.sim, m, a); if (/CANCEL=1/.test(a?.script) && !cut++) { s.cut(); await sleep(100); } return r; };
   s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p, q], REPLACED, 25000); eq([cut, timer(s).file], [1, ''], 'sent once');
 });
+// (the printer's database doesn't answer, for longer than the record is read when there is nothing new in it.  The first
+// time it takes no note either, and is slow with it afterward)
+for (const lost of [false, true]) await test(`canceled elsewhere: the record can not be read for a while${lost ? ', and the connection was lost before the answer to the cancel' : ''}`, '', async (p, { s }) => two(p, s, async (q) => {
+  await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); for (const w of [p, q]) await w.see('is scheduled'); await hand280(q); const call = s.sim.call; let no = 0, cut = 0;
+  s.sim.call = async (m, a) => { if (/^plate/.test(a?.key) && (/get_item/.test(m) || (!lost && /post_item/.test(m)))) { no++; throw { code: 500, message: 'busy' }; } const r = await call.call(s.sim, m, a); if (lost && /CANCEL=1/.test(a?.script) && !cut++) { s.cut(); await sleep(100); } return r; };
+  await q.js('dockside.acts.dockabort();0'); for (const end = Date.now() + 15000; timer(s).file && Date.now() < end;) await sleep(50); await sleep(17000); eq([timer(s).file, cut, no > 5, (await goneAt(p)).length], ['', +lost, true, 0], 'canceled, and the other one does not know why yet');
+  s.sim.call = async (m, a) => { if (!lost && /post_item/.test(m) && a.key === 'plate.dropped') await sleep(9000); return call.call(s.sim, m, a); }; await allSay([p, q], wasGone('can’t start while the printhead may be in dock 2', ' Move the printhead away from the dock, then schedule it again.'), 40000); eq(!!s.sim.db.plate.dropped, true, 'noted');
+}));
 // ... and nothing of the kind.  (Before each of them the same file was canceled by a screen once: that note is still there)
 await elsewhere('nothing is said when the print begins', async (p, q, s) => {
   await bothShow(p, q); await dropsClip(p, q, s); await bothShow(p, q); eq(!!s.sim.db.plate.dropped, true, 'the old note'); timer(s).file = ''; void s.sim.late(CLIP).catch(() => {}); for (const w of [p, q]) await w.see('Printing'); await noneSay([p, q], 'it prints');

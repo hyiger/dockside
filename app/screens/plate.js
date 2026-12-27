@@ -190,18 +190,20 @@ export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = it
 // the plate, now and then, as that can be answered at another screen too.  Only read: nothing is set again
 // shown: the delayed print that is on this screen, until it is known what came of it: { key, file, id, start (of
 // Klipper), at, mine: somebody cancels it here, cut: what was to be said of it when the connection was lost }
+// reads: how often it was read, fails: how often it could not be.  Without an answer nothing is known, so that is no
+// reason to give up, however long it lasts; and whoever has something to note can't do it sooner either, so there is more time for it then
 let shown = null, following = '';
-function follow(key, tries = 0) {
+function follow(key, reads = 0, fails = 0, wait = 500) {
   const e = s.era, on = () => following === key && s.era === e && !macro('PRINT_AFTER').file, end = () => { if (following === key) following = ''; }; following = key;
   setTimeout(async () => {
     if (!on()) return end();
     const read = !setting && await syncPlate(); if (!on()) return end();
     if (occupied()) return end();
-    if (read) cameOf();
+    if (read) { cameOf(); reads++; } else fails++;
     // (its note is gone, and there is none that says why: that one can be on its way.  Not when it was canceled here)
-    if (!waiting() && (tries > 4 || (!s.plate?.due && (!shown || shown.mine || tries > 2)))) { shown = null; return end(); }
-    follow(key, tries + 1);
-  }, Math.min(500 * 2 ** tries, 30000));
+    if (!waiting() && (reads > 5 || (!s.plate?.due && (!shown || shown.mine || reads > (fails ? 5 : 3))))) { shown = null; return end(); }
+    follow(key, reads, fails, read ? Math.min(500 * 2 ** reads, 30000) : 3000);
+  }, wait);
 }
 // Another screen has canceled the one that was shown here, and has noted why: somebody at this one has to hear that
 // too.  Only of that very print (the printer counts them from the beginning when Klipper starts anew, so its number
