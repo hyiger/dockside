@@ -346,11 +346,14 @@ Placeholder:
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
   forgetting an old spool deletes that one and never one that was named since. A load is named
-  only by the screen where the filament was chosen; the others read it. When a load begins, what was
-  known of that tool's spool is over. Several tools loaded with one choice get the filament and no
-  spool of Filament DB: which one is where, nobody has said. While Filament DB does not answer, what it
-  said last counts, and is marked so. The printer keeps a spool for each tool, too. If it got another one since
-  (from its own screen, its reader or the console), or was told to forget it, that counts.
+  only by the screen where the filament was chosen; the others read it. A printer that takes the spool
+  with the load is told it, and then every screen says which one goes in, also one that was loaded anew.
+  A screen that can't know it says so and asks, and what is chosen there is what counts. When a load
+  begins, what was known of that tool's spool is over. Several tools loaded with one choice get the
+  filament and no spool of Filament DB: which one is where, nobody has said. While Filament DB does not
+  answer, what it said last counts, and is marked so. The printer keeps a spool for each tool, too. If
+  it got another one since (from its own screen, its reader or the console), or was told to forget it,
+  that counts.
 - **A spool that is held to the printer's NFC reader** fills in material, vendor and color while a filament is
   being chosen. It sends nothing: the load is held as always. A spool that is in another tool, a tag that can't
   be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the

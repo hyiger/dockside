@@ -145,7 +145,8 @@ to the reader again there.
 ![Load tool 6 with PLA, Prusament PLA Jungle Green](tutorial/load-scanned.png)
 
 From here on it goes like a filament change, [from step 4](#change-the-filament-of-a-tool): push the
-filament in, look at the nozzle, done.
+filament in, look at the nozzle, done. A screen that was opened later may not know which spool goes in. It
+says so and asks: **Which spool are you loading?** What is chosen there counts.
 
 You can also simply push filament into an empty tool: then
 [the printer asks](#when-the-printer-asks-you-something) what it is.
@@ -345,6 +346,8 @@ Without a backup the print pauses, and Dockside leads you through putting new fi
 ![Filament change, tool 1: pull the old filament out, then push the new one in](tutorial/pause-change.png)
 
 Tap **Which spool are you loading?** if it is another spool than before, or hold it to the reader.
+A screen that was opened after the old filament came out can't tell the new one from the old one. It says
+**There’s filament at the inlet. Make sure it’s the new one.**
 
 **The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
 the filament breaks:

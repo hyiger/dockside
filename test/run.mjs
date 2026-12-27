@@ -3792,7 +3792,7 @@ await test('nfc: the new filament of a change', NFC, async (p) => {
 });
 await test('nfc: several tools, and a load that began here before the filament was pushed in', NFC, async (p) => {
   await ear(p); await chooses(p, [1, 2], 'change'); await held423(p, PLA423); await p.see('Change 2 tools'); await p.see('Dockside doesn’t know which spool goes into which tool'); await p.js('dockside.set({picker:null})');
-  await chooses(p); await p.sim('push'); await sleep(600); await held423(p, PLA423); await p.see('Load tool 6'); eq([await picked(p), await p.js(`!!document.querySelector('.dlg')`)], [['PLA', 'Prusament PLA Jungle Green', false, null], false], 'the offer waits behind it'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p)).slice(0, 2), await p.js(`['_AUTOLOAD_DISMISS TOOL=6 OFFER='+sim.offer,'LOAD_FILAMENT TOOL=6 FILAMENT=PLA']`), 'one answer, one load');
+  await chooses(p); await p.sim('push'); await sleep(600); await held423(p, PLA423); await p.see('Load tool 6'); eq([await picked(p), await p.js(`!!document.querySelector('.dlg')`)], [['PLA', 'Prusament PLA Jungle Green', false, null], false], 'the offer waits behind it'); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p)).slice(0, 2), await p.js(`['_AUTOLOAD_DISMISS TOOL=6 OFFER='+sim.offer,'LOAD_FILAMENT TOOL=6 FILAMENT=PLA SPOOL=sp-3']`), 'one answer, one load');   // (since hyiger/dockside#308 the printer is told which spool, so that each screen knows it)
 });
 await test('nfc: the new spool of a filament change in a print', NFC, async (p) => {
   await p.sim('print'); await p.see('Printing'); const n = await p.js('sim.o.indx_toolchanger.tool'); await p.js(`sim.o.filaments.loaded[${n}]='PLA';sim.slots()`); await sleep(600); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 20000); await p.tap('Which spool are you loading?'); await p.see('Or hold the spool to the reader'); await p.look('nfc-m600');
@@ -4199,7 +4199,7 @@ await test('451: a spool that is looked up is not for another tool', NFC, async 
 await test('451: a spool that is looked up while the same page stays is taken', NFC, async (p) => {
   await ear(p); await chooses(p); const n = await read451(p); await sleep(400); await p.tap('PETG'); await late451(p, n); await p.see('Load tool 6'); eq(await picked(p), ['PLA', 'Prusament PLA Jungle Green', false, null], 'chosen');
   // one that is still looked up does not end a hold: it is for the spool that the page shows
-  await read451(p); await sleep(400); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p))[0], 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA', 'sent');
+  await read451(p); await sleep(400); await p.tap('Load tool 6'); await p.see('Load PLA into tool 6', 20000); eq((await sent423(p))[0], 'LOAD_FILAMENT TOOL=6 FILAMENT=PLA SPOOL=sp-3', 'sent');   // (with the spool since hyiger/dockside#308, see 'nfc: several tools, and a load that began here')
 });
 await test('451: what was held to the reader for the printer’s question, or in the editor, is not for the page behind it', NFC, async (p) => {
   await ear(p); await p.js(`dockside.setSpool(1,null);sim.o.filaments.loaded[1]='---';sim.slots();sim.o.indx_filament_sensors.filament_detected[1]=false`); await sleep(600); await chooses(p); await p.tap('Prusament PLA Galaxy Black'); await p.see('Load tool 6'); const was = await picked(p);
@@ -4906,6 +4906,57 @@ await test('order: the simulated printer joins as the real one', 'speed=4', asyn
 });
 await test('order: on a phone', 'speed=4&page&narrow', async (p) => {
   await p.size(390, 844, true); await ORDER(p); await p.see('The print should finish on T1'); await fine(p, 'order-phone'); await p.tap('Done'); await p.see('then T2, T1, 7 g'); await fine(p, 'order-phone-file'); await p.size(1280, 720, false);
+});
+// --- 307, 308, 313: what is known of the filament that goes in, and what is not (the rest of it is in socket.mjs, with a page
+// that is loaded anew and with two of them) ---
+// A roll that was known when the print was scheduled, and that nobody knows any more: it is said, and it does not start by itself
+const ROLL307 = (n, name = 'Prusament PLA Galaxy Black') => ({ type: 'PLA', name, vendor: 'Prusament', color: '#2f3137', left: 900, label: `Roll ${n}`, db: { filament: 'fdb-pla-1', spool: `sp-${n}` } });
+const FORGET307 = (p, n) => p.js(`sim.script('SET_FILAMENT_SPOOL TOOL=${n}').then(()=>0)`), LOST307 = 'spool is now unknown';
+const maps307 = async (p, to) => { await p.js(`dockside.set({view:'files',file:'m600_test.gcode'})`); await p.see('Ready to print'); if (to) { await p.js(`dockside.acts.maptool('0')`); await sleep(200); await p.js(`dockside.acts.mapto('0,${to}')`); await p.tap('Done'); } await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await p.tap('Home'); };
+await test('307: a roll that nobody knows any more is said, and the print is canceled shortly before', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2); eq((await p.js('dockside.s.plate.due.has'))[2].roll, 'sp-1', 'which roll it was');
+  await FORGET307(p, 2); await p.see(`scheduled, but T2’s ${LOST307}`); await p.look('sliced-lost'); await p.tap('m600_test'); await p.see(`It’s scheduled, but T2’s ${LOST307}.`); await p.tap('Close').catch(() => p.js('dockside.set({sheet:null})'));
+  await MINE275(p, 2, ROLL307(1, 'Prusament PLA Galaxy Black (dried)')); await p.gone(LOST307); await dueIn(p, 60000); await sleep(6500); eq(await armed157(p), 'm600_test.gcode', 'the same roll again, with another name');
+  await FORGET307(p, 2); await p.see(`no longer matches the tools (T2’s ${LOST307}), so the scheduled print was canceled. Check the tools, then schedule it again.`, 20000); eq(await armed157(p), '', 'canceled');
+});
+await test('307: ... in a tool as it was sliced, and only which roll', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 0, ROLL307(1)); await till(p, `sim.o.filaments.slots[0].spool_id==='sp-1'`); await maps307(p); eq((await p.js('dockside.s.plate.due.has'))[0].roll, 'sp-1', 'which roll it was');
+  await MINE275(p, 0, { ...ROLL307(1), db: { filament: 'fdb-pla-1' } }); await p.see(`scheduled, but T0’s ${LOST307}`); await MINE275(p, 0, ROLL307(2)); await p.see('scheduled, but T0 has a different spool now');
+});
+await test('307: ... of a filament without a roll, and one that nobody had named', 'speed=4&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 0, { type: 'PLA', name: 'Azure Blue', vendor: 'Prusament', color: '#2060d0' }); await till(p, `sim.o.filaments.slots[0].name==='Azure Blue'`); await maps307(p); await FORGET307(p, 0); await p.see('scheduled, but T0’s filament is now unknown');
+  await p.js(`dockside.acts.sheet('pending')`); await p.tap('Cancel print').catch(() => {}); await p.js(`sim.script('PRINT_AFTER CANCEL=1').then(()=>0)`); await sleep(500); await maps307(p); await MINE275(p, 0, { type: 'PLA', name: 'Azure Blue', vendor: 'Prusament', color: '#2060d0' }); await sleep(1200); eq((await p.text()).includes('scheduled, but'), false, 'named later: that is no change');
+});
+await test('307: ... also after another print and a clear plate', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2);
+  await p.js(`(async()=>{await sim.SDCARD_PRINT_FILE({FILENAME:'cable_clip_4x.gcode'});sim.publish();await new Promise(r=>setTimeout(r,600));sim.finish('complete');sim.publish()})()`); await p.see('needs a clear plate', 15000); await FORGET307(p, 2); await p.tap('Home').catch(() => {}); await sleep(500); await p.tap('Plate is clear'); await p.see(`T2’s ${LOST307}`, 15000); await p.look('lost-notset'); await sleep(500); eq(await armed157(p), '', 'not set again');
+});
+await test('307: ... in the backup of a tool', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await p.js(`dockside.set({view:'files',file:'m600_test.gcode'})`); await p.see('Ready to print'); await p.js(`dockside.acts.maptool('0')`); await p.see(/If T0 runs out/); await p.js(`dockside.acts.mapjoin('0,2')`); await p.tap('Done');
+  await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await p.tap('Home'); eq(await p.js('[Object.keys(dockside.s.plate.due.has).join(),dockside.s.plate.due.has[2].roll]'), ['0,2', 'sp-1'], 'both tools are noted'); eq((await p.text()).includes('scheduled, but'), false, 'before');
+  await FORGET307(p, 2); await p.see(`scheduled, but T2’s ${LOST307}`); await MINE275(p, 2, ROLL307(1)); await p.gone(LOST307);
+});
+await test('307: ... while the tool is being loaded: that is said when it is over', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2); await p.js(`sim.script('LOAD_FILAMENT TOOL=2 FILAMENT=PLA').catch(()=>{});0`); await p.see('into tool 2', 20000); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament', 20000); await till(p, `!sim.o.filaments.slots[2].spool_id`);
+  await dueIn(p, 60000); await sleep(8000); eq(await armed157(p), 'm600_test.gcode', 'somebody can still name it'); await p.tap('Yes'); await p.see(`(T2’s ${LOST307}), so the scheduled print was canceled.`, 25000); eq(await armed157(p), '', 'canceled');
+});
+await test('307: a printer that doesn’t say when a spool is forgotten keeps to the record', 'speed=4&fdb=on&port=414', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await sleep(500); await maps307(p, 2); await FORGET307(p, 2); await sleep(1500); eq((await p.text()).includes('scheduled, but'), false, 'as before');
+});
+// The simulated printer as the port is (origin/main, filaments.py): a material that is set is a spool that nobody has named yet
+await test('307: a scheduled print whose tool gets its material set anew', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2); await p.js(`sim.script('SET_FILAMENT TOOL=2 TYPE=PLA').then(()=>0)`); await p.see(`scheduled, but T2’s ${LOST307}`); eq(await p.js('sim.o.filaments.slots[2].spool_id'), null, 'forgotten there too');
+});
+await test('308: on a phone, a load that nobody here has chosen the filament for', 'page&narrow&speed=6&tools=8', async (p) => {
+  await p.size(390, 844, true); await sleep(600); await p.js(`sim.hand=()=>{};sim.o.filaments.loaded[5]='---',sim.o.indx_filament_sensors.filament_detected[5]=false;sim.script('LOAD_FILAMENT TOOL=5 FILAMENT=PETG').catch(()=>{});0`); await p.see('Load PETG into tool 5', 15000); await p.see('This screen doesn’t know which spool it is.'); await fine(p, 'load-unknown');
+  eq(await p.js(`(()=>{const h=document.querySelector('.flow .say h2').getBoundingClientRect(),b=document.querySelector('main>.acts .primary').getBoundingClientRect(),n=document.querySelector('nav').getBoundingClientRect();return [h.top>=0,b.bottom<=n.top+1,scrollY]})()`), [true, true, 0], 'the instruction and the button above the pages');
+  await p.tap('Which spool are you loading?'); await p.see('The printer is loading PETG.'); await fine(p, 'load-which'); eq((await p.text()).includes('Same filament, new spool'), false, 'nothing is the same here'); await p.tap('Back');
+  // chosen there, it is named at the end, and the last page says so from the start
+  await p.tap('Which spool are you loading?'); await p.see('The printer is loading PETG.'); await p.tap('Ocean Blue'); await p.see('New spool Ocean Blue'); eq((await p.text()).includes('This screen doesn’t know'), false, 'known now'); await fine(p, 'load-chosen'); await p.js(`sim.o.indx_filament_sensors.filament_detected[5]=true;sim.publish()`); await p.see('Filament detected at the inlet'); await p.ready('Continue'); await p.tap('Continue');
+  await p.see('Did filament', 20000); await sleep(600); await p.tap('Yes'); await p.see('Tool 5 is loaded', 20000); eq((await p.text()).includes('No color set'), false, 'at once'); await p.see('Ocean Blue'); await fine(p, 'load-done'); await till(p, `dockside.s.spools[5]?.name==='Ocean Blue'`); eq(await p.js('sim.o.filaments.slots?.[5]?.name??null'), 'Ocean Blue', 'at the printer too');
+});
+await test('313: on a phone, a filament change whose inlet was not seen empty', 'page&narrow&speed=6&tools=8&scene=print', async (p) => {
+  await p.size(390, 844, true); await p.see('Printing'); await p.js(`sim.hand=()=>{};sim.script('M600').catch(()=>{});0`); await p.see('55 mm back', 20000); await p.see('There’s filament at the inlet. Make sure it’s the new one.'); await fine(p, 'change-late'); eq(await p.js(`document.querySelectorAll('.sense.good').length`), 0, 'not green');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

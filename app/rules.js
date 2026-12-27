@@ -3,6 +3,22 @@
 // without a browser.  What is not known is null or undefined, and never counts as good.  docs/SAFETY.md
 // has them as tables.
 
+// --- filament -------------------------------------------------------------
+// Has a tool still what it had when somebody looked at it?  was, is: { type, id, roll, look }, each of them '' or missing
+// where nobody has said it (id: which filament, roll: which spool of it, look: its vendor, name and color).  '' it has, or:
+//   other  other filament
+//   spool  another spool of the same filament
+//   lost   which one it was, was known then, and nobody knows it now: it can be the same one, and nothing says so
+// What nobody had said then can be said later: that is no change.  Nor is another name of the same filament, or a spool
+// that was only entered under another filament
+export function sameSpool(was, is) {
+  if (!was || !is || was.type !== is.type) return 'other';
+  if (was.roll && is.roll && was.roll === is.roll) return '';
+  if (was.id && is.id ? was.id !== is.id : was.look && is.look && was.look !== is.look) return 'other';
+  if (was.roll && is.roll) return 'spool';
+  return was.roll || ((was.id || was.look) && !is.id && !is.look) ? 'lost' : '';
+}
+
 // --- hands ---------------------------------------------------------------
 // The X and Y motors, by what Klipper says of its steppers ([stepper_x], and a second one of an axis is
 // [stepper_x1]).  'on' as soon as one is, 'off' only when it says so of both axes, else 'unknown'

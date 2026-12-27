@@ -1,7 +1,7 @@
 // Files: pictures, then one file with what it needs and a start
 import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
-import { offsetsHold, tookOver, chainOf, chainPut, lasting } from '../rules.js';
+import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
@@ -113,7 +113,10 @@ const changedMap = (m) => m.to.some((t, i) => t !== i), own = (m) => changedMap(
 //   (the filament's own number where it has one, and that of the roll: its name can be corrected.  A tool of which
 // nobody has said which filament it is can be named later)
 const has = (n) => { const t = tool(n); return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', ...(t.db?.spool ? { roll: String(t.db.spool) } : {}), look: spoolNow(n) ? [t.vendor, t.name, t.color].join('|') : '' }; };
-const holds = (n, was) => { const is = has(n); return !!is && is.type === was?.type && !(is.roll && was.roll && is.roll !== was.roll) && (is.id && was.id ? is.id === was.id : !is.look || !was.look || is.look === was.look); };
+// ('' or what is not so any more, see sameSpool.  A tool that is being loaded gets its spool a moment later, and the printer
+// begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
+const loadsNow = (n) => { const lf = macro('LOAD_FILAMENT'); return lf.tool === n && !!(lf.waiting || lf.check || lf.active); };
+const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });
@@ -122,8 +125,8 @@ function planFault(f, d) {
   const p = d?.plan, had = d?.has || p?.has || {};
   if (p?.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p && p.to?.length !== count()) return 'the printer has another number of tools now';
-  const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && !holds(+x, had[x])) : undefined;
-  if (n !== undefined) { const is = has(+n), was = had[n]; return is && is.type === was?.type && is.id && is.id === was.id ? `T${n} has a different spool now` : `T${n} has different filament now`; }
+  const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && turned(+x, had[x])) : undefined;
+  if (n !== undefined) return { spool: `T${n} has a different spool now`, other: `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])];
   if (!p) return '';
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
   if (Object.keys(p.join || {}).length && s.runout === undefined) return NOBACKUP;
