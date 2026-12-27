@@ -49,6 +49,10 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
   'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK'];
+// ... and of these only a part.  (all of configfile is a lot: only whether something waits to be saved.  The whole
+// inventory is in [filament_stock]: only what is held to its reader.  And the rest of indx_auto_retract changes with every
+// retraction of a print.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
+const PARTS = { configfile: ['save_config_pending', 'save_config_pending_items'], filament_stock: ['reader', 'scan'], indx_auto_retract: ['back_at_least'] };
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -112,12 +116,7 @@ async function printerState(old) {
   }
   const have = new Set((await soon(api.call('printer.objects.list'), 10000)).objects); if (old()) return;
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
-  // (all of configfile is a lot: only whether something waits to be saved)
-  if (have.has('configfile')) want.configfile = ['save_config_pending', 'save_config_pending_items'];
-  // (and the whole inventory in [filament_stock]: only what is held to its reader)
-  if (have.has('filament_stock')) want.filament_stock = ['reader', 'scan'];
-  // (the rest of it changes with every retraction of a print)
-  if (have.has('indx_auto_retract')) want.indx_auto_retract = ['back_at_least'];
+  for (const [o, fields] of Object.entries(PARTS)) if (have.has(o)) want[o] = fields;
   const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
@@ -290,17 +289,17 @@ const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${
 let open = 0;
 export const commandsOpen = () => open;
 // Resolves when the g-code has ended: null, or why the printer refused it
-// (still: see asSeen)
-export async function refusal(script, still) {
+// (still: see asSeen.  ask: the printer is asked right before, also when nothing holds the command back)
+export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
-  const seen = asSeen(still), first = ownLook(script); s.running++; open++; changed('run');
-  try { const no = await first?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
+  const seen = asSeen(still), own = ownLook(script); s.running++; open++; changed('run');
+  try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
   catch (e) { return e.message; }
   finally { s.running--; open--; changed('run'); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
-export async function quietly(script, still) {
-  mayFail++; const from = Date.now(), no = await refusal(script, still); mayFail--; if (no === null) return null;
+export async function quietly(script, still, how) {
+  mayFail++; const from = Date.now(), no = await refusal(script, still, how); mayFail--; if (no === null) return null;
   const i = unsaid.findIndex((x) => x.text === no), k = i < 0 ? s.errors.findIndex((x) => x.text === no && x.at >= from) : -1;
   if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
   return no;
@@ -309,8 +308,8 @@ export async function quietly(script, still) {
 // answer to that command, and it is no fault
 const ended = (no) => /^Print (canceled|paused) during /.test(no);
 // ... the same, and what was refused is shown: true or false, or null where a cancel or a pause has ended it
-export async function gcode(script, still) {
-  const no = await refusal(script, still); if (no === null) return true;
+export async function gcode(script, still, how) {
+  const no = await refusal(script, still, how); if (no === null) return true;
   if (ended(no)) return null;
   if (live()) addError(no);
   return false;
@@ -341,12 +340,17 @@ export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
 // noted when it is made, and the printer is asked again right before the command goes out.  Is anything of it
 // another one, nothing is sent, and somebody looks at it anew.
 //   The same for a command that is about one print or one step of it, and does harm to the next one, also when it
-// did not have to wait: its sender asks this first.  (still: is what it is about still so?)
+// did not have to wait: its sender asks this first (see forPrint, and ask above).
+//   still: is what it is about still so?  true, false, or a sentence that says why not.  It can ask the printer something of
+// its own first.  With one, only that and the print are compared, and not all of facts(): so what only turns heat off goes out
+// whatever else has changed.
 // Resolves to null, or why nothing may be sent.  Between this and the printer's own turn for the command there
 // is still a moment, and only the printer can look then: see NEEDS.md
-const SEEN = ['print_stats', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead'];
+const SEEN = ['print_stats', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan'];
 const facts = () => { const p = s.p, tc = p.indx_toolchanger || {}, m = p['gcode_macro M600'] || {}, pr = p.pause_resume || {};
-  return JSON.stringify([p.print_stats?.state, pr.is_paused, pr.pause_count, m.step, m.change, tc.tool, tc.calibrating, tc.head_in_dock, p.filaments?.loaded, p.exclude_object?.excluded_objects, p.toolhead?.homed_axes, s.prompt?.at]); };
+  return JSON.stringify([p.print_stats?.state, pr.is_paused, pr.pause_count, m.step, m.change, tc.tool, tc.calibrating, tc.head_in_dock, p.filaments?.loaded, p.exclude_object?.excluded_objects, p.toolhead?.homed_axes, p.indx_heatbreak_fan?.stalled, s.prompt?.at]); };
+// Is all of that as it is now?  (for a sender that has something of its own to look at as well)
+export const alike = () => { const was = facts(); return () => facts() === was; };
 export function asSeen(still) {
   const of = job(), was = facts(), e = s.era, ready = s.klippy === 'ready';
   return async () => {
@@ -355,7 +359,8 @@ export function asSeen(still) {
     const st = await renew(SEEN, true); if (s.era !== e) return STOPPED + UNSENT;
     if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether the print has changed. ${UNSENT} Try again.`;
     if (job() !== of) return `${job() ? of ? 'A different print is running now' : 'A print has started meanwhile' : 'The print has ended meanwhile'}. ${UNSENT}`;
-    return (still ? still() : facts() === was) ? null : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
+    const so = await (still ? still() : facts() === was); if (s.era !== e) return STOPPED + UNSENT;
+    return so && typeof so !== 'string' ? null : so ? `${so} ${UNSENT}` : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
   };
 }
 
@@ -419,6 +424,24 @@ export const thisJob = () => { const tc = s.p.indx_toolchanger || {}; return run
 // print when it comes, before it waits for its turn, and in a longer script it would be an ordinary line
 const PRINT = { pause: 'PAUSE', resume: 'RESUME', cancel: 'CANCEL_PRINT' };
 export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[what]}${of}`, still) || null : rpc(`printer.print.${what}`, {}, still));
+// What is for the print that runs and names none (its speed, its flow, a fan, heat, M24), or is for the time without one:
+// Klipper takes it for whatever there is by then.  So the printer is asked right before each of these goes out, also when
+// nothing has held it back.  A newer one looks once more itself, in the first line of the same script ('print_check'):
+// _PRINT_CHECK JOB=<n>, or JOB=none, refuses what follows in any other print, and nothing else can run between two lines
+// of one script.  To one that doesn't know that line it would say nothing, so it is not sent there, and what may have reached
+// another print is said afterwards.
+//   state: how that print has to stand then, PRINTING, M25 or PAUSE, more than one with a comma.  turns: only while the heat
+// break fan isn't known to stand still.  other, title: what is said when it may have been another print
+//   (never for PAUSE, RESUME and CANCEL_PRINT: the printer notes those when they come, and only as a script of their own.
+// And not together with atRest)
+export async function forPrint(script, still, { ask = true, state = '', turns = false, other = '', title = 'Check the print' } = {}) {
+  const mine = job(), { job: n, pause_without_print: loose } = s.p.indx_toolchanger || {};
+  const of = !looksFor('print_check') ? null : !mine ? 'none' : Number.isInteger(n) && !loose ? n : null;
+  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${mine && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
+  const ok = await gcode(line + script, still, { ask });
+  if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
+  return ok;
+}
 const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
 const bare = new Set();   // (what goes to a printer at rest that has no such macro)
 const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };
@@ -438,14 +461,15 @@ export const motorsOff = (script) => (toldIn() !== null ? script : atRest(script
 // (a printer that has not said yet if it can look is asked to.  One that can not says so, and goes on with the
 // rest: that is for when a print was just looked for, and not for when nobody knows)
 export async function turnOff(script, { motors = false } = {}) {
-  const gone = since(), asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
+  // (heat goes off whatever else has changed meanwhile: only a print is a reason not to)
+  const gone = since(), any = motors ? undefined : () => true, asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
   const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
   if (asks) {
-    const said = await quietly(motors ? motorsOff(script) : atRest(script));
+    const said = await quietly(motors ? motorsOff(script) : atRest(script), any);
     if (said === null) { if (!covers('host') && (await look())?.runs) addError(`A print started just as Dockside turned off the ${motors ? 'motors' : 'heat'}, and this printer’s software is too old to prevent that. Check the print, or cancel it.`, 'Check the print'); return null; }
     const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
   }
-  const no = await quietly(script); return no === null ? null : gone() ? { gone: true } : { no };
+  const no = await quietly(script, any); return no === null ? null : gone() ? { gone: true } : { no };
 }
 // Parts of the status, read anew: false if they can not be
 // What the printer said, or false.  Asked with the changer, it says enough
@@ -457,7 +481,7 @@ export const jobKnown = (st) => !!st && (runs(st) || hostTold(st));
 export async function renew(names, aside = false) {
   const from = tick, e = s.era; if (!aside) { s.running++; changed('run'); }
   try {
-    const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, null]))); if (!st || s.era !== e) return false;
+    const st = await statusNow(Object.fromEntries(names.filter((n) => s.p[n]).map((n) => [n, PARTS[n] || null]))); if (!st || s.era !== e) return false;
     const now = {};
     for (const [k, v] of Object.entries(st)) { now[k] = { ...told(k, v), ...Object.fromEntries(Object.entries(s.p[k] || {}).filter(([f]) => news.get(`${k} ${f}`) > from)) }; s.p[k] = { ...s.p[k], ...now[k] }; }
     noteJob(); return now;

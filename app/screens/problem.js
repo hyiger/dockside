@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc, job, session, statusNow, live, addError, thisJob, printDo, onLine } from '../store.js';
+import { s, gcode, forPrint, rpc, job, session, statusNow, live, addError, thisJob, printDo, onLine } from '../store.js';
 import { fanFirst } from './home.js';
 import { carryOn } from './flow.js';
 import { busy } from './calibrate.js';
@@ -191,7 +191,9 @@ export function watchFan() {
   const now = s.p.indx_heatbreak_fan?.stalled ?? null, was = stood; stood = now;
   if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. Check the fan for debris, then check its wiring.', 'Heat break fan stopped');
 }
-acts.nozoff = () => gcode('M104 S0');
+// (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
+// would go on with a cold nozzle)
+acts.nozoff = () => forPrint('M104 S0', () => !runsOn() || 'The print is running again.', { state: 'PAUSE,M25', other: 'Another print started just as the nozzle heater was turned off. Check its nozzle temperature.' });
 // (a dock that was tapped is the answer to that question, and to none that comes after it)
 const question = () => `${session()} ${fault() || ''} ${ui.sheet?.k === 'pick' ? job() : ''}`;
 acts.guess = (n) => set({ guess: +n, guessOf: question() });

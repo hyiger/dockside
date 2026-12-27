@@ -53,10 +53,12 @@
 //     one takes it along: another print that starts before has none of it
 //   - PRINT_AFTER AFTER=<id> replaces nothing
 const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
+// What the port doesn't have yet and is asked for (NEEDS.md, items 44 to 48), only with ?port=needs
+const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
-export function next(sim, docks = true, loads = false) {
+export function next(sim, docks = true, loads = false, needs = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
   const put = (n) => { dock = n; tc().head_in_dock = n; };
@@ -67,7 +69,7 @@ export function next(sim, docks = true, loads = false) {
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object'] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -160,12 +162,14 @@ export function next(sim, docks = true, loads = false) {
       if (a.JOB !== undefined && +a.JOB !== tc().job) throw new Error('That print is over, so the nozzle height wasn\'t changed');
       if (sim.o.print_stats.state === 'paused' || ((sim.job || sim.host) && sim.o.pause_resume.is_paused)) throw new Error('You can\'t change the nozzle height while the print is paused. Resume it first.');
       if (!(sim.job || sim.host)) throw new Error('The nozzle height can only be changed during a print');
+      const at = sim.o.gcode_move.homing_origin[2]; if (needs && a.FROM !== undefined && !(Math.abs(+a.FROM - at) <= .001)) throw new Error(`The nozzle height has changed since. It's ${at.toFixed(3)} mm now, so nothing was changed`);
       await sim.SET_GCODE_OFFSET({ Z: `${z}` });
     };
     sim.SCREEN_FEED = async (a) => {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
       if (!m.max_pull) return was('SCREEN_FEED', a);
       if (!mm || mm > m.max_push || mm < -m.max_pull) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
+      if (needs && mm < 0 && a.MAX_BACK !== undefined && tools().loaded[n] !== '---' && back[n] - mm > +a.MAX_BACK + .0005) throw new Error(`SCREEN_FEED: this would pull the filament ${(back[n] - mm).toFixed(1)} mm back from the nozzle, and more than ${+a.MAX_BACK} mm can unload the tool. Nothing was moved.`);
       // (what is refused moves nothing.  The count goes with the start of the move)
       await was('SCREEN_FEED', { ...a, LENGTH: Math.sign(mm) / 1000 }); back[n] = Math.max(0, back[n] - mm); sim.publish();
       sim.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await sim.wait(Math.abs(mm) / (mm < -10 ? 10 : 5)); sim.msg();
@@ -219,7 +223,11 @@ export function next(sim, docks = true, loads = false) {
     eachBoot(looks);
     sim.PAUSE = async (a) => { const done = was('PAUSE', a); void pr().paused_tool; return done; };   // (noted at once)
     // (a spool join gives the paused print its other tool)
-    sim.join = async (t) => { const done = was('join', t); due = undefined; await done; };
+    sim.join = async (t) => {
+      const to = map().joins.find((j) => j[0] === t)?.[1], f = sim.o.filaments, no = !needs || to === undefined ? '' : sim.o.indx_filament_sensors.filament_detected[to] === false ? 'its sensor sees no filament' : f.loaded[to] !== '---' && f.loaded[t] !== '---' && f.loaded[to] !== f.loaded[t] ? `it has ${f.loaded[to]}, and tool ${t} had ${f.loaded[t]}` : '';
+      if (no) { sim.respond(say(`Tool ${to} can't take over for tool ${t}: ${no}`)); return sim.script('M600'); }
+      const done = was('join', t); due = undefined; await done;
+    };
     sim.RESUME = async () => {
       const at = pr().paused_tool, n = tc().tool; if (!pr().is_paused || !sim.job) return was('RESUME');
       if (tc().state === 'unknown_nozzle') throw new Error("The printer doesn't know which nozzle is in the head. Run INDX_PARK_NOZZLE DOCK=<n> to park it in its dock (the printer checks that the dock is free first), or INDX_SET_TOOL TOOL=<n> to say which one it is.");
@@ -272,6 +280,14 @@ export function next(sim, docks = true, loads = false) {
       if (a.CHANGE !== undefined && now() !== null && !(mine() && +a.CHANGE === m6().change)) throw new Error('M600: the filament change that this was for is over. No filament was changed.');
       if (!mine()) m6().change++; return m600(a);
     };
+    // (the first line of a script: what comes after it runs only for this print, and only as it stands then)
+    if (needs) sim._PRINT_CHECK = (a) => {
+      const no = (why) => { throw new Error(`${why}, so nothing was done`); }, job = now(), pr = sim.o.pause_resume, is = pr.is_paused ? 'PAUSE' : job === null ? 'NONE' : sim.o.print_stats.state === 'paused' ? 'M25' : 'PRINTING';
+      if (a.JOB === 'none') { if (job !== null) no('A print has started since'); }
+      else if (a.JOB !== undefined) { if (job === null) no('That print is already over'); if (a.JOB !== `${job}`) no('Another print has started since'); if (waiting()) no('The print is being canceled'); }
+      if (a.STATE !== undefined && !a.STATE.toUpperCase().split(',').includes(is)) no({ PAUSE: 'The print is paused with PAUSE now', M25: 'The print is paused with M25 now', PRINTING: "The print isn't paused anymore", NONE: 'No print is running or paused' }[is]);
+      if (a.FAN === '0' && sim.o.indx_heatbreak_fan?.stalled) no("The heat break fan isn't turning. Check the fan first");
+    };
   }
 
   // The other fans of a print (one after the other with each press, and then all of them turn), and the full bin
@@ -321,6 +337,7 @@ export function next(sim, docks = true, loads = false) {
     sim.more = { ...sim.more, nopark: line('park', false), nopick: line('pick', false), stuck: line('park', true) };
     sim.INDX_RETRY_CHANGE = async (a = {}) => {
       if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
+      if (needs && a.ASK === '1') { held(); return asks(due.off); }
       if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } put(null); }
       sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;
       if (sim.failsAgain) { const off = sim.failsAgain === 'in'; sim.failsAgain = false; sim.respond(say(`Tool ${due.dock} wasn't ${due.kind === 'park' ? 'parked' : 'picked up'}`)); return asks(off); }
