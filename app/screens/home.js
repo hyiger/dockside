@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
+import { s, gcode, takeError, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -252,7 +252,7 @@ const unsure = async (k, still, text, title) => {
   const done = await order(k, async () => { const no = k === 'cancel' ? await sure() : null; if (no && live()) return addError(no, title), false; return no ? null : printDo(k, number, any); });
   if (done === null && !live()) afterCut(() => job() === of && still(), text, title);
 };
-acts.pause = () => { s.errors = []; letHeight(); return unsure('pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
+acts.pause = () => { takeError(); letHeight(); return unsure('pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again

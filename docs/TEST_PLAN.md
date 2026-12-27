@@ -348,6 +348,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-23 | Only in the simulator at first: **Waste bin full** in a print (hyiger/coreone-indx-klipper#469). **Later**, **Resume**, then hold **Emptied**. Then *Care*, *Waste bin*: switch the pause off, and again | The print pauses, and goes on after the answer. With the switch off it only says so | S | `bin:` |
 | FLT-24 | Only in the simulator at first: **Another fan stops** in a print, four times (#467) | The top line names the fans, and a tap says what each is for. The print goes on. Pause and resume it with that page open: it says that there is no warning, and not that the fans turn. When the print ends, the page closes | S | `fans:` `312:` |
 | FLT-25 | Only in the simulator: `test/socket.mjs`, a paused print that another one takes the place of while **Resume**, **Pick up T**n or **Park in dock** n is on its way | A printer that lists `print_check` refuses it. Another one takes it, and the page says so | S | `311:` |
+| FLT-26 | Only in the simulator: load two tools. While **Load** asks for the filament of the first, **Heat break fan stops**. Answer, and finish both | **Heat break fan stopped** comes up when the load is over, and not before. It stays until **OK**. The same after **Abort** | S | `unread:` |
 
 ### Settings
 

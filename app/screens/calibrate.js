@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -139,11 +139,11 @@ const SCRIPT = {
 // (Z is homed with a nozzle, and an empty head fetches one for that)
 const fetches = (k) => ['heaters', 'bin', 'offsets', 'pa'].includes(k) || (['bed', 'shaper'].includes(k) && held() < 0);
 // (what it has heated goes off: that is no step of it)
-const interrupted = async (heat) => { s.errors = []; await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
+const interrupted = async (heat) => { clearErrors(); await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
 // (a print has begun since, whoever sends it, also one that is over again: nothing more is sent, no
 // heat is touched, since that is the print's now, and it takes a new start)
-const taken = () => { s.errors = []; up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
-const failure = () => { const t = s.errors.at(-1)?.text || 'Calibration stopped without an error message'; s.errors = []; return t; };
+const taken = () => { clearErrors(); up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
+const failure = () => takeError() || 'Calibration stopped without an error message';
 
 acts.calrun = async (a) => {
   const c = ui.cal; if (occupied()) return toast('Print in progress');

@@ -528,9 +528,11 @@ await test('readings: from a fault and back', 'speed=3&scene=print', async (p) =
   await p.tap('Readings'); await p.sim('binfull'); await p.see('fell off the head'); await p.tap('Later'); await p.see('The waste bin is full'); await sleep(550); await p.tap('Later');
   await p.sim('shutdown'); await p.see('Timer too close'); await p.tap('Last readings'); await p.see('Printer stopped'); await p.tap('Back'); await p.tap('Restart firmware'); await p.see('Home', 20000);
 });
+// (what a printer that looks itself is told beside the command: NEEDS.md, 45 and 47.  The tests of that are in socket.mjs)
+const alone = (l) => (AS === 'needs' ? l.filter((x) => !/^_PRINT_CHECK /.test(x)).map((x) => x.replace(/ MAX_BACK=\S+/, '')) : l);
 await test('feed by hand: cold, hot, another tool', 'speed=4', async (p) => {
   await ear(p); await p.tap('1 PLA'); await p.see('Pick up this tool first'); await dead(p, 'Manual feed'); await p.tap('Close'); await p.tap('3 Active'); await p.look('tool-feed'); await p.tap('Manual feed'); await p.see('too cold to feed filament'); await dead(p, 'Extrude'); await dead(p, 'Retract'); await p.look('feed-cold');
-  await p.tap('Heat to 230 °C'); await p.see('The printhead stays in place'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm extruded so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm extruded so far'); await p.look('feed-hot'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
+  await p.tap('Heat to 230 °C'); await p.see('The printhead stays in place'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm extruded so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm extruded so far'); await p.look('feed-hot'); eq(alone(await ran(p, '/SCREEN_FEED/')), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
   // the printer has the last word on what is too cold
   await p.js(`sim.SCREEN_FEED=async()=>{throw new Error('Extrude below minimum temp')}`); await p.tap('Extrude'); await p.see('Extrude below minimum temp'); await p.tap('OK'); await p.see('8 mm extruded');
   // hot enough for Klipper, not for this filament
@@ -1307,7 +1309,7 @@ await test('a tool with no filament in it is marked as empty from its page', 'sp
   // its sensor sees none
   await p.js('sim.o.indx_filament_sensors.filament_detected[1]=false'); await sleep(500); await p.tap('1 PLA'); await p.see('No filament at sensor'); await p.look('tool-no-filament'); await p.tap('No filament at sensor'); await p.see('Mark tool 1 as empty?'); await p.see('PLA, Lipstick Red'); await p.see('Nothing moves or heats'); await p.look('tool-forget');
   await p.tap('Back'); await sleep(400); eq([(await has(1))[0], await ran(p, '/./')], ['PLA', []], 'asked only');
-  await p.tap('1 PLA'); await p.tap('No filament at sensor'); await p.see('Mark tool 1 as empty?'); await p.tap('Mark as empty'); await p.see('Tap to load'); await sleep(500); eq([await has(1), await ran(p, '/./')], [['---', null], ['CLEAR_FILAMENT TOOL=1']], 'cleared, and nothing else sent');
+  await p.tap('1 PLA'); await p.tap('No filament at sensor'); await p.see('Mark tool 1 as empty?'); await p.tap('Mark as empty'); await p.see('Tap to load'); await sleep(500); eq([await has(1), alone(await ran(p, '/./'))], [['---', null], ['CLEAR_FILAMENT TOOL=1']], 'cleared, and nothing else sent');
   await p.tap('1 Empty'); await p.see('Load'); eq(await row() ?? null, null, 'nothing to clear'); await p.tap('Close');
   // its sensor sees some: it says so, and points to Unload.  One without a sensor that works: just asked
   await p.tap('2 PLA'); eq(await row(), 'Nothing in this tool?', 'with filament'); await p.tap('Nothing in this tool?'); await p.see('still sees filament in this tool'); await p.see('use Unload'); await p.look('tool-forget-seen'); await p.tap('Back');
@@ -4230,12 +4232,12 @@ const FED60 = 'speed=6&port=next';
 await test('extruder: on Control, from cold to the filament moving', 'speed=6', async (p) => {
   await openFeed(p); await p.see('too cold to feed filament'); await p.see('PETG preset of 230 °C'); await noPush(p); await dead(p, 'Retract'); await p.look('ext-cold');
   await p.tap('Heat to 230 °C'); await p.see('heating to 230°'); await p.see('The printhead stays in place', 20000); await p.ready('Retract'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm extruded so far'); await p.tap('2 mm'); await p.ready('Retract'); await p.tap('Retract'); await p.see('8 mm extruded so far'); await p.look('ext-hot');
-  eq(await ran(p, '/SCREEN_FEED|TARGET/'), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230', 'SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
+  eq(alone(await ran(p, '/SCREEN_FEED|TARGET/')), ['SET_INDX_TOOL_TEMPERATURE TOOL=3 TARGET=230', 'SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
   await p.ready('Turn off heater'); await p.tap('Turn off heater'); await p.see('heater off'); await p.tap('Set temperature'); await p.see('Nozzle T3'); await p.tap('Back'); await p.see('Fans and light');
 });
 await test('extruder: a printer that does not say how far takes 10 mm both ways', 'speed=6&port=415', async (p) => {
   await openFeed(p); await p.see('Retract'); eq(await mms(p), [2, 5, 10], 'lengths'); await p.js(`dockside.acts.go('home')`); await p.tap('3 Active'); await p.see('Extrude or retract up to 10 mm'); await p.tap('Manual feed'); await p.see('too cold'); eq(await mms(p), [2, 5, 10], 'in the dialog');
-  await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230;ran.length=0;dockside.acts.feedmm(60)`); await p.ready('Retract'); await p.tap('Retract'); await p.see('mm retracted'); eq(await ran(p, '/SCREEN_FEED/'), ['SCREEN_FEED TOOL=3 LENGTH=-5'], 'a length it does not have is not sent');
+  await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230;ran.length=0;dockside.acts.feedmm(60)`); await p.ready('Retract'); await p.tap('Retract'); await p.see('mm retracted'); eq(alone(await ran(p, '/SCREEN_FEED/')), ['SCREEN_FEED TOOL=3 LENGTH=-5'], 'a length it does not have is not sent');
 });
 await test('extruder: 60 mm back, held, and the tool is empty then', FED60, async (p) => {
   await openFeed(p); await p.see('Retract'); eq(await mms(p), [2, 5, 10, 30, 60], 'lengths'); await p.js(`sim.o.extruder.temperature=sim.o.extruder.target=230`); await p.ready('Retract'); await p.tap('60 mm'); await p.see('then records the tool as empty'); await noPush(p); await p.see('Up to 10 mm'); await p.look('ext-60');
@@ -5302,6 +5304,28 @@ await test('names: what a button does and what a mark means is in its name', 'sp
   await p.js(`dockside.acts.go('control')`); await p.see('Bed'); await heard(p, 'button', 'Bed up'); await heard(p, 'button', 'Bed down'); await heard(p, 'button', 'X plus'); await p.js(`dockside.acts.go('home');sim.o.toolhead.homed_axes='xyz';sim.publish()`); await p.js(`dockside.acts.go('control')`); await sleep(300); const z = await p.js('sim.o.gcode_move.gcode_position[2]'); await p.tap('Bed down'); await sleep(900); eq(await p.js('sim.o.gcode_move.gcode_position[2]') > z, true, 'down is away from the nozzle');
   await p.js(`dockside.acts.go('care');dockside.acts.cal('docks')`); await p.see('Dock'); eq((await p.ax()).filter((x) => x.role === 'button' && /^Dock \d, (-?[\d.]+, -?[\d.]+|not measured)$/.test(x.name)).length, 8, 'docks'); await p.js(`dockside.acts.uncal();dockside.acts.caretab('cal');sim.o.configfile={...sim.o.configfile,save_config_pending:true,save_config_pending_items:{bed_mesh:{points:'1'}}};sim.publish()`); await sleep(400); await heard(p, 'tab', 'Calibration not saved');
   await p.js(`dockside.acts.go('home')`); await p.sim('print'); await p.see('Printing'); eq(await p.js(`[...document.querySelectorAll('.strip [aria-current]')].map(x=>x.dataset.arg)`), [String(await p.js('sim.o.indx_toolchanger.tool'))], 'the tool in the printhead'); await p.tap('4 objects'); await till(p, `!!document.querySelector('.obj.cur')`); eq((await p.ax()).filter((x) => /^Object \d, printing now$/.test(x.name)).length, 1, 'the object that is printed');
+});
+// --- a message that comes up behind a question ---
+// It has a heading of its own and nothing to do with that question, and nobody has read it when that is answered.  So it comes after it
+const fanGone = (p) => p.js(`sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();0`), unread = (p) => p.js('dockside.s.errors.map(e=>e.title||e.text)');
+const NOFAN = 'Heat break fan stopped';
+await test('unread: the fan stops while a load asks, and that is said when the load is over', 'speed=4&tools=8&port=next', async (p) => {
+  await p.js(`sim.o.filaments.loaded[5]='---',sim.o.indx_filament_sensors.filament_detected[5]=false`); await sleep(400);
+  await p.tap('Select'); await p.tap('All empty tools'); await p.tap('Load 2 empty'); await p.tap('Azure Blue'); await p.tap('Load 2 tools');
+  await p.see('into tool 5'); await p.see('Filament detected'); await fanGone(p); await sleep(400); eq(await unread(p), [NOFAN], 'it waits behind the question'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes');
+  await p.see('into tool 6', 20000); eq(await unread(p), [NOFAN], 'still there'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await p.tap('Yes');
+  await p.see('Tools 5, 6 are loaded'); await p.see(NOFAN); await p.look('unread-loaded'); await p.tap('OK'); await p.gone(NOFAN); eq(await unread(p), [], 'read'); await p.tap('Done');
+});
+await test('unread: ... and when a load is aborted', 'speed=4&tools=8&port=next', async (p) => {
+  await p.tap('6'); await p.tap('Load'); await p.tap('Azure Blue'); await p.tap('Load tool 6'); await p.see('into tool 6'); await fanGone(p); await sleep(400); await p.tap('Abort'); await p.see(NOFAN, 9000); await p.tap('OK'); await p.gone(NOFAN);
+});
+await test('unread: ... and behind a question of the printer that isn’t about a load', 'speed=4&tools=8&port=next', async (p) => {
+  await p.see('Ready'); await p.js(`sim.prompt('Something else',['The printer asks this.'],['Yes|M118 yes|primary','Close|RESPOND TYPE=command MSG=action:prompt_end']);0`); await p.see('The printer asks this.'); await fanGone(p); await sleep(700); await p.tap('Close'); await p.see(NOFAN, 5000);
+});
+await test('unread: what the printer refuses itself is said once, by the question that it belongs to', 'speed=4&tools=8&port=next', async (p) => {
+  await p.tap('6'); await p.tap('Load'); await p.tap('Azure Blue'); await p.tap('Load tool 6'); await p.see('into tool 6'); await p.see('Filament detected'); await fanGone(p); await sleep(300);
+  await p.js(`(()=>{const was=sim.script;sim.script=async(g)=>{if(/_LOAD_FILAMENT/.test(g)){sim.script=was;throw new Error('Not now, says the printer')}return was.call(sim,g)}})()`); await p.tap('Continue'); await p.see('Not now, says the printer'); eq(await unread(p), [NOFAN], 'the other one waits');
+  await p.tap('Abort'); await p.see(NOFAN, 9000); eq((await p.text()).includes('Not now'), false, 'and that one is over');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

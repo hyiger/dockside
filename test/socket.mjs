@@ -1115,4 +1115,12 @@ await test('314: a pause of a print that a computer sends', 'control=1', async (
   await p.see('Ready'); await listen314(p); s.sim.hostJob(true); s.sim.publish(); await p.see('Printing'); await sleep(300); eq(await news314(p), [], 'it prints'); s.sim.o.pause_resume.is_paused = true; s.sim.publish(); await p.see('Paused'); await sleep(400); eq(await news314(p), ['Paused'], 'said once');
   s.sim.o.pause_resume.is_paused = false; s.sim.publish(); await p.see('Printing'); await sleep(300); eq(await said314(p), [], 'over');
 }, { before: (sim) => next(sim, true, true) });
+// --- how far a canceled print got, over a lost connection ---
+// (what this screen saw before counts only if it was there all the while: the print can have gone on without it)
+for (const away of [true, false]) await test(`canceled: how far a print got, ${away ? 'and it went on and was canceled while the connection was lost: that isn’t known' : 'and the connection was back before that: as it was seen since'}`, 'control=1', async (p, { s }) => {
+  const { sim } = s, far = () => p.js(`document.querySelector('.pct').innerText.replace(/\\s/g,'')`), cancel = () => sim.script('CANCEL_PRINT');
+  await p.see('Ready'); sim.scenarios.print(); sim.publish(); await p.see('Printing'); await sleep(600); const was = await far(); eq(/^[1-9]\d?%$/.test(was), true, `before: ${was}`);
+  s.cut(); await p.see('Printer connection lost'); if (away) await cancel(); for (const end = Date.now() + 20000; !(await p.js('dockside.s.synced')); await sleep(50)) if (Date.now() > end) throw new Error('no connection'); if (!away) { await p.see('Printing'); await sleep(600); await cancel(); }
+  await p.see('Canceled', 9000); await sleep(300); const now = await far(); eq(away ? now : /^[1-9]\d?%$/.test(now), away ? '' : true, `then: ${now}`);
+});
 process.exit(bad);

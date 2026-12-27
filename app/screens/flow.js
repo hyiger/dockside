@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, takeError, clearErrors, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -113,9 +113,9 @@ async function follow(script, first, how) {
   if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
   // (a question that is not of this flow does not keep it open)
-  if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
+  if (!ok) { if (!known(s.prompt)) set({ flow: { ...f, state: 'failed', note: takeError() } });
     // (refused, as the printer is at a load that somebody has begun elsewhere: that one has nothing of what was chosen here)
-    else if (first) { set({ flow: { ...f, to: null, each: undefined, ids: undefined, from: undefined, before: undefined, put: null, note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
+    else if (first) set({ flow: { ...f, to: null, each: undefined, ids: undefined, from: undefined, before: undefined, put: null, note: takeError() } }); }
   else if (!known(s.prompt) && f.state === 'work') ready();
 }
 let late = 0;   // answers to other questions that wait for their turn
@@ -177,7 +177,7 @@ function quiet() {
   if (!idle) { idle = Date.now(); setTimeout(() => set({}), SILENT + 50); return; }
   if (Date.now() - idle < SILENT) return;
   idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: Date.now() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
-  ui.flow = { ...f, state: 'failed', note: s.errors.at(-1)?.text || 'The printer stopped before this was done.' }; s.errors = [];
+  ui.flow = { ...f, state: 'failed', note: takeError() || 'The printer stopped before this was done.' };
 }
 // The question of a filament change whose print is over, canceled at another screen: nothing takes it away
 // at the printer, and no answer to it is taken any more
@@ -522,7 +522,7 @@ acts.prompt = async (g) => {
   // has turned the nozzle off: that heats it again.  The page about the fan lies over that question)
   if ((/^M600$/i.test(word(g)) || (/^_PRINT_CHANGE_(LOAD|PURGE)$/i.test(word(g)) && !(s.p.extruder?.target > 0))) && occupied() && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); }, { asks: shown, ...ON_FAN });
   // (this question lies over all other windows, so it is put away for that long.  What it said of the last try is read by then)
-  if (binGoes(g) && !fanFine(shown)) { s.errors = []; putAway(shown); return fanFirst((fine) => { if (binAway() !== shown) return toast('The printer status changed. Nothing was sent.'); binLeft = null; fanSaid = { at: shown, fine }; s.prompt = shown; return acts.prompt(g); },
+  if (binGoes(g) && !fanFine(shown)) { clearErrors(); putAway(shown); return fanFirst((fine) => { if (binAway() !== shown) return toast('The printer status changed. Nothing was sent.'); binLeft = null; fanSaid = { at: shown, fine }; s.prompt = shown; return acts.prompt(g); },
     { text: 'The printer saw it stop. Continuing the print heats the nozzle. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }); }
   // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
@@ -535,7 +535,7 @@ acts.prompt = async (g) => {
   if (into >= 0 && type && over()) return acts.autopick(`${offerIs(shown)},${type}`);
   // (a filament change that a question of the printer offers is for the print that it was asked in)
   if (cmd === 'M600' && !/\bJOB=/i.test(g)) g += shown.of || '';
-  s.errors = [];
+  clearErrors();
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
     givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? { tool: ui.flow.tool, shown } : null;
@@ -545,12 +545,12 @@ acts.prompt = async (g) => {
     if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
     if (cut(ok, ui.flow)) return;
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
-      shown.sent = 0; if (mine() && !ok) { ui.flow.note = s.errors.at(-1)?.text || ''; s.errors = []; }
+      shown.sent = 0; if (mine() && !ok) ui.flow.note = takeError();
       return set({});
     }
     if (mine()) goOn();
     if (ok === null && ui.flow?.kind === 'm600') return finish();
-    if (!ok && ui.flow && !known(s.prompt)) { set({ flow: { ...ui.flow, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
+    if (!ok && ui.flow && !known(s.prompt)) set({ flow: { ...ui.flow, state: 'failed', note: takeError() } });
     else if (ok && !known(s.prompt) && ui.flow?.state === 'work') ready();
     else set({});
     return;
@@ -566,7 +566,7 @@ acts.prompt = async (g) => {
   // instead of its own: nobody can have answered that one yet
   if (ok && !s.prompt && s.ended !== shown && known(s.ended) && !s.ended.sent) s.prompt = { ...s.ended, at: Date.now() };
   if (!late && ui.flow?.ready) { ui.flow.ready = false; if (!known(s.prompt) && ui.flow.state === 'work') finish(); }
-  if (!ok && ui.flow?.state === 'ask' && known(s.prompt)) { ui.flow.note = s.errors.at(-1)?.text || ''; s.errors = []; }
+  if (!ok && ui.flow?.state === 'ask' && known(s.prompt)) ui.flow.note = takeError();
   set({});
 };
 const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', secondary: '' };
@@ -665,7 +665,7 @@ const changeOn = async (fine, ok) => {
   if (no && live() && job() === of && !fine()) return fine.ask();   // (a print that has ended meanwhile: that is what is said)
   if (no) { set({}); return live() ? addError(no, 'Filament change not continued') : undefined; }
   const n = left.tool, f = ui.flow?.kind === 'm600' && ui.flow.tool === n ? ui.flow : null; if (known(s.prompt)?.[0] === 'm600') s.prompt = null;
-  s.errors = []; startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, left.script);
+  takeError(); startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, left.script);
 };
 const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(messageOf(f.note))}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>${again(f) ? 'Check the printer. Then continue the filament change where it stopped.' : 'Check the printer before trying again.'}</p>`;
 acts.flowend = () => set({ flow: null });

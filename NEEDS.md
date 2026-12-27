@@ -330,6 +330,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    And `gcode_macro _FILAMENT_QUEUE.per_tool`, which says that the printer takes it: one that doesn't would load the
    same into every tool. Without it Dockside asks for one filament for all of them. When all of them get the same
    material, `FILAMENT=` goes out, as before.
+   `SPOOLS=<spool_id,...>` goes along where spools of the printer's list were chosen, with an empty entry for a tool
+   without one. So the printer notes each spool itself, also when the screen that began it is gone by then.
 
 ## A tool change that fails in a print
 

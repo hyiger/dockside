@@ -283,6 +283,28 @@ The next ones, from the review of `199cb0b` (#287). *Before* is that version. Th
 | 286 the message of a page that didn't load, on a phone or without the style sheet | `test/cache.mjs` | fails |
 | Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` | fails |
 
+The ones after that, from the review of `a36c782` (#318). *Before* is that version. Controls are tests that pass there, too.
+
+| Bug | Tests | Before |
+| --- | --- | --- |
+| 303 a hand is sent to the head while the motors hold it | `303:` in both files | fails |
+| 304 a step of the nozzle height undoes the one of another screen | `304:` in `test/socket.mjs` | fails, controls pass |
+| 305 a short *Retract* that had to wait unloads a tool | `305:` in `test/socket.mjs` | fails, controls pass |
+| 306 the heat break fan stops while *Resume* waits | `306:` | fails, controls pass |
+| 307 a roll that nobody knows any more passes for the one that was checked | `307:` in both files | fails |
+| 308 a reload in the middle of a load forgets which spools go in | `308:` in both files | fails |
+| 309 more minutes of printing than minutes, in the simulator | `time: elapsed` | fails |
+| 310 speed and flow on their way reach the next print | `310:` in `test/socket.mjs` | fails, controls pass |
+| 311 *Resume* after `M25` starts the next print | `311:` in `test/socket.mjs` | fails, controls pass |
+| 312 no warning is taken for a fan that turns | `312:` | fails |
+| 313 *The old filament is still in the tool*, at a screen that didn't see it leave | `313:` | fails |
+| 314 a print says nothing of a backup that doesn't fit | `backup:`, `heard:`, `314:` in `test/socket.mjs` | fails |
+| 315 two buttons with the same name | `315:`, `names:` | fails |
+| 316 a picture of a phone that is one of a cropped page | `273: a cancel that waits`, `test/driver.mjs` | fails |
+| 317 why the height needs a hold, and when it goes back to 0 | `317:` | fails |
+| An answer to a question deletes a message that came up behind it, and that nobody has read | `unread:` | fails |
+| How far a canceled print got | `print: a canceled print`, `canceled:` in `test/socket.mjs` | fails |
+
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
 It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for

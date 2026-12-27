@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, takeError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -119,7 +119,7 @@ const fullBtn = (now) => btn('Pause fully', 'fullpause', { cls: 'primary', ico: 
 // is a full pause then is what the printer says, as with every other one)
 acts.fullpause = async () => {
   const of = thisJob(), was = `${fault()} ${job()} ${session()}`, same = () => was === `${fault()} ${job()} ${session()}`;
-  s.errors = []; const p = await statusNow({ print_stats: ['state'], pause_resume: ['is_paused'] }).catch(() => null);
+  takeError(); const p = await statusNow({ print_stats: ['state'], pause_resume: ['is_paused'] }).catch(() => null);
   if (!same() || !half() || (p?.print_stats?.state && p.print_stats.state !== 'paused') || p?.pause_resume?.is_paused === true) { set({}); return toast('The print status changed. Nothing was sent.'); }
   if (!p?.print_stats?.state || typeof p.pause_resume?.is_paused !== 'boolean') return addError('Couldn’t check how the print is paused. Try again.');
   return printDo('pause', of);
@@ -189,7 +189,7 @@ acts.tryagain = (n) => {
     if (!here()) return toast('The printer status changed. Nothing was sent.');
     if (!may(why)) return back(['hot', 'heat'].includes(why) ? 'Couldn’t confirm that the nozzle heater is off. Nothing was sent.' : ['on', 'motors'].includes(why) ? 'Couldn’t confirm that the X and Y motors are off. Nothing was sent.' : 'The printer status changed. Nothing was sent.');
     if (!fine(p)) return fine.ask();
-    s.errors = []; stayed = null;
+    takeError(); stayed = null;
     const sent = await gcode(`INDX_RETRY_CHANGE CHANGE=${+n}`, async () => { const x = await changeLook(+n, push); return here() && may(x.why) && (fine(x.p) || fine.no); });
     if (sent === false && here()) { back(); if (live() && !fine()) fine.ask(); }
   }, { text: 'The printer saw it stop. Repeating the tool change heats the nozzle and continues the print. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' });
@@ -298,7 +298,7 @@ acts.repick = (n) => {
   // (and it is for that pause only: the next print can have lost another one by then)
   const pick = async (fine) => {
     if (!same()) return toast('The printer status changed. Nothing was sent.');
-    s.errors = []; set({ guess: null, sheet: null }); if (!fine) return gcode(`SCREEN_PICK TOOL=${n}`);
+    takeError(); set({ guess: null, sheet: null }); if (!fine) return gcode(`SCREEN_PICK TOOL=${n}`);
     if (!(await forPrint(`SCREEN_PICK TOOL=${n}`, () => (fine() ? held() < 0 && same() : fine.no), { state: 'PAUSE,M25', turns: !fine.said(), ...PICK_SAYS(n) })) && live() && same() && !fine()) fine.ask();
   };
   return occupied() ? fanFirst(pick, PICK_FAN) : pick();

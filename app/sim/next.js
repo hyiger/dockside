@@ -299,7 +299,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
       if (a.JOB === 'none') { if (job !== null) no('A print has started since'); }
       else if (a.JOB !== undefined) { if (job === null) no('That print is already over'); if (a.JOB !== `${job}`) no('Another print has started since'); if (waiting()) no('The print is being canceled'); }
       if (a.STATE !== undefined && !a.STATE.toUpperCase().split(',').includes(is)) no({ PAUSE: 'The print is paused with PAUSE now', M25: 'The print is paused with M25 now', PRINTING: "The print isn't paused anymore", NONE: 'No print is running or paused' }[is]);
-      if (a.FAN === '0' && sim.o.indx_heatbreak_fan?.stalled) no("The heat break fan isn't turning. Check the fan first");
+      if (a.FAN === '0' && sim.o.indx_heatbreak_fan?.stalled) throw new Error("The heat break fan isn't turning, so nothing was done. Check the fan first");
     };
   }
 
