@@ -19,6 +19,9 @@
 //   dock    the dock that the head was put into by hand (calibrate.js), until it is out of it
 //   wait    { file, at, rev, need, seen, id }: a delayed print that was taken back
 //           from the printer, because the last one may still lie there
+//   dropped { file, id, at, mark, what, then } or { file, id, at, mark, restart }: the last delayed print that a
+//           screen has canceled by itself, or that a restart has, with what that screen said of it: the others
+//           say the same (cameOf).  Who cancels one by hand notes nothing here
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
@@ -33,7 +36,7 @@ export const over = () => ['complete', 'cancelled', 'error'].includes(st().state
 const job = () => `${st().filename} ${Math.round(st().total_duration || 0)}`;
 export const mark = () => { const tc = s.p.indx_toolchanger || {}; return { id: tc.extruded_id ?? null, jobs: st().job_count ?? null, hosts: tc.host_prints ?? null }; };
 // A print since it was said?  Not known (another start of Klipper) is yes
-const since = () => { const m = s.plate?.mark, now = mark(); return !!m && ['id', 'jobs', 'hosts'].some((k) => (m[k] ?? null) !== now[k]); };
+const moved = (m, now = mark()) => ['id', 'jobs', 'hosts'].some((k) => (m[k] ?? null) !== now[k]), since = () => !!s.plate?.mark && moved(s.plate.mark);
 // (unread: what the record says now is not known, only what it said before this connection)
 export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s.plate.clear !== false && (!over() || s.plate.job === job()) && !since();
 // Has somebody said so at this screen, since it was connected?  Then that holds also while the record can not be read
@@ -135,7 +138,8 @@ export function watchPlate() {
   // (set again at another screen: it waits for no plate any more, as soon as the note of it says so too.  Not one whose
   // tools are in doubt, as its setting was cut off: that one is canceled, and waits on)
   const back = file && !s.plate.unread && !setting ? itsDue(file, id) : null; if (back && !back.plan?.lost && isBack(waiting())) unwaited(waiting());
-  if (key) { timer = key; following = ''; } else { if ((timer || waiting()) && !following && !occupied()) follow(timer || 'wait'); timer = ''; }   // (not in a print: it goes on after that)
+  if (key) { const start = mark().id, at = itsDue(file, id)?.at; if (shown?.key !== key || shown.start !== start) shown = { key, file, id, start }; if (at) shown.at = at; shown.cut = null; following = ''; }
+  else if (occupied()) shown = null; else if ((shown || waiting()) && !following) follow(shown?.key || 'wait');   // (one that waits: it goes on after that print)
   if (file) beforeDue(file);
   if (!file || plateClear()) asked = '';
   if (!file) return;
@@ -175,8 +179,8 @@ function restarted(id) {
   if (!d?.id || (id !== 0 && id !== d.id) || own || adrift || cutOff || setting || occupied() || lookOnly() || waiting()) return void (odd.key = '');
   if (odd.key !== key) { odd = { key, at: Date.now() }; setTimeout(() => set({}), 3100); return; }
   if (!odd.at || Date.now() - odd.at < 3000) return;
-  odd.at = 0; forget(d.file, d.id, d); if (id !== 0 || d.at < Date.now()) return;
-  addError(`${plainName(d.file)} was scheduled for ${timeText(d.at)} and won’t start. The printer restarted, which cancels a scheduled print. Schedule it again if you still want it.`, 'Scheduled print canceled');
+  odd.at = 0; const g = id === 0 && d.at >= Date.now() ? { file: d.file, id: d.id, at: d.at, mark: mark(), restart: true } : null;
+  if (g) setPlate({ dropped: g }); forget(d.file, d.id, d); if (g) tell(g);
 }
 // (said before a restart that somebody asks for)
 export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = itsDue(file, id); return file ? ` This also cancels the scheduled print of ${plainName(file)}${d ? ` (${timeText(d.at)})` : ''}.` : ''; };
@@ -184,15 +188,40 @@ export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = it
 // another screen took it back, as the plate is not clear.  Nobody tells which, and what the other one notes
 // of it can come late.  So the record is read some times more; and as long as it says that one waits for
 // the plate, now and then, as that can be answered at another screen too.  Only read: nothing is set again
-let timer = '', following = '';
-function follow(key, tries = 0) {
-  const e = s.era, on = () => following === key && s.era === e && !macro('PRINT_AFTER').file; following = key;
+// shown: the delayed print that is on this screen, until it is known what came of it: { key, file, id, start (of
+// Klipper), at, mine: somebody cancels it here, cut: what was to be said of it when the connection was lost }
+// reads: how often it was read, fails: how often it could not be.  Without an answer nothing is known, so that is no
+// reason to give up, however long it lasts; and whoever has something to note can't do it sooner either, so there is more time for it then
+let shown = null, following = '';
+function follow(key, reads = 0, fails = 0, wait = 500) {
+  const e = s.era, on = () => following === key && s.era === e && !macro('PRINT_AFTER').file, end = () => { if (following === key) following = ''; }; following = key;
   setTimeout(async () => {
-    if (!on()) return void (following === key && (following = ''));
-    if (!setting) await syncPlate(); if (!on()) return void (following === key && (following = ''));
-    if (occupied() || (!waiting() && (tries > 4 || !s.plate?.due))) { following = ''; return; }
-    follow(key, tries + 1);
-  }, Math.min(500 * 2 ** tries, 30000));
+    if (!on()) return end();
+    const read = !setting && await syncPlate(); if (!on()) return end();
+    if (occupied()) return end();
+    if (read) { cameOf(); reads++; } else fails++;
+    // (its note is gone, and there is none that says why: that one can be on its way.  Not when it was canceled here)
+    if (!waiting() && (reads > 5 || (!s.plate?.due && (!shown || shown.mine || reads > (fails ? 5 : 3))))) { shown = null; return end(); }
+    follow(key, reads, fails, read ? Math.min(500 * 2 ** reads, 30000) : 3000);
+  }, wait);
+}
+// Another screen has canceled the one that was shown here, and has noted why: somebody at this one has to hear that
+// too.  Only of that very print (the printer counts them from the beginning when Klipper starts anew, so its number
+// says it only with that start; one that a restart has canceled was shown before it), and only as long as it is the
+// last word: not after another print has begun or was scheduled.  Without such a note nothing is said
+function cameOf() {
+  const x = shown, m = macro('PRINT_AFTER'); if (!x) return;
+  const its = (g) => !!g?.mark && g.id != null && g.file === x.file && g.id === x.id && !moved(g.mark) && g.mark.id != null
+    && (g.restart ? m.id === 0 && x.start !== g.mark.id && g.at === x.at : m.id === g.id && x.start === g.mark.id && typeof g.what === 'string');
+  const g = [s.plate.dropped, x.cut].find(its); if (waiting()?.file === x.file) shown = null; else if (g && !x.mine) { shown = null; if (g === x.cut) setPlate({ dropped: g }); tell(g); }
+}
+// (once for each of them, whoever finds it out first: this screen by itself, or from the record.  The number of one
+// that a restart has canceled is given out again after it)
+let told = '';
+function tell(g) {
+  const of = g.id != null && g.mark.id != null ? `${g.mark.id} ${g.file} ${g.id} ${!!g.restart}` : ''; if (of && told === of) return; told = of;
+  addError(g.restart ? `${plainName(g.file)} was scheduled for ${timeText(g.at)} and won’t start. The printer restarted, which cancels a scheduled print. Schedule it again if you still want it.`
+    : `${g.file.replace(/\.gcode$/i, '')} ${g.what}, so the scheduled print was canceled.${g.then || ''}`, 'Scheduled print canceled');
 }
 // A delayed print that was set here, and the printer's answer did not come: which number it has is taken
 // from what the printer tells of it since.  It has to be the same file, set to wait for as long as was sent,
@@ -241,9 +270,11 @@ const forget = (file, id, d) => { const it = (x) => !x || (x.id == null || id ==
 // there when it was set, whatever its number is: the printer counts from the beginning when it starts anew
 export const note = (d, old) => setPlate({ due: d }, (x) => !x || (sameWait(x, old) && x.id === old.id) || (d.id != null && (x.id == null || x.id < d.id || (x.id === d.id && x.file === d.file && d.plan && !x.plan))));
 const unwaited = (w) => setPlate({ wait: null }, (x) => !x || sameWait(x, w));
+// (somebody cancels it at this screen: nothing is to be said of it here)
+async function byHand(id) { const x = shown && (shown.id ?? null) === (id ?? null) ? shown : null; if (x) x.mine = true; const ok = await gcode(cancelOf(id)); if (x && !ok) x.mine = false; return ok; }
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
-  if (await gcode(cancelOf(id))) forget(file, id, d);
+  if (await byHand(id)) forget(file, id, d);
   else if (!live()) afterCut(() => isSet(file, id), `The connection was lost before the scheduled print was canceled. ${plainName(file)} is still scheduled. Cancel it again if you don’t want it.`, 'Print not canceled');
 }
 // What the printer has set now: { file, id, delay }, or null when it does not say
@@ -337,10 +368,13 @@ async function dropLate(file, id, key, tries = 0) {
   // (another screen can have looked at the new file and set it again)
   await syncPlate(); if (s.era !== e) { dropping = ''; return; }
   const why = late(file, id); if (!isSet(file, id) || occupied() || !why) { dropping = ''; return set({}); }
-  const d = itsDue(file, id), [what, then] = reason(why), no = await refusal(cancelOf(id)), now = await armed(); if (s.era !== e) { dropping = ''; return; }
+  const d = itsDue(file, id), [what, then] = reason(why), g = { file, id: id ?? null, at: d?.at ?? null, mark: mark(), what, then }, no = await refusal(cancelOf(id)), now = await armed();
+  // (cut off: the printer can have canceled it all the same, and says so with the next connection)
+  if (s.era !== e) { dropping = ''; if (shown?.key === key) shown.cut = g; return; }
   if (now && (now.file !== file || now.id !== id)) {
-    dropping = ''; forget(file, id, d);
-    return addError(`${name} ${what}, so the scheduled print was canceled.${then}`, 'Scheduled print canceled');
+    // (why, for the other screens.  Not of one that has begun in this moment, or that waits for the plate now)
+    dropping = ''; if (no === null && !occupied() && waiting()?.file !== file) setPlate({ dropped: g }); forget(file, id, d);
+    return tell(g);
   }
   // (tried again soon, and then now and then: the printer reports each refusal by itself)
   if (!tries) addError(`${name} ${what}, and the printer didn’t confirm that the scheduled print was canceled. It may still start by itself. Cancel it on the Home page, or restart Klipper.${no ? ` ${no}` : ''}`, 'Check the scheduled print');
@@ -414,7 +448,7 @@ acts.unwait = async () => {
   if (read && now && !sameWait(now, w)) return elsewhere(now);
   if (now) unwaited(now);
   const { file, id } = macro('PRINT_AFTER'), d = itsDue(file, id);
-  if (file === w.file && (d ? d.at === w.at : now || !read)) gcode(cancelOf(id)); else if (!now) elsewhere(null);
+  if (file === w.file && (d ? d.at === w.at : now || !read)) byHand(id); else if (!now) elsewhere(null);
 };
 // A time of day for it, as a moment: the printer has no clock and takes a wait, of 24 hours at most.
 // So each time there is comes once, today or tomorrow, and what is stepped is the moment itself: when
