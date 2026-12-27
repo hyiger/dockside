@@ -3760,7 +3760,7 @@ await test('stuck: a tangled spool pauses the print, and Close leaves it paused'
 await test('stuck: the change that the printer offers for a tool without filament is held', 'port=next&speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.js(`window.ran=[];const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return r(l)}`); await p.sim('nofeed'); await p.see("Tool 1 isn't feeding"); await sleep(600); await p.shot('stuck-empty');
   await p.brush('Load again'); await sleep(500); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), [], 'a tap changes nothing'); await p.see("Tool 1 isn't feeding");
-  await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1'], 'held');
+  await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1 JOB=1'], 'held, and for this print');
 });
 await test('nfc: a hold on Load is for the spool that it showed', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PLA423); const b = await p.find('Load tool 6'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(b.x, b.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p))[1]], [[], 'Examplevendor PETG Sea Blue'], 'another spool in the middle of it');
