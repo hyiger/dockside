@@ -347,6 +347,15 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27. Without
    them Dockside shows the printer's question as it comes, no switch, and no word of those fans.
 
+## A backup that doesn't fit any more, in a print
+
+44. **`INDX_SPOOL_JOIN` looks at the nozzle and the offsets of the next tool, and not at what is in it.** With another
+   material in it, or with nothing at its inlet, the printer switches to it all the same: it prints on with the wrong
+   material, or picks the tool, purges nothing, and then finds the next runout. It could decline such a tool as it
+   does one with another nozzle, or go on to the one after it (`filaments.loaded`,
+   `indx_filament_sensors.filament_detected`). Until then Dockside refuses such a backup before the start, and says
+   **Check T2** on the page of the print. Nothing in Dockside waits for this.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*
