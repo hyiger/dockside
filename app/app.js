@@ -145,7 +145,7 @@ acts.flick = (d) => {
   if (ui.readings) return d < 0 ? acts.unread() : undefined;
   if (ui.sheet || s.prompt || ui.flow || ui.halt || !live()) return;
   if (d < 0 && ui.viewer) return acts.unview();
-  if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
+  if (d < 0 && ui.picker) return ui.picker.to || ui.picker.done ? acts.respool() : acts.unpick();
   if (d < 0 && ui.selecting) return acts.selend();
   if (d < 0 && ui.file) return acts.file('');
   if (d < 0 && ui.view === 'files' && ui.dir) return acts.dir(ui.dir.split('/').slice(0, -1).join('/'));

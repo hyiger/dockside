@@ -4436,6 +4436,55 @@ await test('height: a refusal for the print before leaves what was asked for in 
   await p.js(`(async()=>{await sim.script('CANCEL_PRINT');await sim.script('SDCARD_RESET_FILE');await sim.script('SDCARD_PRINT_FILE FILENAME="benchy4_224.gcode"')})()`); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await sleep(600); await p.js(`dockside.set({sheet:null});dockside.acts.adjust()`); await p.see('Nozzle height'); const n = await zJob(p); await p.js('dockside.acts.zstep(-0.01);0'); await sleep(200); await p.js('letGo()');
   await p.see('That print is over'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.01', 6000); eq((await zs(p)).at(-1), `SCREEN_LIVE_Z Z=-0.01 JOB=${n}`, 'the one for this print');
 });
+// --- several tools, each with a filament of its own (LOAD_ALL FILAMENTS=) ------------------------------------
+const EACH = 'speed=8&port=next', emptyE = async (p, ...ns) => { await p.js(`for(const n of ${JSON.stringify(ns)}){sim.o.filaments.loaded[n]='---';sim.slots();sim.o.indx_filament_sensors.filament_detected[n]=false}sim.publish()`); await sleep(500); };
+const picksE = async (p, kind, ...ns) => { await p.js(`dockside.set({selecting:true,sel:new Set(${JSON.stringify(ns)})});dockside.acts.pick('${kind}')`); await p.see(`All ${ns.length} tools`); }, rowE = (p) => ran(p, '/^(LOAD|CHANGE)_ALL/'), cardsE = (p) => p.js(`[...document.querySelectorAll('.eachs button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`);
+const stepE = async (p, n) => { await p.see(`into tool ${n}`, 20000); await sleep(700); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(600); await p.tap('Yes'); };
+await test('each: several tools are loaded in one go, each with its own filament', EACH, async (p) => {
+  await emptyE(p, 0, 1, 6); await ear(p); await picksE(p, 'load', 0, 1, 6); await p.see('Which filament should go in tools 0, 1, 6?'); await fine(p, 'each-choose'); await p.look('each-choose');
+  await p.tap('T0'); await p.see('Which filament should go in tool 0?'); await p.tap('Azure Blue'); await p.see('Which filament should go in tool 1?'); await p.tap('PETG'); await p.look('each-next'); await p.tap('Jet Black'); await p.see('Which filament should go in tool 6?'); await p.tap('PLA'); await p.tap('Lipstick Red');
+  await p.see('Load 3 tools'); eq(await cardsE(p), ['0 PLA Azure Blue 1000 g', '1 PETG Jet Black 310 g', '6 PLA Lipstick Red 640 g'], 'the overview'); await fine(p, 'each-review'); await p.look('each-review'); eq(await rowE(p), [], 'nothing before the hold');
+  // one of them after all another one, and Back from there changes nothing
+  await p.tap('6 PLA'); await p.see('Which filament should go in tool 6?'); await p.tap('Back'); await p.see('Load 3 tools'); await p.tap('6 PLA'); await p.tap('Vanilla White'); await p.see('Load 3 tools'); eq((await cardsE(p))[2], '6 PLA Vanilla White 310 g', 'changed');
+  await sleep(550); await p.brush('Load 3 tools'); await sleep(500); eq(await rowE(p), [], 'a short tap'); await p.tap('Load 3 tools'); await p.see('into tool 0', 20000); eq(await rowE(p), ['LOAD_ALL TOOLS=0,1,6 FILAMENTS=PLA,PETG,PLA'], 'one command');
+  await p.see('PLA, Azure Blue'); await p.look('each-first'); await stepE(p, 0); await p.see('into tool 1', 20000); await p.see('PETG, Jet Black'); await p.look('each-second'); await stepE(p, 1); await stepE(p, 6);
+  await p.see('Tools 0, 1, 6 are loaded', 20000); await p.see('T1: PETG, Jet Black'); await sleep(600); await p.look('each-done'); await fine(p, 'each-done');
+  eq(await p.js(`[0,1,6].map(n=>[sim.o.filaments.loaded[n],sim.o.filaments.slots[n].name,dockside.spoolNow(n)?.name])`), [['PLA', 'Azure Blue', 'Azure Blue'], ['PETG', 'Jet Black', 'Jet Black'], ['PLA', 'Vanilla White', 'Vanilla White']], 'each has its own');
+});
+await test('each: one choice for all, and one tool that gets another', EACH, async (p) => {
+  await ear(p); await picksE(p, 'change', 0, 1, 2); await p.tap('Galaxy Black'); await p.see('Change 3 tools'); eq((await cardsE(p)).map((x) => x.slice(0, 18)), ['0 PLA Galaxy Black', '1 PLA Galaxy Black', '2 PLA Galaxy Black'], 'all the same'); await p.tap('1 PLA'); await p.tap('PETG'); await p.tap('Any PETG'); await p.see('Change 3 tools'); await p.look('each-change'); await sleep(550); await p.tap('Change 3 tools');
+  await p.see('Pull the old filament out', 30000); eq(await rowE(p), ['CHANGE_ALL TOOLS=0,1,2 FILAMENTS=PLA,PETG,PLA'], 'the row'); await sleep(550); await p.tap('Continue'); await stepE(p, 0); await stepE(p, 1);
+  // aborted at the last one: the others keep theirs
+  await p.see('into tool 2', 20000); await sleep(700); await p.tap('Abort'); await sleep(1500); eq(await p.js(`[0,1].map(n=>[sim.o.filaments.loaded[n],dockside.spoolNow(n)?.name])`), [['PLA', 'Galaxy Black'], ['PETG', 'No color set']], 'the two before');
+});
+await test('each: the same material in all of them goes out as before', EACH, async (p) => {
+  await emptyE(p, 5, 6); await ear(p); await picksE(p, 'load', 5, 6); await p.tap('T5'); await p.tap('Azure Blue'); await p.tap('Lavender'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await stepE(p, 5); await stepE(p, 6); await p.see('Tools 5, 6 are loaded', 20000); await sleep(500);
+  eq([await rowE(p), await p.js(`[5,6].map(n=>dockside.spoolNow(n)?.name)`)], [['LOAD_ALL TOOLS=5,6 FILAMENT=PLA'], ['Azure Blue', 'Lavender']], 'two colors');
+});
+await test('each: a printer that can’t is asked for one filament, as before', 'speed=8&port=415', async (p) => {
+  await emptyE(p, 5, 6); await ear(p); await p.js(`dockside.set({selecting:true,sel:new Set([5,6])});dockside.acts.pick('load')`); await p.see('Which filament should go in tools 5, 6?'); if ((await p.text()).includes('All 2 tools')) throw new Error('offered'); await p.tap('Azure Blue'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await p.see('into tool 5', 20000); eq(await rowE(p), ['LOAD_ALL TOOLS=5,6 FILAMENT=PLA'], 'one for all');
+});
+await test('each: rolls of Filament DB, and one that is held to the reader', EACH + '&fdb=on&reader=1', async (p) => {
+  await emptyE(p, 0, 1, 6); await p.js(`for(const n of [0,1,6])dockside.setSpool(n,null)`); await sleep(1500); await ear(p); await picksE(p, 'load', 0, 1, 6);
+  // for all of them it is a filament.  For one tool it is a roll, and that roll is for no other
+  await p.see('2 spools'); await p.tap('T0'); await p.see('238 g'); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Which filament should go in tool 1?'); await p.see('For T0'); await p.look('each-rolls'); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('already chosen for T0');
+  await p.js(`sim.holdSpool({id:'sp-3'})`); await p.see('That spool is already chosen for T0'); await p.js(`sim.holdSpool({spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG Sea Blue',color:'#1c72c4'}})`); await p.see('Which filament should go in tool 6?'); eq(await rowE(p), [], 'a scan sends nothing'); await p.js(`dockside.acts.spool('dsp-1')`); await p.see('Load 3 tools'); eq((await cardsE(p))[1], '1 PETG Examplevendor PETG Sea Blue', 'the scanned one');
+  await p.js(`sim.holdSpool({spool:{type:'PLA',vendor:'Examplevendor',name:'Examplevendor PLA Red',color:'#c41c1c'}})`); await p.see('tap that tool first'); eq((await cardsE(p))[1], '1 PETG Examplevendor PETG Sea Blue', 'it says for which tool first');
+  // one of the rolls gets into another tool meanwhile: that tool is asked for again
+  await p.js(`dockside.setSpool(2,{type:'PLA',name:'Prusament PLA Jungle Green',vendor:'Prusament',color:'#2e7d4f',db:{filament:'fdb-pla-2',spool:'sp-3'}})`); await sleep(1500); await sleep(550); await p.tap('Load 3 tools'); await p.see('This spool is in T2'); await p.see('Which filament should go in tool 0?'); eq(await rowE(p), [], 'nothing sent'); await p.js(`dockside.acts.spool('dsp-2')`); await p.see('Load 3 tools'); await sleep(550); await p.tap('Load 3 tools'); await stepE(p, 0); await stepE(p, 1); await stepE(p, 6); await p.see('are loaded', 20000); await sleep(1500);
+  eq(await p.js(`[0,1,6].map(n=>[sim.o.filaments.loaded[n],sim.o.filaments.slots[n].spool_id])`), [['PLA', 'sp-2'], ['PETG', null], ['PLA', 'sp-1']], 'each roll in its tool');
+});
+await test('each: a tool that is filled meanwhile, and a print', EACH, async (p) => {
+  await emptyE(p, 5, 6); await ear(p); const ready = async () => { await picksE(p, 'load', 5, 6); await p.tap('T5'); await p.tap('Azure Blue'); await p.tap('PETG'); await p.tap('Any PETG'); await p.see('Load 2 tools'); await sleep(550); };
+  await ready(); await p.js(`void sim.script('SET_FILAMENT TOOL=6 TYPE=TPU')`); await p.see('Tool 6 has TPU now'); await p.js(`dockside.acts.runeach?.()`).catch(() => {}); await sleep(300); eq(await rowE(p), [], 'filled'); await p.js(`dockside.set({sheet:null})`); await emptyE(p, 6);
+  await ready(); await p.sim('print'); await p.see('The filament choice was closed'); await sleep(300); eq(await rowE(p), [], 'a print');
+});
+await test('each: on a phone, upright', EACH + '&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await emptyE(p, 0, 1, 2, 4, 5, 6); await picksE(p, 'load', 0, 1, 2, 4, 5, 6); await fine(p, 'each-phone'); await p.look('each-phone'); await p.tap('Azure Blue'); await p.see('Load 6 tools'); await fine(p, 'each-phone-review'); await p.look('each-phone-review');
+});
+await test('each: eight tools on the overview', EACH, async (p) => {
+  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await fine(p, 'each-eight'); await p.tap('Pineapple Yellow'); await p.see('Load 8 tools'); await fine(p, 'each-eight-review'); await p.look('each-eight-review');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

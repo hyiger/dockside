@@ -313,6 +313,11 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    print, as speed and flow are: `SET_GCODE_OFFSET` alone goes on in the next one. Without the command Dockside
    doesn't show a height (`app/screens/height.js`).
 
+41. **`LOAD_ALL` and `CHANGE_ALL` with a filament for each tool:** `FILAMENTS=<material,material,...>`, as many as
+   `TOOLS` and in that order, all of them checked before anything moves. And `gcode_macro _FILAMENT_QUEUE.per_tool`, which
+   says that the printer takes it: one that doesn't would load the same into every tool. Without it Dockside asks for one
+   filament for all of them. When all of them get the same material, `FILAMENT=` goes out, as before.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

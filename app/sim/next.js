@@ -25,7 +25,8 @@
 //   - [indx_auto_retract] says how far the filament of each tool is back at least (back_at_least, in mm), also what it
 //     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
 //   For hyiger/dockside#251, not in the port yet: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
-//     limits (max_down, max_up), and it is 0 again for the next one
+//     limits (max_down, max_up), and it is 0 again for the next one.  LOAD_ALL and CHANGE_ALL take a material for each
+//     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool)
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -51,7 +52,7 @@ export function next(sim, docks = true, loads = false) {
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -129,6 +130,15 @@ export function next(sim, docks = true, loads = false) {
       if (sim.occupied) return sim.respond(`echo: The load of tool ${l.tool} has ended. A print is active, so its heaters were left alone. ${has}`);
       sim.o.extruder.target = 0; sim.msg(); sim.respond(`echo: Load aborted. Tool ${l.tool} goes back into its dock. ${has}`); if (xy()) await sim.dock();
     };
+    // (all of a row is looked at before anything moves)
+    const own = (cmd, a) => {
+      if (a.FILAMENTS === undefined) return null; const ts = (a.TOOLS || '').split(',').filter(Boolean), xs = a.FILAMENTS.split(',');
+      if (a.FILAMENT !== undefined || !ts.length || xs.length !== ts.length) throw new Error(`${cmd}: FILAMENTS needs one material for each tool of TOOLS, and no FILAMENT`);
+      xs.forEach((x) => { if (!sim.temps(x)) throw new Error(`${cmd} FILAMENTS=${a.FILAMENTS}: ${x} isn't a known material`); });
+      return ts.map((t, i) => `TOOL=${t} FILAMENT=${xs[i]}`);
+    };
+    sim.LOAD_ALL = async (a) => { const list = own('LOAD_ALL', a); if (!list) return was('LOAD_ALL', a); sim.o['gcode_macro _FILAMENT_QUEUE'].loads = list; await sim.next(); };
+    sim.CHANGE_ALL = async (a) => { const list = own('CHANGE_ALL', a); await was('CHANGE_ALL', a); if (list) sim.o['gcode_macro _FILAMENT_QUEUE'].loads = list; };
     sim.SCREEN_LIVE_Z = async (a) => {
       const z = +a.Z, m = sim.o['gcode_macro SCREEN_LIVE_Z'];
       if (a.Z === undefined || !Number.isFinite(z) || z < -m.max_down || z > m.max_up) throw new Error(`SCREEN_LIVE_Z needs Z=<mm> from ${(-m.max_down).toFixed(2)} to ${m.max_up.toFixed(2)}. Below 0 the nozzle is closer to the bed.`);
