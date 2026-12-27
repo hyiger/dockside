@@ -1,7 +1,7 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS, binAsks } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, messageOf, binAsks } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -13,7 +13,7 @@ import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
-import { fanStopped, fansOut, fansText, FANS } from './home.js';
+import { fanStopped, fansOut, fansText, fansRun, fansTold, fansTurn, FANS } from './home.js';
 import { pickSheet, pickable } from './problem.js';
 import { keepsPlan, tidiesUp, waiting } from './plate.js';
 
@@ -53,10 +53,14 @@ const guarded = () => {
   return !s.cmds.has('_SCREEN_CHECK') ? says('This printer doesn’t check by itself whether a command is safe right now.') : !s.guard ? says('Dockside couldn’t read what this printer checks by itself.')
     : covers('host') && covers('hands') ? '' : says(`This printer has an older safety check. It doesn’t notice ${[!s.guard.host && 'a print sent from a computer', !s.guard.hands && 'a dock being calibrated by hand'].filter(Boolean).join(' or ')}.`);
 };
+// What sends a hand to a fan: only while nothing moves (k: the sheet that it is on).  The nozzle is close to it, and stays
+// hot in a pause: that comes first
+const handAt = (k, text) => { watchHand(() => ui.sheet?.k === k && live()); const why = restWhy(), heat = heatNow(); return why ? `Keep your hands out of the printer. ${HANDS[why]}` : `${heat === 0 ? 'The nozzle may still be hot.' : `${heat > 0 ? `The nozzle heater is on, set to ${Math.round(heat)} °C.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle.`} ${text}`; };
+const CHECK = 'Check the fan for debris, then check its wiring.';
 const SHEETS = {
   // Before the first move, when nobody knows whether the head was left in a dock (see handFirst in ui.js)
   // (what is to be done by hand is said only while the printer says that it stands still: watchHand)
-  head: () => { watchHand(() => ui.sheet?.k === 'head' && live()); const h = headAsks(), why = handWhy(), no = ['contact', 'print', 'quiet', 'moving', 'job'].includes(why), wait = atWork() || no, sub = wait ? (why === 'print' ? 'Print in progress' : atWork() || why === 'moving' ? 'The printer is busy' : 'Waiting for the printer') : ''; return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(s.errors.at(-1).text)}</p>` : ''}<p>${h?.k === 'dock' ? `It may still be in ${toldIn() !== null ? `dock ${toldIn()}` : 'a dock'}, after a calibration or a tool change that wasn’t finished.` : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p>${no ? `<p class="w">Keep your hands out of the printer. ${HANDS[why]}</p>` : `<p>${headHeld() ? 'The X and Y motors are on. Turn them off before you touch the printhead. ' : ''}If it’s in a dock, make sure the motors are off, then pull it straight out by hand and move it to the middle of the bed.</p>`}`, btn('Back', 'sheet') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub }))); },
+  head: () => { watchHand(() => ui.sheet?.k === 'head' && live()); const h = headAsks(), why = handWhy(), no = ['contact', 'print', 'quiet', 'moving', 'job'].includes(why), heat = no ? 0 : heatNow(), wait = atWork() || no, sub = wait ? (why === 'print' ? 'Print in progress' : atWork() || why === 'moving' ? 'The printer is busy' : 'Waiting for the printer') : ''; return box('Is the printhead clear of the docks?', `${s.errors.length ? `<p class="why">${esc(messageOf(s.errors.at(-1).text))}</p>` : ''}<p>${h?.k === 'dock' ? `It may still be in ${toldIn() !== null ? `dock ${toldIn()}` : 'a dock'}, after a calibration or a tool change that wasn’t finished.` : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p>${no ? `<p class="w">Keep your hands out of the printer. ${HANDS[why]}</p>` : heat !== 0 ? `<p class="w">${heat > 0 ? `The nozzle heater is on, set to ${deg(heat)}.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle or the printhead. If it’s in a dock, turn the heater off first.</p>` : `<p>${headHeld() || why === 'on' ? 'The X and Y motors are on. Turn them off before you touch the printhead.' : why ? 'Couldn’t read whether the X and Y motors are off. If it’s in a dock, don’t touch it yet.' : 'If it’s in a dock, pull it straight out by hand and move it to the middle of the bed.'}</p>`}`, btn('Back', 'sheet') + (heat !== 0 ? btn('Turn off nozzle heater', 'nozoff', { off: wait }) : '') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub }))); },
   // Before Z is homed (see plateFirst)
   plate: () => { const wait = atWork(); return box('Is the plate clear?', '<p>A print may still be on it. To home, the bed rises until the nozzle touches it, and the printhead crosses the plate. Both can hit a print.</p><p>Check the plate and remove anything on it.</p>', btn('Back', 'sheet') + btn('Plate is clear', 'platego', { cls: 'primary', ico: 'check', hold: true, tag: seen(job()), off: wait, sub: wait ? 'The printer is still moving' : 'Hold to continue' })); },
   confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
@@ -148,13 +152,16 @@ const SHEETS = {
   fan: () => {
     const host = hostJob() && s.p.indx_toolchanger?.host_print, paused = !!s.p.pause_resume?.is_paused || s.p.print_stats?.state === 'paused', runs = (host || printing()) && !paused;
     if (!fanStopped()) return box('The heat break fan is turning again', `<p>${host && paused ? 'The print can be resumed at the computer.' : printing() && paused ? 'You can resume the print.' : 'Nothing more to do.'}</p>`, btn('Close', 'sheet', { cls: 'primary' }));
-    return box('The heat break fan isn’t turning', `<p>This small fan on the printhead keeps the filament above the nozzle cold. Without it, the filament softens there and clogs the nozzle.</p><p>Check the fan for debris, then check its wiring. The nozzle may still be hot.</p><p>${runs ? `The print is still running. The printer pauses a print only once for this. Pause it ${host ? 'at the computer ' : ''}before you check the fan.` : paused ? `Don’t resume the print${host ? ' at the computer' : ''} until the fan is fixed. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time.` : 'The printer keeps the nozzle heater off while nothing is printing.'} This warning stays until the nozzle is hot again and the fan turns.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
+    return box('The heat break fan isn’t turning', `<p>This small fan on the printhead keeps the filament above the nozzle cold. Without it, the filament softens there and clogs the nozzle.</p><p>${runs ? `${CHECK} The nozzle may still be hot.` : handAt('fan', CHECK)}</p><p>${runs ? `The print is still running. The printer pauses a print only once for this. Pause it ${host ? 'at the computer ' : ''}before you check the fan.` : paused ? `Don’t resume the print${host ? ' at the computer' : ''} until the fan is fixed. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time.` : 'The printer keeps the nozzle heater off while nothing is printing.'} This warning stays until the nozzle is hot again and the fan turns.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
   },
   // The other fans of a print: it goes on without them, and they are said for as long as they stand still
   fans: () => {
-    const l = fansOut(), host = hostJob() && s.p.indx_toolchanger?.host_print, runs = (host || printing()) && !s.p.pause_resume?.is_paused && s.p.print_stats?.state !== 'paused';
-    if (!l.length) return box('The fans are turning again', '<p>Nothing more to do.</p>', btn('Close', 'sheet', { cls: 'primary' }));
-    return box(fansText(), `${l.map((k) => `<p>${FANS[k][1]}</p>`).join('')}<p>${runs ? `The print is still running. Pause it ${host ? 'at the computer ' : ''}before you check the fan${l.length > 1 ? 's' : ''}, and keep your hands out until then.` : 'The nozzle may still be hot.'} Check for debris first, then the wiring.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
+    const l = fansOut(), host = hostJob() && s.p.indx_toolchanger?.host_print, runs = fansRun(), shut = btn('Close', 'sheet', { cls: 'primary' });
+    if (fansTurn()) return box('The fans are turning again', '<p>Nothing more to do.</p>', shut);
+    if (!fansTold()) return box('Fan status unavailable', '<p>The printer isn’t reporting whether its fans are turning.</p>', shut);
+    // (no warning is not a fan that turns: see watchFans)
+    if (!l.length) return box('No fan warning right now', '<p>The printer checks these fans only while it prints, and the print fan only at full speed. It also clears a warning when the print resumes. So no warning doesn’t mean that the fans turn.</p>', shut);
+    return box(fansText(), `${l.map((k) => `<p>${FANS[k][1]}</p>`).join('')}<p>${runs ? `The print is still running. Pause it ${host ? 'at the computer ' : ''}before you check the fan${l.length > 1 ? 's' : ''}, and keep your hands out until then. Check for debris first, then the wiring.` : handAt('fans', 'Check for debris first, then the wiring.')}</p>`, shut);
   },
   pending: () => {
     const p = pending(); if (!p) return box('Scheduled print', '<p>No print is scheduled anymore.</p>', btn('Close', 'sheet', { cls: 'primary' }));

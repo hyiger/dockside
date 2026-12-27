@@ -30,6 +30,21 @@ export function handStep(n, { live, fresh, printing, waiting, busy, working, mov
   if (moves !== false) return 'quiet';
   return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
 }
+// May a hand go in for a tool change of a print that failed?  '' yes, or why not:
+//   contact, quiet   as above                    other   it is not known to be about that change (same) any more
+//   moving           something moves, or is about to
+//   hot, heat        the nozzle heater is on, or not known to be off
+//   on, motors       a motor holds the head, or not known whether one does (push: only where the head has to be pushed)
+// (the print is paused for it, so that is no reason here.  The heat comes before the motors: it takes the longest)
+export function changeStep({ live, fresh, same, busy, working, moves, heater, push, motors: m }) {
+  if (!live) return 'contact';
+  if (fresh !== true) return 'quiet';
+  if (same !== true) return 'other';
+  if (busy !== false || working !== false || moves === true) return 'moving';
+  if (moves !== false) return 'quiet';
+  if (heater !== 0) return heater > 0 ? 'hot' : 'heat';
+  return !push || m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
+}
 // What has to be done by hand before anything here moves the head, or lets it be moved later: a print,
 // now or at its time, a tool, a calibration.  '' nothing, or:
 //   measuring  the printer waits for a hand at a dock (waiting)

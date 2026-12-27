@@ -1170,7 +1170,8 @@ export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
 export const dockRead = () => keepsDock() || dockOf === turn;
 // (kept late, or after a lost connection, it is about the dock that was known here then, and not about another
 // one that somebody has noted since)
-export const notePut = (n) => { const was = s.plate?.dock ?? null; if (was !== n && !(n !== null && keepsDock())) setPlate({ dock: n }, (v) => v === null || v === was || v === n); };
+// (sure: also for a printer that keeps it itself, where that one has let go of it and nobody has said that the head is out)
+export const notePut = (n, sure = false) => { const was = s.plate?.dock ?? null; if (was !== n && (n === null || sure || !keepsDock())) setPlate({ dock: n }, (v) => v === null || v === was || v === n); };
 // What is set on the Settings page, in the same place.  Each setting is written by itself ("prefs.sleep"),
 // so what this screen has not read yet is not written over.  What was chosen here counts more than an
 // answer that can be older: until the printer has kept it, and no question from before is on its way.

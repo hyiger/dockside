@@ -345,7 +345,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 43. *Done.* **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
    **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27. Without
-   them Dockside shows the printer's question as it comes, no switch, and no word of those fans.
+   them Dockside shows the printer's question as it comes, no switch, and no word of those fans. An empty `stopped`
+   isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
+   empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
+   warning went while the same print ran on.
 
 ## A backup that doesn't fit any more, in a print
 
