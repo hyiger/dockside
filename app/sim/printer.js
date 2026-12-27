@@ -98,7 +98,7 @@ export class SimPrinter {
       heater_bed: { temperature: this.o?.heater_bed.temperature ?? 41.2, target: 0, power: 0 },
       stepper_enable: { steppers: { stepper_x: false, stepper_y: false, stepper_z: false } },
       toolhead: { homed_axes: '', axis_minimum: [-1, -34.5, -5, 0], axis_maximum: [262, 206.5, 270, 0] },
-      gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0], position: [125, 105, 50, 0] },
+      gcode_move: { speed_factor: 1, extrude_factor: 1, gcode_position: [125, 105, 50, 0], position: [125, 105, 50, 0], homing_origin: [0, 0, 0, 0] },
       motion_report: { live_position: [125, 105, 50, 0], live_velocity: 0 },
       fan: { speed: 0, rpm: null }, 'fan_generic chamber_fans': { speed: 0, rpm: null }, 'fan_generic filtration_fan': { speed: 0, rpm: null }, 'fan_generic dock_fan': { speed: 0, rpm: 0 },
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
@@ -283,7 +283,7 @@ export class SimPrinter {
   shift = [0, 0, 0, 0];
   machine() { return this.o.gcode_move.gcode_position.map((v, i) => +(v + (this.shift[i] || 0)).toFixed(3)); }
   async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
-  async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.position = this.machine(); }
+  async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.homing_origin = this.o.gcode_move.homing_origin.map((v, i) => { const k = 'XYZ'[i]; return k && a[k] !== undefined ? +a[k] : v; }); this.o.gcode_move.position = this.machine(); }
   // (marked: the host has said that it begins, HOST_PRINT.  Without that a print is seen by its moves only)
   hostJob(on, marked = true) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
   changerJob() {
@@ -630,8 +630,8 @@ export class SimPrinter {
   async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }
   async M24() { if (this.o.pause_resume.is_paused) throw new Error('Print is paused, use RESUME'); if (this.job && this.o.print_stats.state === 'paused') this.o.print_stats.state = 'printing'; }
   // (as the port: the speed and the flow of the print are kept, the pause itself has 100 %, and RESUME brings them back)
-  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; const g = this.o.gcode_move; this.pace = [g.speed_factor, g.extrude_factor]; g.speed_factor = g.extrude_factor = 1; await this.wait(.8); }
-  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (this.waits600()) throw new Error(`Cannot resume the print: ${this.waits600()}.`); if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; [this.o.gcode_move.speed_factor, this.o.gcode_move.extrude_factor] = this.pace || [1, 1]; this.o.print_stats.state = 'printing'; }
+  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; const g = this.o.gcode_move; this.pace = [g.speed_factor, g.extrude_factor]; this.origin = [...g.homing_origin]; g.speed_factor = g.extrude_factor = 1; await this.wait(.8); }
+  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (this.waits600()) throw new Error(`Cannot resume the print: ${this.waits600()}.`); if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; [this.o.gcode_move.speed_factor, this.o.gcode_move.extrude_factor] = this.pace || [1, 1]; if (this.origin) this.o.gcode_move.homing_origin = this.origin; this.o.print_stats.state = 'printing'; }
   // (of a pause that no print has.  Away from a print's own pause it is refused)
   async CLEAR_PAUSE() { if (this.job || this.host) throw new Error('CLEAR_PAUSE: a print is paused: RESUME or CANCEL_PRINT ends that'); this.o.pause_resume.is_paused = false; this.changerJob(); }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; this.finish('cancelled'); await this.wait(.5); }

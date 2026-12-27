@@ -301,6 +301,11 @@ tomorrow's; the dialog says which day it is.
 
   ![Adjust this print: speed, flow and cooling](tutorial/print-adjust.png)
 
+  With newer printer software there is **Nozzle height**, too, for a first layer that sticks badly or is
+  pressed too flat. **Lower** brings the nozzle closer to the plate, **Higher** farther away, in steps of
+  0.01 or 0.05 mm. Change it a little, look at the next lines, then change it again. Far down the button
+  has to be held, as the nozzle could scrape the plate. It is for this print only: the next one begins at 0.
+
   Drag anywhere on a bar. The small button on the right sets it back to 100 %. The next print you start here is
   at 100 % again. While a print is paused, only the cooling can be changed.
 - **4 objects** shows the objects on the bed. If one of them has come loose, tap it, and **hold**

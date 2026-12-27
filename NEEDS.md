@@ -305,6 +305,14 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - What `_SCREEN_CHECK` looks for, as a number in the status (`printer["gcode_macro _SCREEN_CHECK"].covers`). Now
      Dockside looks for `print_active` and `calibrating` in its text (`docs/SAFETY.md`, "Versions of the port").
 
+## A print's nozzle height
+
+40. **`SCREEN_LIVE_Z Z=<mm> JOB=<n>`** for the first layer. The whole height, not a step, as several commands wait
+   behind the heating. Refused for another print than `indx_toolchanger.job`, in a pause (*Resume* brings back what was
+   before it), without a print, and for more than `max_down` and `max_up` of the macro. And the height back at 0 for each
+   print, as speed and flow are: `SET_GCODE_OFFSET` alone goes on in the next one. Without the command Dockside
+   doesn't show a height (`app/screens/height.js`).
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

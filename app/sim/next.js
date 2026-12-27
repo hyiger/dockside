@@ -24,6 +24,8 @@
 //     that is 55 mm back from the nozzle, in one pull or in several, is unloaded: the tool is empty then
 //   - [indx_auto_retract] says how far the filament of each tool is back at least (back_at_least, in mm), also what it
 //     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
+//   For hyiger/dockside#251, not in the port yet: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
+//     limits (max_down, max_up), and it is 0 again for the next one
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -49,7 +51,7 @@ export function next(sim, docks = true, loads = false) {
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: .5 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -126,6 +128,13 @@ export function next(sim, docks = true, loads = false) {
       const has = none ? `The tool is recorded as empty, as it was before the load. If filament is stuck in it, run UNLOAD_FILAMENT TOOL=${l.tool}.` : l.fed ? `The tool is now recorded as loaded. If it's empty, run CLEAR_FILAMENT TOOL=${l.tool}.` : "No filament was fed, so the tool's recorded filament hasn't changed.";
       if (sim.occupied) return sim.respond(`echo: The load of tool ${l.tool} has ended. A print is active, so its heaters were left alone. ${has}`);
       sim.o.extruder.target = 0; sim.msg(); sim.respond(`echo: Load aborted. Tool ${l.tool} goes back into its dock. ${has}`); if (xy()) await sim.dock();
+    };
+    sim.SCREEN_LIVE_Z = async (a) => {
+      const z = +a.Z, m = sim.o['gcode_macro SCREEN_LIVE_Z'];
+      if (a.Z === undefined || !Number.isFinite(z) || z < -m.max_down || z > m.max_up) throw new Error(`SCREEN_LIVE_Z needs Z=<mm>, from -${m.max_down} to ${m.max_up}`);
+      if (a.JOB !== undefined && +a.JOB !== tc().job) throw new Error('SCREEN_LIVE_Z: that print is over, so nothing was changed');
+      if (!(sim.job || sim.host) || sim.o.pause_resume.is_paused) throw new Error('SCREEN_LIVE_Z works only while a print is running');
+      await sim.SET_GCODE_OFFSET({ Z: `${z}` });
     };
     sim.SCREEN_FEED = async (a) => {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
@@ -259,6 +268,7 @@ export function next(sim, docks = true, loads = false) {
   // Speed and flow are those of one print, too (#435, only with ?port=next: 4405cb9f): back when its file is loaded or
   // its host says that it begins, and when it is over.  Not those of a file while a host prints, nor the other way round
   const pace = () => {
+    const h = sim.o.gcode_move.homing_origin; if (loads && Math.abs(h[2]) > 1e-4) { sim.respond(say(`The nozzle height is back at 0 for the next print (it was ${h[2]} mm)`)); sim.SET_GCODE_OFFSET({ Z: '0' }); }
     const g = sim.o.gcode_move, { speed_factor: v, extrude_factor: e } = g; if (!loads || (Math.abs(v - 1) < 1e-4 && Math.abs(e - 1) < 1e-4)) return;
     g.speed_factor = g.extrude_factor = 1; sim.respond(say(`Speed and flow are back at 100% for the next print (they were ${Math.round(v * 100)}% and ${Math.round(e * 100)}%)`));
   };
