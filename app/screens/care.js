@@ -9,7 +9,7 @@ import { plateFirst } from './plate.js';
 export const binFill = () => { const v = s.p.save_variables?.variables || {}; return (v.wastebin_fill || 0) / (v.wastebin_capacity || 3000); };
 export function care() {
   if (ui.cal) return calibrate();
-  const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Maintenance'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`;
+  const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Maintenance'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot" role="img" aria-label="not saved"></i>' : ''}</button>`).join('')}</div>`;
   if (ui.care === 'cal') return head('Care', '', tabs) + calibration();
   const fill = binFill(), off = occupied() || s.running > 0;
   const c = (k, ico, title, sub, w = '') => `<button class="cc" data-act="sheet" data-arg="${k}">${icon(ico, 44)}<strong>${title}</strong><span class="${w}">${sub}</span></button>`;

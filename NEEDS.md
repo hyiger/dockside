@@ -354,7 +354,7 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    material, or picks the tool, purges nothing, and then finds the next runout. It could decline such a tool as it
    does one with another nozzle, or go on to the one after it (`filaments.loaded`,
    `indx_filament_sensors.filament_detected`). Until then Dockside refuses such a backup before the start, and says
-   **Check T2** on the page of the print. Nothing in Dockside waits for this.
+   **Check backup T2** at the top of the page of the print. Nothing in Dockside waits for this.
 
 ## For the Pi, when the display is there
 

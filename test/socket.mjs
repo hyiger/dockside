@@ -691,4 +691,22 @@ await test('158: an answer from before the plate was said to be clear does not c
     const last = /post_item/.test(m) && a.key === 'plate.clear'; if (last) await sleep(80); const r = await call(m, a); if (last) { over = true; kept(); } return r; };
   await p.js('void dockside.acts.plateok()'); await p.see('is scheduled', 9000); await sleep(600); eq([late > 0, timer(s).file, await p.js('dockside.ui.sheet?.k??null'), await p.js('dockside.s.plate.clear')], [true, CLIP, null, true], 'set again');
 }));
+// --- 314: what is read out by itself, and what is not as the page is only opened ---
+const said314 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map(x=>x.textContent)`), listen314 = (p) => p.js(`window.news314=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((l)=>l.forEach((m)=>m.addedNodes.forEach((n)=>news314.push(n.textContent)))).observe(e,{childList:true});0`), news314 = (p) => p.js('news314.splice(0)');
+await test('314: how a print goes on is read out, and not to who opens the page then', 'control=1', async (p, { s }) => {
+  const at = async (word, fn) => { const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see(word, 20000); await q.see('Nozzle'); await sleep(700); await fn(q); if (q.problems.length) throw new Error(q.problems.join()); } finally { await q.close(); } };
+  await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await listen314(p); await s.sim.script('PAUSE'); await p.see('Paused'); await sleep(300); eq(await news314(p), ['Paused'], 'here it is news');
+  await at('Paused', async (q) => {
+    eq(await said314(q), [], 'and there it is not'); await listen314(q); s.sim.hold(3); s.sim.publish(); await q.see('Paused with T1, but T3 is in the printhead'); eq(await news314(q), ['Paused with T1, but T3 is in the printhead'], 'what is wrong');
+    s.sim.hold(1); s.sim.publish(); await q.gone('but T3 is'); await s.sim.script('RESUME'); await q.see('Printing', 20000); await news314(q); await s.sim.script('PAUSE'); await q.see('Paused'); await sleep(300); eq(await news314(q), ['Paused'], 'the next one is news there, too');
+    s.sim.hold(3); s.sim.publish(); });
+  // (what is wrong is read to who opens the page, whenever it has begun)
+  await at('Paused', async (q) => eq(await said314(q), ['Paused with T1, but T3 is in the printhead'], 'what is wrong is there from the start'));
+  s.sim.hold(1); s.sim.publish(); await s.sim.script('CANCEL_PRINT'); await p.see('Canceled'); await sleep(300); eq((await news314(p)).at(-1), 'Canceled', 'over'); await at('Canceled', async (q) => eq(await said314(q), [], 'an old one'));
+}, { before: (sim) => next(sim, true, true) });
+await test('314: a connection that comes back', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await listen314(p); s.cut(); await p.see('Printer connection lost'); eq((await news314(p))[0], 'Printer connection lost', 'no contact'); await p.see('Time left', 20000); await sleep(600); eq([(await news314(p)).filter((x) => x !== 'Checking printer status'), await said314(p)], [[], []], 'nothing has changed');
+  // a print that has ended meanwhile
+  s.quiet(); s.cut(); await p.see('Printer connection lost', 20000); s.sim.finish('complete'); s.sim.publish(); await news314(p); s.back(); await p.see('Finished', 20000); await sleep(600); eq((await said314(p)).filter((x) => /Finished|complete/i.test(x)), ['Finished'], 'is said');
+}, { before: (sim) => next(sim, true, true) });
 process.exit(bad);

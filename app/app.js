@@ -2,7 +2,7 @@
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
-import { home, afterPrint, watchWord } from './screens/home.js';
+import { home, afterPrint, watchWord, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
@@ -28,6 +28,7 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
 let dueAt = null;
+const ARMED = 'Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.', HALTING = 'STOP sent. Waiting for the printer to confirm.';
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
@@ -75,9 +76,9 @@ function view() {
   // keyboard wait behind it with what was typed, and come back when it is over)
   const edits = calRuns ? '' : ui.keys ? 'keys' : ui.fil || ui.fils ? 'fils' : '';
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
-   ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
+   ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${ui.armed ? 'aria-label="Again: STOP the printer"' : ''} ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
    <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? '<div class="arm">Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP sent. Waiting for the printer to confirm.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   ${ui.armed ? `<div class="arm">${ARMED}</div>` : ui.halt?.state === 'sent' ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Narrow, when the window is small: every page has a layout for it (index.html says how large the
@@ -93,9 +94,35 @@ const shape = () => {
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
+// For who hears the screen instead of seeing it: what comes up by itself, takes no focus and is no page.  It lies beside
+// the screen and stays there, as a page is drawn anew and the dimmed screen takes the place of all of them.  Each
+// thing is a line of its own, and only one that comes is read: not again with every status of the printer, not because
+// another one is over, and not because a temperature in it is another one.
+//   Two of them: the second one doesn't wait for what is being read.  It has what is over in a moment, and what somebody
+// has to know who may have a hand in the printer
+const ear = (cls, how) => { const e = document.createElement('div'); e.className = cls; for (const k in how) e.setAttribute(k, how[k]); return e; };
+const calm = ear('ear', { 'aria-live': 'polite' }), loud = ear('ear loud', { role: 'alert', 'aria-atomic': 'false' }); root.after(calm, loud);
+const but = (text) => text.replace(/\d+\s*°/g, '°');
+function say(e, lines) {
+  const now = new Map(lines.filter(Boolean).map((x) => [but(x), x])), there = [...e.children].map((p) => [but(p.textContent), p]);
+  for (const [k, p] of there) if (!now.has(k)) p.remove();
+  for (const [k, x] of now) if (!there.some(([was]) => was === k)) e.append(Object.assign(document.createElement('p'), { textContent: x }));
+}
+function tell() {
+  const all = (q) => [...root.querySelectorAll(q)].map((e) => e.textContent.trim());
+  // (a dialog of a fault, the question about the head, and the steps of a dock that is measured say when to reach in, and
+  // when not to.  Their words turn around while they are open, and the focus is on the title all the time)
+  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ui.sheet?.k === 'head';
+  // (a dialog that opens leaves the focus on STOP, if it is there)
+  const missed = document.activeElement?.matches('.stop') && ui.halt ? all('.over #dlg-title') : [];
+  const urgent = [ui.armed && ARMED, ...missed, safely(repeats, false) && REPEATS, ...(asks ? all('.over .dlg .body p.w') : []), ...(hand ? all('.calp .say p.w') : [])];
+  say(loud, urgent);
+  // (the other calibrations change their title many times a second)
+  say(calm, [...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...safely(unheard, []), ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+}
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); tell(); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.
