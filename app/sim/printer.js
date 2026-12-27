@@ -28,6 +28,8 @@ function parameters(rest) {
   return Object.fromEntries(words.map((x) => [x.slice(0, x.indexOf('=')).toUpperCase(), x.slice(x.indexOf('=') + 1)]));
 }
 class Stopped extends Error {}
+// The clock of a print goes that much faster than the real one, and with ?speed faster still
+const FAST = 4;
 
 const NOT_THAT = 'That answer was for a delayed print that is no longer waiting. Check the prompt again.';
 export class SimPrinter {
@@ -601,11 +603,11 @@ export class SimPrinter {
     const used = this.usedBy(f);
     this.job = { f, used, at: at * f.meta.estimated_time, next: 6, warm: at > 0, layers: f.meta.layer_count || Math.round(f.meta.object_height / f.meta.layer_height) };
     this.o.print_stats.job_count++;
-    Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: this.job.at + 95, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
+    Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: at ? this.job.at + 95 : 0, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
     const sq = (n, x, y, r) => ({ name: n, center: [x, y], polygon: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] });
     this.o.exclude_object = { objects: f.path.startsWith('cable') ? [sq('CABLE_CLIP_ID_0_COPY_0', 85, 130, 18), sq('CABLE_CLIP_ID_0_COPY_1', 155, 130, 18), sq('CABLE_CLIP_ID_0_COPY_2', 85, 65, 18), sq('CABLE_CLIP_ID_0_COPY_3', 155, 65, 18)] : [sq('BOX_1', 125, 102, 24)], excluded_objects: [], current_object: null };
     this.o.virtual_sdcard.is_active = true; this.o.virtual_sdcard.progress = at; this.o.heater_bed.target = f.meta.first_layer_bed_temp; this.o.toolhead.homed_axes = 'xyz';
-    this.o['led chamber_light'].color_data = [[0, 0, 0, .5]]; this.jobs.unshift({ job_id: String(Date.now()), filename: f.path, status: 'in_progress', exists: true, start_time: Date.now() / 1000 - this.job.at, end_time: null, total_duration: 0, print_duration: 0, filament_used: 0, metadata: { size: f.size, modified: f.modified, ...f.meta } }); this.notify('notify_history_changed', { action: 'added' });
+    this.o['led chamber_light'].color_data = [[0, 0, 0, .5]]; this.jobs.unshift({ job_id: String(Date.now()), filename: f.path, status: 'in_progress', exists: true, start_time: Date.now() / 1000 - this.o.print_stats.total_duration, end_time: null, total_duration: 0, print_duration: 0, filament_used: 0, metadata: { size: f.size, modified: f.modified, ...f.meta } }); this.notify('notify_history_changed', { action: 'added' });
     this.hold(used[0]); this.o.extruder.target = this.fil(used[0])[0];
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
   }
@@ -651,9 +653,13 @@ export class SimPrinter {
   // Moonraker writes down how a print ended
   ended(status) {
     const j = this.jobs[0], st = this.o.print_stats; if (j?.status !== 'in_progress') return;
-    Object.assign(j, { status, end_time: Date.now() / 1000, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' }); this.fdbRecord(j, status);
+    Object.assign(j, { status, end_time: j.start_time + st.total_duration, total_duration: st.total_duration, print_duration: st.print_duration, filament_used: (j.metadata.filament_total || 0) * this.o.virtual_sdcard.progress }); this.notify('notify_history_changed', { action: 'finished' }); this.fdbRecord(j, status);
   }
-  finish(state) { this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; if (state === 'cancelled') { this.o['gcode_macro M600'].step = ''; this.o.indx_nozzle_cleaner.in_cleaner = false; } this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
+  // The clock of a print, in seconds of the print: what the printer counts while there is one (print_stats).  Elapsed is
+  // all of it, with the heating and the pauses.  Active is what is printed (from the first filament on, and in no
+  // pause).  Both go by the same clock; how far the file gets in that time goes by the speed that is set, too
+  goesOn(sec, prints) { const st = this.o.print_stats; st.total_duration += sec; if (prints) { st.print_duration += sec; this.job.at += sec * this.o.gcode_move.speed_factor; } }
+  finish(state) { this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; if (state === 'cancelled') { this.o.virtual_sdcard.progress = 0; this.o['gcode_macro M600'].step = ''; this.o.indx_nozzle_cleaner.in_cleaner = false; } this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
 
   tick(dt) {
     const o = this.o, k = dt * this.speed, on = o.webhooks.state === 'ready';
@@ -666,10 +672,9 @@ export class SimPrinter {
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
     ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
     o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : this.creeps || 0;   // (creeps: it moves, and no command says so)
-    if (!j || o.print_stats.state !== 'printing' || !on) return;
-    o.print_stats.total_duration += dt;
+    if (!j || !this.printing || !on) return;
+    const prints = o.print_stats.state === 'printing'; this.goesOn(dt * FAST * this.speed, prints && j.warm); if (!prints) return;
     if (!j.warm) { if (o.heater_bed.temperature > o.heater_bed.target - 3 && o.extruder.temperature > o.extruder.target - 4) { j.warm = true; this.msg(); o.fan.speed = .6; } return; }
-    j.at += dt * 4 * this.speed * o.gcode_move.speed_factor; o.print_stats.print_duration = j.at;
     const p = j.at / j.f.meta.estimated_time; o.virtual_sdcard.progress = Math.min(p, 1); o.display_status.progress = Math.min(p, 1);
     o.print_stats.info = { total_layer: j.layers, current_layer: Math.min(j.layers, Math.floor(p * j.layers) + 1) }; o.gcode_move.gcode_position[2] = +(o.print_stats.info.current_layer * .2).toFixed(2);
     if (p >= 1) return this.finish('complete');
@@ -718,7 +723,7 @@ export class SimPrinter {
     // A camera, as Moonraker lists one: on, and off again
     camera: () => { this.cams = this.cams?.length ? [] : [{ name: 'Chamber', enabled: true, service: 'mjpegstreamer', snapshot_url: 'sim/camera.svg', stream_url: 'sim/camera.svg', flip_horizontal: false, flip_vertical: false, rotation: 0 }]; this.notify('notify_webcams_changed', { webcams: this.cams }); },
     print: () => { if (!this.printing) this.begin(FILES.find((f) => f.path === 'cable_clip_4x.gcode'), .42); },
-    skip: () => { if (this.job) this.job.at += this.job.f.meta.estimated_time * .25; },
+    skip: () => { const j = this.job, all = j?.f.meta.estimated_time; if (j?.warm) this.goesOn(Math.min(all * .25, all - j.at) / this.o.gcode_move.speed_factor, true); },
     lost: () => { const tc = this.o.indx_toolchanger, t = tc.tool; if (t < 0) return; tc.stats.lost_nozzles++; this.hold(-1); this.o.extruder.target = 0; this.respond(`!! The INDX head lost its nozzle (tool ${t})`); tc.notice = `The head lost the nozzle of T${t}`; if (this.printing) this.script('PAUSE').catch(() => {}); },
     unknown: () => { this.hold(-1); Object.assign(this.o.indx_toolchanger, { state: 'unknown_nozzle' }); this.o.indx_head.nozzle_present = 'present'; },
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),

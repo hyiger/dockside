@@ -432,7 +432,7 @@ await test('bars with the keyboard', 'speed=2&scene=print', async (p) => {
 });
 await test('the page around it: a scenario brings the screen back', 'page&speed=2', async (p) => {
   const all = () => p.js(`(()=>{const r=document.getElementById('screen').getBoundingClientRect(),m=document.getElementById('more').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight+1&&m.bottom<=innerHeight})()`);
-  for (const [w, h, touch] of [[844, 390, true], [667, 375, true], [1180, 820, true], [1440, 800, false], [1280, 720, false]]) { await p.size(w, h, touch); await sleep(400); eq(await all(), true, `all of it in a window of ${w} x ${h}`); }
+  for (const [w, h, touch] of [[844, 390, true], [667, 375, true], [1180, 820, true], [1440, 800, false], [1280, 720, false]]) { await p.size(w, h, touch, 'wide'); await sleep(400); eq(await all(), true, `all of it in a window of ${w} x ${h}`); }
   const press = async (sel) => { await p.js(`document.querySelector('${sel}').scrollIntoView({block:'center',behavior:'instant'})`); await sleep(250); await p.js(`document.querySelector('${sel}').click()`); await sleep(900); };
   await press('[data-sim=print]'); eq([await p.js('scrollY'), await all()], [0, true], 'after the print'); await press('[data-sim=lost]'); await p.see('fell off'); eq(await p.js(`(()=>{const r=document.querySelector('.dlg').getBoundingClientRect();return [scrollY,r.top>0&&r.bottom<innerHeight]})()`), [0, true], 'the dialog'); await p.shot('page');
   await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js(`document.querySelector('[data-sim=lost]').getBoundingClientRect().top<innerHeight`), true, 'the list'); await p.shot('page-list');
@@ -469,8 +469,8 @@ await test('files: a card is called by its whole name', '', async (p) => {
 await test('the page around it: the way back stays in view', 'page', async (p) => {
   const back = () => p.js(`(()=>{const m=document.getElementById('more'),r=m.getBoundingClientRect(),h=document.querySelector('#bench h2').getBoundingClientRect();return [r.top>=0&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===m&&/^Back/.test(m.textContent),h.top>=r.bottom||h.left>=r.right||h.right<=r.left]})()`);
   for (const [w, h, touch] of [[390, 844, true], [320, 568, true], [768, 1024, true], [844, 390, true], [1180, 820, true], [1280, 720, false]]) {
-    await p.size(w, h, touch); await p.js('scrollTo({top:0,behavior:"instant"})'); await sleep(400); await p.js(`document.getElementById('more').click()`); await sleep(900);
-    eq(await back(), [true, true], `${w} x ${h}`); if (w === 390) await p.shot('page-phone');
+    await p.size(w, h, touch, 'wide'); await p.js('scrollTo({top:0,behavior:"instant"})'); await sleep(400); await p.js(`document.getElementById('more').click()`); await sleep(900);
+    eq(await back(), [true, true], `${w} x ${h}`); if (w === 390) await p.shot('page-upright');
     await p.js('scrollTo({top:1e5,behavior:"instant"})'); await sleep(250); eq((await back())[0], true, `${w} x ${h}, at the end`); await p.js(`document.getElementById('more').click()`); await sleep(900); eq(await p.js('scrollY'), 0, 'back');
   }
 });
@@ -2357,7 +2357,10 @@ const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText|
   for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if((r.width<(b.matches('.keys:not(.pad) .key')?30:43.5))||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
   for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
-const fine = async (p, what) => { await sleep(350); await p.shot('narrow-' + what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+// fits: that holds for what is shown now, in whatever window.  fine: on a phone (the picture is refused on any other page)
+const fits = async (p, what) => { await sleep(350); await p.shot(what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); }, fine = (p, what) => fits(p, 'narrow-' + what);
+// These words are in the window as it is, whole, without scrolling, and nothing lies over them
+const reads = async (p, ...words) => { for (const w of words) { const no = await p.js(`(()=>{const W=${JSON.stringify(w)},e=[...document.querySelectorAll('#screen *')].filter((x)=>x.innerText?.replace(/\\s+/g,' ').includes(W)).at(-1);if(!e)return 'not there';const g=document.createRange();g.selectNodeContents(e);for(const r of g.getClientRects()){if(!r.width)continue;if(r.left<-1||r.right>innerWidth+1||r.top<-1||r.bottom>innerHeight+1)return 'outside the window';const o=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);if(!e.contains(o)&&!o?.contains(e))return 'covered'}return ''})()`); if (no) throw new Error(`"${w}" can't be read: ${no}`); } };
 for (const [Q, on] of [['speed=4', ''], ['page&narrow&speed=4', ', on a phone']]) await test(`start later: one that waits for the plate until after midnight${on}`, Q, async (p) => {
   if (on) await p.size(390, 844, true); await ear(p); await clockIs(p, 'America/New_York', '2026-12-23T21:10:20'); await sched157(p); await p.js(`(()=>{const at=new Date('2026-12-24T12:57:00-05:00').getTime(),w={...dockside.s.plate.due,at};dockside.s.prefs.h24=false;sim.PRINT_AFTER({CANCEL:'1'});sim.db.plate={...sim.db.plate,clear:false,due:null,wait:w};Object.assign(dockside.s.plate,{clear:false,due:null,wait:w});dockside.acts.go('home');dockside.set({})})()`);
   await p.see('due 12:57 PM tomorrow, needs a clear plate'); await sleep(3500); eq(await p.js(`[...document.querySelectorAll('header .late>span')].map((e)=>e.scrollWidth<=e.clientWidth+1)`), [true, true], 'nothing is cut'); if (on) await fine(p, 'plate-waits-tomorrow-phone'); else await p.look('plate-waits-tomorrow');
@@ -2455,10 +2458,10 @@ await test('66: on a phone the results of vibrations and pressure advance fit', 
   await p.js(`dockside.acts.cal('pa')`); await p.tap('0 PLA'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await fine(p, 'pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await fine(p, 'pa-done');
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
-  await p.size(390, 844, true); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
+  await p.size(390, 844, true, 'wide'); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
 });
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
-  await p.size(390, 844, true); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
+  await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
 });
 // --- the things to try below the screen of the prototype ------------------------------
 // Each scenario that the README names has its button there, and the button does it
@@ -4149,9 +4152,12 @@ await test('283: the printer’s answer to “It’s in the middle” comes late
   await holdBack(p, '/post_item.*"plate.dock"/'); await p.ready('It’s in the middle', 9000); await p.tap('It’s in the middle'); await till(p, 'held===1', 9000); await sleep(1200); eq(await moves(p), [], 'nothing moves meanwhile'); await p.js('letGo();0'); await out283(p); await sched157(p); eq(await armed157(p), 'cable_clip_4x.gcode', 'and then a print can be scheduled');
 });
 // (what an independent look at these changes has found)
-await test('273: a cancel that waits says so beside the fan, and STOP ends it', 'speed=4&scene=print&port=next', async (p) => {
+await test('273: a cancel that waits says so beside the fan, and STOP ends it', 'speed=4&scene=print&port=next&page&narrow', async (p) => {
   await p.see('Printing'); await p.js(fan273); await p.see('The heat break fan isn'); await sleep(600); await p.tap('Close'); await p.ready('Resume'); await p.tap('Resume'); await p.tap('It’s fixed, resume'); await p.gone('Paused'); await p.see('Printing'); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish();${HEATS}`);
-  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes();0'); await p.see('STOP ends it now.', 5000); await p.see('The heat break fan stopped turning'); await p.look('fan-cancel-waits'); await p.size(390, 844, true); await sleep(500); await p.shot('fan-cancel-waits-phone'); await p.size(1280, 720, false); await p.js('sim.heating=false;0'); await p.see('Canceled', 9000);
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes();0'); await p.see('STOP ends it now.', 5000); await p.see('The heat break fan stopped turning'); await p.look('fan-cancel-waits');
+  // the same on a phone, held upright and sideways: both can be read, STOP is under the thumb, and what waits comes about
+  for (const [w, h] of [[390, 844], [844, 390]]) { await p.size(w, h); await p.js('scrollTo(0,0)'); await fine(p, `fan-cancel-waits-${w}`); await reads(p, 'STOP ends it now.', 'The heat break fan stopped turning'); eq((await shape(p))[1], true, 'STOP is in the window'); await p.ready('STOP'); }
+  eq(await p.js('sim.o.print_stats.state'), 'printing', 'it still waits'); await p.js('sim.heating=false;0'); await p.see('Canceled', 9000); eq(await p.js('sim.o.print_stats.state'), 'cancelled', 'and then the print is over'); await p.size(1280, 720, false);
 });
 await test('273: the fan hides nothing else that is wrong with a print', 'speed=4&scene=print&port=next', async (p) => {
   await paused434(p); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.hold(3);sim.publish()`); await p.see('Paused with T1, but T3 is in the printhead'); await p.see('The heat break fan stopped turning'); await p.look('fan-wrong-tool');
@@ -4336,14 +4342,14 @@ await test('extruder: on a phone, upright and on its side', FED60 + '&page&narro
 const hasNm = (p, n) => p.js(`[sim.o.filaments.loaded[${n}],sim.o.filaments.slots?.[${n}]?.name??null,dockside.spoolNow(${n})?.name??null]`), sentNm = (p) => p.js(`ran.filter(l=>!/^(M118|RESPOND)/.test(l))`), rowNm = (p) => p.js(`document.querySelector('.dlg [data-act=tname]')?.innerText.replace(/\\s+/g,' ').trim()??null`);
 await test('name: which filament a loaded tool has is said from its page, and nothing moves or heats', 'speed=4', async (p) => {
   await ear(p); await p.tap('1 PLA'); await p.see('Manual feed'); await p.look('tool-name'); const had = await rowNm(p); if (!/^Filament PLA, /.test(had)) throw new Error(had);
-  await p.tap('Filament PLA'); await p.see('Which filament is in tool 1?'); await p.see('Other PLA'); await p.look('name-choose'); await p.tap('Galaxy Black'); await p.see('Filament in tool 1'); await p.see('Nothing moves or heats'); if ((await p.text()).includes('From now on')) throw new Error('the material stays'); await fine(p, 'name-review'); await p.look('name-review');
+  await p.tap('Filament PLA'); await p.see('Which filament is in tool 1?'); await p.see('Other PLA'); await p.look('name-choose'); await p.tap('Galaxy Black'); await p.see('Filament in tool 1'); await p.see('Nothing moves or heats'); if ((await p.text()).includes('From now on')) throw new Error('the material stays'); await fits(p, 'fits-name-review'); await p.look('name-review');
   eq(await sentNm(p), [], 'nothing is sent before Save'); await sleep(550); await p.tap('Save'); await p.see('Saved for tool 1'); await till(p, `/Galaxy Black/.test(sim.o.filaments.slots[1].name)`); eq([(await sentNm(p)).map((l) => l.split(' ')[0]), await p.js('sim.o.extruder.target')], [['SET_FILAMENT_SPOOL'], 0], 'only the spool');
   if (!/Galaxy Black/.test(await rowNm(p))) throw new Error('its page says: ' + await rowNm(p)); await p.look('name-done'); const at = await hasNm(p, 1); eq([at[0], at[1] === at[2]], ['PLA', true], 'the printer and the screen');
   // none that is known: what was noted is over
   await p.tap('Filament PLA'); await p.tap('Other PLA'); await sleep(550); await p.tap('Save'); await till(p, `dockside.spoolNow(1)?.name==='No color set'`); await sleep(500); if (!/No color set/.test(await rowNm(p))) throw new Error('its page says: ' + await rowNm(p));
 });
 await test('name: another material than the one on record is set first, by a printer at rest', 'speed=4', async (p) => {
-  await ear(p); await p.tap('1 PLA'); await p.tap('Filament PLA'); await p.tap('PETG'); await p.tap('Other PETG'); await p.see('From now on the printer heats this tool for PETG'); await p.see('still has PLA in it'); await fine(p, 'name-other'); await p.look('name-other'); await sleep(550); await p.tap('Save'); await p.see('Saved for tool 1'); await sleep(500);
+  await ear(p); await p.tap('1 PLA'); await p.tap('Filament PLA'); await p.tap('PETG'); await p.tap('Other PETG'); await p.see('From now on the printer heats this tool for PETG'); await p.see('still has PLA in it'); await fits(p, 'fits-name-other'); await p.look('name-other'); await sleep(550); await p.tap('Save'); await p.see('Saved for tool 1'); await sleep(500);
   eq([(await sentNm(p)).map((l) => l.split(' ').slice(0, 3).join(' ')).slice(0, 2), (await sentNm(p))[2]?.split(' ')[0], (await hasNm(p, 1))[0]], [['_SCREEN_CHECK', 'SET_FILAMENT TOOL=1 TYPE=PETG'], 'SET_FILAMENT_SPOOL', 'PETG'], 'in this order');
   // one that the printer has no temperatures for is not noted: that tool could not be unloaded
   await p.js(`dockside.acts.tname('1');dockside.ui.picker={...dockside.ui.picker,type:'UNOBTAINIUM',to:{type:'UNOBTAINIUM',name:'Example',vendor:'',color:'#123456'}};ran.length=0;dockside.set({})`); await p.see('has no temperatures for UNOBTAINIUM'); await dead(p, 'Save'); await p.js('dockside.acts.record()'); await sleep(300); eq([await sentNm(p), (await hasNm(p, 1))[0]], [[], 'PETG'], 'not sent');
@@ -4390,7 +4396,7 @@ await test('name: what somebody says of the tool meanwhile, elsewhere or here, i
 // --- the height of the nozzle in a print (SCREEN_LIVE_Z) -------------------------------------------------------
 const LIVEZ = 'speed=2&scene=print&port=next', zs = (p) => ran(p, '/SCREEN_LIVE_Z|SET_GCODE_OFFSET/'), zAt = (p) => p.js(`sim.o.gcode_move.homing_origin[2]`), zJob = (p) => p.js('sim.o.indx_toolchanger.job');
 await test('height: the nozzle goes a little lower or higher in a print, step by step', LIVEZ, async (p) => {
-  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.see('0.00 mm'); await dead(p, '0 mm'); await fine(p, 'height-zero'); await p.look('height-zero'); const n = await zJob(p);
+  await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.see('0.00 mm'); await dead(p, '0 mm'); await fits(p, 'fits-height-zero'); await p.look('height-zero'); const n = await zJob(p);
   await p.tap('−0.01'); await p.see('−0.01 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.01'); await p.tap('−0.05'); await p.see('−0.06 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.06'); await p.tap('+0.01'); await p.see('−0.05 mm'); await p.look('height-low');
   await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.05'); eq(await zs(p), [`SCREEN_LIVE_Z Z=-0.01 JOB=${n}`, `SCREEN_LIVE_Z Z=-0.06 JOB=${n}`, `SCREEN_LIVE_Z Z=-0.05 JOB=${n}`], 'the whole height, for this print');
   await p.tap('Done'); await p.see('Z −0.05 mm'); await p.look('height-page'); await p.tap('Adjust'); await p.tap('0 mm'); await p.see('0.00 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===0'); await p.tap('Done'); await till(p, `!document.body.innerText.includes('Z −')`);
@@ -4398,7 +4404,8 @@ await test('height: the nozzle goes a little lower or higher in a print, step by
 await test('height: far down it takes a hold, and the limits are the printer’s', LIVEZ, async (p) => {
   await p.see('Printing'); await ear(p); await p.js(`void sim.script('SCREEN_LIVE_Z Z=-0.14')`); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.14'); await p.tap('Adjust'); await p.see('−0.14 mm'); await sleep(550); await p.js('ran.length=0');
   await p.brush('−0.05'); await sleep(600); eq([await zs(p), await zAt(p)], [[], -.14], 'a short tap'); await p.look('height-hold'); await p.tap('−0.05'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.19'); await p.tap('+0.01'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.18');
-  await p.js(`void sim.script('SCREEN_LIVE_Z Z=0.97')`); await p.see('+0.97 mm'); await dead(p, '+0.05'); await p.tap('+0.01'); await p.see('+0.98 mm'); await p.js(`sim.o['gcode_macro SCREEN_LIVE_Z'].max_up=.2;sim.publish();ran.length=0`); await sleep(400); await dead(p, '+0.01'); await p.js('dockside.acts.zstep(0.01)'); await sleep(300); eq(await zs(p), [], 'over the limit');
+  const row = (is) => till(p, `document.querySelector('.zrow [role=status]')?.textContent==='${is}'`);   // (the dialog's own: the page behind it says the height as well)
+  await p.js(`void sim.script('SCREEN_LIVE_Z Z=0.97')`); await row('+0.97 mm'); await dead(p, '+0.05'); await p.tap('+0.01'); await row('+0.98 mm'); await p.js(`sim.o['gcode_macro SCREEN_LIVE_Z'].max_up=.2;sim.publish();ran.length=0`); await sleep(400); await dead(p, '+0.01'); await p.js('dockside.acts.zstep(0.01)'); await sleep(300); eq(await zs(p), [], 'over the limit');
   // (from out there there is a way back)
   await p.tap('0 mm'); await till(p, 'sim.o.gcode_move.homing_origin[2]===0');
 });
@@ -4444,14 +4451,14 @@ const picksE = async (p, kind, ...ns) => { await p.js(`dockside.set({selecting:t
 const tapE = async (p, name) => { await sleep(550); await p.tap(name); };
 const stepE = async (p, n) => { await p.see(`into tool ${n}`, 20000); await sleep(700); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(600); await p.tap('Yes'); };
 await test('each: several tools are loaded in one go, each with its own filament', EACH, async (p) => {
-  await emptyE(p, 0, 1, 6); await ear(p); await picksE(p, 'load', 0, 1, 6); await p.see('Which filament should go in tools 0, 1, 6?'); await fine(p, 'each-choose'); await p.look('each-choose');
+  await emptyE(p, 0, 1, 6); await ear(p); await picksE(p, 'load', 0, 1, 6); await p.see('Which filament should go in tools 0, 1, 6?'); await fits(p, 'fits-each-choose'); await p.look('each-choose');
   await p.tap('T0'); await p.see('Which filament should go in tool 0?'); await p.tap('Azure Blue'); await p.see('Which filament should go in tool 1?'); await p.tap('PETG'); await p.look('each-next'); await tapE(p, 'Jet Black'); await p.see('Which filament should go in tool 6?'); await p.tap('PLA'); await tapE(p, 'Lipstick Red');
-  await p.see('Load 3 tools'); eq(await cardsE(p), ['0 PLA Azure Blue 1000 g', '1 PETG Jet Black 310 g', '6 PLA Lipstick Red 640 g'], 'the overview'); await fine(p, 'each-review'); await p.look('each-review'); eq(await rowE(p), [], 'nothing before the hold');
+  await p.see('Load 3 tools'); eq(await cardsE(p), ['0 PLA Azure Blue 1000 g', '1 PETG Jet Black 310 g', '6 PLA Lipstick Red 640 g'], 'the overview'); await fits(p, 'fits-each-review'); await p.look('each-review'); eq(await rowE(p), [], 'nothing before the hold');
   // one of them after all another one, and Back from there changes nothing
   await tapE(p, '6 PLA'); await p.see('Which filament should go in tool 6?'); await p.tap('Back'); await p.see('Load 3 tools'); await tapE(p, '6 PLA'); await tapE(p, 'Vanilla White'); await p.see('Load 3 tools'); eq((await cardsE(p))[2], '6 PLA Vanilla White 310 g', 'changed');
   await sleep(550); await p.brush('Load 3 tools'); await sleep(500); eq(await rowE(p), [], 'a short tap'); await p.tap('Load 3 tools'); await p.see('into tool 0', 20000); eq(await rowE(p), ['LOAD_ALL TOOLS=0,1,6 FILAMENTS=PLA,PETG,PLA'], 'one command');
   await p.see('PLA, Azure Blue'); await p.look('each-first'); await stepE(p, 0); await p.see('into tool 1', 20000); await p.see('PETG, Jet Black'); await p.look('each-second'); await stepE(p, 1); await stepE(p, 6);
-  await p.see('Tools 0, 1, 6 are loaded', 20000); await p.see('T1: PETG, Jet Black'); await sleep(600); await p.look('each-done'); await fine(p, 'each-done');
+  await p.see('Tools 0, 1, 6 are loaded', 20000); await p.see('T1: PETG, Jet Black'); await sleep(600); await p.look('each-done'); await fits(p, 'fits-each-done');
   eq(await p.js(`[0,1,6].map(n=>[sim.o.filaments.loaded[n],sim.o.filaments.slots[n].name,dockside.spoolNow(n)?.name])`), [['PLA', 'Azure Blue', 'Azure Blue'], ['PETG', 'Jet Black', 'Jet Black'], ['PLA', 'Vanilla White', 'Vanilla White']], 'each has its own');
 });
 await test('each: one choice for all, and one tool that gets another', EACH, async (p) => {
@@ -4486,10 +4493,10 @@ await test('each: on a phone, upright', EACH + '&page&narrow', async (p) => {
   await p.size(390, 844, true); await p.see('Ready'); await emptyE(p, 0, 1, 2, 4, 5, 6); await picksE(p, 'load', 0, 1, 2, 4, 5, 6); await fine(p, 'each-phone'); await p.tap('Azure Blue'); await p.see('Load 6 tools'); await fine(p, 'each-phone-review'); await p.size(1280, 720, false);
 });
 await test('each: eight tools on the overview', EACH, async (p) => {
-  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await fine(p, 'each-eight'); await p.tap('Pineapple Yellow'); await p.see('Load 8 tools'); await fine(p, 'each-eight-review'); await p.look('each-eight-review');
+  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await fits(p, 'fits-each-eight'); await p.tap('Pineapple Yellow'); await p.see('Load 8 tools'); await fits(p, 'fits-each-eight-review'); await p.look('each-eight-review');
 });
 // (the page goes on by itself after a choice, and takes no tap in that moment)
-await test('each: a second tap of the same finger, and on a phone the next tool begins at the top', EACH, async (p) => {
+await test('each: a second tap of the same finger chooses nothing for the next tool', EACH, async (p) => {
   await emptyE(p, 0, 1, 6); await picksE(p, 'load', 0, 1, 6); await p.tap('T0'); await p.see('go in tool 0?'); await p.js(`dockside.acts.spool('');[...document.querySelectorAll('.spools .sp')].find(b=>/Azure Blue/.test(b.innerText)).dataset.arg`).then((k) => p.js(`dockside.set({picker:{...dockside.ui.picker,at:0,each:{},moved:0}});dockside.acts.spool(${JSON.stringify(k)});dockside.acts.spool(${JSON.stringify(k)})`));
   await p.see('go in tool 1?'); await sleep(300); eq(await p.js(`Object.keys(dockside.ui.picker.each).join()`), '0', 'one tap, one tool'); await tapE(p, 'Azure Blue'); await p.see('go in tool 6?'); await tapE(p, 'Azure Blue'); await p.see('Load 3 tools'); await p.js(`dockside.acts.eachat('0')`); await sleep(200); await p.see('Load 3 tools');
 });
@@ -4498,7 +4505,7 @@ await test('each: on a phone the next tool begins at the top', EACH + '&page&nar
 });
 await test('each: Back goes to the tool before, and the overview is there again', EACH, async (p) => {
   await emptyE(p, 0, 1, 6); await picksE(p, 'load', 0, 1, 6); await p.tap('T0'); await p.tap('Azure Blue'); await tapE(p, 'Jet Black').catch(() => {}); await p.js(`dockside.ui.picker.at===1&&dockside.acts.spool('-1')`); await p.see('go in tool 6?'); await p.tap('Back'); await p.see('go in tool 1?'); await p.tap('Back'); await p.see('go in tool 0?'); if (await p.js(`[...document.querySelectorAll('button')].some(b=>b.innerText==='Overview')`)) throw new Error('one has none yet');
-  await sleep(550); await tapE(p, 'Azure Blue'); await p.see('go in tool 6?'); await tapE(p, 'Azure Blue'); await p.see('Load 3 tools'); const all = await cardsE(p); await p.tap('Back'); await p.see('go in tool 6?'); await p.see('Overview'); await fine(p, 'each-back'); await p.look('each-back'); await p.tap('Back'); await p.see('go in tool 1?'); await p.tap('Overview'); await p.see('Load 3 tools'); eq(await cardsE(p), all, 'nothing is lost');
+  await sleep(550); await tapE(p, 'Azure Blue'); await p.see('go in tool 6?'); await tapE(p, 'Azure Blue'); await p.see('Load 3 tools'); const all = await cardsE(p); await p.tap('Back'); await p.see('go in tool 6?'); await p.see('Overview'); await fits(p, 'fits-each-back'); await p.look('each-back'); await p.tap('Back'); await p.see('go in tool 1?'); await p.tap('Overview'); await p.see('Load 3 tools'); eq(await cardsE(p), all, 'nothing is lost');
   for (const at of ['tool 1', 'tool 0', 'tools 0, 1, 6']) { await p.tap('Back'); await p.see(`go in ${at}?`); } await p.tap('Back'); await sleep(300); eq(await p.js('dockside.ui.picker'), null, 'and out');
 });
 await test('each: what was held to the reader for one tool is not for the next', EACH + '&fdb=on&reader=1', async (p) => {
@@ -4511,7 +4518,7 @@ await test('each: what was held to the reader for one tool is not for the next',
   await p.js(blue); await p.see('This is the same filament as for T1'); await p.see('go in tool 6?'); await p.look('each-twice'); await sleep(550); await p.js(`dockside.acts.spool('tag')`); await p.see('Load 3 tools'); eq((await cardsE(p)).slice(1), ['1 Examplevendor PETG Sea Blue', '6 Examplevendor PETG Sea Blue'], 'by hand it can');
 });
 await test('each: eight tools with long names: all of them and what is said of them can be read', EACH + '&fdb=on', async (p) => {
-  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await p.tap('PETG'); await p.tap('Examplevendor PETG Signal Orange'); await p.see('Load 8 tools'); await p.look('each-long'); await fine(p, 'each-long');
+  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await p.tap('PETG'); await p.tap('Examplevendor PETG Signal Orange'); await p.see('Load 8 tools'); await p.look('each-long'); await fits(p, 'fits-each-long');
   const cut = () => p.js(`(()=>{const a=document.querySelector('.acts').getBoundingClientRect().top;return[...document.querySelectorAll('.re>.scroll')].map(l=>[l.getBoundingClientRect().bottom<=a+1,l.hasAttribute('data-more')===(l.scrollHeight-l.clientHeight-l.scrollTop>2)])})()`);
   eq(await cut(), [[true, true], [true, true]], 'nothing behind the buttons'); await p.js(`for(const n of [0,1,2,3,4,5,6,7])dockside.ui.picker.each[n]={type:'PCTG',name:'Examplevendor Extra Long Name PCTG Signal Orange Matte',vendor:'Examplevendor',color:'#f26a2e',label:'Roll 12 in the dry box',left:1000,db:{filament:'x'}};dockside.set({})`); await sleep(300);
   eq(await cut(), [[true, true], [true, true]], 'also with longer ones'); if (!(await p.js(`document.querySelector('.eachs').hasAttribute('data-more')`))) throw new Error('not said that there are more'); await p.see('doesn’t know PCTG'); await p.look('each-longer'); await p.js(`document.querySelector('.eachs').scrollTop=9999`); await sleep(300); if (await p.js(`document.querySelector('.eachs').hasAttribute('data-more')`)) throw new Error('at the end');
@@ -4762,6 +4769,34 @@ await test('time: on a phone', `${TIMES}&page&narrow`, async (p) => {
   await p.see('Printing'); await p.size(390, 844, true); await still(p); await timed(p, 72000, 24000, .3, { speed: 1.5, skip: 1 }); await fine(p, 'time-home'); await p.tap('Print time details'); await p.see('How the time left is estimated'); await sleep(400); await sameTimes(p, 'phone'); await fine(p, 'time-phone'); await p.ready('STOP');
   await p.size(844, 390, true); await sleep(400); await p.ready('Close'); await p.ready('STOP'); await p.tap('Close'); await p.gone('How the time left'); await p.size(1280, 720, false);
 });
+// (a clock that runs: after every step of the simulated printer it is noted what that says of the time, so that nothing in between is missed)
+const CLOCK = `(()=>{window.clock=[];window.ahead=0;const tick=sim.tick.bind(sim);sim.tick=(dt)=>{tick(dt);const s=sim.o.print_stats;ahead=Math.max(ahead,s.print_duration-s.total_duration);clock.push([s.total_duration,s.print_duration,sim.o.virtual_sdcard.progress*12250])};0})()`;
+const passes = async (p, ms) => { await p.js('clock.length=0'); await sleep(ms); return p.js(`(()=>{const a=clock[0],b=clock.at(-1);return b.map((x,i)=>Math.round((x-a[i])*100)/100)})()`); };   // [elapsed, active, seconds of the file]
+for (const port of ['', '&port=next']) await test(`time: elapsed and active go by one clock${port && ', also on the newest printer'}`, `speed=8${port}`, async (p) => {
+  const check = async (what, on, factor) => { const [a, b, c] = await passes(p, 1200); if (!(a > 10)) throw new Error(`${what}: elapsed stands still, ${a} s`); if (Math.abs(b - on * a) > .05 || Math.abs(c - factor * a) > .05) throw new Error(`${what}: ${a} s elapsed, ${b} s active, ${c} s of the file`); };
+  await p.see('Ready'); await p.js(CLOCK); await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="fan_duct_asa_tpu.gcode"')`); await p.see('Preparing to print'); await p.tap('Print time details'); await p.see('How the time left is estimated'); eq((await cells(p))['Active printing'], 'Not yet', 'nothing is printed yet'); await check('heating', 0, 0);
+  await till(p, 'sim.o.print_stats.print_duration>0', 20000); await check('printing', 1, 1); await p.js(`void sim.script('M220 S200')`); await sleep(300); await check('twice the speed', 1, 2);
+  await p.js(`void sim.script('PAUSE')`); await till(p, `sim.o.print_stats.state==='paused'&&sim.o.pause_resume.is_paused`); await check('a pause', 0, 0); eq((await cells(p))['Estimated finish'], 'Paused', 'the page says so');
+  await p.js(`void sim.script('RESUME')`); await till(p, `sim.o.print_stats.state==='printing'&&sim.o.gcode_move.speed_factor===2`); await check('after the pause', 1, 2);
+  const min = (t) => { const m = /(?:(\d+) h )?(\d+) min/.exec(t); return (+m[1] || 0) * 60 + +m[2]; }, c = await cells(p); if (min(c.Elapsed) < min(c['Active printing'])) throw new Error(`the page: ${c.Elapsed} elapsed, ${c['Active printing']} active`);
+  // to its end, and what is written down of it
+  for (let i = 0; i < 4; i++) { await p.sim('skip'); await sleep(250); } await p.see('Finished'); const is = await p.js(`(()=>{const s=sim.o.print_stats,j=sim.jobs[0];return[s.total_duration,s.print_duration,j.total_duration,j.print_duration,Math.round(j.end_time-j.start_time),j.status]})()`), [all, on] = is;
+  eq(is, [all, on, all, on, Math.round(all), 'completed'], 'the record has the same times'); eq([await p.js('ahead<=0'), all > on, on > 0], [true, true, true], 'active was never ahead of elapsed');
+  await sleep(800); eq(await p.js('[sim.o.print_stats.total_duration,sim.o.print_stats.print_duration]'), [all, on], 'the clock stops with the print');
+  const home = await p.js(`document.querySelector('.prog dl dd').innerText`); await p.tap('Files'); await p.tap('History'); await p.see('Finished'); eq(await p.js(`document.querySelector('.job .end').nextElementSibling.innerText`), home, 'History and Home have the same time');
+});
+await test('plate: the card on a phone, words above the button', 'speed=2&scene=print&page&narrow', async (p) => {
+  await p.see('Printing'); await p.js(`sim.finish('complete');sim.publish()`); await p.see('Finished'); await p.ready('Plate is clear');
+  for (const [w, h] of [[390, 844], [844, 390]]) { await p.size(w, h); await p.js(`document.querySelector('.plate').scrollIntoView({block:'center',behavior:'instant'})`); await fine(p, `plate-${w}`); await reads(p, 'Remove the print from the plate', 'Most prints release more easily once the plate cools.', 'Plate is clear'); }
+  await p.tap('Plate is clear'); await till(p, `!document.querySelector('.plate .btn')`);
+});
+await test('print: a canceled print says how far it got', 'speed=2&scene=print', async (p) => {
+  const says = () => p.js(`[document.querySelector('.pct').innerText.replace(/\\s/g,''),document.querySelector('.bar i').style.width]`);
+  await p.see('Printing'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('dockside.acts.yes();0'); await p.see('Canceled', 9000); eq(await p.js('sim.o.virtual_sdcard.progress'), 0, 'the printer has forgotten it'); const [pct, bar] = await says(); eq([/^4\d%$/.test(pct), parseFloat(bar) > 40], [true, true], `how far: ${pct} ${bar}`); await p.look('canceled');
+  // a screen that did not see that print says nothing of it, and not that it was at 0%
+  await p.js(`sim.o.print_stats.job_count=(sim.o.print_stats.job_count||0)+1;sim.publish()`); await sleep(500); eq(await says(), ['', '0%'], 'not known'); await p.see('Layer');
+});
+
 // --- an order of backup spools (281)
 // (at the printer, too: the screen reads the spools again when a file is opened)
 const lefts = (p, o, more = {}) => p.js(`(()=>{for(const [n,g] of Object.entries(${JSON.stringify(o)})){const x={...dockside.s.spools[n],left:g,...${JSON.stringify(more)}};sim.keepSpool(+n,x);dockside.s.spools[n]=x}dockside.set({})})()`), joinL = (p) => p.js('dockside.ui.map?.join');

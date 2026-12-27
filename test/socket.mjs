@@ -329,9 +329,14 @@ await test('130: a screen that comes in the middle of a load forgets the old spo
   await begin(); feed(); await checks(); run('_LOAD_FILAMENT_DONE'); await till(() => !lf().check, 'done'); await sleep(1200); const q = await open(`printer=localhost:${PORT}&control=1&busy=1`);
   try { await q.see('STOP', 20000); await sleep(1500); await q.js(`dockside.setSpool(1,{type:'PLA',name:'Named',color:'#00aa00'})`); await sleep(1200); await q.js('location.reload()'); await sleep(500); await q.see('STOP', 20000); await sleep(1500); eq([sim.spoolsKept[1]?.name, await q.js('dockside.s.spools[1]?.name')], ['Named', 'Named'], 'after a load that is over'); } finally { await q.close(); }
 });
-await test('130: ... and one that comes in the middle of a filament change', '', async (p, { s }) => {
-  const sim = s.sim; sim.scenarios.print(); await p.see('Printing'); const n = sim.o.indx_toolchanger.tool, was = sim.spoolsKept[n]; if (!was?.name) throw new Error('no spool before'); sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); eq(sim.spoolsKept[n]?.name, was.name, 'nobody has said it yet');
-  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see('Is only the new color', 30000).catch(() => {}); await sleep(800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'gone when it came'); await answers(q); await sleep(1800); eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], 'and nobody named the new one'); } finally { await q.close(); }
+// (the hand at the tool is the test's: the simulated one pulls out and pushes in by the clock, and which of the two is over when
+// the second screen has come would be for the computer to say)
+for (const late of [false, true]) await test(`130: ... and one that comes in the middle of a filament change, ${late ? 'with the new filament in the tool' : 'before the old one is out'}`, '', async (p, { s }) => {
+  const sim = s.sim, inlet = async (on) => { sim.o.indx_filament_sensors.filament_detected[n] = on; await sleep(700); }; sim.hand = () => {}; sim.scenarios.print(); await p.see('Printing'); const n = sim.o.indx_toolchanger.tool, was = sim.spoolsKept[n]; if (!was?.name) throw new Error('no spool before');
+  sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); eq([sim.spoolsKept[n]?.name, sim.o.indx_filament_sensors.filament_detected[n]], [was.name, true], 'nobody has said it yet, and nobody has pulled'); if (late) { await inlet(false); await inlet(true); await p.see('Filament detected'); }
+  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`), gone = async (what) => eq([sim.spoolsKept[n], await q.js(`dockside.s.spools[${n}]`)], [null, null], what);
+  try { await q.see('55 mm back', 20000); await sleep(800); await gone('gone when it came'); if (!late) { await inlet(false); await inlet(true); await q.see('Filament detected'); }
+    await q.tap('Continue'); await q.see('Is only the new color', 20000); await sleep(550); await q.tap('Resume print'); await q.see('Printing'); await sleep(1800); await gone('and nobody named the new one'); } finally { await q.close(); }
 });
 // (nothing in the printer tells that a tool was named: what is to be forgotten holds until it is saved, and is older than what it finds later)
 await test('130: a printer that keeps no names, and a database that takes nothing until the load is over', 'control=1', async (p, { s }) => {

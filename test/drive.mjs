@@ -18,6 +18,8 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Each test has a browser and a profile of its own.  Both go with it, also
 // when the page does not come, and when the tests end in the middle.
 const left = new Set();
+// (which are open now: for the test of this file)
+export const browsers = () => [...left].map(({ chrome, dir }) => ({ pid: chrome.pid, dir }));
 const gone = (chrome) => (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid ? Promise.resolve() : new Promise((r) => { chrome.once('exit', r); setTimeout(() => { chrome.kill('SIGKILL'); setTimeout(r, 2000); }, 3000).unref(); chrome.kill(); }));
 const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
@@ -61,6 +63,9 @@ async function start(own, close, query, base, ms) {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await send('Page.navigate', { url: `${base}?${/\bpage\b/.test(query) ? '' : 'kiosk&'}${query}` });
   const js = async (expression) => { const r = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
+  // Which layout the page has now: html.narrow is that of a phone
+  const layout = () => js(`[document.documentElement.classList.contains('narrow')?'narrow':'wide',innerWidth,innerHeight]`);
+  let shape = '';   // what it has to be since the window was given its size
   const p = {
     js, problems,
     async busy(sec) { await send('Performance.enable'); const at = async () => (await send('Performance.getMetrics')).result.metrics.find((m) => m.name === 'TaskDuration').value; const a = await at(); await sleep(sec * 1000); return (await at() - a) / sec; },
@@ -84,13 +89,15 @@ async function start(own, close, query, base, ms) {
     // a button is grey until the printer has answered the command before
     async ready(label, ms = 5000) { for (const end = Date.now() + ms; ;) { try { return await p.find(label); } catch (e) { if (Date.now() > end) throw e; await sleep(60); } } },
     async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.find(label); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
-    // fingers: a list of paths, each a list of [x, y]
+    // fingers: a list of paths, each a list of [x, y].  Every touch says when it was: on a busy computer the browser answers
+    // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none)
     async fingers(paths, ms = 300) {
-      const n = Math.max(...paths.map((q) => q.length)), at = (i) => paths.map((q, id) => { const [x, y] = q[Math.min(i, q.length - 1)]; return { x, y, id }; });
-      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0).slice(0, 1) });
-      if (paths.length > 1) await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
-      for (let i = 1; i < n; i++) { await sleep(ms / n); await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) }); }
-      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(250);
+      const n = Math.max(...paths.map((q) => q.length)), at = (i) => paths.map((q, id) => { const [x, y] = q[Math.min(i, q.length - 1)]; return { x, y, id }; }), t = Date.now() / 1000;
+      const touch = (type, touchPoints, i) => send('Input.dispatchTouchEvent', { type: 'touch' + type, touchPoints, timestamp: t + i * ms / n / 1000 });
+      await touch('Start', at(0).slice(0, 1), 0);
+      if (paths.length > 1) await touch('Start', at(0), 0);
+      for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
+      await touch('End', [], n - 1); await sleep(250);
     },
     // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
     async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
@@ -108,11 +115,25 @@ async function start(own, close, query, base, ms) {
     // another window, with a finger or with a mouse
     async mouse([x, y], [x2, y2], ms = 80) { const at = (type, x, y, o) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o }); await at('mousePressed', x, y, { buttons: 1 }); await sleep(ms); await at('mouseMoved', x2, y2, { buttons: 1 }); await at('mouseReleased', x2, y2); await sleep(120); },   // pressed here, let go there
     zone: (timezoneId) => send('Emulation.setTimezoneOverride', { timezoneId }),   // the time zone of the display
-    async size(width, height, touch = true) { await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); },
+    // Another window.  In one of a phone's size the page has to have a phone's layout: else what is looked at then is the
+    // left edge of the wide screen, and says nothing about a phone.  A real printer's page has it by itself, the simulated one
+    // with &page&narrow.  is: 'wide' for what keeps the whole screen in every window (the display's page, the prototype
+    // with its list), 'any' where the page is not there at all
+    async size(width, height, touch = true, is = width < 900 || height < 500 ? 'narrow' : 'wide') {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); shape = is;
+      for (const end = Date.now() + 5000; ; await sleep(30)) {
+        const at = await layout(); if (at[1] === width && at[2] === height && (is === 'any' || at[0] === is)) return;
+        if (Date.now() > end) throw new Error(`A window of ${width} x ${height} with the ${at[0]} layout (${at[1]} x ${at[2]}), not the ${is} one.${is === 'narrow' ? ' Is &page&narrow missing in the address of this test?' : ''}`);
+      }
+    },
     focus: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).focus()`),
     at: () => js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':(e.getAttribute('aria-label')||e.innerText||e.tagName).replace(/\\s+/g,' ').trim()})()`),
     sim: (name) => js(`(sim.scenarios[${JSON.stringify(name)}]||sim.more[${JSON.stringify(name)}]).call(sim)`).catch(() => {}),
-    async shot(name) { await sleep(150); mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64')); },
+    // (a picture that is called one of a phone is one)
+    async shot(name) {
+      await sleep(150); if (!/^failed-/.test(name) && (shape === 'narrow' || /phone|narrow/.test(name))) { const at = await layout(); if (at[0] !== 'narrow') throw new Error(`The picture ${name} is to show a phone, and the page has the ${at[0]} layout, ${at[1]} x ${at[2]}`); }
+      mkdirSync(join(here, 'shots'), { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(here, 'shots', `${name}.png`), Buffer.from(r.result.data, 'base64'));
+    },
     // Buttons that are too small for a thumb, and words that do not fit: beside their place, or above
     // and below the row, button or box they are in (what is scrolled, or is cut after some lines, may)
     audit: () => js(`(()=>{const out=[];for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(r.width&&(r.width<64||r.height<64))out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+b.innerText.slice(0,30))}

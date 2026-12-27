@@ -126,7 +126,13 @@ export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return
 //   ''        too little is printed to say
 let pace = null;   // { job, v }: the speed of a print.  A pause has one of its own, so it is what was seen before it
 // (looked at before every drawing, whatever page is shown)
-export const watchPace = () => { if (s.p.print_stats?.state === 'printing') pace = { job: job(), v: s.p.gcode_move?.speed_factor || 1 }; };
+export const watchPace = () => { if (s.p.print_stats?.state === 'printing') pace = { job: job(), v: s.p.gcode_move?.speed_factor || 1 }; if (printing()) got = { of: printOf(), v: s.p.virtual_sdcard?.progress || 0 }; };
+// How far the last print got.  A cancel sets the printer's own count back to 0 (virtual_sdcard), also the cancel that it
+// runs by itself when a line of the file fails: so it is what was seen before.  null: this screen did not see it, or the
+// connection was gone meanwhile and the print can have gone on (session)
+let got = null;   // { of, v }
+const printOf = () => { const st = s.p.print_stats || {}; return `${session()} ${st.filename || ''} ${st.job_count ?? ''} ${s.p.indx_toolchanger?.extruded_id ?? ''}`; };
+export const reached = () => { const { state } = s.p.print_stats || {}, now = s.p.virtual_sdcard?.progress || 0; return state === 'complete' ? 1 : now || !['cancelled', 'error'].includes(state) ? now : got?.of === printOf() ? got.v : null; };
 export function estimate() {
   const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
   const meta = s.files?.find((f) => f.path === st.filename)?.meta, est = meta?.estimated_time || 0, now = job();
