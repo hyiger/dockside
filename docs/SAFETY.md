@@ -70,7 +70,7 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
 | Start later | same | a print runs | same |
 | A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits, and since #415 a dock that was given up. **Not dock screws that are tight** | same |
-| Nozzle height in a print (`SCREEN_LIVE_Z`, not in the port yet) | the print is still the one it was opened for, no pause, within the printer's limits. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0 | not offered |
+| Nozzle height in a print (`SCREEN_LIVE_Z`, not in the port yet) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0 | not offered |
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.

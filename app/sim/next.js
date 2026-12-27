@@ -51,7 +51,7 @@ export function next(sim, docks = true, loads = false) {
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: .5 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -131,9 +131,10 @@ export function next(sim, docks = true, loads = false) {
     };
     sim.SCREEN_LIVE_Z = async (a) => {
       const z = +a.Z, m = sim.o['gcode_macro SCREEN_LIVE_Z'];
-      if (a.Z === undefined || !Number.isFinite(z) || z < -m.max_down || z > m.max_up) throw new Error(`SCREEN_LIVE_Z needs Z=<mm>, from -${m.max_down} to ${m.max_up}`);
-      if (a.JOB !== undefined && +a.JOB !== tc().job) throw new Error('SCREEN_LIVE_Z: that print is over, so nothing was changed');
-      if (!(sim.job || sim.host) || sim.o.pause_resume.is_paused) throw new Error('SCREEN_LIVE_Z works only while a print is running');
+      if (a.Z === undefined || !Number.isFinite(z) || z < -m.max_down || z > m.max_up) throw new Error(`SCREEN_LIVE_Z needs Z=<mm> from ${(-m.max_down).toFixed(2)} to ${m.max_up.toFixed(2)}. Below 0 the nozzle is closer to the bed.`);
+      if (a.JOB !== undefined && +a.JOB !== tc().job) throw new Error('That print is over, so the nozzle height wasn\'t changed');
+      if (sim.o.print_stats.state === 'paused' || ((sim.job || sim.host) && sim.o.pause_resume.is_paused)) throw new Error('You can\'t change the nozzle height while the print is paused. Resume it first.');
+      if (!(sim.job || sim.host)) throw new Error('The nozzle height can only be changed during a print');
       await sim.SET_GCODE_OFFSET({ Z: `${z}` });
     };
     sim.SCREEN_FEED = async (a) => {

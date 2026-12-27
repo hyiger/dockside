@@ -299,8 +299,8 @@ export async function refusal(script, still) {
   finally { s.running--; open--; changed('run'); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
-export async function quietly(script) {
-  mayFail++; const from = Date.now(), no = await refusal(script); mayFail--; if (no === null) return null;
+export async function quietly(script, still) {
+  mayFail++; const from = Date.now(), no = await refusal(script, still); mayFail--; if (no === null) return null;
   const i = unsaid.findIndex((x) => x.text === no), k = i < 0 ? s.errors.findIndex((x) => x.text === no && x.at >= from) : -1;
   if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
   return no;
