@@ -83,7 +83,7 @@ const shape = () => {
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
   // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
   // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, ui.picker?.at, !!(ui.picker?.done || ui.picker?.to), printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
