@@ -9,6 +9,9 @@ This is what it wants from them, in the order of how much it matters.
 2026-12-17: a home, two moves and six tool changes, without an error. **Everything else is tested in the
 simulated machine only.** The screen has not been on the display yet.
 
+**On 2026-12-27.** Items 39 to 43 are in the port, and installed on the printer together with this version of Dockside.
+The printer has reported their fields to the screen. None of their commands has been tried on it yet.
+
 ## What acting on the printer rests on
 
 Whether the screen may act is the choice of whoever installs it: `pi/install.sh --control` on the
@@ -292,52 +295,57 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 ## What only the printer can check
 
-39. **A command for this print, and for no other** (hyiger/dockside#251, #272). Dockside asks the printer right before it
-   sends *Cancel print*, *Resume*, *Skip object* or *Continue change*, and sends nothing if it is another print by then.
-   Between that and the printer's turn for the command there is still a moment, which only the printer can close. It
-   does in hyiger/coreone-indx-klipper#468, #470 and #472 (open on 2026-12-26), and Dockside and its simulator are ready:
+39. *Done.* **A command for this print, and for no other** (hyiger/dockside#251, #272). Dockside asks the printer right
+   before it sends *Cancel print*, *Resume*, *Skip object* or *Continue change*, and sends nothing if it is another print
+   by then. Between that and the printer's turn for the command there is still a moment, which only the printer can
+   close. It does since 2026-12-27 (hyiger/coreone-indx-klipper#468, #470 and #472):
    - `CANCEL_PRINT JOB=<n>`, `PAUSE JOB=<n>` and `RESUME JOB=<n>`, each as a script of its own: for the print with that
      number (`indx_toolchanger.job`), and for no other one. The printer notes them when they come. A cancel ends a wait
-     for a temperature, and `pause_resume.cancel_job` and `pause_job` say what still waits, for all screens.
-   - `M600 JOB=<n>` and `EXCLUDE_OBJECT NAME=<x> JOB=<n>`: refused in another print. With `JOB` the last object of a print
-     isn't skipped either.
-   - `EXCLUDE_OBJECT NAME=<x>` refused for the last object that is left, with `CANCEL_PRINT` as the way out. Two screens
-     that each skip one of the last two objects leave a print with nothing to print.
-   - `M600 TOOL=<n> CHANGE=<n>` goes on with that change (`gcode_macro M600`: `change`), also after its nozzle came off or
-     left the bin, and never begins a new one. Until then `_PRINT_CHANGE_CHECK` does it while the nozzle is in the bin.
+     for a temperature, a pause only where that is a line of the file by itself. `pause_resume.cancel_job` and
+     `pause_job` say what still waits, for all screens.
+   - `M600 JOB=<n>` and `EXCLUDE_OBJECT NAME=<x> JOB=<n>`: refused in another print.
+   - With `JOB` the last object that is left isn't skipped either: the printer says to cancel the print instead. Two
+     screens that each skip one of the last two objects would leave a print with nothing to print. Without `JOB`, as
+     from a console, the last one is still skipped.
+   - `M600 TOOL=<n> CHANGE=<n>` goes on with that change (`gcode_macro M600`: `change`), also after its nozzle came off
+     or left the bin, and never begins a new one. On an older printer `_PRINT_CHANGE_CHECK` does it while the nozzle is
+     in the bin.
    - `printer["gcode_macro _SCREEN_CHECK"].covers`, a list of what the printer looks for: `job`, `change`, `last_object`.
      Dockside sends the numbers only to one that says so. A printer that doesn't know them would ignore them, and a print
      that is canceled by mistake can't be brought back. For the rest Dockside still looks for `print_active` and
      `calibrating` in the text of the macro (`docs/SAFETY.md`, "Versions of the port").
-   - A scheduled print that is due is refused while the dock screws are tight: hyiger/coreone-indx-klipper#474.
+   - A scheduled print is refused while the dock screws are tight, when it is set and again when it is due:
+     hyiger/coreone-indx-klipper#474.
 
 ## A print's nozzle height
 
-40. **`SCREEN_LIVE_Z Z=<mm> JOB=<n>`** for the first layer. The whole height, not a step, as several commands wait
-   behind the heating. Refused for another print than `indx_toolchanger.job`, in a pause (*Resume* brings back what was
-   before it), without a print, and for more than `max_down` and `max_up` of the macro. And the height back at 0 for each
-   print, as speed and flow are: `SET_GCODE_OFFSET` alone goes on in the next one. Without the command Dockside
-   doesn't show a height (`app/screens/height.js`).
+40. *Done.* **`SCREEN_LIVE_Z Z=<mm> JOB=<n>`** for the first layer (hyiger/coreone-indx-klipper#463). The whole height,
+   not a step, as several commands wait behind the heating. Refused for another print than `indx_toolchanger.job`, in a
+   pause (*Resume* brings back what was before it), without a print, and for more than `max_down` and `max_up` of the
+   macro. And the height back at 0 for each print, as speed and flow are: `SET_GCODE_OFFSET` alone goes on in the next
+   one. Without the command Dockside doesn't show a height (`app/screens/height.js`).
 
-41. **`LOAD_ALL` and `CHANGE_ALL` with a filament for each tool:** `FILAMENTS=<material,material,...>`, as many as
-   `TOOLS` and in that order, all of them checked before anything moves. And `gcode_macro _FILAMENT_QUEUE.per_tool`, which
-   says that the printer takes it: one that doesn't would load the same into every tool. Without it Dockside asks for one
-   filament for all of them. When all of them get the same material, `FILAMENT=` goes out, as before.
+41. *Done.* **`LOAD_ALL` and `CHANGE_ALL` with a filament for each tool** (hyiger/coreone-indx-klipper#462):
+   `FILAMENTS=<material,material,...>`, as many as `TOOLS` and in that order, all of them checked before anything moves.
+   And `gcode_macro _FILAMENT_QUEUE.per_tool`, which says that the printer takes it: one that doesn't would load the
+   same into every tool. Without it Dockside asks for one filament for all of them. When all of them get the same
+   material, `FILAMENT=` goes out, as before.
 
 ## A tool change that fails in a print
 
-42. **`indx_toolchanger.change_due`** and **`INDX_RETRY_CHANGE CHANGE=<n>`**: hyiger/coreone-indx-klipper#473, open on
-   2026-12-26. What Dockside uses of it: `dock`, `kind` (`park` or `pick`), `number` (which question it is, 0 while the
-   printer still moves out of the way) and `motors_off` (a hand has to push the printhead). As long as it is there,
-   Dockside shows its own page in place of the printer's question, and offers no resume, no other tool and no filament
-   change. **This version of Dockside has to be on the Pi before that one of the port**: an older Dockside asks for the
-   nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key gets the page of before.
+42. *Done.* **`indx_toolchanger.change_due`** and **`INDX_RETRY_CHANGE CHANGE=<n>`**: hyiger/coreone-indx-klipper#473,
+   in the port since 2026-12-27. What Dockside uses of it: `dock`, `kind` (`park` or `pick`), `number` (which question
+   it is, 0 while the printer still moves out of the way) and `motors_off` (a hand has to push the printhead). As long
+   as it is there, Dockside shows its own page in place of the printer's question, and offers no resume, no other tool
+   and no filament change. **This version of Dockside has to be on the Pi before that one of the port**: an older
+   Dockside asks for the nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key
+   gets the page of before.
 
 ## The full waste bin and the fans, in a print
 
-43. **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
-   **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), open on 2026-12-26. Without them Dockside
-   shows the printer's question as it comes, no switch, and no word of those fans.
+43. *Done.* **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
+   **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27. Without
+   them Dockside shows the printer's question as it comes, no switch, and no word of those fans.
 
 ## For the Pi, when the display is there
 
