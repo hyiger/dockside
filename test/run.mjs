@@ -1772,7 +1772,7 @@ for (const [port, of] of [['', ''], ['&port=next', ' (#429)']]) await test(`186:
   await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([1]);dockside.acts.pick('change')`); await p.tap('Teal'); await p.tap('Change tool 1'); await p.see('Pull the old filament out', 20000);
   await inPrint186(p, ['Continue'], ['_CHANGE_FILAMENT_LOAD']); await noPrint186(p, 'Continue'); await p.js('sim.hostJob(true);sim.publish()'); await p.see(BUSY186); await p.tap('Abort'); await p.gone('Pull the old filament out'); eq(await calls(p, '/_CHANGE/'), ['_CHANGE_FILAMENT_ABORT'], 'aborted');
   // several, and the offer of the printer
-  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament in tools 2, 3', 30000);
+  await noPrint186(p, 'Care'); await p.js(`dockside.ui.sel=new Set([2,3]);dockside.acts.pick('change')`); await p.tap('Teal').catch(() => 0); await p.js(`dockside.ui.picker&&!dockside.ui.picker.to&&!dockside.ui.picker.done&&dockside.acts.spool(document.querySelector('.spools .sp').dataset.arg)`); await p.tap('Change 2 tools'); await p.see('Change the filament in tools 2, 3', 30000);
   await inPrint186(p, ['Continue'], ['_CHANGE_ALL_LOAD']); await p.tap('Abort'); await p.gone('Change the filament in tools'); await noPrint186(p, 'Care');
 });
 await test('186: nor do those of a cold pull', 'speed=20', async (p) => {
@@ -4435,6 +4435,100 @@ await test('height: a refusal for the print before leaves what was asked for in 
   await p.see('Printing'); await ear(p); await p.tap('Adjust'); await p.see('Nozzle height'); await p.js(`(()=>{const c=sim.call;window.held=0;let on=true;sim.call=async(m,q)=>{if(on&&/SCREEN_LIVE_Z/.test(q?.script||'')){on=false;window.held++;await new Promise(f=>window.letGo=f)}return c.call(sim,m,q)}})()`); await p.tap('−0.05'); await holds(p);
   await p.js(`(async()=>{await sim.script('CANCEL_PRINT');await sim.script('SDCARD_RESET_FILE');await sim.script('SDCARD_PRINT_FILE FILENAME="benchy4_224.gcode"')})()`); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await sleep(600); await p.js(`dockside.set({sheet:null});dockside.acts.adjust()`); await p.see('Nozzle height'); const n = await zJob(p); await p.js('dockside.acts.zstep(-0.01);0'); await sleep(200); await p.js('letGo()');
   await p.see('That print is over'); await till(p, 'sim.o.gcode_move.homing_origin[2]===-0.01', 6000); eq((await zs(p)).at(-1), `SCREEN_LIVE_Z Z=-0.01 JOB=${n}`, 'the one for this print');
+});
+// --- several tools, each with a filament of its own (LOAD_ALL FILAMENTS=) ------------------------------------
+const EACH = 'speed=8&port=next', emptyE = async (p, ...ns) => { await p.js(`for(const n of ${JSON.stringify(ns)}){sim.o.filaments.loaded[n]='---';sim.slots();sim.o.indx_filament_sensors.filament_detected[n]=false}sim.publish()`); await sleep(500); };
+const picksE = async (p, kind, ...ns) => { await p.js(`dockside.set({selecting:true,sel:new Set(${JSON.stringify(ns)})});dockside.acts.pick('${kind}')`); await p.see(`All ${ns.length} tools`); }, rowE = (p) => ran(p, '/^(LOAD|CHANGE)_ALL/'), cardsE = (p) => p.js(`[...document.querySelectorAll('.eachs button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())`);
+const tapE = async (p, name) => { await sleep(550); await p.tap(name); };
+const stepE = async (p, n) => { await p.see(`into tool ${n}`, 20000); await sleep(700); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament', 20000); await sleep(600); await p.tap('Yes'); };
+await test('each: several tools are loaded in one go, each with its own filament', EACH, async (p) => {
+  await emptyE(p, 0, 1, 6); await ear(p); await picksE(p, 'load', 0, 1, 6); await p.see('Which filament should go in tools 0, 1, 6?'); await fine(p, 'each-choose'); await p.look('each-choose');
+  await p.tap('T0'); await p.see('Which filament should go in tool 0?'); await p.tap('Azure Blue'); await p.see('Which filament should go in tool 1?'); await p.tap('PETG'); await p.look('each-next'); await tapE(p, 'Jet Black'); await p.see('Which filament should go in tool 6?'); await p.tap('PLA'); await tapE(p, 'Lipstick Red');
+  await p.see('Load 3 tools'); eq(await cardsE(p), ['0 PLA Azure Blue 1000 g', '1 PETG Jet Black 310 g', '6 PLA Lipstick Red 640 g'], 'the overview'); await fine(p, 'each-review'); await p.look('each-review'); eq(await rowE(p), [], 'nothing before the hold');
+  // one of them after all another one, and Back from there changes nothing
+  await tapE(p, '6 PLA'); await p.see('Which filament should go in tool 6?'); await p.tap('Back'); await p.see('Load 3 tools'); await tapE(p, '6 PLA'); await tapE(p, 'Vanilla White'); await p.see('Load 3 tools'); eq((await cardsE(p))[2], '6 PLA Vanilla White 310 g', 'changed');
+  await sleep(550); await p.brush('Load 3 tools'); await sleep(500); eq(await rowE(p), [], 'a short tap'); await p.tap('Load 3 tools'); await p.see('into tool 0', 20000); eq(await rowE(p), ['LOAD_ALL TOOLS=0,1,6 FILAMENTS=PLA,PETG,PLA'], 'one command');
+  await p.see('PLA, Azure Blue'); await p.look('each-first'); await stepE(p, 0); await p.see('into tool 1', 20000); await p.see('PETG, Jet Black'); await p.look('each-second'); await stepE(p, 1); await stepE(p, 6);
+  await p.see('Tools 0, 1, 6 are loaded', 20000); await p.see('T1: PETG, Jet Black'); await sleep(600); await p.look('each-done'); await fine(p, 'each-done');
+  eq(await p.js(`[0,1,6].map(n=>[sim.o.filaments.loaded[n],sim.o.filaments.slots[n].name,dockside.spoolNow(n)?.name])`), [['PLA', 'Azure Blue', 'Azure Blue'], ['PETG', 'Jet Black', 'Jet Black'], ['PLA', 'Vanilla White', 'Vanilla White']], 'each has its own');
+});
+await test('each: one choice for all, and one tool that gets another', EACH, async (p) => {
+  await ear(p); await picksE(p, 'change', 0, 1, 2); await p.tap('Galaxy Black'); await p.see('Change 3 tools'); eq((await cardsE(p)).map((x) => x.slice(0, 18)), ['0 PLA Galaxy Black', '1 PLA Galaxy Black', '2 PLA Galaxy Black'], 'all the same'); await tapE(p, '1 PLA'); await p.tap('PETG'); await tapE(p, 'Any PETG'); await p.see('Change 3 tools'); await p.look('each-change'); await sleep(550); await p.tap('Change 3 tools');
+  await p.see('Pull the old filament out', 30000); eq(await rowE(p), ['CHANGE_ALL TOOLS=0,1,2 FILAMENTS=PLA,PETG,PLA'], 'the row'); await sleep(550); await p.tap('Continue'); await stepE(p, 0); await stepE(p, 1);
+  // aborted at the last one: the others keep theirs
+  await p.see('into tool 2', 20000); await sleep(700); await p.tap('Abort'); await sleep(1500); eq(await p.js(`[0,1].map(n=>[sim.o.filaments.loaded[n],dockside.spoolNow(n)?.name])`), [['PLA', 'Galaxy Black'], ['PETG', 'No color set']], 'the two before');
+});
+await test('each: the same material in all of them goes out as before', EACH, async (p) => {
+  await emptyE(p, 5, 6); await ear(p); await picksE(p, 'load', 5, 6); await p.tap('T5'); await p.tap('Azure Blue'); await tapE(p, 'Lavender'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await stepE(p, 5); await stepE(p, 6); await p.see('Tools 5, 6 are loaded', 20000); await sleep(500);
+  eq([await rowE(p), await p.js(`[5,6].map(n=>dockside.spoolNow(n)?.name)`)], [['LOAD_ALL TOOLS=5,6 FILAMENT=PLA'], ['Azure Blue', 'Lavender']], 'two colors');
+});
+await test('each: a printer that can’t is asked for one filament, as before', 'speed=8&port=415', async (p) => {
+  await emptyE(p, 5, 6); await ear(p); await p.js(`dockside.set({selecting:true,sel:new Set([5,6])});dockside.acts.pick('load')`); await p.see('Which filament should go in tools 5, 6?'); if ((await p.text()).includes('All 2 tools')) throw new Error('offered'); await p.tap('Azure Blue'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await p.see('into tool 5', 20000); eq(await rowE(p), ['LOAD_ALL TOOLS=5,6 FILAMENT=PLA'], 'one for all');
+});
+await test('each: rolls of Filament DB, and one that is held to the reader', EACH + '&fdb=on&reader=1', async (p) => {
+  await emptyE(p, 0, 1, 6); await p.js(`for(const n of [0,1,6])dockside.setSpool(n,null)`); await sleep(1500); await ear(p); await picksE(p, 'load', 0, 1, 6);
+  // for all of them it is a filament.  For one tool it is a roll, and that roll is for no other
+  await p.see('2 spools'); await p.tap('T0'); await p.see('238 g'); await sleep(550); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Which filament should go in tool 1?'); await p.see('For T0'); await p.look('each-rolls'); await sleep(550); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('already chosen for T0');
+  await p.js(`sim.holdSpool({id:'sp-3'})`); await p.see('That spool is already chosen for T0'); await p.js(`sim.holdSpool({spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG Sea Blue',color:'#1c72c4'}})`); await p.see('Which filament should go in tool 6?'); eq(await rowE(p), [], 'a scan sends nothing'); await sleep(550); await p.js(`dockside.acts.spool('dsp-1')`); await p.see('Load 3 tools'); eq((await cardsE(p))[1], '1 Examplevendor PETG Sea Blue', 'the scanned one');
+  await p.js(`sim.holdSpool({spool:{type:'PLA',vendor:'Examplevendor',name:'Examplevendor PLA Red',color:'#c41c1c'}})`); await p.see('tap that tool first'); eq((await cardsE(p))[1], '1 Examplevendor PETG Sea Blue', 'it says for which tool first');
+  // one of the rolls gets into another tool meanwhile: that tool is asked for again
+  await p.js(`dockside.setSpool(2,{type:'PLA',name:'Prusament PLA Jungle Green',vendor:'Prusament',color:'#2e7d4f',db:{filament:'fdb-pla-2',spool:'sp-3'}})`); await sleep(1500); await sleep(550); await p.tap('Load 3 tools'); await p.see('This spool is in T2'); await p.see('Which filament should go in tool 0?'); eq(await rowE(p), [], 'nothing sent'); await sleep(550); await p.js(`dockside.acts.spool('dsp-2')`); await p.see('Load 3 tools'); await sleep(550); await p.tap('Load 3 tools'); await stepE(p, 0); await stepE(p, 1); await stepE(p, 6); await p.see('are loaded', 20000); await sleep(1500);
+  eq(await p.js(`[0,1,6].map(n=>[sim.o.filaments.loaded[n],sim.o.filaments.slots[n].spool_id])`), [['PLA', 'sp-2'], ['PETG', null], ['PLA', 'sp-1']], 'each roll in its tool');
+});
+await test('each: a tool that is filled meanwhile, and a print', EACH, async (p) => {
+  await emptyE(p, 5, 6); await ear(p); const ready = async () => { await picksE(p, 'load', 5, 6); await p.tap('T5'); await p.tap('Azure Blue'); await p.tap('PETG'); await tapE(p, 'Any PETG'); await p.see('Load 2 tools'); await sleep(550); };
+  await ready(); await p.js(`void sim.script('SET_FILAMENT TOOL=6 TYPE=TPU')`); await p.see('Tool 6 has TPU now'); await p.js(`dockside.acts.runeach?.()`).catch(() => {}); await sleep(300); eq(await rowE(p), [], 'filled'); await p.js(`dockside.set({sheet:null})`); await emptyE(p, 6);
+  await ready(); await p.sim('print'); await p.see('The filament choice was closed'); await sleep(300); eq(await rowE(p), [], 'a print');
+});
+await test('each: on a phone, upright', EACH + '&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await emptyE(p, 0, 1, 2, 4, 5, 6); await picksE(p, 'load', 0, 1, 2, 4, 5, 6); await fine(p, 'each-phone'); await p.tap('Azure Blue'); await p.see('Load 6 tools'); await fine(p, 'each-phone-review'); await p.size(1280, 720, false);
+});
+await test('each: eight tools on the overview', EACH, async (p) => {
+  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await fine(p, 'each-eight'); await p.tap('Pineapple Yellow'); await p.see('Load 8 tools'); await fine(p, 'each-eight-review'); await p.look('each-eight-review');
+});
+// (the page goes on by itself after a choice, and takes no tap in that moment)
+await test('each: a second tap of the same finger, and on a phone the next tool begins at the top', EACH, async (p) => {
+  await emptyE(p, 0, 1, 6); await picksE(p, 'load', 0, 1, 6); await p.tap('T0'); await p.see('go in tool 0?'); await p.js(`dockside.acts.spool('');[...document.querySelectorAll('.spools .sp')].find(b=>/Azure Blue/.test(b.innerText)).dataset.arg`).then((k) => p.js(`dockside.set({picker:{...dockside.ui.picker,at:0,each:{},moved:0}});dockside.acts.spool(${JSON.stringify(k)});dockside.acts.spool(${JSON.stringify(k)})`));
+  await p.see('go in tool 1?'); await sleep(300); eq(await p.js(`Object.keys(dockside.ui.picker.each).join()`), '0', 'one tap, one tool'); await tapE(p, 'Azure Blue'); await p.see('go in tool 6?'); await tapE(p, 'Azure Blue'); await p.see('Load 3 tools'); await p.js(`dockside.acts.eachat('0')`); await sleep(200); await p.see('Load 3 tools');
+});
+await test('each: on a phone the next tool begins at the top', EACH + '&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await emptyE(p, 0, 1); await picksE(p, 'load', 0, 1); await p.tap('T0'); await p.see('go in tool 0?'); await p.js('scrollTo(0,340)'); await sleep(200); if (!(await p.js('scrollY')) > 0) throw new Error('nothing to scroll'); await p.js(`dockside.acts.spool('-1')`); await p.see('go in tool 1?'); await sleep(200); eq(await p.js('scrollY'), 0, 'at the top'); await p.size(1280, 720, false);
+});
+await test('each: Back goes to the tool before, and the overview is there again', EACH, async (p) => {
+  await emptyE(p, 0, 1, 6); await picksE(p, 'load', 0, 1, 6); await p.tap('T0'); await p.tap('Azure Blue'); await tapE(p, 'Jet Black').catch(() => {}); await p.js(`dockside.ui.picker.at===1&&dockside.acts.spool('-1')`); await p.see('go in tool 6?'); await p.tap('Back'); await p.see('go in tool 1?'); await p.tap('Back'); await p.see('go in tool 0?'); if (await p.js(`[...document.querySelectorAll('button')].some(b=>b.innerText==='Overview')`)) throw new Error('one has none yet');
+  await sleep(550); await tapE(p, 'Azure Blue'); await p.see('go in tool 6?'); await tapE(p, 'Azure Blue'); await p.see('Load 3 tools'); const all = await cardsE(p); await p.tap('Back'); await p.see('go in tool 6?'); await p.see('Overview'); await fine(p, 'each-back'); await p.look('each-back'); await p.tap('Back'); await p.see('go in tool 1?'); await p.tap('Overview'); await p.see('Load 3 tools'); eq(await cardsE(p), all, 'nothing is lost');
+  for (const at of ['tool 1', 'tool 0', 'tools 0, 1, 6']) { await p.tap('Back'); await p.see(`go in ${at}?`); } await p.tap('Back'); await sleep(300); eq(await p.js('dockside.ui.picker'), null, 'and out');
+});
+await test('each: what was held to the reader for one tool is not for the next', EACH + '&fdb=on&reader=1', async (p) => {
+  await emptyE(p, 0, 1, 6); await p.js(`for(const n of [0,1,6])dockside.setSpool(n,null)`); await sleep(1200); await picksE(p, 'load', 0, 1, 6); await p.tap('T0'); await p.see('go in tool 0?');
+  // the tag is read, and whose it is comes later: meanwhile somebody taps
+  await p.js(`sim.o.filament_stock.scan={...sim.o.filament_stock.scan,last:sim.o.filament_stock.scan.last+1};sim.publish()`); await sleep(500); await p.js(`dockside.acts.spool('dsp-1')`); await p.see('go in tool 1?'); await p.js(`(()=>{const s=sim.o.filament_stock.scan;sim.o.filament_stock.scan={...s,number:s.last,problem:null,loadable:true,match:'tag',spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG Sea Blue',color:'#1c72c4'}};sim.publish()})()`); await sleep(700); await p.see('go in tool 1?'); eq(await p.js(`Object.keys(dockside.ui.picker.each).join()`), '0', 'not for this one');
+  // the next two are: one after the other, without a tap
+  const blue = `sim.holdSpool({spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG Sea Blue',color:'#1c72c4'}})`; await p.js(blue); await p.see('go in tool 6?');
+  // and the same tag once more says so, instead of filling the next tool
+  await p.js(blue); await p.see('This is the same filament as for T1'); await p.see('go in tool 6?'); await p.look('each-twice'); await sleep(550); await p.js(`dockside.acts.spool('tag')`); await p.see('Load 3 tools'); eq((await cardsE(p)).slice(1), ['1 Examplevendor PETG Sea Blue', '6 Examplevendor PETG Sea Blue'], 'by hand it can');
+});
+await test('each: eight tools with long names: all of them and what is said of them can be read', EACH + '&fdb=on', async (p) => {
+  await emptyE(p, 0, 1, 2, 3, 4, 5, 6, 7); await picksE(p, 'load', 0, 1, 2, 3, 4, 5, 6, 7); await p.tap('PETG'); await p.tap('Examplevendor PETG Signal Orange'); await p.see('Load 8 tools'); await p.look('each-long'); await fine(p, 'each-long');
+  const cut = () => p.js(`(()=>{const a=document.querySelector('.acts').getBoundingClientRect().top;return[...document.querySelectorAll('.re>.scroll')].map(l=>[l.getBoundingClientRect().bottom<=a+1,l.hasAttribute('data-more')===(l.scrollHeight-l.clientHeight-l.scrollTop>2)])})()`);
+  eq(await cut(), [[true, true], [true, true]], 'nothing behind the buttons'); await p.js(`for(const n of [0,1,2,3,4,5,6,7])dockside.ui.picker.each[n]={type:'PCTG',name:'Examplevendor Extra Long Name PCTG Signal Orange Matte',vendor:'Examplevendor',color:'#f26a2e',label:'Roll 12 in the dry box',left:1000,db:{filament:'x'}};dockside.set({})`); await sleep(300);
+  eq(await cut(), [[true, true], [true, true]], 'also with longer ones'); if (!(await p.js(`document.querySelector('.eachs').hasAttribute('data-more')`))) throw new Error('not said that there are more'); await p.see('doesn’t know PCTG'); await p.look('each-longer'); await p.js(`document.querySelector('.eachs').scrollTop=9999`); await sleep(300); if (await p.js(`document.querySelector('.eachs').hasAttribute('data-more')`)) throw new Error('at the end');
+});
+await test('each: the last page offers to measure when any of the tools needs it', EACH, async (p) => {
+  await emptyE(p, 5, 6); await p.js(`sim.o.indx_nozzles.stale_offsets=sim.o.indx_nozzles.stale_offsets.map((x,i)=>i===5);sim.publish()`); await picksE(p, 'load', 5, 6); await p.tap('Azure Blue'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await stepE(p, 5); await stepE(p, 6); await p.see('Tools 5, 6 are loaded', 20000); await p.see('Measure the offsets of T5'); await p.see('Measure offsets'); await p.look('each-stale');
+});
+await test('each: a scan that is late is for no other tool, whichever way somebody has gone on', EACH + '&fdb=on&reader=1', async (p) => {
+  await emptyE(p, 0, 1, 6); await p.js(`for(const n of [0,1,6])dockside.setSpool(n,null)`); await sleep(1200); await picksE(p, 'load', 0, 1, 6);
+  const read = async () => { await p.js(`sim.o.filament_stock.scan={...sim.o.filament_stock.scan,last:sim.o.filament_stock.scan.last+1};sim.publish()`); await sleep(400); };
+  const comes = async (name) => { await p.js(`(()=>{const s=sim.o.filament_stock.scan;sim.o.filament_stock.scan={...s,number:s.last,problem:null,loadable:true,match:'tag',spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG ${name}',color:'#1c72c4'}};sim.publish()})()`); await sleep(600); };
+  const has = () => p.js(`JSON.stringify([dockside.ui.picker.at,dockside.ui.picker.done,dockside.ui.picker.each,dockside.ui.picker.note])`), at = () => p.js('dockside.ui.picker.at');
+  const late = async (how, name) => { await read(); await how(); await sleep(300); const was = await has(); await comes(name); eq(await has(), was, name); };
+  await p.tap('T0'); await p.js(`dockside.acts.spool('dsp-1')`); await p.see('go in tool 1?');
+  await late(() => p.tap('Back'), 'Back to the tool before'); eq(await at(), 0, 'T0'); await late(() => p.tap('Back'), 'Back to all of them'); eq(await at(), null, 'all'); await late(() => p.tap('T1'), 'a tool at the top');
+  await p.js(`dockside.acts.spool('dsp-2')`); await p.see('go in tool 6?'); await sleep(550); await late(() => p.js(`dockside.acts.spool('dsp-3')`), 'a tap for the last one'); await p.see('Load 3 tools');
+  await late(() => p.tap('Back'), 'Back from the overview'); await p.see('go in tool 6?'); await late(() => p.tap('Overview'), 'to the overview'); await sleep(550); await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await late(() => p.tap('Back'), 'back to the overview'); await p.see('Load 3 tools');
+  // one that was read here, and comes here, is for this one
+  await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await read(); await comes('Here'); await p.see('Load 3 tools'); eq((await cardsE(p))[1], '1 Examplevendor PETG Here', 'for T1');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

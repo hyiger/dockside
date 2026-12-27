@@ -31,12 +31,16 @@ const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset
 // the button says something else than it did when the hold began ("Heat to 215 °C").
 const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.dataset.hold ? el.textContent : '', el.closest('.dlg')?.dataset.dlg].join('|');
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
+// A list of what a hold says yes to: is there more of it below?
+const more = (el) => el.toggleAttribute('data-more', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+addEventListener('scroll', (e) => { if (e.target.matches?.('.re>.scroll')) more(e.target); }, true);
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
 export function settle() {
   // (first, before anything is measured: what a screen that only looks can not do)
   for (const el of document.querySelectorAll('#screen [data-act], #screen [data-slide], #screen [data-long]')) if (looks(el) && !el.disabled && !el.dataset.off) { el.dataset.look = '1'; el.setAttribute('aria-disabled', 'true'); }
   const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
+  for (const el of document.querySelectorAll('.re>.scroll')) more(el);
   if (g?.el && !there(g.el, g.id)) {
     // (the same button, and something else behind it.  One that is off by now says itself why)
     if (g.kind === 'hold' && g.el.isConnected && !g.el.disabled && g.el.dataset.act === g.act && id(g.el) !== g.id) setTimeout(() => toast(CHANGED), 0);

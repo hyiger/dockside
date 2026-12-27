@@ -4,10 +4,10 @@ import { s, readOwn } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork } from '../ui.js';
-import { startFlow, offerOf, offerIs, answerTo, notTaken, assign } from './flow.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, macro, ink } from '../ui.js';
+import { startFlow, offerOf, offerIs, answerTo, notTaken, assign, rollOf } from './flow.js';
 
-export const filling = () => (ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
+export const filling = () => (ui.picker.done ? eachReview() : ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
 
 // Stands at the left of Home while tools are selected
 export function selection() {
@@ -32,7 +32,7 @@ export function openPicker(kind, list, want) {
   if (!ts.length) return;
   const had = tool(ts[0]).type;
   readOwn();   // (your own filaments, also what another screen has added since)
-  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), was: kind === 'name' ? whole(ts[0]) : '', type: want && kind !== 'unload' && materials().includes(want) ? want : ['change', 'name'].includes(kind) && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanMade() } });
+  set({ view: 'home', sheet: null, picker: { kind, tools: ts, had: ts.map(has), was: kind === 'name' ? whole(ts[0]) : '', type: want && kind !== 'unload' && materials().includes(want) ? want : ['change', 'name'].includes(kind) && had ? had : firstType(), to: null, keep: kind === 'unload' || kind === 'purge', nozzle: null, scan: scanMade(), ...(ts.length > 1 && ['load', 'change'].includes(kind) && ownEach() ? { each: {}, at: null, done: false } : {}) } });
 }
 // What was chosen is for the tools as they were then: an empty one to load, or the material that is
 // changed, taken out or purged.  Another screen can have filled or changed one meanwhile.  Which one
@@ -79,30 +79,78 @@ acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = off
 // the spool was held there for that)
 export function scanFor(covered) {
   const p = ui.picker; if (!p || !scanFresh(p, !(covered || p.keep || ui.fil || ui.keys))) return;
-  const { note, spool, known } = scanned(p.tools);
-  if (note) ui.picker = { ...p, note };
-  else if (known) ui.picker = { ...p, type: spool.type, to: spool, tag: spool, strange: false, note: '' };
+  if (p.done) { ui.picker = { ...p, note: 'To give a tool another spool, tap that tool first. Then hold the spool to the reader.' }; return; }
+  const { note, spool, known } = scanned(p.tools), at = spool ? forTool(p, spool.db?.spool) : -1;
+  // (a tag that doesn't say which roll it is: held there once more, or read twice, it would fill the next tool too)
+  const mark = spool && !spool.db?.spool ? JSON.stringify(spool) : '', twice = !!mark && !!p.each && p.at !== null && p.at !== p.read?.n && p.read?.mark === mark;
+  if (note || at >= 0) ui.picker = { ...p, note: note || `That spool is already chosen for T${at}.` };
+  else if (known && twice) ui.picker = { ...p, type: spool.type, tag: spool, strange: false, note: `This is the same filament as for T${p.read.n}. To use it for T${p.at} too, tap it in the list.` };
+  else if (known) { const q = took(p, spool); ui.picker = { ...q, tag: q.at === p.at ? spool : null, strange: false, note: '', read: { n: p.at, mark } }; }
   else ui.picker = { ...p, to: null, tag: spool, strange: true, note: `${spool.type ? `This printer doesn’t know ${spool.type}.` : 'The tag doesn’t say which material this is.'} Choose the material to load it as, then tap the spool.` };
 }
 
 
 function picker() {
-  const { kind, tools: ts, type, tag, strange, note } = ui.picker, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
-  return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 || kind === 'name' ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1>${scans() ? '<span class="sub">Or hold the spool to the reader</span>' : ''}</header>${noted(note)}
+  const { kind, tools: all, type, tag, strange, note, each, at } = ui.picker, ts = each && at !== null ? [at] : all, types = materials([type, ...ownTypes()]);   // (all that the printer reports, what the tool has, and those of your own filaments)
+  return `<header>${back('unpick')}<h1>${ui.picker.offer >= 0 || kind === 'name' ? `Which filament is in tool ${ts[0]}?` : `Which filament should go in ${ts.length > 1 ? `tools ${ts.join(', ')}` : `tool ${ts[0]}`}?`}</h1>${scans() ? '<span class="sub">Or hold the spool to the reader</span>' : ''}${each && !ui.picker.edit && all.every((n) => each[n]) ? `<div class="r">${btn('Overview', 'eachall', { cls: 'slim' })}</div>` : ''}</header>${noted(note)}${each ? eachTabs() : ''}
    <div class="types ${types.length > 10 ? 'many scroll' : ''}" ${radios('Material')}>${types.map((t) => `<button class="chip ${t === type || (!types.includes(type) && sameAs(t, type)) ? 'on' : ''}" ${radio(t === type || (!types.includes(type) && sameAs(t, type)))} data-act="type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-   <div class="spools scroll">${[...(tag && (strange || sameAs(tag.type, type)) ? [{ ...tag, key: 'tag' }] : []), ...choices(ts.length > 1).filter((x) => sameAs(x.type, type) && !(tag?.db?.spool && x.db?.spool === tag.db.spool))].map((x) => [x, rollIn(x.db?.spool, ts)]).map(([x, at]) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}" ${at >= 0 ? 'disabled' : ''}><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${at >= 0 ? `In T${at}. ` : ''}${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
+   <div class="spools scroll">${[...(tag && (strange || sameAs(tag.type, type)) ? [{ ...tag, key: 'tag' }] : []), ...choices(ts.length > 1).filter((x) => sameAs(x.type, type) && !(tag?.db?.spool && x.db?.spool === tag.db.spool))].map((x) => [x, rollIn(x.db?.spool, all), forTool(ui.picker, x.db?.spool)]).map(([x, at, row]) => `<button class="sp" data-act="spool" data-arg="${esc(x.key)}" data-key="${esc(x.key)}" ${at >= 0 || row >= 0 ? 'disabled' : ''}><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${at >= 0 ? `In T${at}. ` : row >= 0 ? `For T${row}. ` : ''}${[x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : ''].filter(Boolean).map(esc).join(', ')}</span></button>`).join('')}
    <button class="sp" data-act="spool" data-arg="-1" data-key="none"><i class="none"></i><strong>${kind === 'name' ? 'Other' : 'Any'} ${esc(type)}</strong><span>No color</span></button>
    ${fdbOn() ? '' : '<button class="sp add" data-act="spoolnew" data-key="new" aria-label="Add filament"><i aria-hidden="true">+</i><strong>Add filament</strong><span>Name and color</span></button>'}</div>`;
 }
-acts.unpick = () => set({ picker: null });
+// (several tools, each with its own: back to the overview from a tool that was tapped there, and else to the tool before.
+// Only from the first page it closes, and what was chosen is gone)
+acts.unpick = () => {
+  const p = ui.picker; if (p?.edit) return acts.eachall();
+  const i = p?.each && p.at !== null ? p.tools.indexOf(p.at) : -1; set({ picker: i < 0 ? null : byHand(i ? aim(p, p.tools[i - 1]) : { ...p, at: null, tag: null, strange: false, note: '' }) });
+};
+acts.eachall = () => { const p = ui.picker; if (p?.each && p.tools.every((n) => p.each[n])) set({ picker: byHand({ ...p, done: true, edit: false, note: '' }) }); };
 const noted = (note) => (note ? `<p class="w err">${icon('warn', 30)}<span>${esc(note)}</span></p>` : '');
 acts.type = (t) => set({ picker: { ...ui.picker, type: t, note: '' } });
 const asSpool = (x) => { if (!x) return null; const { key, own, ...spool } = x; return spool; };
 const taken = (at) => toast(`This spool is in T${at}. Unload T${at} or mark it as empty first.`);
-acts.spool = (key) => { const x = key === 'tag' ? ui.picker.tag : choice(key), at = rollIn(x?.db?.spool, ui.picker.tools); return at >= 0 ? taken(at) : set({ picker: { ...ui.picker, note: '', to: { ...(asSpool(x) || { name: 'No color set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type } } }); };   // (the material under the name that the printer said)
+acts.spool = (key) => { if (justMoved()) return; const x = key === 'tag' ? ui.picker.tag : choice(key), at = rollIn(x?.db?.spool, ui.picker.tools), row = forTool(ui.picker, x?.db?.spool); return at >= 0 ? taken(at) : row >= 0 ? toast(`This spool is already chosen for T${row}.`) : set({ picker: byHand(took(ui.picker, { ...(asSpool(x) || { name: 'No color set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type })) }); };   // (the material under the name that the printer said)
 // A new one of your own, for this material: when it is kept, it is the one that goes in
-acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: { ...p, type: one.type, to: { ...one }, note: '' } })); };
-acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null, note: '' } });
+acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: byHand(took({ ...p, type: one.type }, { ...one })) })); };
+acts.respool = () => set({ picker: ui.picker.keep ? null : byHand({ ...ui.picker, to: null, done: false, note: '' }) });
+
+// Several tools, each with a filament of its own.  A printer whose row can have different ones says so (per_tool);
+// one that can't would load the same into all.  One choice is for all of them, as long as no tool is picked out
+// at the top (at: the one that is, or null), and then each can be given another one.
+// (each: by tool.  done: every one has its own, and they are looked over.  edit: one was tapped there, and Back leads there)
+const ownEach = () => !!macro('_FILAMENT_QUEUE').per_tool;
+// The other tool of this row that a roll is chosen for, or -1
+const forTool = (p, roll) => (roll && p.each ? p.tools.find((n) => n !== p.at && p.at !== null && p.each[n]?.db?.spool === roll) ?? -1 : -1);
+const aim = (p, n) => ({ ...p, at: n, done: false, tag: null, strange: false, note: '', type: p.each[n]?.type || (p.kind === 'change' && tool(n).type) || p.type });
+// (one roll can't be in several tools: with one choice for all, it is that filament, and nobody knows which roll)
+function took(p, to) {
+  if (!p.each) return { ...p, type: to.type, note: '', to };
+  const each = { ...p.each }; for (const n of p.at === null ? p.tools : [p.at]) each[n] = p.at === null ? rollOf({ to, tools: p.tools }) : to;
+  const q = { ...p, each, note: '' }, next = p.tools.find((n) => !each[n]); return { ...(next === undefined ? { ...q, done: true, edit: false } : aim(q, next)), moved: Date.now() };
+}
+// The page has just gone on by itself: a second tap of the same finger was meant for the page before
+const justMoved = () => Date.now() - (ui.picker?.moved || 0) < 500;
+// Somebody has gone to another tool, to all of them or to the overview by hand: what was held to the reader before that was
+// for the page before, also when its answer comes only now.  Every way there that is no scan goes through this.
+// (Not when a scan goes on: the next spool can be there already)
+const byHand = (p) => (p.each ? { ...p, scan: scanMade() } : p);
+const eachTabs = () => { const { tools: ts, each, at } = ui.picker; return `<div class="seg eacht" ${radios('For')}>${[null, ...ts].map((n) => `<button class="${n === at ? 'on' : ''}" ${radio(n === at)} data-act="eachat" data-arg="${n ?? ''}">${n === null ? `All ${ts.length} tools` : `${each[n] ? `<i style="background:${esc(each[n].color)}"></i>` : '<i class="none"></i>'}T${n}`}</button>`).join('')}</div>`; };
+acts.eachat = (n) => { const p = ui.picker; if (!p?.each || justMoved()) return; set({ picker: { ...byHand(n === '' ? { ...p, at: null, done: false, tag: null, strange: false, note: '' } : aim(p, +n)), edit: p.done || !!p.edit } }); };
+function eachReview() {
+  const { kind, tools: ts, each, note } = ui.picker, verb = kind === 'load' ? 'Load' : 'Change', what = `${ts.length} tools`, odd = [...new Set(ts.map((n) => each[n].type))].filter((t) => !loadable(t)), rolls = ts.filter((n) => each[n].db && !each[n].db.spool);
+  const steps = [...(kind === 'change' ? ['The printer retracts the old filament of each tool', 'Pull the old filaments out by hand'] : []), 'The printer moves the first tool to the waste bin', 'Insert the filament for that tool', 'The printer feeds and purges it. Check the color.', 'The other tools follow, one at a time'];
+  return `<header>${back('respool')}<h1>${verb} ${what}</h1><span class="sub">Tap a tool to give it another filament</span></header>${noted(note)}<div class="rev re"><div class="eachs scroll">${ts.map((n) => { const x = each[n], sub = rollText(x), twice = ` ${x.name} `.toUpperCase().includes(` ${x.type} `.toUpperCase()); return `<button data-act="eachat" data-arg="${n}"><i style="background:${esc(x.color)};color:${ink(x.color)}">${n}</i><span>${twice ? '' : `<b>${esc(x.type)}</b> `}${esc(x.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`; }).join('')}</div>
+   <div class="says scroll">${odd.length ? `<p class="w">The printer doesn’t know ${esc(odd.join(', '))} and may refuse to load it. Choose the material it’s based on.</p>` : ''}${rolls.length ? `<p class="dimt">Dockside doesn’t know which spool goes into ${rolls.length === ts.length ? 'which tool' : rolls.map((n) => `T${n}`).join(', ')}, so the remaining weight isn’t tracked. To track it, tap ${rolls.length === 1 ? 'that tool' : 'each tool'} and choose its spool.</p>` : ''}<ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div></div>
+   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'runeach', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), each, ui.picker.scan), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
+}
+acts.runeach = () => {
+  if (stray()) return set({});
+  const p = ui.picker, { kind, tools: ts, each } = p; if (!p?.done) return set({});
+  // (another load can have taken one of those rolls since it was chosen)
+  for (const n of ts) { const at = rollIn(each[n].db?.spool, ts); if (at >= 0) { const { [n]: gone, ...rest } = each; set({ picker: byHand(aim({ ...p, each: rest, edit: false }, n)) }); return taken(at); } }
+  const types = ts.map((n) => each[n].type), one = types.every((t) => t === types[0]); if (!one && !ownEach()) return set({ picker: null });
+  launch(p, each[ts[0]], `${kind === 'load' ? 'LOAD_ALL' : 'CHANGE_ALL'} TOOLS=${ts.join(',')} ${one ? `FILAMENT=${types[0]}` : `FILAMENTS=${types.join(',')}`}`, { each });
+};
 
 // What is in a tool already, and nobody has said which spool it is, or somebody was wrong: only the record changes.
 // (Nothing moves or heats, so this is a tap.  A material that the printer has no temperatures for is none to note:
@@ -161,10 +209,13 @@ acts.run = () => {
     unload: one ? `UNLOAD_FILAMENT TOOL=${list}` : `UNLOAD_ALL TOOLS=${list}`,
     purge: ts.map((t) => `PURGE_FILAMENT TOOL=${t}`).join('\n'),
   }[kind];
+  launch(ui.picker, to, script);
+};
+function launch({ kind, tools: ts }, to, script, more = {}) {
   // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
   const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;
   if (answer) shown.sent = Date.now();
-  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool) }, answer ? `_AUTOLOAD_DISMISS ${answerTo(shown)}\n${script}` : script);
+  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool), ...more }, answer ? `_AUTOLOAD_DISMISS ${answerTo(shown)}\n${script}` : script);
   if (answer) run.then(() => notTaken(shown));
   set({ picker: null, selecting: false, sel: new Set() });
-};
+}

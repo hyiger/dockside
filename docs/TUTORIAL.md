@@ -202,6 +202,11 @@ nozzle has not been measured yet, Dockside says so: **Measure offsets** does it,
 Then tap **Change filament**, **Load**, **Unload** or **Purge**. The printer does one tool after the
 other, and asks you at each one, as above. Tap **×** to choose nothing again.
 
+**A different filament for each tool:** with newer printer software the tools are at the top of the page
+where you choose the filament. What you tap under **All 3 tools** is for all of them. Tap a tool there,
+**T0** for example, to choose for that one; Dockside goes on to the next tool by itself. The overview shows
+what goes where. Tap a tool there to give it another filament, then **hold** **Load 3 tools**.
+
 ## Heat up before you print
 
 Tap **Preheat** on Home. Choose the material at the top, then the tool, or **Bed only**. The

@@ -83,7 +83,7 @@ const shape = () => {
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
   // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
   // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, ui.picker?.at, !!(ui.picker?.done || ui.picker?.to), printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
@@ -145,7 +145,7 @@ acts.flick = (d) => {
   if (ui.readings) return d < 0 ? acts.unread() : undefined;
   if (ui.sheet || s.prompt || ui.flow || ui.halt || !live()) return;
   if (d < 0 && ui.viewer) return acts.unview();
-  if (d < 0 && ui.picker) return ui.picker.to ? acts.respool() : acts.unpick();
+  if (d < 0 && ui.picker) return ui.picker.to || ui.picker.done ? acts.respool() : acts.unpick();
   if (d < 0 && ui.selecting) return acts.selend();
   if (d < 0 && ui.file) return acts.file('');
   if (d < 0 && ui.view === 'files' && ui.dir) return acts.dir(ui.dir.split('/').slice(0, -1).join('/'));

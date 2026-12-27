@@ -71,7 +71,7 @@ const cut = (ok, f) => !ok && s.link !== 'up' && !['purge', 'clean', 'unload'].i
 function missed() {
   const f = ui.flow ? null : kept, n = f?.tool, no = f?.numbers?.[`LOAD ${n}`], lf = macro('LOAD_FILAMENT'); if (f?.step !== 'dock' || no === undefined) return;
   if (lf.load === no ? lf.waiting || lf.check : !(lf.load > no && lf.tool !== n)) return;
-  if (f.tools.length < 2) kept = null; if (chosenFor(f, n)) nameIn(n, f);
+  if (f.tools.length < 2) kept = null; if (chosenFor(f, n)) nameIn(n, ofTool(f, n));
 }
 async function follow(script, first) {
   const nozzle = s.p.extruder?.target, ok = await gcode(script); let f = ui.flow; if (cut(ok, f)) return;
@@ -81,7 +81,7 @@ async function follow(script, first) {
   // (a question that is not of this flow does not keep it open)
   if (!ok) { if (!known(s.prompt)) { set({ flow: { ...f, state: 'failed', note: s.errors.at(-1)?.text || '' } }); s.errors = []; }
     // (refused, as the printer is at a load that somebody has begun elsewhere: that one has nothing of what was chosen here)
-    else if (first) { set({ flow: { ...f, to: null, from: undefined, before: undefined, put: null, note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
+    else if (first) { set({ flow: { ...f, to: null, each: undefined, from: undefined, before: undefined, put: null, note: s.errors.at(-1)?.text || '' } }); s.errors = []; } }
   else if (!known(s.prompt) && f.state === 'work') ready();
 }
 let late = 0;   // answers to other questions that wait for their turn
@@ -367,9 +367,12 @@ const wasEmpty = (f) => f?.step === 'push' && !notesFed() && can('CLEAR_FILAMENT
 
 // Is it the spool that was chosen here that went into tool n?  Of a load of this screen, once for each of
 // its tools, and only if the printer has the material that was chosen: anything else was loaded elsewhere
+// (each: in a row where every tool gets a filament of its own)
+const ofTool = (f, n) => (f?.each ? { to: f.each[n] ?? null, tools: [n] } : f);
 function chosenFor(f, n) {
-  if (!f?.to || !['load', 'change'].includes(f.kind) || !f.tools?.includes(n) || f.told?.includes(n)) return false;
-  const type = tool(n).type; if (type && f.to.type && type.toUpperCase() !== f.to.type.toUpperCase() && !sameAs(type, f.to.type)) return false;
+  const { to } = ofTool(f, n) || {};
+  if (!to || !['load', 'change'].includes(f.kind) || !f.tools?.includes(n) || f.told?.includes(n)) return false;
+  const type = tool(n).type; if (type && to.type && type.toUpperCase() !== to.type.toUpperCase() && !sameAs(type, to.type)) return false;
   f.told = [...(f.told || []), n]; return true;
 }
 // What the macros say at the end of a tool
@@ -377,7 +380,7 @@ onLine((text) => {
   // (its question was answered, and the connection lost before the end)
   const f = ui.flow || (kept && kept.numbers?.[`LOAD ${kept.tool}`] === macro('LOAD_FILAMENT').load ? kept : null); let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameIn(+m[1], f); else setTimeout(readSpools, 1000); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameIn(+m[1], ofTool(f, +m[1])); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away
@@ -499,17 +502,17 @@ export function flow() {
   const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
   // (coming: a load that has not fed yet, and the tool has what it had)
   const lf = macro('LOAD_FILAMENT'), coming = lf.fed === false && f.step === 'push' && f.kind !== 'cold' ? lf.spool?.color || '#8fa6ad' : null;
-  const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = f.to?.color || coming || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
+  const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = ofTool(f, f.tool).to?.color || coming || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
   <div class="art">${art(f.step, esc(oldC), esc(newC), f.tool, f.state)}</div><div class="say ${f.state === 'ask' && p?.texts.join('').length > 240 ? 'long' : ''}">${f.state === 'ask' && p ? asking(f, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
-  ${f.state === 'ask' && p ? (f.kind === 'm600' && fault() ? `<div class="acts two">${btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close' })}${btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 })}</div>` : astray(f) ? `<div class="acts two">${btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close' })}${goOnBtn(astray(f))}</div>` : foot(p, wayOut(f, p))) : done ? `<div class="acts two">${tool(f.tool).stale && !['unload', 'purge', 'clean'].includes(f.kind) ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : again(f) ? btn('Close', 'flowend') : '<i></i>'}${again(f) ? goOnBtn(again(f)) : btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
+  ${f.state === 'ask' && p ? (f.kind === 'm600' && fault() ? `<div class="acts two">${btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close' })}${btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 })}</div>` : astray(f) ? `<div class="acts two">${btn('Cancel print', 'cancel', { cls: 'bad', ico: 'close' })}${goOnBtn(astray(f))}</div>` : foot(p, wayOut(f, p))) : done ? `<div class="acts two">${(f.each ? f.tools : [f.tool]).some((n) => tool(n).stale) && !['unload', 'purge', 'clean'].includes(f.kind) ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : again(f) ? btn('Close', 'flowend') : '<i></i>'}${again(f) ? goOnBtn(again(f)) : btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
 }
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, old = seen && f.step === 'swap' && !f.gone && !f.fed;
   const off = f.kind === 'm600' && (fault() ? `${faultText()}. Return the nozzle to its dock first.` : astray(f) ? (astray(f).lost ? 'The printhead is empty. Continue the change to pick the tool up again.' : 'The nozzle isn’t in the waste bin. Continue the change to move it back there.') : '');
-  return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
+  return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${f.each?.[f.tool] && ['push', 'check'].includes(f.step) ? `<p class="forit"><i style="background:${esc(f.each[f.tool].color)}"></i>${esc([f.each[f.tool].type, f.each[f.tool].name, rollText(f.each[f.tool])].filter(Boolean).join(', '))}</p>` : ''}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
     ${f.kind === 'm600' && ['swap', 'check'].includes(f.step) ? `<button class="spoolin" data-act="spoolask">${f.to ? `<i style="background:${esc(f.to.color || '#8fa6ad')}"></i><span>New spool <b>${esc([f.to.name, rollText(f.to)].filter(Boolean).join(', '))}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && !old ? 'good' : ''}">${icon(seen && !old ? 'check' : 'filament', 30)}${old ? 'The old filament is still in the tool' : seen ? 'Filament detected at the inlet' : 'No filament detected at the inlet'}</p>` : '')}`;
 }
@@ -522,6 +525,7 @@ function finished(f) {
   if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
   if (f.kind === 'clean') return `<h2>Cleaning complete</h2><p>The printer purged the nozzle, wiped it on the brush while the filament was soft, and parked the tool.</p><p>Burnt-on plastic can stay on. Clean that off by hand.</p>`;
   if (f.kind === 'purge') return `<h2>Purge complete</h2><p>The printer purged 25 mm of filament into the waste bin, wiped the nozzle, and parked the tool.</p>`;
+  if (many && f.each) return `<h2>Tools ${f.tools.join(', ')} are loaded</h2>${f.tools.some((n) => tool(n).stale) ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets of ${f.tools.filter((n) => tool(n).stale).map((n) => `T${n}`).join(', ')} before printing with multiple tools.</span></p>` : ''}${f.tools.map(tool).map((x) => `<p class="forit"><i style="background:${esc(x.color)}"></i>T${x.n}: ${esc([x.type, x.name].filter(Boolean).join(', '))}</p>`).join('')}`;
   return `<h2>${many ? `Tools ${f.tools.join(', ')} are loaded` : `Tool ${f.tool} is loaded`}</h2><p>${esc([...[f.to?.vendor || t.vendor, t.type].filter((x) => x && !` ${t.name} `.toLowerCase().includes(` ${x.toLowerCase()} `)), t.name].filter(Boolean).join(' '))}</p>${t.stale ? `<p class="w err">${icon('warn', 30)}<span>Measure the offsets for this nozzle before printing with multiple tools.</span></p>` : ''}`;
 }
 // The change of a print stopped in the middle: M600 goes on with it, where it stopped

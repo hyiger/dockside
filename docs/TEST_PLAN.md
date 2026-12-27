@@ -161,6 +161,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | TOOL-2 | *Hold* **Park tool** | The tool is in its own dock, the head is empty | S R | `tool sheet` |
 | TOOL-3 | Set another nozzle under **Nozzle**, and hardened. Look in Mainsail. Set it back | The printer has size, kind and hardness. **Check offsets** appears where it should | S R | `79:` |
 | TOOL-4 | **Mark as empty** on a tool that has a name but no filament | The card is striped. Nothing moved or heated | S R | `a tool with no filament in it is marked as empty` |
+| TOOL-9 | Select three empty tools, **Load**. Choose another filament for each at the top. Change one of them again on the overview. *Hold* **Load 3 tools** | One command. The printer asks for the right material at each tool, and each card has its own filament afterwards | S R | `each:` |
 | TOOL-8 | Tap **Filament** on a loaded tool, choose another color, **Save**. Then another material, and back | The card has the new color, and Mainsail the new material. Nothing moved or heated | S R | `name:` |
 | TOOL-5 | **Manual feed** cold, then hot: **Extrude** and **Retract** at 2, 5 and 10 mm | Cold: refused, with the reason. Hot: this length, this way (mark the filament) | S R | `feed by hand` |
 | TOOL-6 | **Offsets** of a measured tool | The numbers of the printer's saved values | S L | `calibration: list, offsets, save` |
