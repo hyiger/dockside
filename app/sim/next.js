@@ -34,6 +34,9 @@
 //   - what the printer looks for in the moment in which it runs a command (_SCREEN_CHECK.covers): M600 JOB=<n> and
 //     EXCLUDE_OBJECT NAME= JOB=<n> do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins
 //     none.  With JOB the last object of a print can't be skipped
+//   #473, not merged yet on 2026-12-26:
+//   - a tool change of a print that fails pauses it, asks, and waits (indx_toolchanger.change_due).  Until it is
+//     repeated (INDX_RETRY_CHANGE) or the print is over, nothing else resumes it or fetches a tool
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -266,6 +269,42 @@ export function next(sim, docks = true, loads = false) {
     };
   }
 
+  // A tool change of the print that failed.  sim.more.nopark and nopick: the head is out of the docks.  stuck: nobody knows
+  // where it is.  (sim.failsAgain, for the tests: so does the next try, with the head 'out' or 'in' a dock)
+  if (loads) {
+    let due = null; const tell = () => { tc().change_due = due && { tool: due.to, dock: due.dock, kind: due.kind, number: due.number, motors_off: due.off }; };
+    eachBoot(() => { due = null; tell(); });
+    const what = () => `${due.to < 0 ? `tool ${due.dock} isn't parked yet` : `the change to tool ${due.to} isn't finished`}. Answer its prompt, or run INDX_RETRY_CHANGE to try it again`;
+    const c = (x) => sim.respond(say(`action:prompt_${x}`)), num = (a) => { if (!due || a.CHANGE === undefined || +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question."); };
+    sim._TOOL_CHANGE_ASK = async () => {
+      if (!due) return sim.respond('echo: No tool change is waiting to be repeated.'); const { dock: n, kind, number, off } = due, park = kind === 'park';
+      sim.prompt(`Tool ${n} wasn't ${park ? 'parked' : 'picked up'}`, off ? ["The print is paused. The printer doesn't know where the head is, so the X and Y motors are off. The nozzle may be hot.", 'If the head is in a dock, pull it straight out. Push it to the middle of the bed.', park ? `Check that dock ${n} is empty and clean.` : `Check that the nozzle of tool ${n} sits straight in dock ${n}.`, 'Keep your hands clear, then choose Head is out. The printer then homes and tries again.']
+        : [park ? 'The print is paused. The head may still be holding the nozzle, which may be hot.' : `The print is paused. Check that the nozzle of tool ${n} sits straight in dock ${n}, all the way down, and that nothing is in its way.`, park ? `Check that dock ${n} is empty and clean. If the nozzle is loose or fell off, put it in dock ${n}.` : `If the nozzle fell off or hangs on the head, put it back in dock ${n}. It may be hot.`, 'Keep your hands clear, then choose Try again. The printer homes X and Y, repeats the tool change and continues the print.'],
+      [`${off ? 'Head is out' : 'Try again'}|INDX_RETRY_CHANGE CHANGE=${number}|primary`, `Cancel print|_TOOL_CHANGE_CANCEL CHANGE=${number}|error`]);
+    };
+    sim._TOOL_CHANGE_CANCEL = async (a) => { num(a); if (a.SURE === '1') return sim.CANCEL_PRINT(); sim.prompt('Cancel the print?', ["You won't be able to continue it."], ['Keep print|_TOOL_CHANGE_ASK|primary', `Cancel print|_TOOL_CHANGE_CANCEL CHANGE=${due.number} SURE=1|error`]); };
+    // (out of the docks and home, where that goes)
+    const asks = async (off) => { tc().busy = true; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
+    const fails = async (kind, off) => {
+      const j = sim.job, u = j?.used; if (!j || sim.o.print_stats.state !== 'printing' || u.length < 2) return; const at = tc().tool, to = u[(u.indexOf(at) + 1) % u.length];
+      due = { to, dock: kind === 'park' ? at : to, kind, number: 0, off: true }; tell(); if (kind === 'pick') sim.hold(-1); await sim.PAUSE(); await asks(off);
+    };
+    const line = (kind, off) => () => { const run = sim.mutex.then(() => fails(kind, off)); sim.mutex = run.catch(() => {}); return run; };
+    sim.more = { ...sim.more, nopark: line('park', false), nopick: line('pick', false), stuck: line('park', true) };
+    sim.INDX_RETRY_CHANGE = async (a = {}) => {
+      if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
+      if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } }
+      sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;
+      if (sim.failsAgain) { const off = sim.failsAgain === 'in'; sim.failsAgain = false; sim.respond(say(`Tool ${due.dock} wasn't ${due.kind === 'park' ? 'parked' : 'picked up'}`)); return asks(off); }
+      sim.o.toolhead.homed_axes = 'xyz'; sim.hold(t); due = null; tell(); if (t >= 0) sim.o.extruder.target = sim.fil(t)[0]; await sim.wait(.8); sim.o.pause_resume.is_paused = false; sim.o.print_stats.state = 'printing';
+    };
+    for (const k of ['RESUME', 'pick', 'P0', 'G28', 'G12', 'M600', 'INDX_PICK_TOOL', 'SCREEN_PICK', 'INDX_PARK_NOZZLE', 'CLEAR_PAUSE']) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => {
+      if (due && k === 'RESUME') { await sim._TOOL_CHANGE_ASK(); throw new Error(`Cannot resume the print: ${what()}.`); }
+      if (due) throw new Error(`${k === 'M600' ? 'M600: ' : 'Not now: '}${what()}.`); return before(...a);
+    }; }
+    sim.changeOver = () => { if (due) { due = null; tell(); c('end'); } };
+  }
+
   // The small fan of the printhead stands still
   if (loads) {
     let asks = false; eachBoot(() => { asks = false; sim.o.indx_heatbreak_fan = { enabled: true, stalled: false }; });
@@ -331,7 +370,7 @@ export function next(sim, docks = true, loads = false) {
   };
   sim.begin = (f, at) => { if (!sim.host) pace(); was('begin', f, at); map().job = ++prints; };
   // (a tool that has printed goes into its dock with its filament 8 mm back)
-  sim.finish = (state) => { const had = sim.job; was('finish', state); over(); if (had) pace(); had?.used.forEach((n) => { back[n] = 8; }); };
+  sim.finish = (state) => { const had = sim.job; was('finish', state); sim.changeOver?.(); over(); if (had) pace(); had?.used.forEach((n) => { back[n] = 8; }); };
   sim.hostJob = (on, marked = true) => { const had = sim.host; was('hostJob', on, marked); if (on && !had) map().job = ++prints; else if (!on && had) over(); if (!sim.job && (on ? !had && marked : had)) pace(); };
   sim.map = async (a) => { notInPrint('M863'); return was('map', a); };
   sim.INDX_TOOL_MAPPING = async (a) => {

@@ -7,7 +7,7 @@ import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTa
 import { setupSays } from './setup.js';
 import { pullOpen } from './flow.js';
 import { cams } from './cam.js';
-import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -114,16 +114,16 @@ function print() {
   // (a pause has no end that anybody knows)
   const eta = left && left.sec > 0 && st.state !== 'paused' ? (left.about ? 'about ' : '') + clock(new Date(Date.now() + left.sec * 1000)) : '';
   // (what the buttons of a pause are for: a filament change that has stopped goes on, or the print does, with its tool)
-  const open = changeLeft(), wrong = wrongTool(), idle = s.running > 0 || p.indx_toolchanger?.busy;
+  const due = failedChange(), open = changeLeft(), wrong = wrongTool(), idle = s.running > 0 || p.indx_toolchanger?.busy;
   const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
   const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
-  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' });
-  const two = st.state !== 'paused' ? [btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: asked('pause') || asked('cancel') }), change()] : fault() ? [btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 }), change()]
+  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
+  const two = st.state !== 'paused' ? [btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: asked('pause') || asked('cancel') }), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
     : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
       : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : [goes(), change()];
   // (what was pressed and waits comes first: it says that STOP ends it now.  The fan is said beside all of them)
   const queued = waits(), wrongs = (asked('cancel') || asked('pause')) && queued ? queued : open?.waits ? 'The filament change isn’t finished' : ['sure', 'likely'].includes(wrong) ? `Paused with T${pausedWith()}, but T${n} is in the printhead` : chamberText() || (st.state === 'error' && st.message ? esc(st.message) : queued);
-  return head(title, fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  return head(title, due && due.number && atWork() ? `<span class="w">${(asked('cancel') && queued) || 'Repeating the tool change. Keep your hands out of the printer.'}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row"><b class="pct">${over && st.state === 'complete' ? 100 : Math.floor(prog * 100)}<small>%</small></b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${eta || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl></div>
@@ -181,7 +181,7 @@ acts.pause = () => { s.errors = []; letHeight(); return unsure('pause', () => s.
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
-acts.resume = () => fanFirst(goOn, { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' });
+acts.resume = () => (failedChange() ? acts.recover() : fanFirst(goOn, { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }));
 const goOn = async () => {
   const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);

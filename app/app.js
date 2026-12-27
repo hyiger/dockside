@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
+import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange } from './ui.js';
 import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -54,11 +54,11 @@ function view() {
   putBack(dead);
   const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), answered = inFlow && offer >= 0 && !!s.prompt.sent;   // (until the printer has put it away)
-  const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered, locked = dead || inFlow || plain || calRuns || choosing;
+  const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered && !asksChange(s.prompt), locked = dead || inFlow || plain || calRuns || choosing;
   if (!dead) { scanFor(!!(plain || inFlow || calRuns)); scanIn(!!plain); }   // (a spool that was held to the printer's reader)
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
-  if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
+  if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
   const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not

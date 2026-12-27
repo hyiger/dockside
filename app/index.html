@@ -28,46 +28,46 @@ let drawn = false;
 const arrived = () => { drawn = true; const el = document.getElementById('unread'); if (el) el.style.top = 'auto'; if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=5b17a19b65" onerror="again()">
+<link rel="stylesheet" href="style.css?v=2037bb5fe0" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=5b17a19b65",
-  "./catalogue.js": "./catalogue.js?v=5b17a19b65",
-  "./gestures.js": "./gestures.js?v=5b17a19b65",
-  "./library.js": "./library.js?v=5b17a19b65",
-  "./morph.js": "./morph.js?v=5b17a19b65",
-  "./rules.js": "./rules.js?v=5b17a19b65",
-  "./screens/bed.js": "./screens/bed.js?v=5b17a19b65",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=5b17a19b65",
-  "./screens/cam.js": "./screens/cam.js?v=5b17a19b65",
-  "./screens/care.js": "./screens/care.js?v=5b17a19b65",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=5b17a19b65",
-  "./screens/charts.js": "./screens/charts.js?v=5b17a19b65",
-  "./screens/control.js": "./screens/control.js?v=5b17a19b65",
-  "./screens/fdb.js": "./screens/fdb.js?v=5b17a19b65",
-  "./screens/feed.js": "./screens/feed.js?v=5b17a19b65",
-  "./screens/filament.js": "./screens/filament.js?v=5b17a19b65",
-  "./screens/files.js": "./screens/files.js?v=5b17a19b65",
-  "./screens/fils.js": "./screens/fils.js?v=5b17a19b65",
-  "./screens/flow.js": "./screens/flow.js?v=5b17a19b65",
-  "./screens/heat.js": "./screens/heat.js?v=5b17a19b65",
-  "./screens/height.js": "./screens/height.js?v=5b17a19b65",
-  "./screens/home.js": "./screens/home.js?v=5b17a19b65",
-  "./screens/keys.js": "./screens/keys.js?v=5b17a19b65",
-  "./screens/plate.js": "./screens/plate.js?v=5b17a19b65",
-  "./screens/problem.js": "./screens/problem.js?v=5b17a19b65",
-  "./screens/readings.js": "./screens/readings.js?v=5b17a19b65",
-  "./screens/scan.js": "./screens/scan.js?v=5b17a19b65",
-  "./screens/settings.js": "./screens/settings.js?v=5b17a19b65",
-  "./screens/setup.js": "./screens/setup.js?v=5b17a19b65",
-  "./screens/sheets.js": "./screens/sheets.js?v=5b17a19b65",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=5b17a19b65",
-  "./sim/data.js": "./sim/data.js?v=5b17a19b65",
-  "./sim/next.js": "./sim/next.js?v=5b17a19b65",
-  "./sim/printer.js": "./sim/printer.js?v=5b17a19b65",
-  "./sim/setup.js": "./sim/setup.js?v=5b17a19b65",
-  "./store.js": "./store.js?v=5b17a19b65",
-  "./ui.js": "./ui.js?v=5b17a19b65"
+  "./api/moonraker.js": "./api/moonraker.js?v=2037bb5fe0",
+  "./catalogue.js": "./catalogue.js?v=2037bb5fe0",
+  "./gestures.js": "./gestures.js?v=2037bb5fe0",
+  "./library.js": "./library.js?v=2037bb5fe0",
+  "./morph.js": "./morph.js?v=2037bb5fe0",
+  "./rules.js": "./rules.js?v=2037bb5fe0",
+  "./screens/bed.js": "./screens/bed.js?v=2037bb5fe0",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=2037bb5fe0",
+  "./screens/cam.js": "./screens/cam.js?v=2037bb5fe0",
+  "./screens/care.js": "./screens/care.js?v=2037bb5fe0",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=2037bb5fe0",
+  "./screens/charts.js": "./screens/charts.js?v=2037bb5fe0",
+  "./screens/control.js": "./screens/control.js?v=2037bb5fe0",
+  "./screens/fdb.js": "./screens/fdb.js?v=2037bb5fe0",
+  "./screens/feed.js": "./screens/feed.js?v=2037bb5fe0",
+  "./screens/filament.js": "./screens/filament.js?v=2037bb5fe0",
+  "./screens/files.js": "./screens/files.js?v=2037bb5fe0",
+  "./screens/fils.js": "./screens/fils.js?v=2037bb5fe0",
+  "./screens/flow.js": "./screens/flow.js?v=2037bb5fe0",
+  "./screens/heat.js": "./screens/heat.js?v=2037bb5fe0",
+  "./screens/height.js": "./screens/height.js?v=2037bb5fe0",
+  "./screens/home.js": "./screens/home.js?v=2037bb5fe0",
+  "./screens/keys.js": "./screens/keys.js?v=2037bb5fe0",
+  "./screens/plate.js": "./screens/plate.js?v=2037bb5fe0",
+  "./screens/problem.js": "./screens/problem.js?v=2037bb5fe0",
+  "./screens/readings.js": "./screens/readings.js?v=2037bb5fe0",
+  "./screens/scan.js": "./screens/scan.js?v=2037bb5fe0",
+  "./screens/settings.js": "./screens/settings.js?v=2037bb5fe0",
+  "./screens/setup.js": "./screens/setup.js?v=2037bb5fe0",
+  "./screens/sheets.js": "./screens/sheets.js?v=2037bb5fe0",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=2037bb5fe0",
+  "./sim/data.js": "./sim/data.js?v=2037bb5fe0",
+  "./sim/next.js": "./sim/next.js?v=2037bb5fe0",
+  "./sim/printer.js": "./sim/printer.js?v=2037bb5fe0",
+  "./sim/setup.js": "./sim/setup.js?v=2037bb5fe0",
+  "./store.js": "./store.js?v=2037bb5fe0",
+  "./ui.js": "./ui.js?v=2037bb5fe0"
  }
 }</script>
 </head>
@@ -83,7 +83,7 @@ const arrived = () => { drawn = true; const el = document.getElementById('unread
     <ol><li>In the eight-tool demo, change the filament color in tool 4.</li><li>Touch and hold one tool, select the others you want to unload, then tap Unload.</li><li>Select “Print at 42%,” tap “4 objects,” then choose an object and hold “Skip this object.”</li><li>During that print, select “Nozzle falls off” and follow the prompts to recover the nozzle and resume printing.</li><li>Open Control and home the printer. Touch and hold a spot near a corner of the map to move the printhead there.</li><li>Open Care → Calibration to view the bed mesh or measure the docks.</li><li>Open cable_clip_petg, reassign its tools, and start the print.</li><li>Open runout_test. One spool is almost empty. Choose a backup tool to take over when the filament runs out.</li><li>Open Files → History and reprint a file. When the print ends, confirm that you’ve cleared the plate.</li><li>Open Care → Maintenance → Readings, then select “Connection lost” below.</li></ol>
     <p>When a button says Hold, press it for 0.6 seconds. To zoom, pinch on a trackpad or hold Ctrl and scroll the mouse wheel.</p></section>
   <section><h2>Simulate an event</h2>
-    <div><button data-sim="print">Print at 42%</button><button data-sim="skip">Advance print by 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="tangled" hidden>Filament is tangled</button><button data-sim="nofeed" hidden>Tool pulls no filament</button><button data-sim="fan" hidden>Heat break fan stops</button><button data-sim="push">Insert filament into an empty tool</button><button data-sim="spool" hidden>Hold a spool to the reader</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unidentified nozzle in printhead</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><button data-sim="fresh">New, uncalibrated printer</button><button data-sim="library">Add 300 files</button><button data-sim="camera">Toggle camera</button><button data-sim="slip">Simulate a dock measurement error</button></div></section>
+    <div><button data-sim="print">Print at 42%</button><button data-sim="skip">Advance print by 25%</button><button data-sim="runout">Filament runs out</button><button data-sim="tangled" hidden>Filament is tangled</button><button data-sim="nofeed" hidden>Tool pulls no filament</button><button data-sim="fan" hidden>Heat break fan stops</button><button data-sim="nopark" hidden>Tool isn’t parked</button><button data-sim="nopick" hidden>Tool isn’t picked up</button><button data-sim="stuck" hidden>Printhead stuck in a dock</button><button data-sim="push">Insert filament into an empty tool</button><button data-sim="spool" hidden>Hold a spool to the reader</button><button data-sim="binfull">Waste bin full</button><button data-sim="lost">Nozzle falls off</button><button data-sim="unknown">Unidentified nozzle in printhead</button><button data-sim="shutdown">Klipper shuts down</button><button data-sim="offline">Connection lost</button><button data-sim="fresh">New, uncalibrated printer</button><button data-sim="library">Add 300 files</button><button data-sim="camera">Toggle camera</button><button data-sim="slip">Simulate a dock measurement error</button></div></section>
 </div>
 <script>
 // In a browser the 1280 x 720 screen is scaled to fit: all of it is in the
@@ -131,6 +131,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=5b17a19b65" onerror="again()"></script>
+<script type="module" src="app.js?v=2037bb5fe0" onerror="again()"></script>
 </body>
 </html>
