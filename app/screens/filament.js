@@ -102,9 +102,9 @@ function picker() {
 // Only from the first page it closes, and what was chosen is gone)
 acts.unpick = () => {
   const p = ui.picker; if (p?.edit) return acts.eachall();
-  const i = p?.each && p.at !== null ? p.tools.indexOf(p.at) : -1; set({ picker: i < 0 ? null : i ? aim(p, p.tools[i - 1]) : { ...p, at: null, note: '' } });
+  const i = p?.each && p.at !== null ? p.tools.indexOf(p.at) : -1; set({ picker: i < 0 ? null : byHand(i ? aim(p, p.tools[i - 1]) : { ...p, at: null, tag: null, strange: false, note: '' }) });
 };
-acts.eachall = () => { const p = ui.picker; if (p?.each && p.tools.every((n) => p.each[n])) set({ picker: { ...p, done: true, edit: false, note: '' } }); };
+acts.eachall = () => { const p = ui.picker; if (p?.each && p.tools.every((n) => p.each[n])) set({ picker: byHand({ ...p, done: true, edit: false, note: '' }) }); };
 const noted = (note) => (note ? `<p class="w err">${icon('warn', 30)}<span>${esc(note)}</span></p>` : '');
 acts.type = (t) => set({ picker: { ...ui.picker, type: t, note: '' } });
 const asSpool = (x) => { if (!x) return null; const { key, own, ...spool } = x; return spool; };
@@ -112,7 +112,7 @@ const taken = (at) => toast(`This spool is in T${at}. Unload T${at} or mark it a
 acts.spool = (key) => { if (justMoved()) return; const x = key === 'tag' ? ui.picker.tag : choice(key), at = rollIn(x?.db?.spool, ui.picker.tools), row = forTool(ui.picker, x?.db?.spool); return at >= 0 ? taken(at) : row >= 0 ? toast(`This spool is already chosen for T${row}.`) : set({ picker: byHand(took(ui.picker, { ...(asSpool(x) || { name: 'No color set', vendor: '', color: '#8fa6ad' }), type: ui.picker.type })) }); };   // (the material under the name that the printer said)
 // A new one of your own, for this material: when it is kept, it is the one that goes in
 acts.spoolnew = () => { const p = ui.picker; editFilament({ type: p.type }, (one) => ui.picker === p && set({ picker: byHand(took({ ...p, type: one.type }, { ...one })) })); };
-acts.respool = () => set({ picker: ui.picker.keep ? null : { ...ui.picker, to: null, done: false, note: '' } });
+acts.respool = () => set({ picker: ui.picker.keep ? null : byHand({ ...ui.picker, to: null, done: false, note: '' }) });
 
 // Several tools, each with a filament of its own.  A printer whose row can have different ones says so (per_tool);
 // one that can't would load the same into all.  One choice is for all of them, as long as no tool is picked out
@@ -130,11 +130,12 @@ function took(p, to) {
 }
 // The page has just gone on by itself: a second tap of the same finger was meant for the page before
 const justMoved = () => Date.now() - (ui.picker?.moved || 0) < 500;
-// Somebody has gone to another tool by hand: what was held to the reader before that was for the one before.
+// Somebody has gone to another tool, to all of them or to the overview by hand: what was held to the reader before that was
+// for the page before, also when its answer comes only now.  Every way there that is no scan goes through this.
 // (Not when a scan goes on: the next spool can be there already)
 const byHand = (p) => (p.each ? { ...p, scan: scanMade() } : p);
 const eachTabs = () => { const { tools: ts, each, at } = ui.picker; return `<div class="seg eacht" ${radios('For')}>${[null, ...ts].map((n) => `<button class="${n === at ? 'on' : ''}" ${radio(n === at)} data-act="eachat" data-arg="${n ?? ''}">${n === null ? `All ${ts.length} tools` : `${each[n] ? `<i style="background:${esc(each[n].color)}"></i>` : '<i class="none"></i>'}T${n}`}</button>`).join('')}</div>`; };
-acts.eachat = (n) => { const p = ui.picker; if (!p?.each || justMoved()) return; set({ picker: { ...byHand(n === '' ? { ...p, at: null, done: false, note: '' } : aim(p, +n)), edit: p.done || !!p.edit } }); };
+acts.eachat = (n) => { const p = ui.picker; if (!p?.each || justMoved()) return; set({ picker: { ...byHand(n === '' ? { ...p, at: null, done: false, tag: null, strange: false, note: '' } : aim(p, +n)), edit: p.done || !!p.edit } }); };
 function eachReview() {
   const { kind, tools: ts, each, note } = ui.picker, verb = kind === 'load' ? 'Load' : 'Change', what = `${ts.length} tools`, odd = [...new Set(ts.map((n) => each[n].type))].filter((t) => !loadable(t)), rolls = ts.filter((n) => each[n].db && !each[n].db.spool);
   const steps = [...(kind === 'change' ? ['The printer retracts the old filament of each tool', 'Pull the old filaments out by hand'] : []), 'The printer moves the first tool to the waste bin', 'Insert the filament for that tool', 'The printer feeds and purges it. Check the color.', 'The other tools follow, one at a time'];
@@ -146,7 +147,7 @@ acts.runeach = () => {
   if (stray()) return set({});
   const p = ui.picker, { kind, tools: ts, each } = p; if (!p?.done) return set({});
   // (another load can have taken one of those rolls since it was chosen)
-  for (const n of ts) { const at = rollIn(each[n].db?.spool, ts); if (at >= 0) { const { [n]: gone, ...rest } = each; set({ picker: aim({ ...p, each: rest, edit: false }, n) }); return taken(at); } }
+  for (const n of ts) { const at = rollIn(each[n].db?.spool, ts); if (at >= 0) { const { [n]: gone, ...rest } = each; set({ picker: byHand(aim({ ...p, each: rest, edit: false }, n)) }); return taken(at); } }
   const types = ts.map((n) => each[n].type), one = types.every((t) => t === types[0]); if (!one && !ownEach()) return set({ picker: null });
   launch(p, each[ts[0]], `${kind === 'load' ? 'LOAD_ALL' : 'CHANGE_ALL'} TOOLS=${ts.join(',')} ${one ? `FILAMENT=${types[0]}` : `FILAMENTS=${types.join(',')}`}`, { each });
 };

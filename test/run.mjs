@@ -4517,6 +4517,19 @@ await test('each: eight tools with long names: all of them and what is said of t
 await test('each: the last page offers to measure when any of the tools needs it', EACH, async (p) => {
   await emptyE(p, 5, 6); await p.js(`sim.o.indx_nozzles.stale_offsets=sim.o.indx_nozzles.stale_offsets.map((x,i)=>i===5);sim.publish()`); await picksE(p, 'load', 5, 6); await p.tap('Azure Blue'); await p.see('Load 2 tools'); await sleep(550); await p.tap('Load 2 tools'); await stepE(p, 5); await stepE(p, 6); await p.see('Tools 5, 6 are loaded', 20000); await p.see('Measure the offsets of T5'); await p.see('Measure offsets'); await p.look('each-stale');
 });
+await test('each: a scan that is late is for no other tool, whichever way somebody has gone on', EACH + '&fdb=on&reader=1', async (p) => {
+  await emptyE(p, 0, 1, 6); await p.js(`for(const n of [0,1,6])dockside.setSpool(n,null)`); await sleep(1200); await picksE(p, 'load', 0, 1, 6);
+  const read = async () => { await p.js(`sim.o.filament_stock.scan={...sim.o.filament_stock.scan,last:sim.o.filament_stock.scan.last+1};sim.publish()`); await sleep(400); };
+  const comes = async (name) => { await p.js(`(()=>{const s=sim.o.filament_stock.scan;sim.o.filament_stock.scan={...s,number:s.last,problem:null,loadable:true,match:'tag',spool:{type:'PETG',vendor:'Examplevendor',name:'Examplevendor PETG ${name}',color:'#1c72c4'}};sim.publish()})()`); await sleep(600); };
+  const has = () => p.js(`JSON.stringify([dockside.ui.picker.at,dockside.ui.picker.done,dockside.ui.picker.each,dockside.ui.picker.note])`), at = () => p.js('dockside.ui.picker.at');
+  const late = async (how, name) => { await read(); await how(); await sleep(300); const was = await has(); await comes(name); eq(await has(), was, name); };
+  await p.tap('T0'); await p.js(`dockside.acts.spool('dsp-1')`); await p.see('go in tool 1?');
+  await late(() => p.tap('Back'), 'Back to the tool before'); eq(await at(), 0, 'T0'); await late(() => p.tap('Back'), 'Back to all of them'); eq(await at(), null, 'all'); await late(() => p.tap('T1'), 'a tool at the top');
+  await p.js(`dockside.acts.spool('dsp-2')`); await p.see('go in tool 6?'); await sleep(550); await late(() => p.js(`dockside.acts.spool('dsp-3')`), 'a tap for the last one'); await p.see('Load 3 tools');
+  await late(() => p.tap('Back'), 'Back from the overview'); await p.see('go in tool 6?'); await late(() => p.tap('Overview'), 'to the overview'); await sleep(550); await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await late(() => p.tap('Back'), 'back to the overview'); await p.see('Load 3 tools');
+  // one that was read here, and comes here, is for this one
+  await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await read(); await comes('Here'); await p.see('Load 3 tools'); eq((await cardsE(p))[1], '1 Examplevendor PETG Here', 'for T1');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);
