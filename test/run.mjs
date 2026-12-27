@@ -4575,6 +4575,12 @@ await test('late: two screens each skip another one of the last two objects', LA
 await test('late: a printer that doesn’t say what it looks for gets what it always got', 'speed=8&port=415&scene=print', async (p) => {
   await runsL(p); await p.js(`window.asked=[];(()=>{const c=sim.call;sim.call=(m,q)=>{if(/^printer\\.print\\./.test(m))asked.push(m);return c.call(sim,m,q)}})()`); await p.js('dockside.acts.pause();0'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(700); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await p.see('Canceled'); eq([await p.js('asked'), await ran(p, '/JOB=/')], [['printer.print.pause', 'printer.print.resume', 'printer.print.cancel'], []], 'as before');
 });
+await test('late: Load again of the printer’s question, for the print before', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p), t = await p.js('sim.o.indx_toolchanger.tool'); await p.sim('nofeed'); await p.see('feeding'); await sleep(700); await onWay(p, '/^M600/'); await p.js(`dockside.acts.prompt('M600 TOOL=${t}');0`); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(900);
+  eq([await ran(p, '/^M600/'), await stateL(p), await p.js(`sim.o['gcode_macro M600'].step`)], [[`M600 TOOL=${t} JOB=${n}`], ['benchy4_224.gcode', 'printing'], ''], 'the next print goes on');
+  // ... and for this one it does what it says
+  await p.js('dockside.s.errors.length=0;dockside.set({})'); await p.js(`sim.o.indx_toolchanger.tool`); await sleep(500); await p.sim('nofeed'); await p.see('feeding'); await sleep(700); await p.js('ran.length=0'); await p.tap('Load again'); await p.see('55 mm back', 20000); eq((await ran(p, '/^M600/'))[0], `M600 TOOL=${await p.js(`sim.o['gcode_macro M600'].tool`)} JOB=${await jobL(p)}`, 'its own');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);
