@@ -64,16 +64,16 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | X and Y motors off, at a dock or on Control | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. The page shows the printer's reason. While the printer itself knows a dock with the head in it (#415), that check refuses everything until the head is out, and the motors have to go off for that. They are sent without it then: `M84` and `SET_STEPPER_ENABLE` refuse a print themselves since #414 | same, for the motors |
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
-| *Cancel print*, *Skip object*, *Continue change* | asked anew right before whether it is still that print, with those objects, or that change. If not, nothing is sent and the page says so. The last object that is left can't be skipped: a print without any goes on with nothing to print | not in the port yet (`NEEDS.md`, 39), and used as soon as the printer says so (`_SCREEN_CHECK.covers`): with `JOB=<n>` a cancel or a skip of another print, the last object, and with `CHANGE=<n>` a change that is over. Today: *Continue change* only, `_PRINT_CHANGE_CHECK` for that pause and that change, where the printer has it and the nozzle is in the bin | asked anew only |
-| *Pause*, *Resume*, *Change filament* in a print | *Resume* and *Change filament*: whether it is still that print. *Pause* goes out at once, and only one that had to wait is checked | the same, with `JOB=<n>`: in another print, or in none | goes to the print that is on then. A pause does it no harm |
-| *Try again* and *Printhead is out*, after a tool change that failed (`INDX_RETRY_CHANGE`, not in the port yet) | it is still that question (`CHANGE=<n>`), nothing works, held. *Printhead is out* only with the nozzle heater known to be off, and *Try again* warns while it is on. When the print is canceled with the head still in that dock, the page that asks to push it out waits for the heater too. With the heat break fan standing still it is asked for first, since the nozzle heats up again | another question than the one that is sent along, motors that are on while a hand has to push the head, no change that waits. `RESUME`, `M600`, a home and every other tool are refused until it is over | not offered. A nozzle that isn't where it should be is asked for by hand, as before |
-| *Emptied*, *Go on anyway* and *Extended bin*, while a print is paused for the full waste bin (not in the port yet) | held, as they heat the nozzle and go on with the print. With the heat break fan standing still it is asked for first. *Bin emptied* in Care only sets the count | an answer to an earlier question (`WARNING=<n>`), and one while a filament change waits in that pause | a tap: they only set the count then |
+| *Cancel print*, *Skip object*, *Continue change* | asked anew right before whether it is still that print, with those objects, or that change. If not, nothing is sent and the page says so. The last object that is left can't be skipped: a print without any goes on with nothing to print | since #468 and #472, where the printer says so (`_SCREEN_CHECK.covers`): with `JOB=<n>` a cancel or a skip of another print, the last object, and with `CHANGE=<n>` a change that is over | asked anew only. *Continue change* also with `_PRINT_CHANGE_CHECK` for that pause and that change, where the printer has it and the nozzle is in the bin |
+| *Pause*, *Resume*, *Change filament* in a print | *Resume* and *Change filament*: whether it is still that print. *Pause* goes out at once, and only one that had to wait is checked | the same, with `JOB=<n>` (#468, #470, #472): in another print, or in none | goes to the print that is on then. A pause does it no harm |
+| *Try again* and *Printhead is out*, after a tool change that failed (`INDX_RETRY_CHANGE`, #473) | it is still that question (`CHANGE=<n>`), nothing works, held. *Printhead is out* only with the nozzle heater known to be off, and *Try again* warns while it is on. When the print is canceled with the head still in that dock, the page that asks to push it out waits for the heater too. With the heat break fan standing still it is asked for first, since the nozzle heats up again | another question than the one that is sent along, motors that are on while a hand has to push the head, no change that waits. `RESUME`, `M600`, a home and every other tool are refused until it is over | not offered. A nozzle that isn't where it should be is asked for by hand, as before |
+| *Emptied*, *Go on anyway* and *Extended bin*, while a print is paused for the full waste bin (#469) | held, as they heat the nozzle and go on with the print. With the heat break fan standing still it is asked for first. *Bin emptied* in Care only sets the count | an answer to an earlier question (`WARNING=<n>`), and one while a filament change waits in that pause | a tap: they only set the count then |
 | *Save* for the filament of a loaded tool (`SET_FILAMENT`, `SET_FILAMENT_SPOOL`) | no print, nothing at work, the tool has what it had when it was opened. Not a material that the printer has no temperatures for | `_SCREEN_CHECK` for another material. The spool alone changes no heat, and is taken in a print too | asked anew right before |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. Since #415 also another dock than the one that is sent along (`DOCK=<n>`), and motors that are on. Before, the number isn't read | as before |
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
 | Start later | same | a print runs | same |
-| A scheduled print that is due | hands and tools, for as long as a screen is connected | a print runs, a pause, a dock that waits, and since #415 a dock that was given up. **Not dock screws that are tight** | same |
-| Nozzle height in a print (`SCREEN_LIVE_Z`, not in the port yet) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0 | not offered |
+| A scheduled print that is due | hands, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
+| Nozzle height in a print (`SCREEN_LIVE_Z`, #463) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0 | not offered |
 | Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
@@ -91,8 +91,10 @@ Otherwise nothing is sent, and the page says what has changed. And nothing that 
 *Cancel print* needs the printer's answer, for 5 seconds at most. Without one it isn't sent, and the page says *Couldn't
 check…* and to try again. STOP still works then.
 
-**What waits in the printer.** While Klipper waits for a temperature, every other command waits behind it, *Pause* and
-*Cancel print* too. Both stay available and say that they wait. Only STOP doesn't wait.
+**What waits in the printer.** While Klipper waits for a temperature, every other command waits behind it. Since #468 a
+cancel ends that wait. Since #470 a pause does, too, where the wait is a line of the file by itself, as for the bed or the
+chamber. Otherwise it has its turn after that step. On an older printer *Pause* and *Cancel print* both wait. They stay
+available and say so. Only STOP never waits.
 
 **Versions of the port.** `_SCREEN_CHECK` looks for prints of a file and of a computer, a pause, a dock that waits,
 a load, a change, a cold pull and a setup step. It is the same up to #414 (`faa912e9`, `17f52015`, `a6243b2e`). Since
@@ -121,6 +123,10 @@ when somebody decided, not the one of the moment in which the command goes out. 
 commands as before, without a number: it would ignore it, and nobody would know. *Cancel print*, *Pause* and *Resume* go out
 as scripts of their own, since the printer notes those when they come and before they have their turn: a cancel then ends a
 wait for a temperature. While one waits (`pause_resume.cancel_job`, `pause_job`), every screen says so.
+
+This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
+#473 and #474 of the table above. The simulator has them at `?port=next`. On that day none of them had been tried on a
+real printer.
 
 **What the port closes by itself**, where a page can't: the prints and their tools
 (hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24. Dockside goes by the fields that
@@ -156,8 +162,10 @@ run with the new version before it goes on a printer.
 
 **What stays open**, with no screen connected:
 
-- A scheduled print whose time comes doesn't look at dock screws that the printer's setup has left tight.
+- Before #474, a scheduled print whose time comes doesn't look at dock screws that the printer's setup has left tight.
 - Before #415, it doesn't look at a dock that was given up from a console either.
+
+A printer with both of them refuses that print by itself, and says why.
 
 ## Whose is it?
 
