@@ -4940,6 +4940,24 @@ await test('307: ... while the tool is being loaded: that is said when it is ove
   await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2); await p.js(`sim.script('LOAD_FILAMENT TOOL=2 FILAMENT=PLA').catch(()=>{});0`); await p.see('into tool 2', 20000); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament', 20000); await till(p, `!sim.o.filaments.slots[2].spool_id`);
   await dueIn(p, 60000); await sleep(8000); eq(await armed157(p), 'm600_test.gcode', 'somebody can still name it'); await p.tap('Yes'); await p.see(`(T2’s ${LOST307}), so the scheduled print was canceled.`, 25000); eq(await armed157(p), '', 'canceled');
 });
+// (the printer says "active" of that load until the next one, and starts a print all the same: so it is a load no more)
+await test('307: ... and a load of the tool has ended with an error', 'speed=4&fdb=on&port=next', async (p) => {
+  await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await till(p, `sim.o.filaments.slots[2].spool_id==='sp-1'`); await maps307(p, 2); await p.js(`sim.script('LOAD_FILAMENT TOOL=2 FILAMENT=PLA').catch(()=>{});0`); await p.see('into tool 2', 20000); await p.js(`window.feed307=sim.feed;sim.feed=async()=>{throw new Error('Extruder not hot enough')};0`); await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Extruder not hot enough', 20000); await p.js('sim.feed=feed307;0');
+  eq(await p.js(`(({active,waiting,check,fed})=>[active,waiting,check,fed])(sim.o['gcode_macro LOAD_FILAMENT'])`), [true, false, false, true], 'as the printer leaves it'); await p.tap('Close'); await p.see(`scheduled, but T2’s ${LOST307}`, 12000); await dueIn(p, 60000); await p.see(`(T2’s ${LOST307}), so the scheduled print was canceled.`, 15000); eq(await armed157(p), '', 'canceled');
+});
+// (heating and parking take longer than the time for which a doubt has to last.  Without the last step, the naming, it is canceled: see above)
+for (const port of ['now', 'next']) await test(`307: ... the same roll is loaded again shortly before the print, ${port}`, `speed=4&fdb=on${port === 'next' ? '&port=next' : ''}`, async (p) => {
+  await p.see('Ready'); await MINE275(p, 1, ROLL307(1)); await sleep(1200); await maps307(p, 1); eq((await p.js('dockside.s.plate.due.has'))[1].roll, 'sp-1', 'which roll it was'); await p.js(`(()=>{for(const k of ['heat','dock']){const was=sim[k];sim[k]=async function(...a){if(window.slow307)await new Promise(r=>setTimeout(r,7500));return was.apply(this,a)}}})();0`);
+  await p.js(`dockside.set({selecting:true,sel:new Set([1])});dockside.acts.pick('change')`); await sleep(400); await p.js(`dockside.acts.spool('dsp-1')`); await sleep(500); await p.tap('Change tool 1'); await p.see('Pull the old filament', 25000); await sleep(600); await p.tap('Continue'); await p.see('into tool 1', 25000); await p.js('window.slow307=1'); await dueIn(p, 85000); await sleep(900);
+  await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Did filament', 30000); eq([await armed157(p), await p.js('dockside.s.errors.length')], ['m600_test.gcode', 0], 'while it heats'); await sleep(600); await p.tap('Yes'); await p.see('Tool 1 is loaded', 30000); await sleep(6500);
+  eq([await armed157(p), await p.js('dockside.s.errors.length'), await p.js('dockside.spoolNow(1)?.db?.spool')], ['m600_test.gcode', 0, 'sp-1'], 'and at the end'); await p.tap('Done'); await sleep(400); eq((await p.text()).includes('scheduled, but'), false, 'nothing to say of it');
+});
+await test('307: ... a tool that was loaded as any filament of its material is named later', 'speed=4&fdb=on&port=next', async (p) => {
+  const ANY = { type: 'PLA', name: 'No color set', vendor: '', color: '#8fa6ad' };
+  await p.see('Ready'); await MINE275(p, 0, ANY); await till(p, `sim.o.filaments.slots[0].name==='No color set'`); await maps307(p); await MINE275(p, 0, ROLL307(1)); await till(p, `dockside.spoolNow(0)?.db?.spool==='sp-1'`); await sleep(900); eq((await p.text()).includes('scheduled, but'), false, 'that is no change'); await dueIn(p, 60000); await sleep(6500); eq(await armed157(p), 'm600_test.gcode', 'and it stays');
+  // (the other way round it is one: it was known)
+  await p.js(`sim.script('PRINT_AFTER CANCEL=1').then(()=>0)`); await sleep(600); await maps307(p); await MINE275(p, 0, ANY); await p.see(`scheduled, but T0’s ${LOST307}`);
+});
 await test('307: a printer that doesn’t say when a spool is forgotten keeps to the record', 'speed=4&fdb=on&port=414', async (p) => {
   await p.see('Ready'); await MINE275(p, 2, ROLL307(1)); await sleep(500); await maps307(p, 2); await FORGET307(p, 2); await sleep(1500); eq((await p.text()).includes('scheduled, but'), false, 'as before');
 });

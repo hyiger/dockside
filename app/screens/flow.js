@@ -58,7 +58,7 @@ const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE
 // is asked again: the same one by its number, and before it had one, a newer one than there was
 let kept = null;
 export function putAside() {
-  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job(), ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
+  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job(), pause: macro('M600').pause, ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
   ui.flow = null;
 }
 function sure(f, p, n) {
@@ -74,9 +74,16 @@ const cut = (ok, f) => !ok && s.link !== 'up' && !['purge', 'clean', 'unload'].i
 // ... and while the tool was being parked, after somebody has said that the filament came out: no question of it
 // comes any more, and its last line can have come when nobody was here to read it.  Its number says which load it was
 function missed() {
+  if (!ui.flow && kept?.kind === 'm600') return missed600(kept);
   const f = ui.flow ? null : kept, n = f?.tool, no = f?.numbers?.[`LOAD ${n}`], lf = macro('LOAD_FILAMENT'); if (f?.step !== 'dock' || no === undefined) return;
   if (lf.load === no ? lf.waiting || lf.check : !(lf.load > no && lf.tool !== n)) return;
   if (f.tools.length < 2) kept = null; if (chosenFor(f, n)) nameLate(f, n);
+}
+// ... and the filament change of a print, which somebody has gone on with at another screen.  Only here it was said which spool
+// goes in, and only that change is meant: it is over, and the tool has what went in then
+function missed600(f) {
+  const m = macro('M600'), { same, plain, ...to } = f.to || {}, n = f.tool; if (!to.name || m.step !== '') return;
+  kept = null; if (f.job === job() && m.tool === n && m.pause === f.pause && (m.change ?? null) === (f.numbers?.CHANGE ?? null) && !tool(n).empty) { named = null; nameLate({ to, tools: [n] }, n); }
 }
 // ... or somebody else has answered, and all of it is over: no question comes that would say so
 let alone = 0;
@@ -87,13 +94,15 @@ function ended() {
   if (Date.now() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
 }
 // A tool of a load that was begun here, and the load ended while this screen was away.  What was chosen for it is not written
-// then: somebody can have put something else in, or have given it up.  So if nobody has named it either, that is said.  (now: the
-// tool that is asked about.  It takes a moment, as another screen can be at it.  And while a question is up nobody would see it,
-// and the answer to that one takes away what was said before: so it waits for the end of the row)
+// then: somebody can have put something else in, or have given it up.  So if nobody has named it either, that is said.  And so it
+// is if this screen has named it while the load asked (said) and the tool has another name: the screen that began the load can't
+// know of that one, and has written what it was begun with.  (now: the tool that is asked about.  It takes a moment, as another
+// screen can be at it.  And while a question is up nobody would see it, and the answer to that one takes away what was said
+// before: so it waits for the end of the row)
 async function unconfirmed(f, now = -1) {
   const e = s.era, was = [...begins], of = f.tools.filter((n) => n !== now && !tool(n).empty && fits(f, n)); if (!of.length) return;
   do { await nap(3000); if (s.era !== e) return; } while (s.prompt || (ui.flow && !over()) || !(await readSpools()));
-  const ts = of.filter((n) => begins[n] === was[n] && !tool(n).empty && fits(f, n) && !spoolNow(n)); if (!ts.length) return;
+  const ts = of.filter((n) => begins[n] === was[n] && !tool(n).empty && fits(f, n) && (!spoolNow(n) || (f.said?.[n] && !isIt(n, f.said[n])))); if (!ts.length) return;
   addError(ts.length > 1 ? `Couldn’t confirm which spools are in ${ts.map((n) => `T${n}`).join(', ')}. Set each one on its tool’s page.` : `Couldn’t confirm which spool is in T${ts[0]}. Set it on the tool’s page.`, DOUBT(ts.join(', T')));
 }
 async function follow(script, first) {
@@ -326,6 +335,16 @@ function doubtRoll(n, to, at, keeps = false) {
   addError(`${keeps ? `Dockside couldn’t check whether another tool has the spool you chose for T${n} (${what}).` : `The spool you chose for T${n} (${what}) has been assigned to T${at} meanwhile.`} T${n} keeps the filament’s name and color, but its remaining weight isn’t tracked. ${keeps ? 'Dockside keeps trying.' : 'Check which tool has the spool.'}`, DOUBT(n));
   const e = s.errors.at(-1); if (keeps && e?.title === DOUBT(n)) e.keeps = true;
 }
+// The tool that a load is at: from its question until the printer has done all that follows from the answer, and for a moment
+// more, as its spool is named at the end.  By what is seen, and not only by the printer's word for it (active): an older one
+// doesn't have that, it is over before the tool is parked, and it stays after a load that ended with an error
+let loads = -1, rests = 0;
+function watchLoads() {
+  const lf = macro('LOAD_FILAMENT');
+  if (lf.waiting || lf.check || (lf.active && atWork())) { loads = lf.tool; rests = 0; } else if (loads < 0 || atWork()) rests = 0;
+  else if (!rests) { rests = Date.now(); setTimeout(() => set({}), SILENT + 50); } else if (Date.now() - rests >= SILENT) loads = -1;
+}
+export const loadsNow = (n) => loads === n;
 let lastLoad, lastFed, lastSlots, load = false, era;   // load: this screen has seen one begin
 // A port since hyiger/coreone-indx-klipper#417 says whether a load has fed anything (fed), and notes what the tool
 // gets at that moment, not when it asks for the filament.  Until then the tool has what it had, and keeps it if the
@@ -363,8 +382,8 @@ function watchLoad(first) {
 const noRoll = (to) => { const { left, label, where, db, ...x } = to; return { ...x, db: { filament: db.filament } }; };
 export const rollOf = ({ to, tools: ts }, n = ts?.[0]) => (!to?.db?.spool || (!(ts?.length > 1) && rollIn(to.db.spool, [n]) < 0) ? to : noRoll(to));
 export function watchSpool() {
-  seeNames(); const first = era !== s.era; era = s.era;
-  watchLoad(first); watchChange(first); forgetOver(); findOut();
+  seeNames(); const first = era !== s.era; era = s.era; if (first) loads = -1;
+  watchLoads(); watchLoad(first); watchChange(first); forgetOver(); findOut();
 }
 function watchChange(first) {
   const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
@@ -402,9 +421,10 @@ const ofTool = (f, n) => (f?.said?.[n] ? { to: f.said[n], tools: [n] } : f?.each
 // The spool that the printer has noted for the load that runs: of a load that was told so (SPOOL=), or led from its own
 // screen.  It gives it to the tool by itself when it feeds.  null: it has none, or keeps none
 const heldBy = () => { const { spool: x, material } = macro('LOAD_FILAMENT'); return !x || !(x.spool_id || x.name || x.vendor || x.color) ? null : { type: x.type || material || '', vendor: x.vendor || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' '), color: x.color || '#8fa6ad', ...(x.filament_id || x.spool_id ? { db: { filament: x.filament_id || null, spool: x.spool_id || null } } : {}) }; };
-// What a spool is asked for (the sheet, see spoolask): this tool, in this load or change.  Is it still that?
-export const asksFor = (f) => ({ kind: f.kind === 'm600' ? 'm600' : 'load', tool: f.tool, no: (f.kind === 'm600' ? f.numbers?.CHANGE : f.numbers?.[`LOAD ${f.tool}`]) ?? null });
-export const stillAsks = (o) => { const f = ui.flow, x = f && asksFor(f); return !!x && ['push', 'swap', 'feed', 'check'].includes(f.step) && !['done', 'failed'].includes(f.state) && ['kind', 'tool', 'no'].every((k) => x[k] === o[k]); };
+// What a spool is asked for (the sheet, see spoolask): this tool, in this load or change.  Is it still that?  (Until its end:
+// somebody can have said at another screen that the filament came out, and what is chosen here is taken all the same)
+export const asksFor = (f) => ({ kind: f.kind === 'change' ? 'load' : f.kind, tool: f.tool, no: (f.kind === 'm600' ? f.numbers?.CHANGE : f.numbers?.[`LOAD ${f.tool}`]) ?? null });
+export const stillAsks = (o) => { const f = ui.flow, x = f && asksFor(f); return !!x && ['push', 'swap', 'feed', 'check', 'dock', 'resume'].includes(f.step) && !['done', 'failed'].includes(f.state) && ['kind', 'tool', 'no'].every((k) => x[k] === o[k]); };
 function fits(f, n) {
   const { to } = ofTool(f, n) || {};
   if (!to || !['load', 'change'].includes(f.kind) || !f.tools?.includes(n) || f.told?.includes(n)) return false;
@@ -417,7 +437,7 @@ function chosenFor(f, n) {
 // What somebody has named here while the load asked is newer than what it was begun with.  But the screen where it began
 // writes that at the end, and knows nothing of this one: so this one comes after it, and looks once more whether it has
 // stayed, as that screen can be slow.  (Not over what was said of the tool here since, nor after another load of it)
-async function nameLast(n, to) {
+async function nameLast(n, { same, plain, ...to }) {
   let nth = naming[n] = (naming[n] || 0) + 1, had = null; const was = begins[n], type = tool(n).type;
   for (const ms of [1500, 3000]) {
     await nap(ms); if (had !== null) await readSpools();
@@ -426,20 +446,22 @@ async function nameLast(n, to) {
     const done = nameIn(n, { to }); nth = naming[n]; await done; had = keyOf(spoolNow(n));
   }
 }
-// This screen was away when its load ended.  Has the tool a name by now, and not the one that was chosen for it, somebody
-// has said it since: what it had before was forgotten with the load.  That is newer
+// What was chosen for a load is written at its end, and this screen can come to that late: its connection was lost, or a phone
+// had its page stand still.  Has the tool a name by then, and not the one that was chosen for it, somebody has said it since:
+// what it had before was forgotten with the load.  That is newer
 async function nameLate(f, n) {
   const x = ofTool(f, n); if (f.said?.[n]) return nameLast(n, x.to);
   const was = begins[n], nth = naming[n]; await Promise.race([readSpools(), nap(3000)]); if (begins[n] !== was || naming[n] !== nth) return;
-  const is = spoolNow(n); if (!is || keyOf(is) === keyOf(x.to) || (is.db?.spool && is.db.spool === x.to.db?.spool)) nameIn(n, x);
+  if (!spoolNow(n) || isIt(n, x.to)) nameIn(n, x);
 }
-const nameAtEnd = (f, n) => (f.said?.[n] ? nameLast(n, f.said[n]) : nameIn(n, ofTool(f, n)));
+// Has tool n that spool?  (its roll says it, also under another name)
+const isIt = (n, to) => { const is = spoolNow(n); return !!is && (keyOf(is) === keyOf(to) || (!!is.db?.spool && is.db.spool === to.db?.spool)); };
 // What the macros say at the end of a tool
 onLine((text) => {
   // (its question was answered, and the connection lost before the end)
   const f = ui.flow || (kept && kept.numbers?.[`LOAD ${kept.tool}`] === macro('LOAD_FILAMENT').load ? kept : null); let m;
   if ((m = /^Load aborted\. Tool (\d+)/.exec(text)) && givenUp?.tool === +m[1]) { const n = givenUp.tool; givenUp = null; forget(n).then((ok) => ok && toast(`Tool ${n} is marked as empty`)); }
-  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameAtEnd(f, +m[1]); else setTimeout(readSpools, 1000); }
+  if ((m = /^Tool (\d+) is loaded\./.exec(text))) { if (chosenFor(f, +m[1])) nameLate(f, +m[1]); else setTimeout(readSpools, 1000); }
   else if ((m = /^Tool (\d+) is unloaded/.exec(text))) { past.set(+m[1], { always: true, still: unnamed(+m[1]) }); forgetOver(); }
   // (another spool is in the tool now: the one that was named here.  A
   // screen where nobody named one writes nothing, or it would take away

@@ -4,6 +4,7 @@ import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, h
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
+import { loadsNow } from './flow.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
 
@@ -111,11 +112,10 @@ const changedMap = (m) => m.to.some((t, i) => t !== i), own = (m) => changedMap(
 // And in both cases what each of its tools had when it was looked at (has: held), but for a tool that did not fit:
 // that was to be put right, and what is wrong with it then is looked at anyway.  (A note of before has it in its plan)
 //   (the filament's own number where it has one, and that of the roll: its name can be corrected.  A tool of which
-// nobody has said which filament it is can be named later)
-const has = (n) => { const t = tool(n); return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', ...(t.db?.spool ? { roll: String(t.db.spool) } : {}), look: spoolNow(n) ? [t.vendor, t.name, t.color].join('|') : '' }; };
-// ('' or what is not so any more, see sameSpool.  A tool that is being loaded gets its spool a moment later, and the printer
+// nobody has said which filament it is can be named later, also one that was loaded as any filament of its material)
+const has = (n) => { const t = tool(n), named = spoolNow(n) && t.name !== 'No color set'; return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', ...(t.db?.spool ? { roll: String(t.db.spool) } : {}), look: named ? [t.vendor, t.name, t.color].join('|') : '' }; };
+// ('' or what is not so any more, see sameSpool.  A tool that is being loaded gets its spool at the end, and the printer
 // begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
-const loadsNow = (n) => { const lf = macro('LOAD_FILAMENT'); return lf.tool === n && !!(lf.waiting || lf.check || lf.active); };
 const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
