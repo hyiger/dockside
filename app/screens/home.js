@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
 import { backs } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, thisJob, printDo } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -38,13 +38,40 @@ export const FANS = { print: ['print fan', 'The print fan cools the plastic. Wit
   chamber: ['chamber fan', 'At least one of the two chamber fans isn’t turning. The chamber may get too warm.'], filter: ['filter fan', 'The filter fan cleans the air of the chamber. The print itself doesn’t need it.'] };
 export const fansOut = () => { const l = s.p.indx_fan_watch?.stopped; return Array.isArray(l) && occupied() ? l.filter((k) => FANS[k]) : []; };
 export const fansText = () => { const l = fansOut(); return !l.length ? '' : l.length === 1 ? `The ${FANS[l[0]][0]} isn’t turning` : `${l.length} fans aren’t turning: ${l.join(', ')}`; };
+// The printer looks at them only while it prints, and forgets a warning whenever a print begins, goes on or ends, whether or
+// not that fan turns (indx_fan_watch.py).  So a list that has become empty says that they turn only where the print ran on
+// all the while: the warning was there some seconds after it began to run, by when an old one is gone, and went without
+// a word of a pause since.  (stretch: since when it runs, warned: the last warning, with the stretch that it was seen in)
+const SETTLED = 3000; let stretch = null, warned = null;
+export const fansTold = () => Array.isArray(s.p.indx_fan_watch?.stopped);
+export const fansRun = () => (hostJob() ? !!s.p.indx_toolchanger?.host_print : s.p.print_stats?.state === 'printing') && !s.p.pause_resume?.is_paused;
+export function watchFans() {
+  const of = `${session()} ${job()}`;
+  if (!fansRun()) stretch = null;
+  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: Date.now(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
+  if (fansOut().length) warned = stretch && Date.now() - stretch.at > SETTLED ? stretch : null;
+  else if (!fansTold() || warned !== stretch) warned = null;
+}
+export const fansTurn = () => fansTold() && !fansOut().length && !!warned && warned === stretch;
 const fansRow = (more = '') => (fansOut().length ? `<button class="late" data-act="sheet" data-arg="fans"><span class="w">${fansText()}</span>${more ? ` <span>${more}</span>` : ''}</button>` : '');
 // (its question can be put away.  A tap here brings it back: a print that a computer sends has no Resume here)
 const binRow = () => (binAway() ? '<button class="late" data-act="binagain"><span class="w">The waste bin is full</span></button>' : '<span class="w">The waste bin is full</span>');
 // What heats the nozzle for a print, or lets it go on, with that fan standing still: somebody has to say first that it was
 // seen to.  A print is paused only once for it, and the printer finds out that it turns only when the nozzle is hot again
 // (over: asked from a page that lies over everything else, so it lies over that page, and goes with it)
-export const fanFirst = (run, says) => (fanStopped() ? set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, over: fault() && ui.hushed !== fault() ? fault() : null, ...says, run } }) : run());
+//   That word is about this stall of it, in this print.  The fan can stop, or stop once more, while an answer of the printer
+// is waited for.  So run gets fine: whether the nozzle may still be heated as far as the fan goes (p: an answer that was
+// asked for since), to be asked after each wait and when the command goes out.  fine.no: what is said when it may not.
+// fine.said(): has somebody said so?  Then the printer isn't told to look at the fan itself, as it goes by the same stall
+// until the nozzle is hot.  fine.ask() asks the question (again)
+//   (of: the print that it is asked for.  It goes with that print, whoever ends it: see app.js)
+export function fanFirst(run, says) {
+  const go = (said) => { const fine = (p) => (fanStopped() ? !!said?.() : p?.indx_heatbreak_fan?.stalled !== true); return run(Object.assign(fine, { ask, said: () => !!said?.(), no: 'The heat break fan stopped turning.' })); };
+  const ask = () => set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, of: job(), over: fault() && ui.hushed !== fault() ? fault() : null, ...says, run: () => { const of = `${session()} ${job()}`, told = toldSince('indx_heatbreak_fan stalled'); return go(() => of === `${session()} ${job()}` && !told()); } } });
+  return fanStopped() ? ask() : go(null);
+}
+// (what is asked of the printer for it.  One without that watch is not asked)
+export const FAN_ASK = () => (s.p.indx_heatbreak_fan ? { indx_heatbreak_fan: ['stalled'] } : {});
 // Something else that is wrong, beside the fan and not in its place
 const beside = (text) => (fanStopped() ? fanRow(`<span class="w">${text}</span>`) : `<span class="w">${text}</span>`);
 // What is wrong while a print waits or goes on, in a few words, for where there is no room for more: the dimmed screen
@@ -190,9 +217,9 @@ acts.pause = () => { s.errors = []; letHeight(); return unsure('pause', () => s.
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 acts.resume = () => (failedChange() ? acts.recover() : binBack() ? null : fanFirst(goOn, { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }));
-const goOn = async () => {
+const goOn = async (fine) => {
   const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
-  const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);
+  const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'], ...FAN_ASK() }).catch(() => null);
   // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
   if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
   if (!p?.print_stats) return no();
@@ -200,12 +227,27 @@ const goOn = async () => {
   // (the answer, and what the printer has told since: the answer can be of the print before this one)
   if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null) || job() !== mine || told() || s.p.print_stats.state !== 'paused') return toast('The print status changed. Nothing was sent.');
   if (typeof kept !== 'boolean') return no();
+  // (the fan stopped while that was asked: the print stays paused, and somebody says first that it was seen to)
+  if (!fine(p)) return fine.ask();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
-  return kept ? printDo('resume', of) : gcode('M24');
+  // (RESUME names its print.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
+  const same = alike(), still = () => (fine() ? same() : fine.no), sent = await (kept ? printDo('resume', of, still) : forPrint('M24', still, { ask: false, state: 'M25', turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
+  // (a print that somebody has canceled meanwhile, while it was heating up, needs no word about the fan)
+  if (!sent && live() && job() === mine && s.p.print_stats?.state === 'paused' && !fine()) fine.ask();
 };
 // Another tool is in the head than the one that this print was paused with.  (SCREEN_PICK is for an empty head only,
 // in a print.  This is the command that the printer names when it refuses to resume)
-acts.fetch = (n) => (wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy ? gcode(`INDX_PICK_TOOL TOOL=${+n}`) : set({}));
+// (the printer heats the tool that it picks up to what that one had in the print)
+export const PICK_FAN = { text: 'The printer saw it stop. In a print, a tool that is picked up can be heated right away. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, pick up' };
+// (what it says when that may have reached another print: see forPrint)
+export const PICK_SAYS = (n) => ({ title: 'Check the tool', other: `Another print started just as the printer was told to pick up T${n}. Check that the right tool is in the printhead.` });
+acts.fetch = (n) => {
+  const of = job(), ok = () => job() === of && !!wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy; if (!ok()) return set({});
+  return fanFirst(async (fine) => {
+    if (!ok()) return toast('The printer status changed. Nothing was sent.');
+    if (!(await forPrint(`INDX_PICK_TOOL TOOL=${+n}`, () => (fine() ? ok() : fine.no), { state: 'PAUSE', turns: !fine.said(), ...PICK_SAYS(+n) })) && live() && ok() && !fine()) fine.ask();
+  }, PICK_FAN);
+};
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
 acts.again = (f) => set({ view: 'files', file: f, map: null });
 acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('SDCARD_RESET_FILE')));

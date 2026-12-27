@@ -305,6 +305,8 @@ export function next(sim, docks = true, loads = false, needs = false) {
     } };
     const over = () => { if (bin?.pauses) { bin = null; ask(false); sim.end(); } };
     alsoOn(['RESUME', 'CANCEL_PRINT'], over);
+    // (what it saw is over with each print, and with each pause that ends, whether or not that fan turns)
+    const tick = sim.tick; let had = ''; sim.tick = function (d) { tick.call(this, d); const { state, job_count: n } = sim.o.print_stats, host = !!tc().host_print, rests = state === 'paused' || (host && sim.o.pause_resume.is_paused), now = [state, n, host, rests].join(), w = sim.o.indx_fan_watch; if (now !== had) { had = now; if (!rests && w?.stopped?.length) w.stopped = []; } };
     sim.WASTEBIN = async (a) => {
       if (a.PAUSE !== undefined && !/^[01]$/.test(a.PAUSE)) throw new Error(`WASTEBIN PAUSE=${a.PAUSE} isn't valid. Use 0 or 1.`); if (a.PAUSE !== undefined) sim.keep('wastebin_pause', +a.PAUSE);
       if (a.BIN === 'EXTENDED') sim.keep('wastebin_capacity', 9000); await was('WASTEBIN', a);
@@ -339,6 +341,8 @@ export function next(sim, docks = true, loads = false, needs = false) {
       if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
       if (needs && a.ASK === '1') { held(); return asks(due.off); }
       if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } put(null); }
+      // (somebody has turned the motors off since: is the head in a dock?)
+      else if (!/x.*y/.test(sim.o.toolhead.homed_axes)) return asks(true);
       sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;
       if (sim.failsAgain) { const off = sim.failsAgain === 'in'; sim.failsAgain = false; sim.respond(say(`Tool ${due.dock} wasn't ${due.kind === 'park' ? 'parked' : 'picked up'}`)); return asks(off); }
       sim.o.toolhead.homed_axes = 'xyz'; sim.hold(t); due = null; tell(); if (t >= 0) sim.o.extruder.target = sim.fil(t)[0]; await sim.wait(.8); sim.o.pause_resume.is_paused = false; sim.o.print_stats.state = 'printing';

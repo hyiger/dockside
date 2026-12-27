@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, refusal, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -12,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'changefree', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -307,22 +307,33 @@ export const FRESH = 1500;
 let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
 const heardNow = () => (heard && heard.of === session() && Date.now() - heard.at < FRESH ? heard.p : null);
 export async function askNow() {
-  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'] }).catch(() => null), left = FRESH - (Date.now() - at);
+  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (Date.now() - at);
   if (!p || of !== session() || left <= 0) return null;
   if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
   heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)
 }
-const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: p.idle_timeout?.state === 'Printing', moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
+// (does it say that a command runs?  null: it doesn't say, and that is no word that none does)
+export const runsCommand = (p) => (typeof p.idle_timeout?.state === 'string' ? p.idle_timeout.state === 'Printing' : null);
+const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: runsCommand(p), moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
 // Why nobody may put a hand to the head now, for dock n or for no dock ('': go on): the status and the last answer
 // both have to say that it is fine.  sent: a command of this screen that is under way counts, too
 export function handWhy(n, sent = false) {
   const p = heardNow(), at = { live: live(), fresh: !!p }, of = (x) => handStep(n, { ...x, ...at });
   return (sent && s.running > 0 ? 'moving' : '') || of(factsOf(s.p, occupied())) || of(factsOf(p || {}, ['printing', 'paused'].includes(p?.print_stats?.state) || !!p?.indx_toolchanger?.print_active || !!p?.indx_toolchanger?.host_print));
 }
+// The heater of the nozzle, for a hand that goes to the head: its target, 0 only when the status and the last answer both
+// say so, null when one of them says nothing
+export function heatNow() { const a = s.p.extruder?.target, b = heardNow()?.extruder?.target; return a > 0 ? a : b > 0 ? b : a === 0 && b === 0 ? 0 : null; }
+// ... and the same for a hand that goes in where the motors may hold the head, in a pause of a print too: does it all
+// stand still?
+export function restWhy() {
+  const p = heardNow(), of = (x, runs) => handStep(undefined, { ...factsOf(x, runs), live: live(), fresh: !!p, motors: 'off' });
+  return of(s.p, s.p.print_stats?.state === 'printing' || (hostJob() && s.p.pause_resume?.is_paused !== true)) || of(p || {}, p?.print_stats?.state === 'printing');
+}
 // (by itself, and not by the drawings of the page, which come often or not at all.  still: is that page open?)
 export function watchHand(still) {
   if (eye) return; let was = '', asks = 0;
-  const ask = async () => { asks++; try { await askNow(); } finally { asks--; } const now = `${handWhy()} ${heard?.p.indx_toolchanger?.calibrating}`; if (now !== was) { was = now; set({}); } };
+  const ask = async () => { asks++; try { await askNow(); } finally { asks--; } const now = `${handWhy()} ${restWhy()} ${heatNow()} ${heard?.p.indx_toolchanger?.calibrating}`; if (now !== was) { was = now; set({}); } };
   // (the next question doesn't wait for the answer: with a slow connection there would be a gap after each)
   const round = () => { if (!still()) { eye = 0; return; } eye = setTimeout(round, 500); if (asks < 3) ask(); };
   eye = setTimeout(round, 0);
@@ -332,6 +343,20 @@ export const HANDS = {
   contact: 'The printer isn’t answering.', quiet: 'Waiting for the printer to say that it’s standing still.', print: 'Print in progress.', job: 'Couldn’t check whether a print is active.',
   other: 'The dock calibration changed.', moving: 'The printer is moving.', on: 'The X and Y motors are on.', motors: 'Couldn’t read whether the X and Y motors are off.',
 };
+// What the printer refuses can end with what a hand has to do at the head, for that moment ("The head may still be in dock 2.
+// Push it straight out of the dock ..., then run INDX_DOCK_ASIDE").  Such a message is kept until somebody reads it, by then
+// the head may move, and in a print a hand has nothing to do there but what the page itself says.  So every page shows kept
+// words through this: that sentence only while the printer still waits for a hand and says that it stands still with its
+// motors and the heater of its nozzle off.  What went wrong is always said, and so is what Dockside has put behind it, as the
+// printer's words often end without a period.  (it goes by the direction, and not by the name of the command: "Dock 3 is
+// being calibrated by hand. Run INDX_DOCK_ACCEPT or INDX_DOCK_ABORT first." asks for no hand)
+const HANDWORK = /\bpush (it|the head)\b/i, STEP = /\s*(?:They're off now\.\s*)?\bpush (?:it|the head)\b[^.\n]*?(?:\bINDX_\w+(?: \([^)\n]*\))?\.?|\.|(?=\n|$))/gi;
+export function messageOf(text) {
+  if (!HANDWORK.test(text || '')) return text || '';
+  const waits = () => live() && !occupied() && (toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null), kept = () => [...s.errors.map((e) => e.text), s.prompt?.why, ui.flow?.note, ui.cal?.note].some((x) => HANDWORK.test(x || ''));
+  if (waits()) watchHand(() => waits() && kept());
+  return waits() && handWhy() === '' && heatNow() === 0 ? text : text.replace(STEP, '');
+}
 // (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
 // printer open they stay on, and it says which: see turnOff)
 const MOTORS = 'Motors weren’t turned off';
@@ -344,9 +369,10 @@ acts.dockfree = async () => {
 // Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
 // refuse it: another dock by now, or motors that are on
 export async function headOut() {
-  const n = toldIn(), no = n !== null ? await refusal(`INDX_DOCK_ASIDE DOCK=${n}`) : null;
-  // (it turns motors that were on off by itself, and what it says then ends with the command to type at a console)
-  if (no) { const on = /motors were on/i.test(no); addError(on ? 'The X and Y motors were on, so the printhead couldn’t be moved by hand. They’re off now. Move the printhead to the middle of the bed, then confirm it again.' : no, on ? 'Printhead not moved' : ''); return false; }
+  const n = toldIn(), no = n !== null ? await quietly(`INDX_DOCK_ASIDE DOCK=${n}`) : null;
+  // (it turns motors that were on off by itself, and what it says then ends with the command to type at a console.  What
+  // is to be done by hand now the page below says, for as long as it is so: this message can stay for hours)
+  if (no) { const on = /motors were on/i.test(no); addError(on ? 'The X and Y motors were on, so the printhead couldn’t be moved by hand. The printer turned them off. Nothing was confirmed.' : no, on ? 'Printhead not moved' : ''); return false; }
   notePut(null); if (n !== null) await renew(['indx_toolchanger']); return true;
 }
 acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
