@@ -335,6 +335,8 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns. **Resume** asks first whether it's fixed | S | `434: the fan` `273:` |
 | FLT-21 | Only in the simulator: in a filament change of a print, **Nozzle falls off** (hyiger/coreone-indx-klipper#435). Not on the printer: the nozzle is hot, and in the waste bin | Dockside says which tool it was. **Pick up T**n **from its dock**, held, brings the question of the change back | S | `435:` |
 | FLT-22 ◆ | Only in the simulator at first: **Tool isn’t parked**, **Tool isn’t picked up** and **Printhead stuck in a dock**, in a print (hyiger/coreone-indx-klipper#473). **Later**, then **Finish tool change** | It names the dock and what to look at. Nothing asks for a hand while the head may move, or to push the head while the nozzle is heated. *Resume* and *Change filament* can't be pressed. After **Try again** the print goes on | S | `change:` |
+| FLT-23 | Only in the simulator at first: **Waste bin full** in a print (hyiger/coreone-indx-klipper#469). **Later**, **Resume**, then hold **Emptied**. Then *Care*, *Waste bin*: switch the pause off, and again | The print pauses, and goes on after the answer. With the switch off it only says so | S | `bin:` |
+| FLT-24 | Only in the simulator at first: **Another fan stops** in a print, four times (#467) | The top line names the fans, and a tap says what each is for. The print goes on | S | `fans:` |
 
 ### Settings
 

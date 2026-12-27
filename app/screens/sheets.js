@@ -1,7 +1,7 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS, binAsks } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -9,10 +9,10 @@ import { fdbOn, rollIn } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
-import { binFill } from './care.js';
+import { binFill, binPauses } from './care.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, declines, backs, joinsNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
-import { fanStopped } from './home.js';
+import { fanStopped, fansOut, fansText, FANS } from './home.js';
 import { pickSheet, pickable } from './problem.js';
 import { joinsItself, keepsPlan, tidiesUp, waiting } from './plate.js';
 
@@ -148,6 +148,12 @@ const SHEETS = {
     if (!fanStopped()) return box('The heat break fan is turning again', `<p>${host && paused ? 'The print can be resumed at the computer.' : printing() && paused ? 'You can resume the print.' : 'Nothing more to do.'}</p>`, btn('Close', 'sheet', { cls: 'primary' }));
     return box('The heat break fan isn’t turning', `<p>This small fan on the printhead keeps the filament above the nozzle cold. Without it, the filament softens there and clogs the nozzle.</p><p>Check the fan for debris, then check its wiring. The nozzle may still be hot.</p><p>${runs ? `The print is still running. The printer pauses a print only once for this. Pause it ${host ? 'at the computer ' : ''}before you check the fan.` : paused ? `Don’t resume the print${host ? ' at the computer' : ''} until the fan is fixed. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time.` : 'The printer keeps the nozzle heater off while nothing is printing.'} This warning stays until the nozzle is hot again and the fan turns.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
   },
+  // The other fans of a print: it goes on without them, and they are said for as long as they stand still
+  fans: () => {
+    const l = fansOut(), host = hostJob() && s.p.indx_toolchanger?.host_print, runs = (host || printing()) && !s.p.pause_resume?.is_paused && s.p.print_stats?.state !== 'paused';
+    if (!l.length) return box('The fans are turning again', '<p>Nothing more to do.</p>', btn('Close', 'sheet', { cls: 'primary' }));
+    return box(fansText(), `${l.map((k) => `<p>${FANS[k][1]}</p>`).join('')}<p>${runs ? `The print is still running. Pause it ${host ? 'at the computer ' : ''}before you check the fan${l.length > 1 ? 's' : ''}, and keep your hands out until then.` : 'The nozzle may still be hot.'} Check for debris first, then the wiring.</p>`, btn('Close', 'sheet', { cls: 'primary' }));
+  },
   pending: () => {
     const p = pending(); if (!p) return box('Scheduled print', '<p>No print is scheduled anymore.</p>', btn('Close', 'sheet', { cls: 'primary' }));
     const f = fileOf(p.file), in_ = allOf(p.file);
@@ -165,7 +171,7 @@ const SHEETS = {
   cold: () => box('Select a tool for the cold pull', `<p>Unload the tool first and have light-colored PLA ready. Stay at the printer for the entire process, about 15 minutes.</p><div class="group g4">${tools().map((t) => btn(`T${t.n}`, 'coldrun', { arg: t.n, off: occupied() || s.running > 0, sub: t.empty ? 'Empty' : t.type })).join('')}</div>`, btn('Back', 'sheet'), 'wide'),
   clean: ({ tool: n }) => box('Clean the nozzle', n < 0 ? '<p>Pick up a tool first. Tap a tool on the Home page.</p>' : tool(n).empty ? `<p class="w">Load filament into T${n} before purging.</p>` : `<p>T${n} heats up over the waste bin and purges 25 mm of ${esc(tool(n).type)}. The nozzle cools until the filament is soft, is wiped along the brush, and is wiped once more when it is cooler. Then the heater turns off and the tool is parked. This takes a few minutes.</p>`, btn('Back', 'sheet') + btn('Clean', 'cleanrun', { arg: n, cls: 'primary', hold: true, tag: seen(n >= 0 && tool(n).type), off: n < 0 || tool(n).empty || occupied() || s.running > 0, sub: 'Hold' })),
   notset: ({ file, why }) => box(`${titled(file)} won’t start automatically`, `<p class="w">${esc(why)}.</p><p>Dockside couldn’t reschedule this print. Review the file, then start the print or schedule it again.</p>`, btn('Close', 'sheet', { cls: 'primary' })),
-  bin: () => box('Waste bin', `<p>The bin is about ${Math.round(binFill() * 100)}% full. The printer estimates this from purges and tool changes.</p>`, btn('Back', 'sheet') + btn('Bin emptied', 'emptied', { cls: 'primary' })),
+  bin: () => box('Waste bin', `<p>The bin is about ${Math.round(binFill() * 100)}% full. The printer estimates this from purges and tool changes.</p>${binAsks() ? '<p>The print is paused because the bin is full. The nozzle and the bed may still be hot.</p>' : ''}${binPauses() === undefined ? '' : `<button class="trow tog" data-act="binpause" data-arg="${binPauses() ? 0 : 1}" role="switch" aria-checked="${binPauses()}"><span>Pause a print when the bin is full</span><i class="sw2 ${binPauses() ? 'on' : ''}"></i></button>`}`, btn('Back', 'sheet') + btn('Bin emptied', 'emptied', { cls: 'primary' })),
   changer: () => { const h = s.p.indx_head || {}, st = s.p.indx_toolchanger?.stats || {}; return box('Tool changer', `<dl class="facts wrap"><div><dt>Tool changes</dt><dd>${st.changes ?? '--'}</dd></div><div><dt>Failed changes</dt><dd>${st.failed_changes ?? '--'}</dd></div><div><dt>Retries</dt><dd>${st.park_retries == null && st.pickup_retries == null ? '--' : (st.park_retries ?? 0) + (st.pickup_retries ?? 0)}</dd></div><div><dt>Nozzle drops</dt><dd>${st.lost_nozzles ?? '--'}</dd></div><div><dt>Supply voltage</dt><dd>${h.voltage?.toFixed(1) ?? '--'} V</dd></div><div><dt>Printhead board temperature</dt><dd>${deg(h.board_temp)}</dd></div><div><dt>Heat break fan</dt><dd class="${h.heatbreak_fan_ok === false ? 'w' : ''}">${h.heatbreak_fan_ok === false ? 'Fan fault' : h.heatbreak_fan_ok === true ? 'OK' : 'No reading'}</dd></div><div><dt>Faults</dt><dd>${!Array.isArray(h.latched_faults) ? '--' : h.latched_faults.length ? esc(h.latched_faults.join(', ')) : 'None'}</dd></div></dl><p class="dimt">Counts reset when Klipper starts. Retries include additional attempts to park or pick up a tool.</p>`, btn('Close', 'sheet'), 'wide'); },
   about: () => box('About', `<dl class="facts ver"><div><dt>Dockside</dt><dd>${VERSION}</dd></div><div><dt>Klipper</dt><dd>${esc(s.sys?.klipper || '--')}</dd></div><div><dt>Moonraker</dt><dd>${esc(s.sys?.moonraker || '--')}</dd></div><div><dt>Safety check</dt><dd>${!s.cmds ? '--' : !s.cmds.has('_SCREEN_CHECK') ? 'None' : !s.guard ? 'Unknown' : covers('host') && covers('hands') ? 'Complete' : 'Older'}</dd></div></dl>${guarded()}<pre class="scroll">${esc([...s.log].reverse().slice(0, 40).map(spoken).join('\n') || 'No messages yet')}</pre>`, btn('Close', 'sheet'), 'wide'),
 };

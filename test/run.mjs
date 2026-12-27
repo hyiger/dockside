@@ -6,7 +6,7 @@ let bad = 0, unopened = 0;
 const audits = {};
 // (PRINTER=415, 414 or next: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
-// do or refuse themselves, see the tests that begin with 251 and 417.  keep=0: a printer from before that)
+// do or refuse themselves, see the tests that begin with 232, 251 and 417.  keep=0: a printer from before that)
 const AS = process.env.PRINTER;
 async function test(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
@@ -3605,7 +3605,7 @@ await test('232: motors that do not go off are said in that question, where one 
   // (a print that begins in just that moment, as the question ends: it keeps its motors)
   await p.js(`(()=>{const c=sim._SCREEN_CHECK.bind(sim);sim._SCREEN_CHECK=async(a)=>{try{return await c(a)}finally{sim._SCREEN_CHECK=c;setTimeout(()=>{sim.o['gcode_macro COLD_PULL'].step='none';sim.scenarios.print()},0)}}})()`); await p.tap('Turn motors off'); await till(p, 'sim.o.print_stats.state==="printing"'); await sleep(900); eq(await p.js('sim.o.stepper_enable.steppers.stepper_x'), true, 'and stay on');
 });
-await test('232: a print set at a console, and the screws of the docks are tight', 'speed=6', async (p) => {
+await test('232: a print set at a console, and the screws of the docks are tight', 'speed=6&port=before', async (p) => {
   await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(400); await p.js(`void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=3')`); await p.see('can’t start while the dock screws are tight', 15000); eq(await armed157(p), '', 'canceled');
 });
 await test('232: ... but not for a setup that goes on', 'speed=4', async (p) => {
@@ -4655,6 +4655,44 @@ await test('change: a question from before is gone when that change asks', LATE,
 });
 await test('change: the heater can’t be read, and nobody is asked to push the printhead', LATE, async (p) => {
   await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out'); await p.js(`(()=>{const a=sim.answer.bind(sim);sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='printer.objects.query'&&r?.status?.extruder)delete r.status.extruder.target;return r}})()`); await p.see('Couldn’t read whether the nozzle heater is on', 9000); eq((await p.text()).includes('pull it straight out'), false, 'no hand'); await p.look('change-heater-unread');
+});
+// --- a print that pauses for the full waste bin, and the other fans (hyiger/coreone-indx-klipper#469, #467, #474) ---
+const bin$ = (p) => p.js(`[sim.o.save_variables.variables.wastebin_fill,sim.o.indx_waste_bin.asking,sim.o.print_stats.state]`);
+await test('bin: a print pauses for it, and Emptied goes on', LATE, async (p) => {
+  await runsL(p); await p.js('sim.binLate=2500'); await p.sim('binfull'); await p.see('Empty the bin and put it back', 9000); await sleep(550); eq(await p.js(`[sim.o.indx_waste_bin.asking,!!document.querySelector('[data-act=prompt][data-arg^=_WASTEBIN_EMPTIED]').dataset.hold]`), [false, true], 'held from the first moment'); await dead(p, 'Later'); await p.ready('Later'); await p.look('bin-asks'); eq(await bin$(p), [3000, true, 'paused'], 'paused');
+  await p.js(`document.querySelector('[data-act=prompt][data-arg^=_WASTEBIN_EMPTIED]').click()`); await sleep(300); eq(await ran(p, '/_WASTEBIN/'), [], 'a tap is not enough'); await p.tap('Emptied'); await p.see('Printing'); await sleep(300); eq([await bin$(p), (await ran(p, '/_WASTEBIN/')).length, await p.js('dockside.s.errors.length')], [[0, false, 'printing'], 1, 0], 'it goes on');
+});
+await test('bin: later, the count from Care, and Resume brings the question back', LATE, async (p) => {
+  await runsL(p); await p.sim('binfull'); await p.ready('Later', 9000); await sleep(550); await p.tap('Later'); await sleep(400); eq([await p.js('dockside.s.prompt'), (await p.text()).includes('The waste bin is full')], [null, true], 'said on the page'); await p.look('bin-later');
+  await p.tap('Resume'); await p.see('Empty the bin and put it back'); await sleep(550); eq(await ran(p, '/^RESUME/'), [], 'asked once more'); await p.tap('Later'); await sleep(300); await p.js(`dockside.acts.sheet('bin')`); await p.see('The print is paused because the bin is full'); await p.look('bin-sheet'); await p.tap('Bin emptied'); await p.see('Resume the print when you’re ready'); eq(await bin$(p), [0, true, 'paused'], 'it stays paused');
+  await sleep(300); await p.tap('Resume'); await p.see('Printing'); eq((await ran(p, '/^RESUME/')).length, 1, 'then');
+});
+await test('bin: go on without emptying it, and with the heat break fan standing still', LATE, async (p) => {
+  await runsL(p); await p.sim('binfull'); await p.ready('Go on anyway', 9000); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await sleep(600); await p.tap('Go on anyway'); await sleep(400); eq(await ran(p, '/_WASTEBIN/'), [], 'the fan first'); await p.see('Is the heat break fan fixed?'); await sleep(550); await p.tap('It’s fixed, continue'); await p.see('Printing'); eq(await bin$(p), [3000, false, 'printing'], 'not emptied');
+});
+await test('bin: a print from a computer, and its question put away', LATE.replace('&scene=print', ''), async (p) => {
+  await p.see('Ready'); await ear(p); await p.js(`(()=>{sim.hostJob(true);sim.o.pause_resume.is_paused=true;sim.changerJob();sim.o.indx_waste_bin={asking:true};sim.bin(3000);sim.publish();sim.prompt('The waste bin is full',['The print is paused.'],['Emptied|_WASTEBIN_EMPTIED WARNING=7|primary','Go on anyway|_WASTEBIN_GO_ON WARNING=7|secondary'])})()`);
+  await p.ready('Later'); await sleep(550); await p.tap('Later'); await p.ready('Continue print'); await p.look('bin-host'); await p.tap('Continue print'); await p.ready('Emptied'); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await sleep(600); await p.tap('Emptied'); await p.see('Is the heat break fan fixed?'); await sleep(550); await p.tap('Not yet'); await p.ready('Continue print'); await p.look('bin-host-fan'); await sleep(400); await p.tap('The waste bin is full'); await p.ready('Go on anyway'); eq(await ran(p, '/_WASTEBIN/'), [], 'nothing was sent');
+});
+await test('bin: put away here and answered elsewhere, and the next pause has its own question', LATE, async (p) => {
+  await runsL(p); await p.sim('binfull'); await p.ready('Later', 9000); await sleep(550); const g = () => p.js(`dockside.s.prompt?.footer[0].gcode||''`), a = await g(); await p.tap('Later'); await p.js(`sim.script('${a}')`); await p.see('Printing'); await sleep(400);
+  await p.js(`dockside.acts.go('files')`); await p.sim('binfull'); await p.ready('Later', 9000); const b = await g(); eq([b !== a, /WARNING=\d+$/.test(b)], [true, true], 'another number'); await p.js(`sim.respond('// action:prompt_end')`); await sleep(400); await p.js(`dockside.acts.go('home')`); await p.ready('Resume'); await sleep(550); await p.tap('Resume'); await sleep(600); eq(await g(), '', 'not the one before'); await p.see('Printing');
+});
+await test('bin: the pause is switched off, and a printer without it has no switch', LATE.replace('&scene=print', ''), async (p) => {
+  await p.see('Ready'); await p.js(`dockside.acts.sheet('bin')`); await p.see('Pause a print when the bin is full'); await p.tap('Pause a print when the bin is full'); await till(p, `sim.o.save_variables.variables.wastebin_pause===0`); await sleep(400); eq(await p.js(`document.querySelector('[data-act=binpause]').getAttribute('aria-checked')`), 'false', 'off'); await p.tap('Back');
+  await p.js(`sim.scenarios.print()`); await runsL(p); await p.sim('binfull'); await p.see('Later'); eq((await bin$(p))[2], 'printing', 'no pause'); await sleep(550); await p.js(`document.querySelector('[data-act=prompt][data-arg^=_WASTEBIN_EMPTIED]').click()`); await till(p, 'sim.o.save_variables.variables.wastebin_fill===0');
+  await p.js(`delete sim.o.indx_waste_bin;sim.publish()`); await p.js(`delete dockside.s.p.indx_waste_bin;dockside.acts.sheet('bin')`); await p.see('Bin emptied'); eq((await p.text()).includes('Pause a print'), false, 'no switch');
+});
+await test('fans: the other ones of a print', LATE, async (p) => {
+  await runsL(p); await p.sim('fans'); await p.see('The print fan isn’t turning'); await p.look('fans-one'); await p.tap('The print fan isn’t turning'); await p.see('overhangs and small parts can sag'); await p.see('Pause it before you check the fan'); await p.look('fans-sheet'); await p.tap('Close');
+  await p.sim('fans'); await p.sim('fans'); await p.sim('fans'); await p.see('4 fans aren’t turning'); await p.look('fans-four'); await p.tap('4 fans aren’t turning'); await p.see('At least one of the two chamber fans'); await sleep(400); await p.look('fans-four-sheet'); await p.sim('fans'); await p.see('The fans are turning again'); await p.tap('Close'); await sleep(300); eq((await p.text()).includes('turning'), false, 'gone');
+  await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.o.indx_fan_watch.stopped=['dock'];sim.publish()`); await p.see('The heat break fan stopped turning'); eq((await p.text()).includes('dock fan'), false, 'the one that clogs the nozzle comes first');
+});
+await test('later: not while the dock screws are tight', LATE.replace('&scene=print', ''), async (p) => {
+  await p.see('Ready'); await p.js(`sim.script('PRINT_AFTER FILE="cable_clip_4x.gcode" MINUTES=60')`); await sleep(500); await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(400); await p.js(`dockside.s.errors.length=0;void sim.late('cable_clip_4x.gcode');0`); await p.see('the dock screws are still tight'); eq([await p.js('sim.o.print_stats.state'), await p.js(`sim.script('PRINT_AFTER FILE="cable_clip_4x.gcode" MINUTES=60').then(()=>'',(e)=>e.message)`)], ['standby', "PRINT_AFTER isn't available yet. The dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do."], 'neither begun nor taken');
+});
+await test('bin and fans: on a phone', `${LATE}&page&narrow`, async (p) => {
+  await p.size(390, 844, true); await runsL(p); for (let i = 0; i < 4; i++) await p.sim('fans'); await p.see('4 fans aren’t turning'); await fine(p, 'fans-phone'); await p.sim('binfull'); await p.see('Empty the bin and put it back', 9000); await sleep(550); await fine(p, 'bin-phone'); await p.size(1280, 720, false);
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

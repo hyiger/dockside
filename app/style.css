@@ -283,7 +283,7 @@ html.narrow .stage{flex:none;height:calc(58dvh/var(--kn,1))}html.narrow .obar{fl
 /* what opens over a page */
 html.narrow .srow{grid-template-columns:1fr;gap:8px}html.narrow .group .btn,html.narrow .srow .group .btn{flex:1 1 40%}
 html.narrow .mapg{grid-template-columns:1fr 1fr}html.narrow .tinfo{grid-template-columns:1fr}
-html.narrow .dlg h2{font-size:27px}
+html.narrow .dlg h2{font-size:27px}html.narrow .dlg .acts:has(>:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
 html.narrow [data-act=cols]{display:none}
 html.narrow header .chip{padding:0 16px}html.narrow header .chip.sq{width:64px;padding:0}html.narrow header .r{gap:10px}
 /* Control: the positions in a row, the map of the bed, then the arrows with Z beside them */

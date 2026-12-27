@@ -12,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -214,6 +214,9 @@ export const asksChange = (p) => !!p && s.p.indx_toolchanger?.change_due !== und
 // this fault only, and the way back to it stays on the page.  (In a failed change the printer doesn't know its nozzle
 // either, as a rule, and it takes that change only)
 export const fault = () => { const tc = s.p.indx_toolchanger || {}, d = failedChange(); return tc.change_due ? (d ? `change ${d.number}` : null) : tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
+// A print that the printer has paused as the waste bin is full (a newer one does).  Its answers go on with the print, and
+// that heats the nozzle and moves the head.  RESUME alone goes on too, without the bin emptied
+export const binAsks = () => !!s.p.indx_waste_bin?.asking && occupied();
 export const recoverText = () => (failedChange() ? 'Finish tool change' : 'Recover nozzle');
 export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}${recoverText()}</button>` : '');
 export const faultText = () => { const d = failedChange(); return d ? `Tool ${d.dock} wasn’t ${d.kind === 'park' ? 'parked' : 'picked up'}` : fault() === 'unknown' ? 'Unknown nozzle in the printhead' : fault(); };

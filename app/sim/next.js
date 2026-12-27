@@ -34,6 +34,11 @@
 //   - what the printer looks for in the moment in which it runs a command (_SCREEN_CHECK.covers): M600 JOB=<n> and
 //     EXCLUDE_OBJECT NAME= JOB=<n> do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins
 //     none.  With JOB the last object of a print can't be skipped
+//   #467, #469 and #474, not merged yet on 2026-12-26:
+//   - the other fans of a print are watched (indx_fan_watch), and it is said when one stands still.  The print goes on
+//   - a print pauses when the waste bin is full (indx_waste_bin.asking, WASTEBIN PAUSE=0 turns it off), and the answer
+//     to that question goes on with it
+//   - no delayed print is taken, or begun, while the dock screws are tight
 //   #473, not merged yet on 2026-12-26:
 //   - a tool change of a print that fails pauses it, asks, and waits (indx_toolchanger.change_due).  Until it is
 //     repeated (INDX_RETRY_CHANGE) or the print is over, nothing else resumes it or fetches a tool
@@ -269,6 +274,29 @@ export function next(sim, docks = true, loads = false) {
     };
   }
 
+  // The other fans of a print (one after the other with each press, and then all of them turn), and the full bin
+  if (loads) {
+    const FAN = { print: "The print fan isn't turning. The print continues, but the plastic isn't cooled.", dock: "The dock fan isn't turning. The print continues, but the tools in the docks aren't cooled.", chamber: "A chamber fan isn't turning. The print continues, but the chamber may get too warm.", filter: "The filter fan isn't turning. The print continues, but the chamber air isn't filtered." };
+    let bin = null; const ask = (on) => { sim.o.indx_waste_bin = { asking: on }; }, v = () => sim.o.save_variables.variables, FULL = 3000;
+    eachBoot(() => { bin = null; ask(false); sim.o.indx_fan_watch = { fans: Object.keys(FAN), stopped: [] }; });
+    sim.more = { ...sim.more, fans: () => { const w = sim.o.indx_fan_watch, k = w.fans[w.stopped.length]; if (sim.o.print_stats.state !== 'printing' || !k) { w.stopped = []; return; } w.stopped = [...w.stopped, k]; sim.respond(say(FAN[k])); } };
+    const old = sim.scenarios.binfull; sim.scenarios = { ...sim.scenarios, binfull: async () => {
+      if (sim.o.print_stats.state !== 'printing' || Number(v().wastebin_pause ?? 1) === 0) return old();
+      sim.bin(FULL - v().wastebin_fill); await sim.script('PAUSE'); sim.o.extruder.target = 0; const n = sim.question(); bin = { n, pauses: true };
+      sim.prompt('The waste bin is full', [`The print is paused. By the printer's count, the bin is full (${FULL} of ${FULL} pellets).`, 'Empty the bin and put it back. The nozzle and the bed may still be hot. Take your hands out before you press a button: the nozzle heats up, then the head moves.', "Go on anyway continues without emptying it. This print won't pause for it again."],
+        [`Emptied|_WASTEBIN_EMPTIED WARNING=${n}|primary`, `Go on anyway|_WASTEBIN_GO_ON WARNING=${n}|secondary`, ...(v().wastebin_capacity === undefined ? [`Extended bin|_WASTEBIN_EXTENDED WARNING=${n}|secondary`] : [])]);
+      setTimeout(() => { if (bin?.n === n) ask(true); }, sim.binLate ?? 300);   // (the question comes first)
+    } };
+    const over = () => { if (bin?.pauses) { bin = null; ask(false); sim.end(); } };
+    alsoOn(['RESUME', 'CANCEL_PRINT'], over);
+    sim.WASTEBIN = async (a) => {
+      if (a.PAUSE !== undefined && !/^[01]$/.test(a.PAUSE)) throw new Error(`WASTEBIN PAUSE=${a.PAUSE} isn't valid. Use 0 or 1.`); if (a.PAUSE !== undefined) sim.keep('wastebin_pause', +a.PAUSE);
+      if (a.BIN === 'EXTENDED') sim.keep('wastebin_capacity', 9000); await was('WASTEBIN', a);
+    };
+    const answer = (then) => async (a) => { const here = bin?.pauses && +a.WARNING === bin.n; if (a.WARNING !== undefined && !here) throw new Error("This button belongs to an earlier warning, so nothing was done. Run WASTEBIN to see how full the bin is."); sim.end(); if (then) await sim.WASTEBIN(then); if (here) await sim.RESUME(); };
+    Object.assign(sim, { _WASTEBIN_EMPTIED: answer({ EMPTIED: '1' }), _WASTEBIN_GO_ON: answer(null), _WASTEBIN_EXTENDED: answer({ BIN: 'EXTENDED' }) });
+  }
+
   // A tool change of the print that failed.  sim.more.nopark and nopick: the head is out of the docks.  stuck: nobody knows
   // where it is.  (sim.failsAgain, for the tests: so does the next try, with the head 'out' or 'in' a dock)
   if (loads) {
@@ -385,13 +413,14 @@ export function next(sim, docks = true, loads = false) {
     const m = sim.o['gcode_macro PRINT_AFTER'], { file } = m;
     if (a.CANCEL) { await was('PRINT_AFTER', a); return drop(); }
     sim.refusePrint('PRINT_AFTER');
+    if (sim.o.save_variables.variables.calibrate_screws) throw new Error("PRINT_AFTER isn't available yet. The dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.");
     if (a.AFTER !== undefined && file) throw new Error(`PRINT_AFTER: the print of ${file} is already waiting, so nothing was changed. To cancel it, run PRINT_AFTER CANCEL=1`);
     if (a.AFTER !== undefined && a.AFTER !== String(m.id)) throw new Error(`PRINT_AFTER AFTER=${a.AFTER}: another print has been scheduled since then, so nothing was changed. Check again.`);
     if (file) sim.respond(say(`The delayed print of ${file} was canceled because another one replaces it.`));
     await was('PRINT_AFTER', a); map().kept_id = m.id;
   };
   // (its time has come: nothing begins with the head in a dock, and it is dropped with its tools)
-  sim.late = async (f) => { if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
+  sim.late = async (f) => { if (dock === null && sim.o.save_variables.variables.calibrate_screws) { drop(); return sim.respond(err(`The delayed print of ${f} wasn't started: the dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.`)); } if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
   fields();
 }
 
