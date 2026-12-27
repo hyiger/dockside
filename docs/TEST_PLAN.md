@@ -49,6 +49,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=414` | knows whose tool assignments it has |
 | `/app/?port=415` | also knows in which dock the head was left (#415) |
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418). The newest |
+| `/app/?port=needs` | the newest, and what is asked for and not in the port yet (`NEEDS.md`, 44 to 48). No printer has this |
 | `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
@@ -166,7 +167,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | TOOL-5 | **Manual feed** cold, then hot: **Extrude** and **Retract** at 2, 5 and 10 mm | Cold: refused, with the reason. Hot: this length, this way (mark the filament) | S R | `feed by hand` |
 | TOOL-6 | **Offsets** of a measured tool | The numbers of the printer's saved values | S L | `calibration: list, offsets, save` |
 | TOOL-7 | **Control**, **Extruder**: *hold* **Retract** at 60 mm with the nozzle hot | The filament comes back 60 mm. The tool is recorded as empty, and **Retract** still works. **Extrude** is gray above 10 mm | S R | `extruder: 60 mm back` |
-| TOOL-8 | A tool that is recorded as empty, with a piece in it: **Extruder**, choose the material, *hold* **Heat to**, then **Retract** | It heats to that material's temperature, and the piece comes back | S R | `extruder: an empty tool` |
+| TOOL-8 | A tool that is recorded as empty, with a piece in it: **Extruder**, choose the material, *hold* **Heat to**, then **Retract** | It heats to that material's temperature, and the piece comes back | S R | `extruder: an empty tool` `305:` |
 | TOOL-9 | **Extruder** with no tool in the head, then *hold* a tool there | It says so, and picks up exactly that tool | S R | `extruder: no tool` |
 
 ### Filament
@@ -242,8 +243,9 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer | L R | `71:` |
 | PRN-18 | Tap the time left. Then set the speed to 150 %, skip an object, and **Pause** and **Resume** with it open. Then let the print end | The same time left as on Home, and in words where it comes from: the slicer, the speed, the skipped objects. No finish time in the pause. It closes when the print ends, and **STOP** is there all the time | S R D | `time:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
-| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow` |
+| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow` `310:` |
 | PRN-16 | **Adjust**, **Nozzle height** in the first layer: 0.05 lower, then higher, then **0 mm**. Set it once while the bed still heats. Then **Pause** and **Resume**. Then start the next print | The lines get flatter and rounder. The change comes when the heating is over. It is the same after the pause, and 0 in the next print | S R | `height:` |
+| PRN-19 | Two screens, one print, **Adjust** open on both. Set the **Nozzle height** on one. Then, on the other, tap **+0.01** | Both show the same height before the tap, and the step goes on from it. If both are tapped in the same moment, one says that the height was changed somewhere else, and shows the one that the printer has | R | `304:` |
 | PRN-6 | **Change filament on T**n in the middle of a print | The steps of a change, then the print goes on without a gap | S R | `69:` |
 | PRN-7 | A plate with several objects: *hold* **Skip this object** on one | That one is skipped and no other. The place on the screen is the place on the bed | S R | `243:` `221:` |
 | PRN-8 | **Cancel print**, **Keep printing**. Then **Cancel print** for good | First nothing. Then it ends, the heat goes off and the head is clear of the plate | S R | `107:` |
