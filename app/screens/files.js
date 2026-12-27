@@ -203,12 +203,15 @@ export const joinsNow = () => {
 };
 // ... and all that go on after tool n in it, one after the other: [{ n, why, hard, off: the one before it at which the
 // printer stops, or null }]
-export const nextNow = (n) => { const l = joinsItself() ? chainOf(Object.fromEntries(joinsNow()), n) : []; let off = null; return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, n), off }; if (x.why && x.hard) off ??= b; return x; }); };
+const whose = (by, b) => by.find((j) => j[1] === b)?.[0], firstOf = (by, n) => { for (let i = 0; i < by.length && whose(by, n) !== undefined; i++) n = whose(by, n); return n; };
+export const nextNow = (n) => {
+  const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = firstOf(by, n); let off = null;
+  return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, first), off }; if (x.why && x.hard) off ??= b; return x; });
+};
 // The tool that tool b waits for, as a list: { n: whose, and why, hard and off as above }
 export const backs = (b) => {
-  const by = joinsItself() ? joinsNow() : [], from = (x) => by.find((j) => j[1] === x)?.[0], n = from(b); if (n === undefined) return [];
-  let first = n; for (let i = 0; i < by.length && from(first) !== undefined; i++) first = from(first);
-  return nextNow(first).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
+  const by = joinsItself() ? joinsNow() : [], n = whose(by, b); if (n === undefined) return [];
+  return nextNow(firstOf(by, b)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
 };
 // The tools that can be at place i after tool n: none that has its place before that, or in the order of another tool.
 // (one that comes later changes places with what is there)
@@ -229,9 +232,9 @@ export function watchMap() {
   const is = sound(f, m); if (Object.keys(is.join).length < Object.keys(m.join).length) ui.map = is;
 }
 // Other tools for the file (m, was: before that).  A tool that it still uses keeps its backups, as far as none of them
-// has got work of its own
+// has got work of its own, and what was said of them
 const prune = (f, m, was) => {
-  const used = (x) => new Set((f.meta?.uses || []).map((u) => x.to[u.tool])), at = used(m), before = used(was), join = {}, lost = {};
+  const used = (x) => new Set((f.meta?.uses || []).map((u) => x.to[u.tool])), at = used(m), before = used(was), join = {}, lost = Object.fromEntries(Object.entries(was.lost).filter(([k]) => at.has(+k) && before.has(+k)));
   for (const n of at) if (before.has(n)) for (let a = n, l = chainOf(was.join, n); l.length; a = l.shift()) { if (at.has(l[0])) { lost[n] = `T${l[0]}: already assigned`; break; } join[a] = l[0]; }
   return { ...m, join, lost };
 };
