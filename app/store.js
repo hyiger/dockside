@@ -1094,9 +1094,10 @@ export async function syncPlate() {
   if (was !== plateEdits || kept !== plateKept) return syncPlate();   // (something was said here meanwhile, or the printer has just kept it: the answer can be older)
   takePlate(got.value); changed('ui'); return true;
 }
-// In the order in which half of it says less and not more: a full plate first, a clear one last, after
-// the print that it was said for.  True when all of it is kept
-const turnOf = ([k, v]) => (k !== 'clear' ? 1 : v === false ? 0 : 2);
+// In the order in which half of it says less and not more: a full plate first, then why a delayed print was
+// canceled, before that one is gone from here; a clear plate last, after the print that it was said for.  True
+// when all of it is kept
+const turnOf = ([k, v]) => (k === 'dropped' ? 1 : k !== 'clear' ? 2 : v === false ? 0 : 3);
 export function savePlate() {
   if (keeping?.t === turn) return keeping.done;
   const mine = keeping = { t: turn }, end = (ok) => { if (keeping === mine) keeping = null; return ok; };
