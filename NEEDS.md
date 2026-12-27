@@ -367,8 +367,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    This changes one thing on purpose: a print whose backup has another material because somebody wants it so pauses at the
    runout, too. `INDX_SPOOL_JOIN` should then name the material as the reason, and not the nozzle.
 
-   Without the word, Dockside refuses such a backup before the start of a print. In one that runs, its page names the
-   tool, and says that the printer may still switch to it. With the word it says that the print will pause.
+   Without the word, Dockside refuses such a backup before the start of a print. In one that runs, the top of its
+   page says **Check backup T2**, and that the printer may still switch to it. With the word it says that the print will pause.
 
 ## What only the printer can check, the second part
 

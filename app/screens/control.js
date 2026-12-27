@@ -31,7 +31,7 @@ acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ contro
 // (a flick sideways: the tab beside it)
 export const tabBeside = (d) => TABS[Math.min(TABS.length - 1, Math.max(0, TABS.findIndex(([k]) => k === ui.control) + d))][0];
 function move(off) {
-  const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || !placed(i) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax} ${d > 0 ? 'plus' : 'minus'}">${icon(ico, 48)}</button>`; };
+  const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || !placed(i) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax === 'Z' ? `Bed ${d > 0 ? 'down' : 'up'}` : `${ax} ${d > 0 ? 'plus' : 'minus'}`}">${icon(ico, 48)}</button>`; };
   const all = ['x', 'y', 'z'].every(homed), live = s.p.motion_report?.live_position, xy = homed('x') && homed('y') && placed(0, 1);
   // Where the head is now, also in a print.  Without a home the numbers
   // mean nothing, so none is shown.

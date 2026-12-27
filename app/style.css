@@ -37,6 +37,8 @@ h1{font-size:34px;font-weight:700;white-space:nowrap;overflow:hidden;text-overfl
 h2{font-size:30px;font-weight:700;line-height:1.15}
 .sub{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .late{display:grid;line-height:1.2}header .late>span{overflow:hidden;text-overflow:ellipsis}header:has(.late) h1,header:has(.late) .r{flex:none}
+/* (what is wrong is not cut off beside a long title: it takes a second line, and there is just room for three) */
+header .late>.w:first-child{white-space:normal;text-wrap:balance}
 header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{font-size:28px;font-weight:600;min-width:80px;text-align:right}
 .lamp,.back{width:72px;height:64px;flex:none;display:grid;place-items:center;border-radius:14px;color:var(--dim)}.lamp.lit{color:var(--hot);background:var(--card)}.back{margin-left:-14px;color:var(--ink)}.back:active,.lamp:active{background:var(--up)}
 .w{color:var(--hot)!important}.good{color:var(--good)}
@@ -133,6 +135,12 @@ dl{display:grid;gap:8px}dl div{display:flex;justify-content:space-between;gap:26
 .grab{width:72px;height:7px;border-radius:4px;background:#3a5a66;margin:-14px auto -8px}.dlg{touch-action:none;transition:transform .18s}.dlg[data-moving]{transition:none}.dlg h2 em{font-style:normal;font-weight:500;color:var(--dim);font-size:24px}
 .rows{display:grid;gap:8px}.trow{display:flex;align-items:center;gap:14px;background:var(--bg);border-radius:14px;min-height:66px;padding:0 18px}.trow span{color:var(--dim);flex:1}.trow b{font-size:25px;font-weight:600}.trow .ico{color:var(--dim);margin-right:-6px}button.trow:active{background:var(--up)}button.trow:disabled .ico{display:none}.tinfo .big.none{background:repeating-linear-gradient(135deg,#1b313a 0 12px,#25404a 12px 24px)}
 .arow{grid-template-columns:1fr 130px}.arow.zrow{grid-template-columns:1fr 108px 108px 190px 108px 108px 130px;gap:10px;background:var(--bg);border-radius:var(--r);padding:0 0 0 22px}.zrow .btn{padding:8px 4px}.zrow span{font-size:26px}.zrow .btn span{text-align:center}.zrow b{font-size:32px;font-weight:600;text-align:center}.zrow b.wait{color:var(--dim)}
+/* (as high with one line below the number as with two, and closer together: with the line about the height the dialog still fits the screen, so nothing moves under the finger) */
+.zrow .btn{min-height:92px}.dlg:has(.zrow),.dlg:has(.zrow) .body{gap:14px}.dlg .zsay{font-size:22px;margin-top:-6px;padding-left:22px}html.narrow .dlg .zsay{font-size:20px;min-height:54px;padding:0 16px}
+/* (names of faults are long, and there can be more than one) */
+.facts .names dd{white-space:normal}html.narrow .facts .names{grid-column:1/-1}
+/* (heard and not seen: see tell in app.js) */
+.ear{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 header .tabs{width:470px}header .tabs button{min-height:64px}header .tabs{padding:0;background:var(--card)}header .tabs.three{width:auto}header .tabs.three button{flex:auto;padding:0 20px;white-space:nowrap}
 .files.n2{grid-template-columns:repeat(2,1fr);grid-auto-rows:500px}.files.n3{grid-template-columns:repeat(3,1fr);grid-auto-rows:370px}.files.n5{grid-template-columns:repeat(5,1fr);grid-auto-rows:262px}.files.n6{grid-template-columns:repeat(6,1fr);grid-auto-rows:252px}.n6 .f strong,.n5 .f strong{font-size:20px}.n5 .nothumb span,.n6 .nothumb span{display:none}.n6 .dots i{width:14px;height:14px}.when{display:grid;justify-items:center;gap:6px;text-align:center}.when b{font-size:84px;font-weight:600;line-height:1;color:var(--ink)}.when i{font-style:normal;color:var(--hot)}.g5{display:grid;grid-template-columns:repeat(5,1fr)}.g5 .btn{padding:8px}.g6{display:grid;grid-template-columns:repeat(6,1fr)}.g6 .btn{padding:8px}
 .care{grid-template:1fr 1fr/repeat(6,1fr)}.cc{grid-column:span 2}.cc:nth-child(n+4){grid-column:span 3}
@@ -253,6 +261,8 @@ html.narrow nav .stop{flex:1.25;margin:0 0 0 6px}html.narrow nav .stop.none{marg
 html.narrow main{order:1;flex:1;height:auto;padding:14px 14px 18px;min-height:0}
 html.narrow header{height:auto;min-height:60px;flex-wrap:wrap;row-gap:8px}html.narrow h1{font-size:30px}html.narrow header .r{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
 html.narrow header .sub{flex:0 1 auto;white-space:normal}
+/* (a warning gets a line of its own below the lamp and the clock, and the picture of a print gives it the room: Pause stays where it was.  Held sideways there is room beside the title, and so there is with two chips, which have a line of their own) */
+html.narrow:not(.low) header:has(.late):not(:has(.chip+.chip)) .sub{order:4;flex:1 1 100%}html.narrow:not(.low) header:has(.late)+.print .shot{height:262px}
 html.narrow .over{position:fixed;inset:0 0 calc(96px + env(safe-area-inset-bottom)) 0}html.narrow .veil{padding:10px}
 html.narrow .dlg,html.narrow .dlg.wide{width:100%;padding:22px 20px 22px;border-radius:22px}
 html.narrow .arm,html.narrow .toast{position:fixed;left:12px;right:12px;bottom:calc(108px + env(safe-area-inset-bottom));top:auto;transform:none;text-align:center}
@@ -358,7 +368,7 @@ button.late{display:inline-grid;align-content:center;min-height:64px;margin:-2px
 .brief{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;flex:none}.brief .nums{display:flex;align-items:center;gap:6px}.brief .num{width:36px;height:36px;font-size:20px}.brief small{color:var(--dim);font-size:20px;margin:0 4px}
 .dlg.times{gap:14px}.dlg.times .body{gap:12px}.dlg.times .btn{min-height:68px;padding-top:8px;padding-bottom:8px}
 /* the steps that are done by hand, and the printer's own words behind a button */
-.todo{margin:0;padding-left:1.4em;display:grid;gap:10px;font-size:26px;color:var(--ink)}.todo li::marker{color:var(--acc);font-weight:700}.more{align-self:flex-start;min-height:64px;padding:0 4px;color:var(--dim);font-size:22px;text-decoration:underline;text-underline-offset:5px}.say p.told{font-size:22px}.night .w{font-size:34px;text-align:center;padding:0 24px}html.narrow .night .w{font-size:24px}
+.todo{margin:0;padding-left:1.4em;display:grid;gap:10px;font-size:26px;color:var(--ink)}.todo li::marker{color:var(--acc);font-weight:700}.more{align-self:flex-start;min-height:64px;padding:0 4px;color:var(--dim);font-size:22px;text-decoration:underline;text-underline-offset:5px}.say p.told{font-size:22px}.night .w{font-size:34px;text-align:center;padding:0 24px}html.narrow .night .w{font-size:24px}html.narrow .night{grid-template-columns:100%}html.narrow .night i{width:calc(100% - 96px)}
 .blob .roll{font-size:24px;color:var(--ink);overflow-wrap:anywhere}
 /* The times of a print: the whole row is the button that opens the details, laid over it */
 .row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{gap:12px;padding-right:44px}html.narrow .row.opens .pct{font-size:88px}html.narrow .row.opens .pct small{font-size:40px}html.narrow .row.opens dl div{gap:12px}html.narrow .row.opens dd{font-size:26px}html.narrow .row.opens dt{font-size:21px;white-space:nowrap}

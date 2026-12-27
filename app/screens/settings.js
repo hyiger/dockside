@@ -96,8 +96,11 @@ export function asleep() {
   // (how far a print of a computer is, or when it ends, nobody here knows: what is known is what it is and
   // how hot the nozzle is now)
   const why = troubled(), warn = why ? `<span class="w">${esc(why)}</span>` : '';   // (what a print waits for, or what it goes on without)
-  if (shows() && hostJob()) { const paused = !!s.p.pause_resume?.is_paused, x = s.p.extruder?.temperature;
-    return `<button class="night host" data-act="wake" aria-label="Wake the screen"><b>${s.p.indx_toolchanger?.host_print ? (paused ? 'Paused by computer' : 'Printing from computer') : 'Paused without a print'}</b><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>T${n}` : 'No tool in printhead'}${n >= 0 && x != null ? `, ${deg(x)}` : ''}</span>${warn}</button>`; }
-  return shows() ? `<button class="night" data-act="wake" aria-label="Wake the screen"><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : titled(st.filename)}</span>${warn}</button>`
+  // (the name of the button is all that is heard of it, so what it shows is in there)
+  const wake = (...says) => `data-act="wake" aria-label="${esc(['Wake the screen', ...says, why].filter(Boolean).join('. '))}"`;
+  if (shows() && hostJob()) { const paused = !!s.p.pause_resume?.is_paused, x = s.p.extruder?.temperature, is = s.p.indx_toolchanger?.host_print ? (paused ? 'Paused by computer' : 'Printing from computer') : 'Paused without a print', what = `${n >= 0 ? `T${n}` : 'No tool in printhead'}${n >= 0 && x != null ? `, ${deg(x)}` : ''}`;
+    return `<button class="night host" ${wake(is, what)}><b>${is}</b><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${what}</span>${warn}</button>`; }
+  const how = st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : '';
+  return shows() ? `<button class="night" ${wake(`${Math.floor(p * 100)}%`, how)}><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${how || titled(st.filename)}</span>${warn}</button>`
     : `<button class="night off" data-act="wake" aria-label="Wake the screen"><span>${clock()}</span></button>`;
 }
