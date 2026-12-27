@@ -692,7 +692,7 @@ await test('158: an answer from before the plate was said to be clear does not c
   await p.js('void dockside.acts.plateok()'); await p.see('is scheduled', 9000); await sleep(600); eq([late > 0, timer(s).file, await p.js('dockside.ui.sheet?.k??null'), await p.js('dockside.s.plate.clear')], [true, CLIP, null, true], 'set again');
 }));
 // --- 314: what is read out by itself, and what is not as the page is only opened ---
-const said314 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map(x=>x.textContent)`), listen314 = (p) => p.js(`window.news314=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((l)=>l.forEach((m)=>m.addedNodes.forEach((n)=>news314.push(n.textContent)))).observe(e,{childList:true});0`), news314 = (p) => p.js('news314.splice(0)');
+const said314 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map(x=>x.textContent)`), listen314 = (p) => p.js(`window.news314=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((l)=>l.forEach((m)=>m.addedNodes.forEach((n)=>news314.push(n.textContent)))).observe(e,{childList:true});0`), news314 = (p) => p.js('news314.splice(0)'), till314 = async (p, what, ms = 8000) => { for (const end = Date.now() + ms; !(await p.js(what)); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); };
 await test('314: how a print goes on is read out, and not to who opens the page then', 'control=1', async (p, { s }) => {
   const at = async (word, fn) => { const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try { await q.see(word, 20000); await q.see('Nozzle'); await sleep(700); await fn(q); if (q.problems.length) throw new Error(q.problems.join()); } finally { await q.close(); } };
   await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await listen314(p); await s.sim.script('PAUSE'); await p.see('Paused'); await sleep(300); eq(await news314(p), ['Paused'], 'here it is news');
@@ -708,5 +708,18 @@ await test('314: a connection that comes back', 'control=1', async (p, { s }) =>
   await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await listen314(p); s.cut(); await p.see('Printer connection lost'); eq((await news314(p))[0], 'Printer connection lost', 'no contact'); await p.see('Time left', 20000); await sleep(600); eq([(await news314(p)).filter((x) => x !== 'Checking printer status'), await said314(p)], [[], []], 'nothing has changed');
   // a print that has ended meanwhile
   s.quiet(); s.cut(); await p.see('Printer connection lost', 20000); s.sim.finish('complete'); s.sim.publish(); await news314(p); s.back(); await p.see('Finished', 20000); await sleep(600); eq((await said314(p)).filter((x) => /Finished|complete/i.test(x)), ['Finished'], 'is said');
+}, { before: (sim) => next(sim, true, true) });
+await test('314: a page that is opened in a print says nothing of a tool before it knows what the file uses', 'control=1', async (p, { s }) => {
+  // (T3 and its backup don't fit together, and the file uses T0 only)
+  Object.assign(s.sim.o.filaments.loaded, { 0: 'PLA', 1: 'PETG', 3: 'PLA', 4: 'PETG' }); for (const l of ['M864 R', 'M864 J A3 B4', 'SDCARD_PRINT_FILE FILENAME="runout_test.gcode"']) await s.sim.script(l); await p.see('Backup T3', 20000);
+  const call = s.sim.call.bind(s.sim); let slow = true; s.sim.call = async (m, a) => { while (slow && m === 'server.files.metadata') await sleep(50); return call(m, a); };
+  const q = await open(`printer=localhost:${PORT}&control=1&busy=1`); try {
+    await q.see('Backup T3', 20000); await q.js(`window.all314=new Set();setInterval(()=>document.querySelectorAll('.ear p').forEach((x)=>all314.add(x.textContent)),20);0`); await sleep(1500); eq([await said314(q), (await q.text()).includes('If T3 runs out')], [[], false], 'not known yet');
+    slow = false; await till314(q, `dockside.s.files.every((f)=>f.meta)`); await sleep(600); eq([await q.js('[...all314]'), (await q.text()).includes('If T3 runs out')], [[], false], 'it has no part in it'); s.sim.script('M864 J A0 B1'); await q.see('Check backup T1: PETG loaded, not PLA'); if (q.problems.length) throw new Error(q.problems.join());
+  } finally { slow = false; await q.close(); }
+}, { before: (sim) => { next(sim, true, true); sim.o.indx_nozzles = { ...sim.o.indx_nozzles, nozzles: sim.o.indx_nozzles.nozzles.map((x) => ({ ...x, diameter: .4 })) }; } });
+await test('314: a pause of a print that a computer sends', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await listen314(p); s.sim.hostJob(true); s.sim.publish(); await p.see('Printing'); await sleep(300); eq(await news314(p), [], 'it prints'); s.sim.o.pause_resume.is_paused = true; s.sim.publish(); await p.see('Paused'); await sleep(400); eq(await news314(p), ['Paused'], 'said once');
+  s.sim.o.pause_resume.is_paused = false; s.sim.publish(); await p.see('Printing'); await sleep(300); eq(await said314(p), [], 'over');
 }, { before: (sim) => next(sim, true, true) });
 process.exit(bad);

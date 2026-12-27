@@ -57,19 +57,21 @@ const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finishe
 export const troubled = () => (fault() ? faultText() : (binAsks() ? 'The waste bin is full' : '') || chamberText() || fanText() || fansText() || undone() || backupSays()?.what || '');
 // How a print stands that doesn't run: the title of its page
 const STANDS = { paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' };
+// ... and one of a computer, or a pause that no print has
+const hostWaits = () => hostJob() && !!(s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print);
 // ... and has it come to that while somebody listens?  What was so when this page was opened is read with the page, and
 // nothing has happened.  (When the connection is back it counts what was known before it was lost)
 let found = null;   // { at: how it stood then, same: and still does }
-const turned = () => { const at = s.p.print_stats?.state; if (!found) { if (!s.synced) return false; found = { at, same: true }; } if (at !== found.at) found.same = false; return !found.same; };
+const turned = () => { const at = hostJob() ? hostWaits() : s.p.print_stats?.state; if (!found) { if (!s.synced) return false; found = { at, same: true }; } if (at !== found.at) found.same = false; return !found.same; };
 // A tool change that failed is repeated: what moves then starts at once
 export const REPEATS = 'Repeating the tool change. Keep your hands out of the printer.', repeats = () => !!failedChange()?.number && atWork();
 // What a print waits for, or what is wrong with it, that has no dialog of its own: the most urgent first.  The top of its
 // page shows the first of these, and who hears the screen is told all of them (unheard).
 // (what was pressed and waits comes first: it says that STOP ends it now.  A filament change has pages of its own while
-// it goes on here, and is not "not finished" then)
+// it goes on here, and is not "not finished" then, nor in the moment before the first of them, when the printer begins it)
 const amiss = (aloud = false) => {
   const st = s.p.print_stats || {}, queued = waits();
-  return [(asked('cancel') || asked('pause')) && queued, repeats() && REPEATS, changeLeft()?.waits && !(aloud && ui.flow) && 'The filament change isn’t finished', ['sure', 'likely'].includes(wrongTool()) && `Paused with T${pausedWith()}, but T${held()} is in the printhead`,
+  return [(asked('cancel') || asked('pause')) && queued, repeats() && REPEATS, changeLeft()?.waits && !(aloud && (ui.flow || atWork())) && 'The filament change isn’t finished', ['sure', 'likely'].includes(wrongTool()) && `Paused with T${pausedWith()}, but T${held()} is in the printhead`,
     chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && st.message, queued].filter(Boolean);
 };
 // The page of the print is there: it runs, or it is over and nobody has closed it
@@ -80,7 +82,7 @@ const amber = (html) => [...Object.assign(document.createElement('div'), { inner
 // title, so that one is heard.  Whoever puts something new at the top of Home or of the print puts it in here, too
 export const unheard = () => {
   const b = backupSays(), news = turned();
-  if (!printThere()) return fault() ? [chamberText(true)].filter(Boolean) : amber(status(true));
+  if (!printThere()) return [news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true)))].filter(Boolean);
   return [news && STANDS[s.p.print_stats.state], ...amiss(true), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : [])].filter(Boolean);
 };
 // A printhead that stopped on a heat fault keeps that over a restart, and the printer refuses to heat its nozzle until
@@ -122,7 +124,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new', held = host && loosePause();
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="binagain">Continue print</button>' : '') + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + '<button class="chip" data-act="unwait" aria-label="Cancel the scheduled print">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="binagain">Continue print</button>' : '') + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (up.label && !fresh ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + '<button class="chip" data-act="unwait" aria-label="Cancel the scheduled print">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }

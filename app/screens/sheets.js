@@ -21,7 +21,8 @@ import { keepsPlan, tidiesUp, waiting } from './plate.js';
 acts.sheet = (k) => set({ sheet: k ? { k, job: job(), ...(k === 'clean' ? inHead() : {}) } : null, guess: null });
 const inHead = () => ({ tool: held(), type: held() >= 0 ? tool(held()).type : null });
 // Which dialog it is: see ask() in problem.js
-const name = ({ k, tool: t, n, g, file, what, title, gone }) => [k, t ?? n ?? g ?? '', file ?? what ?? title ?? '', gone ? 'gone' : ''].join(' ');
+// (one that turned into something else is another one: the focus goes to its title, and who hears the screen hears that)
+const name = ({ k, tool: t, n, g, file, what, title, gone, other }) => [k, t ?? n ?? g ?? '', file ?? what ?? title ?? '', gone ? 'gone' : other ? 'other' : ''].join(' ');
 const box = (title, body, foot, cls = '') => `<div class="veil" data-act="sheet"><section class="dlg ${cls}" role="dialog" aria-labelledby="dlg-title" data-dlg="${esc(name(ui.sheet))}" data-esc="sheet" data-act="none" data-drag="1"><i class="grab"></i><h2 tabindex="-1"><span id="dlg-title">${title}</span><button class="x" data-act="sheet" aria-label="Close">${icon('close', 36)}</button></h2>${body ? `<div class="body">${body}</div>` : ''}${foot ? `<div class="acts">${foot}</div>` : ''}</section></div>`;
 acts.none = () => {};
 // A question about the tool in the head is only good for that tool.  In a

@@ -207,28 +207,33 @@ export const joinsNow = () => {
 };
 // ... and all that go on after tool n in it, one after the other: [{ n, why, hard, off: the one before it at which the
 // printer stops, or null }]
-const whose = (by, b) => by.find((j) => j[1] === b)?.[0], firstOf = (by, n) => { for (let i = 0; i < by.length && whose(by, n) !== undefined; i++) n = whose(by, n); return n; };
-// The tools that the file of the print uses, as they stand for it now: { n, type: what it asks for there } ([]: not known)
-const usedNow = () => { const tm = s.p.indx_tool_mapping, f = s.files?.find((x) => x.path === s.p.print_stats?.filename); return (f?.meta?.uses || []).map((u) => ({ n: tm?.enabled ? tm.gcode_to_tool?.[u.tool] : u.tool, type: u.type || '' })); };
+const whose = (by, b) => by.find((j) => j[1] === b)?.[0];
+// The tools that the file of the print uses, as they stand for it now: { n, type: what it asks for there } ([]: not known,
+// null: not read yet, as on a page that was just opened)
+const usedNow = () => { const tm = s.p.indx_tool_mapping, f = s.files?.find((x) => x.path === s.p.print_stats?.filename); return (f ? !f.meta && !f.failed : s.listed === null) ? null : (f?.meta?.uses || []).map((u) => ({ n: tm?.enabled ? tm.gcode_to_tool?.[u.tool] : u.tool, type: u.type || '' })); };
+// The tool whose work tool n goes on with in it: the first one of its order that the file uses.  (Where that is none, or is
+// not known, the first one of all)
+const headOf = (by, n) => { const used = (usedNow() || []).map((u) => u.n); let at = null; for (let i = 0; i <= by.length; i++) { if (used.includes(n)) at = n; const up = whose(by, n); if (up === undefined) break; n = up; } return at ?? n; };
 export const nextNow = (n) => {
-  const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = firstOf(by, n), want = usedNow().find((u) => u.n === first)?.type; let off = null;
+  const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = headOf(by, n), want = usedNow()?.find((u) => u.n === first)?.type; let off = null;
   return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, first, want), off }; if (x.why && x.hard) off ??= b; return x; });
 };
 // The tool that tool b waits for, as a list: { n: whose, and why, hard and off as above }
 export const backs = (b) => {
   const by = joinsItself() ? joinsNow() : [], n = whose(by, b); if (n === undefined) return [];
-  return nextNow(firstOf(by, b)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
+  return nextNow(headOf(by, n)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
 };
 // ... and how that one stands, in words
 export const stands = ({ off, why, hard }) => (off !== null ? `Not reached: ${why}` : !why ? 'Ready' : `${hard ? 'Can’t take over' : 'Check it'}: ${why}`);
 // What is wrong with the backups of the print that runs, for the page of the print: [{ prev: the tool that has to run
 // out first, n, why, hard, not }], in the order of their tools, so that a tool change does not turn the words around.
 // What lies behind a tool at which the printer stops is never reached: that one is what to look at.  (A tool that
-// the file does not use never runs out in this print.  Which it uses is not known of every file)
+// the file does not use never runs out in this print.  Which it uses is not known of every file, and until it has been
+// read nothing is said)
 export const poorBackups = () => {
   if (!printing() || !joinsItself()) return [];
-  const by = joinsNow(), used = usedNow().map((u) => u.n);
-  return [...new Set(by.map(([n]) => firstOf(by, n)))].filter((n) => !used.length || used.includes(n)).sort((a, b) => a - b)
+  const by = joinsNow(), used = usedNow()?.map((u) => u.n); if (!used) return [];
+  return [...new Set(by.map(([n]) => headOf(by, n)))].filter((n) => !used.length || used.includes(n)).sort((a, b) => a - b)
     .flatMap((n) => nextNow(n).filter((x) => x.why && x.off === null).map((x) => ({ ...x, prev: whose(by, x.n) })));
 };
 // (one that notices nothing when it ends: that is a fault of the tool before)
@@ -242,12 +247,11 @@ export const backupSays = () => {
 };
 // ... and what helps then, for the sheet of a tool: about the first thing that is wrong in the order that it is in ('' there
 // is nothing).  While a print runs nothing can be loaded into another tool, and nothing set there: filament that is out can
-// be pushed in again, and else the tool before it needs a new spool in time
+// be pushed in again (not where there is none), and else the tool before it needs a new spool in time
 export const inTime = (n) => {
-  const first = firstOf(joinsNow(), n), l = nextNow(first), i = l.findIndex((y) => y.why && y.off === null); if (i < 0) return '';
-  const x = { ...l[i], prev: i ? l[i - 1].n : first };
+  const by = joinsNow(), first = headOf(by, n), x = poorBackups().find((y) => headOf(by, y.prev) === first); if (!x) return '';
   return deaf(x) ? `The printer won’t notice when T${x.prev} is empty, so change its filament before that.`
-    : x.why === INLET ? `Push the filament of T${x.n} back into its inlet, or change the filament of T${x.prev} before it runs out.` : `T${x.n} can’t be changed now, so change the filament of T${x.prev} before it runs out.`;
+    : x.why === INLET && !tool(x.n).empty ? `Push the filament of T${x.n} back into its inlet, or change the filament of T${x.prev} before it runs out.` : `T${x.n} can’t be changed now, so change the filament of T${x.prev} before it runs out.`;
 };
 // The tools that can be at place i after tool n: none that has its place before that, or in the order of another tool.
 // (one that comes later changes places with what is there)

@@ -37,6 +37,8 @@ h1{font-size:34px;font-weight:700;white-space:nowrap;overflow:hidden;text-overfl
 h2{font-size:30px;font-weight:700;line-height:1.15}
 .sub{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .late{display:grid;line-height:1.2}header .late>span{overflow:hidden;text-overflow:ellipsis}header:has(.late) h1,header:has(.late) .r{flex:none}
+/* (what is wrong is not cut off beside a long title: it takes a second line, and there is just room for three) */
+header .late>.w:first-child{white-space:normal;text-wrap:balance}
 header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{font-size:28px;font-weight:600;min-width:80px;text-align:right}
 .lamp,.back{width:72px;height:64px;flex:none;display:grid;place-items:center;border-radius:14px;color:var(--dim)}.lamp.lit{color:var(--hot);background:var(--card)}.back{margin-left:-14px;color:var(--ink)}.back:active,.lamp:active{background:var(--up)}
 .w{color:var(--hot)!important}.good{color:var(--good)}

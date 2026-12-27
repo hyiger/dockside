@@ -110,15 +110,20 @@ function say(e, lines) {
 }
 function tell() {
   const all = (q) => [...root.querySelectorAll(q)].map((e) => e.textContent.trim());
-  // (a dialog of a fault, the question about the head, and the steps of a dock that is measured say when to reach in, and
-  // when not to.  Their words turn around while they are open, and the focus is on the title all the time)
+  // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
+  // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
+  // are open, and the focus is on the title all the time)
   const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ui.sheet?.k === 'head';
-  // (a dialog that opens leaves the focus on STOP, if it is there)
-  const missed = document.activeElement?.matches('.stop') && ui.halt ? all('.over #dlg-title') : [];
-  const urgent = [ui.armed && ARMED, ...missed, safely(repeats, false) && REPEATS, ...(asks ? all('.over .dlg .body p.w') : []), ...(hand ? all('.calp .say p.w') : [])];
+  // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
+  // STOP or about a hand in the printer)
+  const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;
+  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(hand ? all(ui.cal.state === 'aside' ? '.calp .say p' : '.calp .say p.w') : [])];
   say(loud, urgent);
+  // (while the printer is gone or has stopped, that is all there is to say: how its print stands then is what it said last,
+  // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
+  const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
   // (the other calibrations change their title many times a second)
-  say(calm, [...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...safely(unheard, []), ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
