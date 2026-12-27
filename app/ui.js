@@ -259,6 +259,9 @@ export async function coolDown(script) {
   if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the heaters.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
   return false;
 }
+// What is said when another print can have got what was sent for the one before, or for the time without one (other of
+// forPrint in store.js): what was done, and where to look
+export const justAs = (did, look) => `${job() ? 'Another' : 'A'} print started just as Dockside ${did}, and this printer’s software can’t prevent that. ${look}`;
 // What somebody has to do by hand before the head is moved from here, or a print is started, now or later.
 // Which of it holds is a rule (byHandFirst in rules.js); here are its facts and its words.
 //   The printer's own setup notes two of them and asks for them when it goes on: the head can stand in a dock

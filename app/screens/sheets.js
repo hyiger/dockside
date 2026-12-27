@@ -1,7 +1,7 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, forPrint } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS, binAsks } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -204,7 +204,10 @@ acts.forget = (n) => {
     text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${spoolNow(+n)?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
     // (a load that began elsewhere meanwhile needs the material that it has noted)
     // (nor another spool of the same name, nor filament that the sensor sees since)
-    run: () => { const lf = macro('LOAD_FILAMENT'), is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]); return lf.waiting || lf.check || is(tool(+n)) !== is(t) || sensed(+n) !== seen ? toast('This tool changed meanwhile. Nothing was sent.') : forget(+n); } } });
+    run: () => {
+      const is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]), same = () => { const lf = macro('LOAD_FILAMENT'); return !lf.waiting && !lf.check && is(tool(+n)) === is(t) && sensed(+n) === seen; };
+      return same() ? forget(+n, () => same() || 'This tool changed meanwhile.') : toast('This tool changed meanwhile. Nothing was sent.');
+    } } });
 };
 // Filament that is fed when a load is aborted stays in the tool, and a tool that was empty is empty again by the printer's
 // record (hyiger/coreone-indx-klipper#429; it says to unload it).  It has to know the material first, for the heat
@@ -214,7 +217,7 @@ acts.takeoutof = (type) => { if (ui.sheet?.k === 'takeout') set({ sheet: { ...ui
 acts.takeoutgo = () => {
   const o = ui.sheet, lf = macro('LOAD_FILAMENT'); if (o?.k !== 'takeout' || !o.type || changed(o) || atWork()) return set({});
   const n = o.tool, t = tool(n); if (!stuckIn(n) || lf.waiting || lf.check) { set({ sheet: null }); return toast('This tool changed meanwhile. Nothing was sent.'); }
-  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, `SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`);
+  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`));   // (a print would only refuse the second line)
 };
 // (a print that waits for the plate is another question: it stays waiting, and is not set again by this)
 acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };
@@ -236,11 +239,13 @@ acts.hkeys = () => {
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
 acts.hback = () => set({ sheet: ui.sheet?.back || null });
-acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: o.back || null }); const script = o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`; if (o.job) gcode(script); else if (o.value) gcode(atRest(script)); else coolDown(script); };   // (o.job: for the print that runs)
+acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: o.back || null }); const script = o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`; if (o.job) forPrint(script, () => true, { other: o.what === 'bed' ? justAs('set the bed temperature', 'Check the bed temperature of this print.') : justAs(`set the nozzle temperature of T${o.tool}`, 'Check the nozzle temperature of this print.') }); else if (o.value) gcode(atRest(script)); else coolDown(script); };   // (o.job: for the print that runs.  It names its tool, so another one in the head is no reason not to)
 // (from the sheet of a print that is over: not for the next one)
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
-acts['slide-speed'] = (v) => (stale() ? false : gcode(`M220 S${v}`));
-acts['slide-flow'] = (v) => (stale() ? false : gcode(`M221 S${v}`));
+// (a pause by PAUSE has 100 % of its own, and what is set in it is lost with Resume.  One of the file alone, by M25, keeps it)
+const paced = (code, v, what) => (stale() ? false : forPrint(`${code} S${v}`, () => !s.p.pause_resume?.is_paused || 'The print has paused meanwhile. You can change its speed and flow after you resume it.', { state: 'PRINTING,M25', other: justAs(`changed the ${what}`, `Check the ${what} of this print under Adjust.`) }));
+acts['slide-speed'] = (v) => paced('M220', v, 'speed');
+acts['slide-flow'] = (v) => paced('M221', v, 'flow');
 acts.zstep = (d) => (stale() || s.p.pause_resume?.is_paused ? set({}) : stepHeight(d));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
 acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanMade() }, guess: null }); readOwn(); };
@@ -262,7 +267,7 @@ acts.spoolin = (a) => {
   nameSpool(f.tool, f.to);
   set({ sheet: null });
 };
-acts.m600go = (n) => { if (moved(ui.sheet) || changed(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}${thisJob()}`); };
+acts.m600go = (n) => { if (moved(ui.sheet) || changed(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}${thisJob()}`, { ask: !thisJob() }); };   // (ask: a printer that takes no number would change it in the print that is on then)
 acts.nzone = (n) => set({ sheet: { k: 'nzone', n: +n } });
 acts.nzpick = (a) => { const [d, h] = a.split(','); set({ sheet: { ...ui.sheet, d: +d, h: h === '1' } }); };
 acts.nzhard = (v) => set({ sheet: { ...ui.sheet, hard: v === '1' } });
@@ -274,5 +279,7 @@ acts.nzset = async () => {
   if (gone()) return addError(`${STOPPED}Set the nozzle again if you still want to.`, 'Nozzle settings weren’t updated');
   if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Nozzle settings weren’t updated');
   if (runs || changed(o)) { o.other = true; return set({}); }
-  set({ sheet: { k: 'tool', tool: +n } }); gcode(`SET_NOZZLE TOOL=${n} ${say.join(' ')}`);
+  set({ sheet: { k: 'tool', tool: +n } });
+  // (ask: the printer has been asked just now, above)
+  forPrint(`SET_NOZZLE TOOL=${n} ${say.join(' ')}`, () => true, { ask: false, other: justAs(`changed the nozzle of T${n}`, `Check whether this print uses T${n}, and its nozzle.`) });
 };
