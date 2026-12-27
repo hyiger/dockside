@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -92,6 +92,18 @@ for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, ot
     ['said here, and on its way there', { record: red, there: green, ours: true }, 'record'], ['forgotten here, and on its way there', { record: null, there: green, ours: true }, 'record'],
   ]) is(`spool: ${what}`, spoolBy(o), want);
   is('the key of no spool', [spoolKey(null), spoolKey(undefined), spoolKey(none)], ['', '', '']); is('the key of a spool goes by its fields only', spoolKey({ material: 'PLA', changes: 3, ...green }), spoolKey(green)); is('what is noted of no spool', [spoolNote({ ...none, changes: 3 }), spoolNote(none), spoolNote(undefined)], [{ spool: '', changes: 3 }, { spool: '' }, null]);
+}
+
+// --- has a tool still what it had when a print was scheduled (hyiger/dockside#307)
+{
+  const of = (o) => ({ type: 'PLA', id: '', roll: '', look: '', ...o }), one = of({ id: 'db a', roll: '1', look: 'x' }), bare = of({ id: 'db a', look: 'x' }), own = of({ look: 'x' }), none = of({});
+  for (const [what, was, is_, want] of [
+    ['the same', one, one, ''], ['the same roll under another name', one, { ...one, look: 'y' }, ''], ['another roll of it', one, { ...one, roll: '2' }, 'spool'], ['the roll is gone', one, bare, 'lost'], ['all of it is gone', one, none, 'lost'],
+    ['a filament without a roll, and all of it is gone', bare, none, 'lost'], ['only its look was known, and it is gone', own, none, 'lost'], ['named later', none, one, ''], ['its look was named later', none, own, ''], ['its roll was named later', bare, one, ''],
+    ['the same roll, entered under another filament', one, of({ id: 'db b', roll: '1', look: 'z' }), ''], ['another filament', one, of({ id: 'db b', look: 'q' }), 'other'], ['another filament, with its roll', one, of({ id: 'db b', roll: '2', look: 'q' }), 'other'],
+    ['another look, of nothing in a database', own, of({ look: 'y' }), 'other'], ['another material', one, of({ ...one, type: 'PETG' }), 'other'], ['an empty tool', one, null, 'other'], ['nothing was noted of it', null, one, 'other'], ['nobody ever knew', none, none, ''],
+    ['its entry is gone, and it looks the same', bare, own, ''], ['its entry is gone, and it looks different', bare, of({ look: 'y' }), 'other'], ['its roll and entry are gone, and it looks the same', one, own, 'lost'], ['a note of an older Dockside, without some of it', { type: 'PLA' }, { type: 'PLA', look: 'x' }, ''],
+  ]) is(`the filament of a scheduled print: ${what}`, sameSpool(was, is_), want);
 }
 
 // --- of when a reading is

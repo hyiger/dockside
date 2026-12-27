@@ -68,8 +68,9 @@ export function next(sim, docks = true, loads = false, needs = false) {
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
+  let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads) sim.o.filament_stock = Object.defineProperty({ reader: !!sim.reader, scan: none() }, 'spools', { get: () => listed() }); if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -121,7 +122,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const label = (x) => x.name.split(' ').filter((w) => w !== x.vendor && w !== x.type).join(' ') || x.name;
     const stock = (type) => (!sim.fdb?.on ? [] : sim.fdb.items.flatMap((x) => x.spools.map((r) => ({ spool_id: r.id, filament_id: x.id, type: x.type, vendor: x.vendor, name: x.name, color: x.color, left_g: r.left_g, label: label(x) }))))
       .filter((x) => !type || (x.type === type && !tools().slots?.some((y) => y?.spool_id === x.spool_id)));
-    sim.notesLoad = () => {};
+    listed = stock; sim.notesLoad = () => {};
     const scan = () => sim.o.filament_stock?.scan || none();
     sim.LOAD_FILAMENT = async (a) => {
       if (a.SCAN !== undefined && (a.SCAN !== `${scan().number}` || !scan().spool)) throw new Error(`LOAD_FILAMENT SCAN=${a.SCAN}: that isn't the last spool that was scanned.`);
@@ -149,10 +150,22 @@ export function next(sim, docks = true, loads = false, needs = false) {
     };
     // (all of a row is looked at before anything moves)
     const own = (cmd, a) => {
-      if (a.FILAMENTS === undefined) return null; const ts = (a.TOOLS || '').split(',').filter(Boolean), xs = a.FILAMENTS.split(',');
-      if (a.FILAMENT !== undefined || !ts.length || xs.length !== ts.length) throw new Error(`${cmd}: FILAMENTS needs one material for each tool of TOOLS, and no FILAMENT`);
+      if (a.FILAMENTS === undefined && a.SPOOLS === undefined) return null; const ts = (a.TOOLS || '').split(',').filter(Boolean), ids = (a.SPOOLS ?? '').split(','), xs = a.FILAMENTS === undefined ? ts.map(() => a.FILAMENT) : a.FILAMENTS.split(',');
+      if (!ts.length || xs.length !== ts.length || (a.SPOOLS !== undefined && ids.length !== ts.length)) throw new Error(`${cmd}: ${xs.length !== ts.length ? 'FILAMENTS' : 'SPOOLS'} needs one entry for each tool in TOOLS, separated by commas. Leave an entry empty to skip it.`);
+      ids.forEach((id, i) => {
+        const x = stock().find((y) => y.spool_id === id); if (!id) return;
+        if (ids.indexOf(id) !== i) throw new Error(`${cmd}: spool ${id} is listed for two tools.`);
+        if (!x) throw new Error(`${cmd}: spool ${id} (tool ${ts[i]}) isn't in the inventory. Leave its entry empty to set only the material.`);
+        if (x.type !== xs[i]) throw new Error(`${cmd}: spool ${id} (tool ${ts[i]}) is ${x.type}, not ${xs[i]}`);
+      });
       xs.forEach((x) => { if (!sim.temps(x)) throw new Error(`${cmd} FILAMENTS=${a.FILAMENTS}: ${x} isn't a known material`); });
-      return ts.map((t, i) => `TOOL=${t} FILAMENT=${xs[i]}`);
+      return ts.map((t, i) => `TOOL=${t} FILAMENT=${xs[i]}${ids[i] ? ` SPOOL=${ids[i]}` : ''}`);
+    };
+    // (a spool that has left the list while the row waited: the tool is loaded without it)
+    sim.next = async () => {
+      const q = sim.o['gcode_macro _FILAMENT_QUEUE'], [args, id] = (q.loads[0] || '').split(' SPOOL='), x = id && stock().find((y) => y.spool_id === id);
+      if (id && !(x && args.endsWith(`FILAMENT=${x.type}`))) { q.loads = [args, ...q.loads.slice(1)]; sim.respond(`echo: Spool ${id} is no longer in the inventory with this material. The tool is loaded without a spool.`); }
+      return was('next');
     };
     sim.LOAD_ALL = async (a) => { const list = own('LOAD_ALL', a); if (!list) return was('LOAD_ALL', a); sim.o['gcode_macro _FILAMENT_QUEUE'].loads = list; await sim.next(); };
     sim.CHANGE_ALL = async (a) => { const list = own('CHANGE_ALL', a); await was('CHANGE_ALL', a); if (list) sim.o['gcode_macro _FILAMENT_QUEUE'].loads = list; };

@@ -8,7 +8,7 @@ import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
-import { startFlow, wasIn, nameSpool, forget, pullOpen } from './flow.js';
+import { startFlow, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
@@ -85,7 +85,9 @@ const SHEETS = {
   pick: () => pickSheet(box),
   // In a filament change of a print: the spool that goes in.  The material stays
   spoolin: () => {
-    const f = ui.flow, t = f && tool(f.tool), old = f?.from?.find((x) => x.n === f.tool) || (f && wasIn(f.tool)) || t; if (!f || f.kind !== 'm600') return '';
+    // (a load of a tool: nothing says that it was the same filament before, and the roll that came out can go in again)
+    const f = ui.flow; if (!f || !stillAsks(ui.sheet)) return '';
+    const m600 = f.kind === 'm600', t = tool(f.tool), type = goesIn(f), old = m600 ? f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t : {}, to = m600 ? f.to : f.said?.[f.tool];
     const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
     // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
     // only that one: the other rolls of the same filament are what most often goes in.  They come
@@ -93,10 +95,10 @@ const SHEETS = {
     // database does not have yet: the filament is known then, the roll is not.
     const db = fdbOn(), roll = old.db?.spool || null, kind = old.db?.filament || null;
     const sub = (x) => (x.db ? [x.name.startsWith(x.vendor) ? '' : x.vendor, x.label, x.left != null ? `${x.left} g` : '', x.where].filter(Boolean).join(', ') : x.vendor);
-    const is = (x) => !!f.to && !f.to.same && (x.db ? f.to.db?.spool === x.db.spool : f.to.name === x.name && f.to.vendor === x.vendor && f.to.color === x.color);
-    const list = choices().filter((x) => sameAs(x.type, t.type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
-    return box(`Which spool are you loading into tool ${f.tool}?`, `<p>Keep the same material (${esc(t.type || 'the current type')}). Select a spool so Dockside can show its color and remaining filament when available.</p>
-      ${scans() ? '<p>Or hold the spool to the reader.</p>' : ''}${ui.sheet.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(ui.sheet.note)}</span></p>` : ''}<div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, f.to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${t.type || 'filament'}`, 'No color', !!f.to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
+    const is = (x) => !!to && !to.same && (x.db ? to.db?.spool === x.db.spool : to.name === x.name && to.vendor === x.vendor && to.color === x.color);
+    const list = choices().filter((x) => sameAs(x.type, type) && (db ? !roll || x.db?.spool !== roll : !(old.name === x.name && old.vendor === x.vendor))).sort((a, b) => (kind ? (b.db?.filament === kind) - (a.db?.filament === kind) : 0));
+    return box(`Which spool are you loading into tool ${f.tool}?`, `<p>${m600 ? `Keep the same material (${esc(type || 'the current type')}).` : `The printer is loading ${esc(type || 'filament')}.`} Select a spool so Dockside can show its color and remaining filament when available.</p>
+      ${scans() ? '<p>Or hold the spool to the reader.</p>' : ''}${ui.sheet.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(ui.sheet.note)}</span></p>` : ''}<div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${type || 'filament'}`, 'No color', !!to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n, back }) => {
     const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
@@ -255,23 +257,25 @@ acts['slide-speed'] = (v) => paced('M220', v, 'speed');
 acts['slide-flow'] = (v) => paced('M221', v, 'flow');
 acts.zstep = (d) => (stale() || s.p.pause_resume?.is_paused ? set({}) : stepHeight(d));
 // (asked in a change, where no other page can be gone to: read what another screen has added since)
-acts.spoolask = () => { set({ sheet: { k: 'spoolin', scan: scanMade() }, guess: null }); readOwn(); };
+acts.spoolask = () => { if (!ui.flow) return; set({ sheet: { k: 'spoolin', scan: scanMade(), ...asksFor(ui.flow) }, guess: null }); readOwn(); };
+// The material that goes in: that of the tool in a print, and that of the load else (the tool can still have the old one)
+const goesIn = (f) => (f.kind === 'm600' ? '' : macro('LOAD_FILAMENT').material) || tool(f.tool).type;
+const says = (f, to) => { if (f.kind === 'm600') { f.to = to; nameSpool(f.tool, to); } else f.said = { ...f.said, [f.tool]: to }; };
 // (a spool that is held to the printer's reader while this is asked: the same as a tap on it.  Called while the page is drawn)
 export function scanIn(covered) {
-  const o = ui.sheet, f = ui.flow; if (o?.k !== 'spoolin' || !scanFresh(o, !covered && f?.kind === 'm600')) return;
-  const { note, spool } = scanned([f.tool]), type = tool(f.tool).type; if (note) return void (o.note = note);
-  if (!sameAs(spool.type, type)) return void (o.note = `That spool is ${spool.type ? `${spool.type}` : 'of an unknown material'}. Keep the same material (${type}) during a print.`);
-  f.to = spool; nameSpool(f.tool, f.to); ui.sheet = null;
+  const o = ui.sheet, f = ui.flow; if (o?.k !== 'spoolin' || !scanFresh(o, !covered && stillAsks(o))) return;
+  const { note, spool } = scanned([f.tool]), type = goesIn(f); if (note) return void (o.note = note);
+  if (!sameAs(spool.type, type)) return void (o.note = `That spool is ${spool.type ? `${spool.type}` : 'of an unknown material'}. ${f.kind === 'm600' ? `Keep the same material (${type}) during a print.` : `The printer is loading ${type}.`}`);
+  says(f, spool); ui.sheet = null;
 }
 acts.spoolin = (a) => {
-  const f = ui.flow; if (!f || f.kind !== 'm600') return set({ sheet: null });
+  const f = ui.flow; if (!f || !stillAsks(ui.sheet)) return set({ sheet: null });
   const at = rollIn(choice(a)?.db?.spool, [f.tool]); if (at >= 0) { set({}); return toast(`This spool is in T${at}`); }
-  const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, plain = { type: t.type, name: 'No color set', vendor: '', color: '#8fa6ad' };
+  const t = tool(f.tool), old = f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t, type = goesIn(f), plain = { type, name: 'No color set', vendor: '', color: '#8fa6ad' };
   // (the same kind is another spool all the same: what was left on the old one does not go with it)
   // (one of your own filaments stays that one, so that a change to it reaches this tool too)
   // (of Filament DB: the filament stays, the roll is not said, since it is not the one that came out)
-  f.to = a === 'same' ? { type: t.type, name: old.name, vendor: old.vendor, color: old.color, ...(old.db?.filament ? { db: { filament: old.db.filament } } : old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined);
-  nameSpool(f.tool, f.to);
+  says(f, a === 'same' ? { type, name: old.name, vendor: old.vendor, color: old.color, ...(old.db?.filament ? { db: { filament: old.db.filament } } : old.sid ? { id: old.sid } : {}), same: true } : a === 'none' ? { ...plain, plain: true } : (({ key, own, ...x } = {}) => (x.name ? x : plain))(choice(a) || undefined));
   set({ sheet: null });
 };
 acts.m600go = (n) => { if (moved(ui.sheet) || changed(ui.sheet)) return set({}); const t = tool(+n); set({ sheet: null }); startFlow({ kind: 'm600', tool: +n, tools: [+n], from: [t], to: null }, `M600 TOOL=${n}${thisJob()}`, { ask: !thisJob() }); };   // (ask: a printer that takes no number would change it in the print that is on then)

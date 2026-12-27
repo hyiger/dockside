@@ -445,7 +445,8 @@ export class SimPrinter {
   }
 
   // --- filament.cfg ------------------------------------------------------
-  SET_FILAMENT(a) { const t = +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); this.o.filaments.loaded[t] = String(a.TYPE).toUpperCase(); this.slots(); this.respond(say(`Tool ${t}: ${a.TYPE} -- nozzle ${this.fil(t)[0]}C`)); }
+  // (a material that is set is a spool that nobody has named yet, also when it is the material that it was)
+  SET_FILAMENT(a) { const t = +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); this.o.filaments.loaded[t] = String(a.TYPE).toUpperCase(); if (this.o.filaments.slots) this.o.filaments.slots[t] = null; this.slots(); this.respond(say(`Tool ${t}: ${a.TYPE} -- nozzle ${this.fil(t)[0]}C`)); }
   async UNLOAD_FILAMENT(a) {
     const t = +a.TOOL; this.refusePrint('UNLOAD_FILAMENT');
     this.msg(`Unloading T${t}`); await this.pick(t, true); this.msg(`Unloading T${t}`);

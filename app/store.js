@@ -905,7 +905,8 @@ function tell(tool, script, what, is = '') {
   });
 }
 // A spool as the printer writes it down: names without what G-code can not carry, and no longer than it keeps
-const hex6 = (c) => /^#?([0-9a-f]{6})$/i.exec(c || '')?.[1] || '', idOf = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
+const hex6 = (c) => /^#?([0-9a-f]{6})$/i.exec(c || '')?.[1] || '';
+export const idOf = (v) => (/^[A-Za-z0-9_-]{1,64}$/.test(v || '') ? v : '');
 const wordsOf = (v) => [...String(v ?? '').replace(/[\x00-\x1f\x7f"'\\;%]/g, '').trim().split(/\s+/).join(' ')].slice(0, 80).join('');
 const asKept = (x) => ({ vendor: wordsOf(x.vendor), name: wordsOf(x.name), color: hex6(x.color) && `#${hex6(x.color).toLowerCase()}`, filament_id: idOf(x.db?.filament), spool_id: idOf(x.db?.spool) });
 // The spool that a tool has, for everything that shows or counts it (null: nobody has said).  s.spools is the
