@@ -133,7 +133,7 @@ function print() {
 // The printer refuses all that moves until it is ended.  (it says so itself: pause_without_print)
 const loosePause = () => !!s.p.indx_toolchanger?.pause_without_print;
 acts.endpause = () => set({ sheet: { k: 'confirm', title: 'End this pause?', text: 'The printer is paused, but nothing is printing. Until the pause ends, it refuses to print, move or load filament. Ending it doesn’t move or heat anything.', yes: 'End pause', no: 'Back', good: true, run: () => (loosePause() ? gcode('CLEAR_PAUSE') : toast('The printer status changed. Nothing was sent.')) } });
-acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', find: '', only: null, libAt: null, back: null, selecting: false, sel: new Set(), cal: null });
+acts.go = (v) => set({ view: v, sheet: null, keys: null, fil: null, fils: null, hue: null, file: null, picker: null, viewer: null, readings: null, dir: '', find: '', only: null, libAt: null, back: null, hand: null, selecting: false, sel: new Set(), cal: null });
 // When a print is over the next one starts with its own tools.  (The end
 // of the print should do it too: this screen may be off then.)
 //   What is put back is what that print had: not while the printer still ends it, nor when another one has
@@ -200,4 +200,5 @@ acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('S
 acts.adjust = () => set({ sheet: { k: 'adjust' } });
 acts.m600 = () => set({ sheet: { k: 'm600', tool: held() } });
 acts.tool = (n) => set({ sheet: { k: 'tool', tool: +n } });
-acts.heat = (what) => { set({ sheet: { k: 'heat', what, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } }); readProfiles(); };
+// (from the dialog Manual feed: back to it)
+acts.heat = (what) => { set({ sheet: { k: 'heat', what, back: ui.sheet?.k === 'feed' ? ui.sheet : null, ...(what === 'bed' ? {} : { tool: held() }), value: Math.round((what === 'bed' ? s.p.heater_bed : s.p.extruder)?.target || 0) } }); readProfiles(); };

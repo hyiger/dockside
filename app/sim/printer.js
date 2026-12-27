@@ -104,7 +104,7 @@ export class SimPrinter {
       'led chamber_light': { color_data: [[0, 0, 0, 0]] }, 'output_pin aux_light': { value: 0 },
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
-      'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false, load: 0 }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
+      'gcode_macro SCREEN_FEED': {}, 'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false, load: 0 }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
       'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1, pause: -1, job: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
@@ -350,7 +350,7 @@ export class SimPrinter {
   async SCREEN_PARK() { this.screenCheck(); await this.P0(); }
   async SCREEN_MOVE(a) { this.screenCheck(); const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
   async SCREEN_FEED(a) {
-    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, this.fil(held)[0] - 30); this.screenCheck();
+    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, (this.temps(this.o.filaments.loaded[held]) || [0])[0] - 30); this.screenCheck();
     if (!mm || Math.abs(mm) > 10) throw new Error('SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>, at most 10 mm. Use a negative length to pull.');
     if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
     if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);

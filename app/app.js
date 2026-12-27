@@ -5,7 +5,7 @@ import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } 
 import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
-import { control } from './screens/control.js';
+import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
 import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside } from './screens/flow.js';
@@ -151,7 +151,7 @@ acts.flick = (d) => {
   if (d < 0 && ui.view === 'files' && ui.dir) return acts.dir(ui.dir.split('/').slice(0, -1).join('/'));
   if (ui.cal) return d < 0 ? acts.uncal() : undefined;
   if (ui.view === 'care') return acts.caretab(d > 0 ? 'cal' : 'up');
-  if (ui.view === 'control') acts.ctab(d > 0 ? 'air' : 'move');
+  if (ui.view === 'control') acts.ctab(tabBeside(d));
 };
 listen(root, () => due && draw());   // (what has been told and is not drawn yet)
 

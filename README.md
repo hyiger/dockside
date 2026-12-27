@@ -286,8 +286,11 @@ Placeholder:
   (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
   picture. Not measured on the Pi: the Pi 5 has no hardware for H.264, so the moving picture is
   decoded by its processor while the page is open.
-- **Feed by hand** (a tap on the tool in the head) pushes or pulls 2 to 10 mm, to see whether the
-  filament moves. What the printer has no command for is gray, with the reason.
+- **Feed by hand** (**Extruder** in Control, or **Manual feed** of the tool in the head) pushes or pulls
+  2 to 10 mm, to see whether the filament moves. A printer that says it can (`max_pull`) also pulls 30 or
+  60 mm at a time, to get a piece out; that is held, and the printer may record the tool as empty then. An
+  empty tool has no temperature of its own: choose the material that is in it. With no tool in the head,
+  the page offers to pick one up. What the printer has no command for is gray, with the reason.
 - **Readings** in Care show what the printer sees: filament at each dock, nozzle, door, axes, fans. A
   fault and a lost connection have a button to them, and the arrow leads back. "Not reported by this
   printer", "No current reading" and "not live" are three different things. "Temperatures" there has the
@@ -374,7 +377,7 @@ Placeholder:
   | Slide | fans, light, temperatures, speed, flow | a tap is one step |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |
-  | Flick sideways | Control: the other tab | the tabs |
+  | Flick sideways | Control: the next tab | the tabs |
 
   Without a touchscreen: a mouse does all but the pinch. For that, pinch on the trackpad, or hold
   ctrl and turn the wheel.

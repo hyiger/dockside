@@ -1,9 +1,10 @@
-// Control: move, fans and light
-import { s, gcode, motorsOff } from '../store.js';
+// Control: move, the extruder (feed.js), fans and light
+import { s, gcode, motorsOff, readProfiles } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, atWork, heldUp } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 import { plateFirst } from './plate.js';
+import { feedPage } from './feed.js';
 
 // Nothing here knows a way past the docks and the waste bin.  Where the
 // head is when a button is pressed is not known to this screen (a load
@@ -14,7 +15,7 @@ import { plateFirst } from './plate.js';
 //   SCREEN_PICK TOOL=<n>    the same, then the tool change
 //   SCREEN_PARK             the same, then the tool into its dock
 //   SCREEN_MOVE X= Y= Z=    a move of so many mm, refused outside of AREA (bed.js)
-const TABS = [['move', 'Move'], ['air', 'Fans and light']];
+const TABS = [['move', 'Move'], ['feed', 'Extruder'], ['air', 'Fans and light']];
 // Where the nozzle is on the machine: what SCREEN_MOVE measures from and
 // what the map shows.  A G92 or SET_GCODE_OFFSET moves gcode_position, not
 // this.  Not known: nothing moves by the map or the arrows.
@@ -24,9 +25,11 @@ const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
   const off = occupied() || s.running > 0;
-  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : move(off));
+  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move(off));
 }
-acts.ctab = (k) => set({ control: k });
+acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ control: k, ...(feed ? { hand: null } : {}) }); if (feed) readProfiles(); };
+// (a flick sideways: the tab beside it)
+export const tabBeside = (d) => TABS[Math.min(TABS.length - 1, Math.max(0, TABS.findIndex(([k]) => k === ui.control) + d))][0];
 function move(off) {
   const j = (ax, d, ico) => { const i = 'XYZ'.indexOf(ax), to = pos(i) + d * ui.step; return `<button class="jog ${ax}${d > 0 ? 'p' : 'm'}" data-act="jog" data-arg="${ax}${d}" ${off || !homed(ax.toLowerCase()) || !placed(i) || to < AREA[ax][0] || to > AREA[ax][1] ? 'disabled' : ''} aria-label="${ax} ${d > 0 ? 'plus' : 'minus'}">${icon(ico, 48)}</button>`; };
   const all = ['x', 'y', 'z'].every(homed), live = s.p.motion_report?.live_position, xy = homed('x') && homed('y') && placed(0, 1);
