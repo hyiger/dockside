@@ -64,7 +64,8 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | X and Y motors off, at a dock or on Control | asked anew whether a print runs | `_SCREEN_CHECK`: a print, and whatever waits for an answer. The page shows the printer's reason. While the printer itself knows a dock with the head in it (#415), that check refuses everything until the head is out, and the motors have to go off for that. They are sent without it then: `M84` and `SET_STEPPER_ENABLE` refuse a print themselves since #414 | same, for the motors |
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
-| *Cancel print*, *Skip object*, *Continue change* | asked anew right before whether it is still that print, with those objects, or that change. If not, nothing is sent and the page says so. The last object that is left can't be skipped: a print without any goes on with nothing to print | *Continue change* only: `_PRINT_CHANGE_CHECK` for that pause and that change, where the printer has it and the nozzle is in the bin | same. For a cancel and a skip there is nothing that the printer could check (`NEEDS.md`, 39) |
+| *Cancel print*, *Skip object*, *Continue change* | asked anew right before whether it is still that print, with those objects, or that change. If not, nothing is sent and the page says so. The last object that is left can't be skipped: a print without any goes on with nothing to print | not in the port yet (`NEEDS.md`, 39), and used as soon as the printer says so (`_SCREEN_CHECK.covers`): with `JOB=<n>` a cancel or a skip of another print, the last object, and with `CHANGE=<n>` a change that is over. Today: *Continue change* only, `_PRINT_CHANGE_CHECK` for that pause and that change, where the printer has it and the nozzle is in the bin | asked anew only |
+| *Pause*, *Resume*, *Change filament* in a print | *Resume* and *Change filament*: whether it is still that print. *Pause* goes out at once, and only one that had to wait is checked | the same, with `JOB=<n>`: in another print, or in none | goes to the print that is on then. A pause does it no harm |
 | *Save* for the filament of a loaded tool (`SET_FILAMENT`, `SET_FILAMENT_SPOOL`) | no print, nothing at work, the tool has what it had when it was opened. Not a material that the printer has no temperatures for | `_SCREEN_CHECK` for another material. The spool alone changes no heat, and is taken in a print too | asked anew right before |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. Since #415 also another dock than the one that is sent along (`DOCK=<n>`), and motors that are on. Before, the number isn't read | as before |
 | Start print | file, tools, spools, sensors, offsets, plate, hands: read right before | a print runs, a pause, a dock that waits | asked anew only |
@@ -112,6 +113,13 @@ stay set, and a scheduled print that would get them is canceled. Heat that a fai
 is still turned off. Nobody may be there to do it, and that is worse. STOP and *Cancel print* go through none of this.
 To close the gap, update the printer's macros.
 
+A newer macro says itself what it looks for (`_SCREEN_CHECK.covers`): `job`, `change` and `last_object`. The printer looks in
+the moment in which it runs the command, so nothing can come in between. The number of the print is the one that was shown
+when somebody decided, not the one of the moment in which the command goes out. A printer that doesn't say so gets the
+commands as before, without a number: it would ignore it, and nobody would know. *Cancel print*, *Pause* and *Resume* go out
+as scripts of their own, since the printer notes those when they come and before they have their turn: a cancel then ends a
+wait for a temperature. While one waits (`pause_resume.cancel_job`, `pause_job`), every screen says so.
+
 **What the port closes by itself**, where a page can't: the prints and their tools
 (hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24. Dockside goes by the fields that
 are there, not by a version, so one page does for all of them. (It asks for them all: Klipper answers a query that
@@ -134,7 +142,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:` and `435:` always run with them. All others run with
+`?port=next` (`app/sim/next.js`). The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:`, `435:`, `height:`, `each:` and `late:` always run with them. All others run with
 the version before both, or with the one that is asked for:
 
 ```bash

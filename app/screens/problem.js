@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, rpc, job, session, statusNow, live, addError } from '../store.js';
+import { s, gcode, rpc, job, session, statusNow, live, addError, thisJob, printDo } from '../store.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, FRESH } from '../ui.js';
@@ -100,11 +100,11 @@ const fullBtn = (now) => btn('Pause fully', 'fullpause', { cls: 'primary', ico: 
 // (for the print that it was asked for, and only while that is still paused by its file alone.  Whether it
 // is a full pause then is what the printer says, as with every other one)
 acts.fullpause = async () => {
-  const was = `${fault()} ${job()} ${session()}`, same = () => was === `${fault()} ${job()} ${session()}`;
+  const of = thisJob(), was = `${fault()} ${job()} ${session()}`, same = () => was === `${fault()} ${job()} ${session()}`;
   s.errors = []; const p = await statusNow({ print_stats: ['state'], pause_resume: ['is_paused'] }).catch(() => null);
   if (!same() || !half() || (p?.print_stats?.state && p.print_stats.state !== 'paused') || p?.pause_resume?.is_paused === true) { set({}); return toast('The print status changed. Nothing was sent.'); }
   if (!p?.print_stats?.state || typeof p.pause_resume?.is_paused !== 'boolean') return addError('Couldn’t check how the print is paused. Try again.');
-  return rpc('printer.print.pause');
+  return printDo('pause', of);
 };
 
 // STOP was pressed twice, and the printer did not say that it stopped

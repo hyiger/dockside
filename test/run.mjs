@@ -1133,8 +1133,10 @@ await test('108: a delayed print whose file was sent again with its time kept', 
   // one that was kept before the size was: not known
   await p.tap('Close'); await wait('m600_test, 9 min'); await p.js(`(()=>{const rev=dockside.s.files.find(f=>f.path==='m600_test.gcode').modified;sim.db.plate={...sim.db.plate,wait:{...sim.db.plate.wait,rev}};dockside.s.plate.wait.rev=rev})()`); await p.tap('Plate is clear'); await p.see('Couldn’t verify whether the file has changed'); eq(await set(), '', 'a revision of before');
 });
+// (a newer printer gets the print's number with it)
+const plain = (x) => x.replace(/^RESUME JOB=\d+$/, 'printer.print.resume');
 await test('109: Resume after M25, after PAUSE, and unknown', 'speed=2&scene=print', async (p) => {
-  await spy(p); await p.see('Printing'); const resume = async () => { await p.js('calls.length=0'); await p.ready('Resume'); await p.tap('Resume'); await sleep(900); return calls(p, '/^M24$|RESUME|print\\.resume/'); };
+  await spy(p); await p.see('Printing'); const resume = async () => { await p.js('calls.length=0'); await p.ready('Resume'); await p.tap('Resume'); await sleep(900); return (await calls(p, '/^M24$|RESUME|print\\.resume/')).map(plain); };
   await p.js(`sim.script('M25')`); await p.see('Paused'); eq(await p.js('[sim.o.print_stats.state,sim.o.pause_resume.is_paused]'), ['paused', false], 'M25');
   eq(await resume(), ['M24'], 'after M25'); await p.see('Printing'); eq(await p.js('sim.o.print_stats.state'), 'printing', 'goes on');
   await p.js(`sim.script('PAUSE')`); await p.see('Paused'); eq(await resume(), ['printer.print.resume'], 'after PAUSE'); await p.see('Printing');
@@ -1566,7 +1568,7 @@ await test('160: a print that begins while the last check is on its way ends a r
   await p.js(`dockside.acts.power('klipper')`); await sleep(200); await holdBack(p, '/objects.query.*print_stats/'); await p.js('calls.length=0;dockside.acts.yes()'); await holds(p); await p.js(BEGINS.host[0]); await knows(p); await p.js(BEGINS.host[1]); await knows(p, false); await p.js('letGo()'); await p.see('is starting'); eq([(await calls(p, '/objects.query.*print_stats|^printer.objects.query/')).length > 1, (await sent()).length], [true, 1], 'asked again');
 });
 await test('161: Resume is for the print that it was pressed for', 'speed=4&scene=print', async (p) => {
-  await spy(p); const goes = () => calls(p, '/print.resume|^M24/');
+  await spy(p); const goes = async () => (await calls(p, '/print.resume|^M24|^RESUME/')).map(plain);
   for (const [kind, kept] of [['PAUSE', true], ['M25', false]]) {
     await p.ready('Pause'); await p.js(`sim.script('${kind}')`); await p.ready('Resume'); await sleep(900); await holdBack(p, '/objects.query.*job_count/'); await p.js('calls.length=0'); await p.tap('Resume'); await holds(p);
     await p.js(`sim.o.pause_resume.is_paused=false;sim.finish('complete');sim.scenarios.print();sim.o.print_stats.state='paused';sim.o.pause_resume.is_paused=${kept};sim.publish()`); await sleep(500); await p.js('letGo()'); await p.see('The print status changed'); await sleep(500); eq([await goes(), await p.js('sim.o.print_stats.state')], [[], 'paused'], kind);
@@ -2712,7 +2714,7 @@ await test('219: a print whose file was paused by itself is paused fully before 
   await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await lost(); await p.see('hasn’t confirmed a full pause'); await p.look('fault-half-paused'); await allTags(p, 'half a pause'); await sleep(3500); await dead(p, 'Pick up'); eq(await sent(), [], 'nothing by itself');
   // the job that it was asked for is over meanwhile
   await p.js(`(()=>{const c=sim.answer.bind(sim);window.fine=c;sim.answer=async(m,q)=>{const r=await c(m,q);if(m==='printer.objects.query'&&q.objects.pause_resume)r.status.print_stats={...r.status.print_stats,state:'cancelled'};return r}})()`); await p.tap('Pause fully'); await p.see('The print status changed'); eq(await sent(), [], 'another state'); await p.js('sim.answer=fine'); await sleep(300);
-  await p.tap('Pause fully'); await p.see(/Pick up T1|Pick up the nozzle|Pick up/); await till(p, 'sim.o.pause_resume.is_paused'); eq(await sent(), ['PAUSE'], 'one pause'); await p.look('fault-paused');
+  await p.tap('Pause fully'); await p.see(/Pick up T1|Pick up the nozzle|Pick up/); await till(p, 'sim.o.pause_resume.is_paused'); eq((await sent()).map((x) => x.replace(/ JOB=\d+$/, '')), ['PAUSE'], 'one pause'); await p.look('fault-paused');
 });
 await test('219: a printer that does not tell of a pause', 'speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.js(`delete sim.o.pause_resume.is_paused;dockside.s.p.pause_resume={};sim.o.print_stats.state='paused';sim.hold(-1);sim.o.extruder.target=0;sim.o.indx_toolchanger.notice='The head lost the nozzle of T1';sim.publish()`); await p.see('isn’t reporting whether the print is fully paused'); await dead(p, 'Pause fully'); await p.look('fault-untold');
@@ -3758,7 +3760,7 @@ await test('stuck: a tangled spool pauses the print, and Close leaves it paused'
 await test('stuck: the change that the printer offers for a tool without filament is held', 'port=next&speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.js(`window.ran=[];const r=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return r(l)}`); await p.sim('nofeed'); await p.see("Tool 1 isn't feeding"); await sleep(600); await p.shot('stuck-empty');
   await p.brush('Load again'); await sleep(500); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), [], 'a tap changes nothing'); await p.see("Tool 1 isn't feeding");
-  await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1'], 'held');
+  await p.tap('Load again'); await p.see('Filament change, tool 1'); eq(await p.js(`ran.filter((l)=>/M600/.test(l))`), ['M600 TOOL=1 JOB=1'], 'held, and for this print');
 });
 await test('nfc: a hold on Load is for the spool that it showed', NFC, async (p) => {
   await ear(p); await chooses(p); await held423(p, PLA423); const b = await p.find('Load tool 6'); await p.js(`setTimeout(()=>sim.holdSpool(${JSON.stringify(PETG423)}),200)`); await p.touch(b.x, b.y, 1100); await sleep(500); eq([await sent423(p), (await picked(p))[1]], [[], 'Examplevendor PETG Sea Blue'], 'another spool in the middle of it');
@@ -4006,7 +4008,7 @@ await test('435: a nozzle that comes off in a filament change: the printer fetch
   // put away for later: its page has the way back, and not the answers that the printer refuses
   await p.tap('Later'); await p.see('Return the nozzle to its dock first'); await dead(p, 'Continue'); await p.ready('Cancel print'); await p.look('change-lost-later'); await p.tap('Recover nozzle'); await p.see('Tool 1 fell off the head');
   await p.ready('Pick up T1 from its dock', 10000); await p.brush('Pick up T1 from its dock'); await sleep(300); eq(await ran(p, '/PICK|M600 TOOL/'), [], 'a short touch'); await p.tap('Pick up T1 from its dock'); await p.see('55 mm back', 10000);
-  eq([await ran(p, '/PICK|M600 TOOL/'), await p.js('sim.o.indx_toolchanger.tool')], [['M600 TOOL=1'], 1], 'one command'); await sleep(600); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.tap('Resume print'); await p.gone('Paused', 20000); await p.see('Printing');
+  eq([await ran(p, '/PICK|M600 TOOL/'), await p.js('sim.o.indx_toolchanger.tool')], [['M600 TOOL=1 CHANGE=1 JOB=1'], 1], 'one command'); await sleep(600); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.tap('Resume print'); await p.gone('Paused', 20000); await p.see('Printing');
 });
 await test('435: ... with a printer from before that', 'speed=4&scene=print&port=before', async (p) => {
   await changing(p); await p.js('sim.scenarios.lost();sim.publish()'); await p.see('The filament change continues after that', 10000); await p.ready('Pick up T1 from its dock', 10000); await p.tap('Pick up T1 from its dock'); await p.see('55 mm back', 10000);
@@ -4529,6 +4531,66 @@ await test('each: a scan that is late is for no other tool, whichever way somebo
   await late(() => p.tap('Back'), 'Back from the overview'); await p.see('go in tool 6?'); await late(() => p.tap('Overview'), 'to the overview'); await sleep(550); await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await late(() => p.tap('Back'), 'back to the overview'); await p.see('Load 3 tools');
   // one that was read here, and comes here, is for this one
   await p.js(`dockside.acts.eachat('1')`); await p.see('go in tool 1?'); await read(); await comes('Here'); await p.see('Load 3 tools'); eq((await cardsE(p))[1], '1 Examplevendor PETG Here', 'for T1');
+});
+// --- a command that comes late, after all that the page asked: the printer looks itself (_SCREEN_CHECK.covers) ---
+const LATE = 'speed=8&port=next&scene=print', another = `(async()=>{await sim.script('CANCEL_PRINT');await sim.script('SDCARD_RESET_FILE');await sim.script('SDCARD_PRINT_FILE FILENAME="benchy4_224.gcode"')})()`;
+const onWay = (p, re) => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{if(on&&m==='printer.gcode.script'&&${re}.test(q.script)){on=false;window.held++;await new Promise(f=>window.letGo=f)}return c.call(sim,m,q)}})()`);
+const runsL = async (p) => { await till(p, `sim.o.print_stats.state==='printing'&&sim.o.toolhead.homed_axes==='xyz'`, 20000); await p.see('Cancel print'); await sleep(400); await ear(p); }, jobL = (p) => p.js('sim.o.indx_toolchanger.job'), stateL = (p) => p.js(`[sim.o.print_stats.filename,sim.o.print_stats.state]`);
+await test('late: a cancel and a pause that arrive after another print has begun', LATE, async (p) => {
+  await runsL(p); let n = await jobL(p);
+  await onWay(p, '/^CANCEL_PRINT/'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(700);
+  eq([await ran(p, '/^CANCEL_PRINT JOB/'), await stateL(p)], [[`CANCEL_PRINT JOB=${n}`], ['benchy4_224.gcode', 'printing']], 'the next print goes on'); await p.see('Another print has started since'); await p.look('late-cancel'); await p.js('dockside.s.errors.length=0;dockside.set({})');
+  n = await jobL(p); await onWay(p, '/^PAUSE/'); await p.js('dockside.acts.pause();0'); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(700);
+  eq([await ran(p, '/^PAUSE JOB/'), await stateL(p), await p.js('sim.o.pause_resume.is_paused')], [[`PAUSE JOB=${n}`], ['benchy4_224.gcode', 'printing'], false], 'not paused');
+  // ... and a pause after the end leaves no printer that is paused without a print
+  await p.js('dockside.s.errors.length=0;dockside.set({})'); await onWay(p, '/^PAUSE/'); await p.js('dockside.acts.pause();0'); await holds(p); await p.js(`sim.script('CANCEL_PRINT')`); await sleep(700); await p.js('letGo()'); await sleep(500); eq(await p.js('sim.o.pause_resume.is_paused'), false, 'no pause without a print');
+});
+await test('late: resume, for a pause of the print before', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p); await p.js(`sim.script('PAUSE')`); await p.ready('Resume'); await onWay(p, '/^RESUME/'); await p.tap('Resume'); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js(`sim.script('PAUSE')`); await sleep(900); await p.js('letGo()'); await sleep(1500);
+  eq([await ran(p, '/^RESUME JOB/'), await stateL(p)], [[`RESUME JOB=${n}`], ['benchy4_224.gcode', 'paused']], 'the pause of the next print stays');
+});
+await test('late: the same print is paused, resumed and canceled', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p); await p.js('dockside.acts.pause();0'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(700); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await p.see('Canceled');
+  eq([await ran(p, '/ JOB=/'), await p.js('dockside.s.errors.length')], [[`PAUSE JOB=${n}`, `RESUME JOB=${n}`, `CANCEL_PRINT JOB=${n}`], 0], 'each once');
+});
+await test('late: a filament change for the print before', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p), t = await p.js('sim.o.indx_toolchanger.tool'); await onWay(p, '/^M600/'); await p.tap('Change filament'); await p.see('Change filament in tool'); await sleep(550); await p.js(`dockside.acts.m600go(${t});0`);
+  await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(900);
+  eq([await ran(p, '/^M600/'), await stateL(p), await p.js(`sim.o['gcode_macro M600'].step`)], [[`M600 TOOL=${t} JOB=${n}`], ['benchy4_224.gcode', 'printing'], ''], 'no filament comes out'); await p.look('late-m600');
+});
+await test('late: Continue change, after another screen has resumed the print', LATE, async (p) => {
+  await runsL(p); await p.js(`void sim.script('M600').catch(()=>{});0`); await p.see('55 mm back', 20000); const m = await p.js(`({...sim.o['gcode_macro M600']})`); await p.js(`sim.o.indx_filament_sensors.filament_detected[${m.tool}]=true;sim.fails='out';void sim.script('_PRINT_CHANGE_LOAD').then(()=>sim.script('_PRINT_CHANGE_RESUME')).catch(()=>{});0`); await till(p, `sim.o['gcode_macro M600'].step==='resuming'&&!sim.o.indx_nozzle_cleaner.in_cleaner`, 20000); await sleep(1200);
+  await p.js(`dockside.ui.flow=null;dockside.s.errors.length=0;dockside.acts.go('home')`); await p.ready('Continue change'); const pauses = await p.js('sim.o.pause_resume.pause_count'), n = await jobL(p); await onWay(p, '/M600/'); await p.tap('Continue change'); await holds(p);
+  await p.js(`sim.script('RESUME')`); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(1200);
+  eq([await ran(p, '/M600 TOOL/'), await p.js(`[sim.o.print_stats.state,sim.o.pause_resume.pause_count]`)], [[`M600 TOOL=${m.tool} CHANGE=${m.change} JOB=${n}`], ['printing', pauses]], 'the print goes on, and no filament comes out'); await p.look('late-change');
+});
+await test('late: the same change goes on, also with the nozzle out of the waste bin', LATE, async (p) => {
+  await runsL(p); await p.js(`void sim.script('M600').catch(()=>{});0`); await p.see('55 mm back', 20000); await p.js(`sim.end();sim.o.indx_nozzle_cleaner.in_cleaner=false;sim.publish();dockside.ui.flow=null;dockside.acts.go('home')`); await p.ready('Continue change'); await p.tap('Continue change'); await p.see('55 mm back', 20000);
+  const m = await p.js(`({...sim.o['gcode_macro M600']})`); eq([await ran(p, '/M600 TOOL/'), m.step], [[`M600 TOOL=${m.tool} CHANGE=${m.change} JOB=${m.job}`], 'unloaded'], 'that one');
+});
+await test('late: two screens each skip another one of the last two objects', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p), [a, b] = await p.js(`(()=>{const e=sim.o.exclude_object,l=e.objects.map(x=>x.name);e.excluded_objects=l.slice(2);sim.publish();return l})()`); await sleep(400); await onWay(p, '/^EXCLUDE_OBJECT/'); await p.js(`dockside.acts.viewbed(sim.o.print_stats.filename);dockside.acts.object(${JSON.stringify(a)});dockside.acts.skip(${JSON.stringify(a)});0`); await holds(p); await p.js(`sim.script('EXCLUDE_OBJECT NAME=${b}')`); await p.js('letGo()'); await sleep(700);
+  eq([await ran(p, '/^EXCLUDE_OBJECT.*JOB/'), await p.js(`sim.o.exclude_object.excluded_objects.includes(${JSON.stringify(a)})`)], [[`EXCLUDE_OBJECT NAME="${a}" JOB=${n}`], false], 'one is left'); await p.see('is the last object of this print'); await p.look('late-skip');
+});
+await test('late: a printer that doesn’t say what it looks for gets what it always got', 'speed=8&port=415&scene=print', async (p) => {
+  await runsL(p); await p.js(`window.asked=[];(()=>{const c=sim.call;sim.call=(m,q)=>{if(/^printer\\.print\\./.test(m))asked.push(m);return c.call(sim,m,q)}})()`); await p.js('dockside.acts.pause();0'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(700); await p.tap('Cancel print'); await p.see('Cancel this print?'); await sleep(550); await p.tap('Cancel print'); await p.see('Canceled'); eq([await p.js('asked'), await ran(p, '/JOB=/')], [['printer.print.pause', 'printer.print.resume', 'printer.print.cancel'], []], 'as before');
+});
+await test('late: Load again of the printer’s question, for the print before', LATE, async (p) => {
+  await runsL(p); const n = await jobL(p), t = await p.js('sim.o.indx_toolchanger.tool'); await p.sim('nofeed'); await p.see('feeding'); await sleep(700); await onWay(p, '/^M600/'); await p.js(`dockside.acts.prompt('M600 TOOL=${t}');0`); await holds(p); await p.js(another); await till(p, `sim.o.print_stats.state==='printing'`, 20000); await p.js('letGo()'); await sleep(900);
+  eq([await ran(p, '/^M600/'), await stateL(p), await p.js(`sim.o['gcode_macro M600'].step`)], [[`M600 TOOL=${t} JOB=${n}`], ['benchy4_224.gcode', 'printing'], ''], 'the next print goes on');
+  // ... and for this one it does what it says
+  await p.js('dockside.s.errors.length=0;dockside.set({})'); await p.js(`sim.o.indx_toolchanger.tool`); await sleep(500); await p.sim('nofeed'); await p.see('feeding'); await sleep(700); await p.js('ran.length=0'); await p.tap('Load again'); await p.see('55 mm back', 20000); eq((await ran(p, '/^M600/'))[0], `M600 TOOL=${await p.js(`sim.o['gcode_macro M600'].tool`)} JOB=${await jobL(p)}`, 'its own');
+});
+// (a step that takes a while, for what has to wait for its turn: free() ends it)
+const step$ = (p) => p.js(`sim.STEP=()=>new Promise((f)=>window.free=f);void sim.script('STEP');0`);
+await test('late: what another screen has sent and waits for its turn', LATE, async (p) => {
+  await runsL(p); await step$(p); await p.js(`void sim.script('PAUSE');0`); await p.see('Pause sent. The printer finishes the current step first', 5000); await dead(p, 'Pause'); await p.look('late-pause-waits');
+  await p.js(`void sim.script('CANCEL_PRINT');0`); await p.see('Cancel sent. The printer finishes the current step first', 5000); await dead(p, 'Cancel print'); eq(await p.js(`[sim.o.pause_resume.pause_job,sim.o.pause_resume.cancel_job]`), [await jobL(p), await jobL(p)], 'both wait');
+  await p.js('free()'); await p.see('Canceled'); eq(await p.js(`[sim.o.pause_resume.is_paused,sim.o.pause_resume.cancel_job,dockside.s.errors.length]`), [false, null, 0], 'the pause has come too late, and nobody is told of a fault');
+});
+await test('late: a cancel ends the wait for a temperature, and nothing has failed', LATE, async (p) => {
+  await runsL(p); await p.js(`sim.o.extruder.temperature=40;sim.speed=1`); await p.tap('Change filament'); await p.see('Change filament in tool'); await sleep(550); await p.js(`dockside.acts.m600go(sim.o.indx_toolchanger.tool);0`); await p.see('Nozzle heating to'); await p.js(`sim.script('CANCEL_PRINT')`); await p.see('Canceled', 5000); await sleep(700);
+  eq(await p.js(`[dockside.ui.flow,dockside.s.errors.length,sim.o.print_stats.state,sim.o['gcode_macro M600'].step]`), [null, 0, 'cancelled', ''], 'the page of the change is gone'); await p.look('late-heat-canceled');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

@@ -1,7 +1,7 @@
 // The bed from above: where the head is, and in a print what lies on it.
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
-import { s, gcode, job, quote, asSeen, live, addError } from '../store.js';
+import { s, gcode, job, quote, asSeen, live, addError, thisJob } from '../store.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
@@ -68,7 +68,7 @@ let skipping = false;
 acts.skip = async (n) => {
   const is = () => printing() && ui.object === n && ui.objectOf === job() && objectsLeft().includes(n), still = () => is() && objectsLeft().length > 1;
   if (skipping || !still()) return set({});
-  skipping = true; const no = await asSeen(still)(); skipping = false; set({});
-  if (!no) return gcode(`EXCLUDE_OBJECT NAME=${quote(n)}`, still);
+  const of = thisJob(); skipping = true; const no = await asSeen(still)(); skipping = false; set({});
+  if (!no) return gcode(`EXCLUDE_OBJECT NAME=${quote(n)}${of}`, still);
   if (live()) addError(is() && objectsLeft().length < 2 ? 'The other objects were skipped on another screen, so this is the last one. No command was sent. To stop it, cancel the print.' : no, 'Object not skipped');
 };
