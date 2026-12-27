@@ -34,6 +34,7 @@ function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
   if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchFan, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
+  if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   // (a question that was asked before a failed tool change had its own, such as "Cancel this print?": it would come up
   // again under the finger once that change is repeated)
@@ -63,7 +64,7 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' || ui.sheet?.over ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)

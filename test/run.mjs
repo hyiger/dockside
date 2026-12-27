@@ -2098,7 +2098,7 @@ await test('48: many notices about the files, one reading', '', async (p) => {
 });
 await test('49: objects with a space in the name', 'speed=2&scene=print', async (p) => {
   await ear(p); const name = (i, n) => p.js(`sim.o.exclude_object={...sim.o.exclude_object,objects:sim.o.exclude_object.objects.map((o,i)=>i===${i}?{...o,name:${JSON.stringify(n)}}:o)}`), out = () => p.js('sim.o.exclude_object.excluded_objects');
-  await p.see('4 objects'); await name(0, 'LEFT CLIP'); await name(1, 'LEFT'); await name(2, 'A "B" \\C'); await p.see('4 objects'); await sleep(400); await p.tap('4 objects'); await p.see('loose object'); await p.tap('Object 1'); await p.see('left clip'); await p.tap('Skip this object'); await p.see('skipped'); eq([await out(), await ran(p, '/EXCLUDE/')], [['LEFT CLIP'], ['EXCLUDE_OBJECT NAME="LEFT CLIP"']], 'the one');
+  await p.see('4 objects'); await name(0, 'LEFT CLIP'); await name(1, 'LEFT'); await name(2, 'A "B" \\C'); await p.see('4 objects'); await sleep(400); await p.tap('4 objects'); await p.see('loose object'); await p.tap('Object 1'); await p.see('left clip'); await p.tap('Skip this object'); await p.see('skipped'); eq([await out(), (await ran(p, '/EXCLUDE/')).map((x) => x.replace(/ JOB=\d+$/, ''))], [['LEFT CLIP'], ['EXCLUDE_OBJECT NAME="LEFT CLIP"']], 'the one');
   await p.tap('Object 3'); await p.tap('Skip this object'); await p.see('skipped'); eq(await out(), ['LEFT CLIP', 'A "B" \\C'], 'quotes'); await p.js(`sim.script('EXCLUDE_OBJECT NAME=LEFT CLIP').catch(()=>{})`); await p.see('Malformed command');
 });
 await test('50: a printer that does not go on by itself', 'speed=4&runout=m600', async (p) => {
@@ -2547,7 +2547,7 @@ await test('420: that prompt ends by itself when the print goes on', 'speed=4&sc
   await stuck(p, 'stuck'); await p.see("Tool 1's filament is stuck"); await p.js(`void sim.script('RESUME')`); await sleep(200); await p.js('sim.end()'); await p.gone('Check that the spool turns freely'); await till(p, `sim.o.print_stats.state==='printing'`, 20000); eq(await ran(p, '/STUCK/'), [], 'nobody closed it');
 });
 await test('421: no filament from a tool: Load again starts the filament change of that tool in the paused print', 'speed=4&scene=print', async (p) => {
-  await stuck(p, 'empty'); await p.see("Tool 1 isn't feeding"); await p.see('trim it first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.includes('M600 TOOL=1')`, 5000); await p.gone('trim it first');
+  await stuck(p, 'empty'); await p.see("Tool 1 isn't feeding"); await p.see('trim it first'); await p.look('no-filament'); await p.tap('Load again'); await till(p, `ran.some((x)=>x.split(' JOB=')[0]==='M600 TOOL=1')`, 5000); await p.gone('trim it first');
   eq([await ran(p, '/STUCK|RESUME|CANCEL/'), await p.js('dockside.s.errors.map(e=>e.text)')], [[], []], 'nothing else, and no error'); await p.look('no-filament-load-again');
 });
 await test('beeper: the switch in the settings, what it sounds like, and after a restart', 'speed=4&beeper=1', async (p) => {
@@ -2729,7 +2729,7 @@ await test('220: a picture is shown with the camera that it came from', 'speed=4
 });
 await test('221: objects whose place the file does not tell are chosen by name', 'speed=4&scene=print', async (p) => {
   await ear(p); await p.see('4 objects'); await p.js(`(()=>{const e=sim.o.exclude_object;window.all=e.objects;sim.o.exclude_object={...e,objects:e.objects.map(({name})=>({name})),current_object:e.objects[0].name};sim.publish()})()`); await p.tap('4 objects'); await p.see('Position unknown for all objects'); await p.see('Printing now'); await p.look('objects-named'); eq(await p.js(`document.querySelectorAll('.olist button').length`), 4, 'each has a button');
-  await p.js(`document.querySelectorAll('.olist button')[1].focus()`); await p.key('Enter'); await sleep(200); eq(await p.js('dockside.ui.object'), 'CABLE_CLIP_ID_0_COPY_1', 'by the keyboard'); await p.tap('Skip this object'); await p.see('Skipped'); eq(await ran(p, '/EXCLUDE_OBJECT/'), ['EXCLUDE_OBJECT NAME="CABLE_CLIP_ID_0_COPY_1"'], 'by its name');
+  await p.js(`document.querySelectorAll('.olist button')[1].focus()`); await p.key('Enter'); await sleep(200); eq(await p.js('dockside.ui.object'), 'CABLE_CLIP_ID_0_COPY_1', 'by the keyboard'); await p.tap('Skip this object'); await p.see('Skipped'); eq((await ran(p, '/EXCLUDE_OBJECT/')).map((x) => x.replace(/ JOB=\d+$/, '')), ['EXCLUDE_OBJECT NAME="CABLE_CLIP_ID_0_COPY_1"'], 'by its name');
   // some with and some without
   await p.js(`(()=>{const e=sim.o.exclude_object;sim.o.exclude_object={...e,objects:all.map((o,i)=>i<2?o:{name:o.name})};sim.publish()})()`); await sleep(400); eq(await p.js(`[document.querySelectorAll('.obj').length,document.querySelectorAll('.olist button').length]`), [2, 2], 'drawn or listed'); await p.look('objects-mixed'); await p.js(`sim.o.exclude_object={...sim.o.exclude_object,objects:all};sim.publish()`); await sleep(400); eq(await p.js(`document.querySelectorAll('.olist').length`), 0, 'no list when all are drawn');
 });
@@ -4624,6 +4624,18 @@ await test('change: a nozzle that the printer doesn’t know, and another screen
 });
 await test('change: with the heat break fan standing still', LATE, async (p) => {
   await runsL(p); await p.sim('nopark'); await p.ready('Try again', 9000); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await sleep(400); await p.tap('Try again'); await p.see('Is the heat break fan fixed?'); await sleep(300); eq(await ran(p, '/INDX_RETRY/'), [], 'asked first'); await p.look('change-fan'); await sleep(300); await p.tap('It’s fixed, continue'); await p.see('Printing'); eq((await ran(p, '/INDX_RETRY/')).length, 1, 'then');
+});
+await test('change: the heater is read again after the question about the fan', LATE, async (p) => {
+  await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await sleep(550); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out'); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await sleep(550);
+  await p.tap('Printhead is out'); await p.see('Is the heat break fan fixed?'); await sleep(700); await p.js(`sim.o.extruder.target=200;sim.publish()`); await sleep(300); await p.tap('It’s fixed, continue'); await p.see('Couldn’t confirm that the nozzle heater is off'); await p.see('Don’t touch the nozzle or the printhead'); eq(await ran(p, '/INDX_RETRY/'), [], 'not with the heater on');
+  await p.ready('Turn off nozzle heater'); await sleep(550); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out'); await sleep(550); await p.tap('Printhead is out'); await p.see('Is the heat break fan fixed?'); await sleep(1500); await p.tap('It’s fixed, continue'); await p.see('Printing'); eq((await ran(p, '/INDX_RETRY/')).length, 1, 'once it is off');
+});
+await test('change: a nozzle that fell off in a filament change, with the heat break fan standing still', 'port=next&speed=4&scene=print', async (p) => {
+  await changing(p); await p.js('sim.scenarios.lost();sim.publish()'); await p.see('The filament change continues after that', 10000); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await p.ready('Pick up T1'); await sleep(550);
+  const asks = async () => { await p.ready('Pick up T1'); await sleep(550); await p.tap('Pick up T1'); await p.see('Is the heat break fan fixed?'); }; await asks(); await p.look('change-lost-fan'); eq(await ran(p, '/M600 TOOL|PICK/'), [], 'asked first'); await sleep(550); await p.tap('Not yet'); await p.see('The filament change continues after that');
+  await asks(); await p.js(`sim.o.extruder.target=200;sim.publish()`); await sleep(550); await p.tap('It’s fixed, continue'); await p.see('The nozzle heater is on, set to 200'); eq(await ran(p, '/M600 TOOL|PICK/'), [], 'not with the heater on'); await p.tap('Turn off nozzle heater');
+  await asks(); await p.js(`(()=>{const t=sim.o.indx_toolchanger;window.was=t.notice;t.notice=null;sim.hold(1);sim.publish()})()`); await p.gone('Is the heat break fan fixed?'); await p.js(`sim.hold(-1);sim.o.indx_toolchanger.notice=was;sim.publish()`);
+  await asks(); await sleep(550); await p.tap('It’s fixed, continue'); await p.see('55 mm back', 10000); eq(await ran(p, '/M600 TOOL|PICK/'), ['M600 TOOL=1 CHANGE=1 JOB=1'], 'then');
 });
 await test('change: a print from a computer', LATE.replace('&scene=print', ''), async (p) => {
   await p.js(`(()=>{sim.hostJob(true);sim.o.pause_resume.is_paused=true;sim.changerJob();sim.o.indx_toolchanger.change_due={tool:2,dock:1,kind:'park',number:7,motors_off:false};sim.publish()})()`); await p.see('Tool 1 wasn’t parked'); await p.ready('Try again'); await p.tap('Later'); await sleep(500); await p.find('Finish tool change'); await p.look('change-host');

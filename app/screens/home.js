@@ -35,7 +35,8 @@ const fanText = () => (fanStopped() ? 'The heat break fan stopped turning' : '')
 const fanRow = (more = '') => (fanStopped() ? `<button class="late" data-act="sheet" data-arg="fan"><span class="w">${fanText()}</span>${more ? ` <span>${more}</span>` : ''}</button>` : '');
 // What heats the nozzle for a print, or lets it go on, with that fan standing still: somebody has to say first that it was
 // seen to.  A print is paused only once for it, and the printer finds out that it turns only when the nozzle is hot again
-export const fanFirst = (run, says) => (fanStopped() ? set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, ...says, run } }) : run());
+// (over: asked from a page that lies over everything else, so it lies over that page, and goes with it)
+export const fanFirst = (run, says) => (fanStopped() ? set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, over: fault() && ui.hushed !== fault() ? fault() : null, ...says, run } }) : run());
 // Something else that is wrong, beside the fan and not in its place
 const beside = (text) => (fanStopped() ? fanRow(`<span class="w">${text}</span>`) : `<span class="w">${text}</span>`);
 // What is wrong while a print waits or goes on, in a few words, for where there is no room for more: the dimmed screen

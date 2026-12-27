@@ -2,6 +2,7 @@
 // not known, a command that was refused
 import { s, gcode, rpc, job, session, statusNow, live, addError, thisJob, printDo, onLine } from '../store.js';
 import { fanFirst } from './home.js';
+import { carryOn } from './flow.js';
 import { busy } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, FRESH } from '../ui.js';
@@ -132,12 +133,17 @@ function undone(d, now, safe) {
 acts.nochange = () => { set({ hushed: fault() }); acts.cancel(); };
 // (the number: the printer does nothing for an earlier question.  It takes a while, and the print goes on after it.  When
 // it fails again the printer asks again, with the next number, and that page comes by itself)
+// (where a hand pushed the head, the heater has to be off at the press and still when it is sent.  The page is put away in
+// between, and what it watches with it, so the printer is asked anew.  No answer, or one that says "on", brings it back)
 acts.tryagain = (n) => {
-  const now = fault(), here = () => failedChange()?.number === +n && (!failedChange().motors_off || heats() === 0); if (!here() || !+n || atWork()) return set({});
+  const now = fault(), of = session(), hand = failedChange()?.motors_off, here = () => failedChange()?.number === +n && session() === of, cold = () => !hand || s.p.extruder?.target === 0;
+  if (!here() || !+n || atWork() || (hand && heats() !== 0)) return set({});
   set({ hushed: now });
   return fanFirst(async () => {
+    const off = !hand || (await statusNow({ extruder: ['target'] }).catch(() => null))?.extruder?.target === 0;
     if (!here() || atWork()) return toast('The printer status changed. Nothing was sent.');
-    s.errors = []; if ((await gcode(`INDX_RETRY_CHANGE CHANGE=${+n}`, here)) === false && ui.hushed === now) set({ hushed: null });
+    if (!off || !cold()) { if (ui.hushed === now) set({ hushed: null }); return toast('Couldn’t confirm that the nozzle heater is off. Nothing was sent.'); }
+    s.errors = []; if ((await gcode(`INDX_RETRY_CHANGE CHANGE=${+n}`, () => here() && cold())) === false && ui.hushed === now) set({ hushed: null });
   }, { text: 'The printer saw it stop. Repeating the tool change heats the nozzle and continues the print. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' });
 };
 // (the motors were on, so nobody can have pushed the head.  The printer has turned them off, and asks once more)
@@ -197,7 +203,7 @@ acts.repick = (n) => {
   if (failedChange()) return set({});   // (the printer picks a tool only with that change)
   if (!occupied() && heldUp()) return;   // (in a print its tools have been fetched all along)
   if (lost ? !still(fault()) || (fault() !== 'unknown' && heats() !== 0) : o?.k !== 'pick' || o.gone || o.other || o.job !== job() || !pickable() || (pausedWith() !== null && +n !== pausedWith())) return set({});
-  const left = lost && changeLeft(); if (left?.lost) return +n === left.tool ? acts.changeon() : set({});
+  const left = lost && changeLeft(); if (left?.lost) { const now = fault(); return +n === left.tool ? carryOn(() => fault() === now && still(now) && (now === 'unknown' || heats() === 0)) : set({}); }
   s.errors = []; set({ guess: null, sheet: null }); gcode(`SCREEN_PICK TOOL=${n}`);
 };
 acts.hush = (k) => set({ hushed: k, guess: null });
