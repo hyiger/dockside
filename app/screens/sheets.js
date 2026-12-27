@@ -65,7 +65,7 @@ const SHEETS = {
     const t = tool(n), off = occupied() || s.running > 0, feed = t.active && !off, fil = (label, k, o = {}) => btn(label, 'tfil', { arg: `${k},${n}`, off, ...o });
     const move = btn(t.active ? 'Park tool' : 'Pick up tool', t.active ? 'tpark' : 'pickup', { arg: n, hold: true, tag: seen(held(), fault()), off, sub: 'Hold' });
     return box(`Tool ${n}<em>${t.active ? 'In printhead' : 'In dock'}</em>`, `<div class="tinfo"><div class="big ${t.empty ? 'none' : ''}" style="${t.empty ? '' : `background:${esc(t.color)}`}"></div>
-      <div class="rows"><div class="trow"><span>Filament</span><b>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`}</b></div>${t.empty || occupied() || !can('CLEAR_FILAMENT') ? '' : `
+      <div class="rows">${((is) => (t.empty || occupied() || !can('SET_FILAMENT') ? `<div class="trow"><span>Filament</span><b>${is}</b></div>` : `<button class="trow" data-act="tname" data-arg="${n}" ${off ? 'disabled' : ''}><span>Filament</span><b>${is}</b>${icon('right', 30)}</button>`))(t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}${t.left != null ? `, ${t.left} g left` : ''}`)}${t.empty || occupied() || !can('CLEAR_FILAMENT') ? '' : `
       <button class="trow" data-act="forget" data-arg="${n}" ${off ? 'disabled' : ''}><span class="${sensed(n) === false ? 'w' : ''}">${sensed(n) === false ? 'No filament at sensor' : 'Nothing in this tool?'}</span><b>Mark as empty</b>${icon('right', 30)}</button>`}
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? (({ push, pull }) => (push === pull ? `Extrude or retract up to ${push} mm` : `Extrude up to ${push} mm, retract up to ${pull} mm`))(far()) : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
@@ -211,6 +211,7 @@ acts.takeoutgo = () => {
 acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };
 acts.yes = () => { const o = ui.sheet; if (replaced(o) || changed(o) || working(o)) return set({}); set({ sheet: null }); o.run(); };
 acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
+acts.tname = (n) => openPicker('name', [+n]);
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => { if (+v <= most(ui.sheet?.what)) set({ sheet: { ...ui.sheet, value: +v } }); else set({}); };
 // One degree more or less, and a number that is typed: the bar goes in steps of 5

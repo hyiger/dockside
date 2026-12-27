@@ -24,6 +24,7 @@ a real printer.
 
 - [How to touch it](#how-to-touch-it)
 - [Home](#home)
+- [Say which filament is in a tool](#say-which-filament-is-in-a-tool)
 - [Take filament out of a tool](#take-filament-out-of-a-tool)
 - [Load an empty tool](#load-an-empty-tool)
 - [Change the filament of a tool](#change-the-filament-of-a-tool)
@@ -80,10 +81,21 @@ Tap a tool's card to see that tool:
 - **Unload:** [take the filament out](#take-filament-out-of-a-tool) and leave the tool empty.
 - **Purge:** push some filament through the nozzle into the waste bin.
 - **Pick up tool** (hold): the printhead takes this tool from its dock.
+- **Filament:** what is in the tool. Tap it when that is wrong, or when it says *No color set*, and
+  [say which filament it is](#say-which-filament-is-in-a-tool).
 - **Nothing in this tool? Mark as empty:** for a tool that shows a filament although none is in it.
   See [below](#take-filament-out-of-a-tool).
 - Tap **Nozzle** to tell the printer that another nozzle is in this tool. Tap **Offsets** to see or
   measure the position of the nozzle.
+
+## Say which filament is in a tool
+
+On **Home**, tap the tool's card, then **Filament**. Choose the material and the spool as for
+[loading](#load-an-empty-tool), or hold the spool to the reader if the printer has one. Then tap **Save**.
+
+This only corrects what the printer has on record: nothing moves or heats. When you choose another
+material, the printer heats the tool for that one from now on, so do that only if it is really in there.
+To put another filament in, use **Change**.
 
 ## Take filament out of a tool
 
