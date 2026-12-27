@@ -467,9 +467,9 @@ acts.del = (p) => { const { rev } = about(p); set({ sheet: { k: 'confirm', file:
 const narrow = () => document.documentElement.classList.contains('narrow');
 acts.file = (p) => { set({ file: p || null, map: null, ...(p ? { libAt: narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) }); if (p && !s.profiles && namesDiffer(fileOf(p))) readProfiles(); };
 // What its page says of it: the same file, tools, spools and warnings?  (also the spool as the printer
-// has it: that comes before the record that the page shows is read again)
+// has it: that comes before the record that the page shows is read again.  And with backups on which of them it ends)
 const spoolIn = (t) => t && [t.n, t.type, t.name, t.vendor, t.color, t.sid, t.db?.spool, nameThere(t.n)];
-const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.stock && [u.need, u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0]); };
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.chain.length && u.stock && [u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0]); };
 // The same in short, on the button that starts it: what somebody who holds it has seen
 export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it
