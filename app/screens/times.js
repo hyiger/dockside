@@ -15,7 +15,9 @@ function source(e) {
   if (e.nearly) return [`The print is almost done. The file is at ${share(e.prog)}${e.est && e.run >= e.est ? ', and the slicer’s estimate is used up' : ''}.`];
   if (e.by === 'slicer') return [`${by} The time left is that, minus the time spent printing.`];
   if (e.by === 'file') return [`${none}${e.est ? ' The print has used that up, or nearly so, with much of the file still to go.' : ''} So the time left goes by the file: the first ${share(e.prog)} took ${hm(e.run)} of printing, and the rest is assumed to go at the same pace.`];
-  return [`${by} ${100 - Math.floor(e.prog * 100)}% of the file is left, and that share of the time is adjusted for:`, [e.speed !== 1 && `Print speed ${Math.round(e.speed * 100)}%.${e.speed > 1 ? ' The printer can’t go faster everywhere, so it may take longer.' : ''}`, e.gone > 0 && `${gone}. Each counts the same, so this is less accurate if their sizes differ.`].filter(Boolean)];
+  const left = `${by} ${100 - Math.floor(e.prog * 100)}% of the file is left,`, so = e.far ? `The first ${share(e.prog)} took ${hm(e.run)} of printing, ${e.far > 0 ? 'longer' : 'less'} than the slicer expected. The rest is assumed to take as long as it expected.` : '';
+  if (e.speed === 1 && !e.gone) return [`${left} so the time left is that share of it.`, so];
+  return [`${left} and that share of the time is adjusted for:`, [e.speed !== 1 && `Print speed ${Math.round(e.speed * 100)}%.${e.speed > 1 ? ' The printer can’t go faster everywhere, so it may take longer.' : ''}`, e.gone > 0 && `${gone}. Each counts the same, so this is less accurate if their sizes differ.`, so].filter(Boolean)];
 }
 
 export function timesSheet(box) {

@@ -118,21 +118,25 @@ export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return
 // How long the print still takes, and where that comes from (by), with what went into it.  sec: null if nobody can say
 //   slicer    the slicer's time less what has run, as long as that leaves something
 //   adjusted  the slicer knows nothing of a speed that was set since, nor of objects that are left out: its time for
-//             the part of the file that is left, and "about"
+//             the part of the file that is left, and "about".  So it is when what has run is far from what the slicer
+//             gives for that part of the file (far: 1 longer, -1 shorter), as after hours at another speed
 //   file      a print that has overrun the slicer's time (slowed down, long tool changes) is not nearly done because
 //             of that: then it goes by how far the file is, "about".  So it is for a file without such a time
 //   skipped   every object is left out: the printer runs through the file, however long that takes
 //   ''        too little is printed to say
 let pace = null;   // { job, v }: the speed of a print.  A pause has one of its own, so it is what was seen before it
+// (looked at before every drawing, whatever page is shown)
+export const watchPace = () => { if (s.p.print_stats?.state === 'printing') pace = { job: job(), v: s.p.gcode_move?.speed_factor || 1 }; };
 export function estimate() {
   const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
   const meta = s.files?.find((f) => f.path === st.filename)?.meta, est = meta?.estimated_time || 0, now = job();
-  if (st.state === 'printing') pace = { job: now, v: s.p.gcode_move?.speed_factor || 1 };
+  watchPace();
   const seen = pace?.job === now, speed = seen && Math.abs(pace.v - 1) > .001 ? pace.v : 1;
   const all = new Set((s.p.exclude_object?.objects || []).map((o) => o.name)).size, left = all ? objectsLeft().length : 0, part = all ? left / all : 1;
-  const is = (by, sec, about = false) => ({ by, sec, about, nearly: sec !== null && sec < 30, est, unread: !meta, prog, run, speed, seen, all, gone: all - left });
+  const off = est && prog > .02 && est - run >= 60 ? run - est * prog : 0, far = Math.abs(off) > Math.max(900, est * .3) ? Math.sign(off) : 0;
+  const is = (by, sec, about = false) => ({ by, sec, about, nearly: sec !== null && sec < 30, est, unread: !meta, prog, run, speed, seen, all, gone: all - left, far });
   if (!part) return is('skipped', null);
-  if (est && (speed !== 1 || part < 1)) return is('adjusted', est * (1 - prog) * part / speed, true);
+  if (est && (speed !== 1 || part < 1 || far)) return is('adjusted', est * (1 - prog) * part / speed, true);
   if (est && (est - run >= 60 || prog >= .98)) return is('slicer', Math.max(0, est - run));
   return prog > .02 && run > 0 ? is('file', run / prog - run, true) : is('', null);
 }

@@ -4731,6 +4731,17 @@ await test('time: a pause has no finish time, and the speed from before it', TIM
 await test('time: a screen that is opened in a pause says that it doesn’t know the speed', TIMES, async (p) => {
   await p.see('Printing'); await still(p); await timed(p, 7200, 2400, .3, { state: 'paused' }); await told(p, `s.p.print_stats.job_count=77`); await p.tap('Print time details'); await p.see('This screen was opened during the pause, so it doesn’t know the print speed. The estimate assumes 100%.'); eq((await cells(p))['Time left'], '1 h 20 min', 'by the slicer');
 });
+await test('time: after hours at another speed it goes by the part of the file that is left', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await timed(p, 36000, 28800, .4, { speed: .5 }); await p.tap('Print time details'); let c = await sameTimes(p, 'half the speed'); eq(c['Time left'], 'about 12 h 0 min', 'at half the speed');
+  await timed(p, 36000, 28800, .4); c = await sameTimes(p, 'back at 100%'); eq(c['Time left'], 'about 6 h 0 min', 'not 2 h: that is what the slicer’s time has left'); await p.see('60% of the file is left, so the time left is that share of it.'); await p.see('The first 40% took 8 h 0 min of printing, longer than the slicer expected.'); await p.look('time-slow-before');
+  await timed(p, 36000, 7200, .6); c = await sameTimes(p, 'faster'); eq(c['Time left'], 'about 4 h 0 min', 'faster before'); await p.see('less than the slicer expected'); await timed(p, 36000, 7200, .6, { speed: 2 }); c = await sameTimes(p, 'and still'); eq(c['Time left'], 'about 2 h 0 min', 'both'); await p.see('Print speed 200%');
+  // what differs in every print is no reason for that
+  await timed(p, 36000, 14400, .3); c = await sameTimes(p, 'an ordinary one'); eq(c['Time left'], '6 h 0 min', 'by the slicer'); await timed(p, 1800, 900, .1); c = await sameTimes(p, 'a short one'); eq(c['Time left'], '15 min', 'some minutes are nothing');
+});
+await test('time: the speed before a pause is known, whatever page was shown then', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await p.js(`dockside.set({view:'files'});0`); await told(p, `s.p.print_stats.job_count=77`); await timed(p, 7200, 2400, .3, { speed: 1.5 }); await timed(p, 7200, 2400, .3, { speed: 1, state: 'paused' });
+  await p.js(`dockside.set({view:'home'});0`); await p.tap('Print time details'); await p.see('Print speed 150%'); eq((await cells(p))['Time left'], 'about 56 min', 'with it'); eq((await p.text()).includes('opened during the pause'), false, 'it was on all the time');
+});
 await test('time: the details end with their print, and the next one has its own', 'speed=4&scene=print', async (p) => {
   await p.see('Printing'); await runsL(p); await p.js(`sim.script('M220 S150');0`); await sleep(500); await p.tap('Print time details'); await p.see('Print speed 150%'); await sleep(300); const n = await p.js('ran.length');
   await p.js(`sim.finish('complete');0`); await p.see('Finished'); eq([await p.js('!!dockside.ui.sheet'), (await p.text()).includes('How the time left')], [false, false], 'closed with the print'); eq((await p.text()).includes('Total time'), true, 'Home has the total'); eq(await p.js(`!!document.querySelector('.opener')`), false, 'nothing is left to estimate');
