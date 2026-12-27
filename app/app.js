@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks } from './ui.js';
+import { ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
 import { home, afterPrint, watchWord } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -27,13 +27,18 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // A page with a mistake in it must not take the others with it, and STOP
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
+let dueAt = null;
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
   if (s.synced) for (const w of [watchWord, afterPrint, watchChamber, watchFan, watchPlate, watchMap, watchSpool]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
+  if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
+  // (a question that was asked before a failed tool change had its own, such as "Cancel this print?": it would come up
+  // again under the finger once that change is repeated)
+  const due = failedChange() ? fault() : null; if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
   const dead = fatal(); safely(freshGuess);
   if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
@@ -54,12 +59,12 @@ function view() {
   putBack(dead);
   const choosing = !dead && offer >= 0 && !s.prompt.sent && ui.picker?.kind === 'load' && ui.picker.tools.includes(offer);
   const inFlow = !dead && ui.flow, calRuns = !dead && busy(), answered = inFlow && offer >= 0 && !!s.prompt.sent;   // (until the printer has put it away)
-  const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered, locked = dead || inFlow || plain || calRuns || choosing;
+  const plain = !dead && s.prompt && !known(s.prompt) && !choosing && !answered && !asksChange(s.prompt), locked = dead || inFlow || plain || calRuns || choosing;
   if (!dead) { scanFor(!!(plain || inFlow || calRuns)); scanIn(!!plain); }   // (a spool that was held to the printer's reader)
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
-  if (ui.readings && !dead) { const now = trouble$(); if (s.prompt || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
+  if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' || ui.sheet?.over ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)

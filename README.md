@@ -139,6 +139,10 @@ Placeholder:
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
   stays on Home, Print and Control, and the next loss asks again. To put it back by hand is only asked
   when the print has paused and the head has stood still for a second.
+- **A tool change of a print that failed** has a page of its own: what to look at in the dock, whether the
+  nozzle is heated, and **Try again**, which is held. The printer then repeats that change and goes on. Until
+  then it takes nothing else that would go on, so *Resume* and *Change filament* aren't offered. When the
+  printhead has to be pushed by hand, the heater has to be off first.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in

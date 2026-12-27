@@ -334,6 +334,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
 | FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns. **Resume** asks first whether it's fixed | S | `434: the fan` `273:` |
 | FLT-21 | Only in the simulator: in a filament change of a print, **Nozzle falls off** (hyiger/coreone-indx-klipper#435). Not on the printer: the nozzle is hot, and in the waste bin | Dockside says which tool it was. **Pick up T**n **from its dock**, held, brings the question of the change back | S | `435:` |
+| FLT-22 ◆ | Only in the simulator at first: **Tool isn’t parked**, **Tool isn’t picked up** and **Printhead stuck in a dock**, in a print (hyiger/coreone-indx-klipper#473). **Later**, then **Finish tool change** | It names the dock and what to look at. Nothing asks for a hand while the head may move, or to push the head while the nozzle is heated. *Resume* and *Change filament* can't be pressed. After **Try again** the print goes on | S | `change:` |
 
 ### Settings
 

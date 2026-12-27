@@ -324,6 +324,15 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    says that the printer takes it: one that doesn't would load the same into every tool. Without it Dockside asks for one
    filament for all of them. When all of them get the same material, `FILAMENT=` goes out, as before.
 
+## A tool change that fails in a print
+
+42. **`indx_toolchanger.change_due`** and **`INDX_RETRY_CHANGE CHANGE=<n>`**: hyiger/coreone-indx-klipper#473, open on
+   2026-12-26. What Dockside uses of it: `dock`, `kind` (`park` or `pick`), `number` (which question it is, 0 while the
+   printer still moves out of the way) and `motors_off` (a hand has to push the printhead). As long as it is there,
+   Dockside shows its own page in place of the printer's question, and offers no resume, no other tool and no filament
+   change. **This version of Dockside has to be on the Pi before that one of the port**: an older Dockside asks for the
+   nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key gets the page of before.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

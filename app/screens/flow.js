@@ -542,7 +542,9 @@ const astray = (f) => { const left = !fault() && !s.prompt?.sent && again(f); re
 // (the printer is asked first whether it is this change still: somebody can have gone on with it, or with the print, at
 // another screen)
 let asksOn = false;
-acts.changeon = () => (changeLeft() && !atWork() ? fanFirst(changeOn, { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }) : set({}));
+// (ok: what has to hold still when the fan has been asked about)
+export const carryOn = (ok) => (changeLeft() && !atWork() ? fanFirst(() => (!ok || ok() ? changeOn() : toast('The printer status changed. Nothing was sent.')), { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }) : set({}));
+acts.changeon = () => carryOn();
 const changeOn = async () => {
   const left = changeLeft(), still = () => { const x = changeLeft(); return !!x && !atWork() && ['tool', 'step', 'change', 'lost', 'script'].every((k) => x[k] === left[k]); }; if (asksOn || !left || atWork()) return set({});
   asksOn = true; const no = await asSeen(still)(); asksOn = false;

@@ -12,7 +12,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -202,11 +202,21 @@ export const sensed = (n) => { const f = s.p.indx_filament_sensors; return !f ||
 export const unsensed = (n) => { const f = s.p.indx_filament_sensors; return !!f && (Array.isArray(f.filament_detected) || Array.isArray(f.sensors)) && senses(f, n) && (!reads(f, n) || typeof inlet(f, n) !== 'boolean'); };
 export const tools = () => Array.from({ length: s.p.indx_toolchanger?.tool_count || 0 }, (_, n) => tool(n));
 export const held = () => s.p.indx_toolchanger?.tool ?? -1;
-// A nozzle that is lost, or not known.  "Later" puts the question away for
-// this fault only, and the way back to it stays on the page.
-export const fault = () => { const tc = s.p.indx_toolchanger || {}; return tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
-export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}Recover nozzle</button>` : '');
-export const faultText = () => (fault() === 'unknown' ? 'Unknown nozzle in the printhead' : fault());
+// A tool change of the print that failed.  A newer printer holds it open, with the print paused, until somebody has looked
+// at the dock, and repeats it then: { tool, dock, kind: 'park' or 'pick', number, motors_off }.  number: which question it
+// is (0: it is still on its way to asking).  motors_off: nobody knows where the head is, and a hand has to push it.
+// Until that is over the printer takes no RESUME, no filament change and no other tool.  (Of a print that is over only
+// the pause is left, and "End pause" ends it)
+export const failedChange = () => { const tc = s.p.indx_toolchanger || {}; return tc.change_due && occupied() && !tc.pause_without_print ? tc.change_due : null; };
+// ... and its question at the printer.  It has a page of its own here, which says more: see problem.js
+export const asksChange = (p) => !!p && s.p.indx_toolchanger?.change_due !== undefined && [...p.groups.flat(), ...p.footer].some((b) => /^\s*(INDX_RETRY_CHANGE|_TOOL_CHANGE_(ASK|CANCEL))\b/i.test(b.gcode));
+// A nozzle that is lost, or not known, or a tool change that failed.  "Later" puts the question away for
+// this fault only, and the way back to it stays on the page.  (In a failed change the printer doesn't know its nozzle
+// either, as a rule, and it takes that change only)
+export const fault = () => { const tc = s.p.indx_toolchanger || {}, d = failedChange(); return tc.change_due ? (d ? `change ${d.number}` : null) : tc.state === 'unknown_nozzle' ? 'unknown' : tc.notice || null; };
+export const recoverText = () => (failedChange() ? 'Finish tool change' : 'Recover nozzle');
+export const recover = () => (fault() ? `<button class="chip alarm" data-act="recover">${icon('warn', 30)}${recoverText()}</button>` : '');
+export const faultText = () => { const d = failedChange(); return d ? `Tool ${d.dock} wasn’t ${d.kind === 'park' ? 'parked' : 'picked up'}` : fault() === 'unknown' ? 'Unknown nozzle in the printhead' : fault(); };
 acts.recover = () => set({ hushed: null, sheet: null, readings: null });
 export const printing = () => ['printing', 'paused'].includes(s.p.print_stats?.state);
 // A print that a host streams to the printer leaves print_stats at standby,

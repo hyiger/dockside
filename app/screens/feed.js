@@ -2,7 +2,7 @@
 // dialog of a tool (Home, the tool, Manual feed).  What is too cold, how far at a time and what it means for the
 // tool are the rules of the printer's SCREEN_FEED.  Nothing here moves the head
 import { s, gcode, can, notHot, readProfiles, onChange } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, atWork, fault, faultText, recover, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, atWork, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
 import { outdated } from './sheets.js';
 
 // How far at most, in mm.  The printer says so, each way.  One that doesn't takes 10 mm both ways
@@ -77,7 +77,7 @@ export function feedSheet(box, n) {
 // The page
 export function feedPage() {
   const n = held(), off = occupied() || atWork();
-  if (n < 0 && fault()) return `<div class="nofeed"><h2>${esc(faultText())}</h2><p>Recover the nozzle before you feed filament by hand.</p>${recover()}</div>`;
+  if (n < 0 && fault()) return `<div class="nofeed"><h2>${esc(faultText())}</h2><p>${failedChange() ? 'Manual feed is unavailable during a print, also while it’s paused.' : 'Recover the nozzle before you feed filament by hand.'}</p>${recover()}</div>`;
   if (n < 0) return `<div class="nofeed"><h2>No tool in the printhead</h2><p>${occupied() ? 'Manual feed is unavailable during a print, also while it’s paused.' : 'The extruder feeds the tool in the printhead. Hold a tool to pick it up. The printer will move.'}</p><div class="group picks">${tools().map((t) => btn(`T${t.n}`, 'pickup', { arg: t.n, hold: true, tag: seen(n, fault()), off, sub: t.empty ? 'Empty' : t.type })).join('')}</div></div>`;
   const f = facts(n), { t } = f;
   return `<div class="feedp"><section><h2><i class="${t.empty ? 'none' : ''}" ${t.empty ? '' : `style="background:${esc(t.color)}"`}></i><span>T${n}<small>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}`}</small></span></h2>${dial(f)}${kinds(f)}<div class="acts">${heater(f, f.cold ? 'primary' : '')}${!f.heats && (!f.want || (f.much && s.limits)) ? '' : btn('Set temperature', 'heat', { arg: 'nozzle', off: f.busy })}</div></section><section>${lever(f)}${word(f)}</section></div>`;
