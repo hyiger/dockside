@@ -48,7 +48,7 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_nozzle_cleaner', 'indx_pressure_advance',
-  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z'];
+  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK'];
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -260,7 +260,7 @@ export function promptLine(text) {
   // work. The console shows what went wrong".  This screen has no console beside the question,
   // so the question takes the reason with it.  What was said before that has nothing to do with it, and
   // nobody may have read it yet: it comes after the question)
-  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
+  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), of: thisJob(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
   return true;
 }
 
@@ -404,6 +404,15 @@ export async function jobNow() {
 // screen would send by itself goes only to one that does (canTidy).  For what somebody presses, this screen looks once
 // more itself, right before (ownLook).  That leaves a moment, and only a newer macro closes it
 export const covers = (what) => !!s.cmds?.has('_SCREEN_CHECK') && !!s.guard?.[what];
+// A newer one says it itself, for commands that are about one print: 'job' (JOB=<n>: refused in any other one),
+// 'change' (M600 CHANGE=<n>: goes on with that change, and never begins one), 'last_object'.  It looks in the moment in
+// which it runs the command, so nothing can come in between.  One that doesn't say so gets what it always got
+export const looksFor = (what) => [].concat(s.p['gcode_macro _SCREEN_CHECK']?.covers ?? []).includes(what);
+// (the number of this print, to be noted when somebody decides, and not when the command goes out)
+export const thisJob = () => { const n = s.p.indx_toolchanger?.job; return runs(s.p) && looksFor('job') && Number.isInteger(n) ? ` JOB=${n}` : ''; };
+// Pause, resume and cancel.  of: thisJob(), as it was then
+const PRINT = { pause: 'PAUSE', resume: 'RESUME', cancel: 'CANCEL_PRINT' };
+export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[what]}${of}`, still) || null : rpc(`printer.print.${what}`, {}, still));
 const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
 const bare = new Set();   // (what goes to a printer at rest that has no such macro)
 const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };

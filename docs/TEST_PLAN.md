@@ -252,6 +252,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
 | PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses | S R | `print: Pause and Cancel` `print: a pause that waits` |
 | PRN-15 | A file with nozzles of two sizes, and another size in one of its tools | **Files** names that tool and the size it needs | S R | `nozzles:` |
+| PRN-17 | Two screens, one print, a printer that looks for the print itself (*About*). Press **Cancel print** on one, start another print on the other in the same moment | The new print goes on. The first screen says that nothing was done | S | `late:` |
 
 ### Filament runs out
 

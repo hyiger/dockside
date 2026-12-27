@@ -26,7 +26,10 @@
 //     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
 //   For hyiger/dockside#251, not in the port yet: SCREEN_LIVE_Z sets the nozzle height of the print that runs, within its
 //     limits (max_down, max_up), and it is 0 again for the next one.  LOAD_ALL and CHANGE_ALL take a material for each
-//     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool)
+//     tool (FILAMENTS=), and the row says that it can (_FILAMENT_QUEUE.per_tool).  And what it looks for itself, in the
+//     moment in which it runs a command (_SCREEN_CHECK.covers): with JOB=<n>, PAUSE, RESUME, CANCEL_PRINT, M600 and
+//     EXCLUDE_OBJECT do nothing in another print.  M600 CHANGE=<n> goes on with that change, and begins none.  The last
+//     object of a print can't be skipped
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -52,7 +55,7 @@ export function next(sim, docks = true, loads = false) {
   if (docks) sim.counts = [];
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object'] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -218,6 +221,22 @@ export function next(sim, docks = true, loads = false) {
     // (for the tests: what comes after the last button of the change fails, in the bin or 'out' of it)
     sim._PRINT_CHANGE_RESUME = async (a) => { const at = sim.fails; if (!at) return was('_PRINT_CHANGE_RESUME', a); sim.fails = false; const m = sim.o['gcode_macro M600']; sim.end(); m.step = 'resuming'; await sim.wait(.5); if (at === 'out') sim.o.indx_nozzle_cleaner.in_cleaner = false; throw new Error('Move out of range: 252.000 -20.500 14.200 [0.000]'); };
     sim.SCREEN_PICK = async (a) => { if (tc().tool < 0 && sim.waits600()) throw new Error(`SCREEN_PICK: ${sim.waits600()}.`); return was('SCREEN_PICK', a); };
+  }
+
+  // What is for one print, one change or one of several objects: looked at as the command runs (_SCREEN_CHECK.covers)
+  if (loads) {
+    const m6 = () => sim.o['gcode_macro M600'], mine = () => { const m = m6(), pr = sim.o.pause_resume; return pr.is_paused && !!m.step && m.pause === pr.pause_count && m.job === tc().job; };
+    eachBoot(() => { m6().change = 0; });
+    const ofJob = (cmd, a) => { sim.changerJob(); if (a.JOB === undefined) return; if (!sim.occupied) throw new Error(`${cmd}: the print that this was for is over. Nothing was done.`); if (+a.JOB !== tc().job) throw new Error(`${cmd}: this was for another print than the one that is on now. Nothing was done.`); };
+    for (const k of ['PAUSE', 'RESUME', 'CANCEL_PRINT', 'EXCLUDE_OBJECT']) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (a = {}) => {
+      ofJob(k, a); if (k === 'EXCLUDE_OBJECT') { const e = sim.o.exclude_object, left = e.objects.map((x) => x.name).filter((x) => !e.excluded_objects.includes(x)); if (left.length === 1 && left[0] === a.NAME) throw new Error(`${a.NAME} is the last object that is still printed. Run CANCEL_PRINT to end the print.`); }
+      return before(a);
+    }; }
+    const m600 = Object.hasOwn(sim, 'M600') ? sim.M600 : (a) => was('M600', a);
+    sim.M600 = async (a = {}) => {
+      ofJob('M600', a); if (a.CHANGE !== undefined && !(mine() && +a.CHANGE === m6().change)) throw new Error('M600: that filament change is over. No filament was changed.');
+      if (!mine()) m6().change++; return m600(a);
+    };
   }
 
   // The small fan of the printhead stands still

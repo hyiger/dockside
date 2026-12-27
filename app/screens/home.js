@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
 import { backs } from './files.js';
-import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen } from '../store.js';
+import { s, gcode, rpc, fileUrl, lookOnly, readProfiles, job, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, thisJob, printDo } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -168,19 +168,19 @@ acts.unlater = (id) => cancelLater(id === '' ? null : +id);
 // (which print it is, is asked once more before one is ended: another one can have begun since somebody has said so.
 // To pause it does no harm if it is another one, and has to go out at once.  Whichever had to wait goes to the same
 // print only: see asSeen)
-const unsure = async (method, still, text, title) => {
-  const of = job(), k = /cancel/.test(method) ? 'cancel' : 'pause', any = () => true, sure = asSeen(any);
-  const done = await order(k, async () => { const no = k === 'cancel' ? await sure() : null; if (no && live()) return addError(no, title), false; return no ? null : rpc(method, {}, any); });
+const unsure = async (k, still, text, title) => {
+  const of = job(), number = thisJob(), any = () => true, sure = asSeen(any);
+  const done = await order(k, async () => { const no = k === 'cancel' ? await sure() : null; if (no && live()) return addError(no, title), false; return no ? null : printDo(k, number, any); });
   if (done === null && !live()) afterCut(() => job() === of && still(), text, title);
 };
-acts.pause = () => { s.errors = []; letHeight(); return unsure('printer.print.pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
+acts.pause = () => { s.errors = []; letHeight(); return unsure('pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 acts.resume = () => fanFirst(goOn, { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' });
 const goOn = async () => {
-  const was = s.p.print_stats || {}, mine = job(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
+  const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'] }).catch(() => null);
   // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
   if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
@@ -190,12 +190,12 @@ const goOn = async () => {
   if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null) || job() !== mine || told() || s.p.print_stats.state !== 'paused') return toast('The print status changed. Nothing was sent.');
   if (typeof kept !== 'boolean') return no();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
-  return kept ? rpc('printer.print.resume') : gcode('M24');
+  return kept ? printDo('resume', of) : gcode('M24');
 };
 // Another tool is in the head than the one that this print was paused with.  (SCREEN_PICK is for an empty head only,
 // in a print.  This is the command that the printer names when it refuses to resume)
 acts.fetch = (n) => (wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy ? gcode(`INDX_PICK_TOOL TOOL=${+n}`) : set({}));
-acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('printer.print.cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
+acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
 acts.again = (f) => set({ view: 'files', file: f, map: null });
 acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('SDCARD_RESET_FILE')));
 acts.adjust = () => set({ sheet: { k: 'adjust' } });

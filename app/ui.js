@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, refusal, spoolNow, job, live, statusNow } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, refusal, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -350,6 +350,8 @@ export function changeLeft() {
   // (M600 goes on with it, or begins a new one if it is over by then: the filament would come out again.  So the
   // printer's own check of its buttons goes in front: the same change, step, pause and print, or it does nothing.  That
   // check wants the nozzle in the waste bin.  Where it is not, only the screen looks before it sends: see NEEDS.md)
+  // (a newer one refuses to begin another one, wherever the nozzle is: looksFor)
+  if (looksFor('change') && m.change > 0) return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `M600 TOOL=${m.tool} CHANGE=${m.change}${thisJob()}` };
   const same = n >= 0 && s.p.indx_nozzle_cleaner?.in_cleaner === true && s.cmds?.has('_PRINT_CHANGE_CHECK') ? `_PRINT_CHANGE_CHECK STEP=${m.step} PAUSE=${m.pause} JOB=${m.job}${m.change === undefined ? '' : ` CHANGE=${m.change}`}\n` : '';
   return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }

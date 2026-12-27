@@ -441,6 +441,8 @@ acts.prompt = async (g) => {
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
   if (into >= 0 && type && over()) return acts.autopick(`${offerIs(shown)},${type}`);
+  // (a filament change that a question of the printer offers is for the print that it was asked in)
+  if (cmd === 'M600' && !/\bJOB=/i.test(g)) g += shown.of || '';
   s.errors = [];
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
