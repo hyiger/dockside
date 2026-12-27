@@ -620,11 +620,23 @@ export class SimPrinter {
     const m = this.o.indx_tool_mapping; if ('R' in a) return void Object.assign(m, { enabled: false, gcode_to_tool: m.gcode_to_tool.map((_, i) => i) });
     if ('E' in a) return void (m.enabled = a.E === '1'); const g = [...m.gcode_to_tool], o = g.indexOf(+a.P); if (+a.L >= this.tools || +a.P >= this.tools) throw new Error('Invalid mapping'); if (o >= 0) g[o] = -1; g[+a.L] = +a.P; m.gcode_to_tool = g;
   }
-  async M864(a) { const m = this.o.indx_tool_mapping; if ('R' in a) return void (m.joins = []); if (a.A === a.B || m.joins.some((j) => j[1] === +a.B)) throw new Error('Invalid join'); m.joins = [...m.joins, [+a.A, +a.B]]; }
+  // (as SpoolJoin of the port: a new one goes to the end of the order that its first tool is in, no tool goes on for
+  // two others, there are no loops, and there is one less of them than there are tools)
+  async M864(a) {
+    const m = this.o.indx_tool_mapping; if ('R' in a) return void (m.joins = []);
+    const from = (n) => m.joins.find((j) => j[0] === n)?.[1], back = (n) => m.joins.find((j) => j[1] === n)?.[0], end = (n, go) => { while (go(n) !== undefined) n = go(n); return n; };
+    const b = +a.B, last = end(+a.A, from); if (m.joins.length >= this.tools - 1 || !(+a.A < this.tools && b < this.tools) || a.A === a.B || end(b, back) === end(last, back) || back(b) !== undefined) throw new Error('Invalid join');
+    m.joins = [...m.joins, [last, b]];
+  }
   async join(t) {
-    const m = this.o.indx_tool_mapping, to = m.joins.find((j) => j[0] === t)[1], old = this.job.used; this.respond(say(`Joining spools: tool ${to} is taking over for tool ${t}`));
+    const m = this.o.indx_tool_mapping, to = m.joins.find((j) => j[0] === t)[1], old = this.job.used, nz = this.o.indx_nozzles.nozzles, need = nz[t].diameter;
+    // (a nozzle that is not the one that the file asked for: it is declined, and the runout is for the filament change)
+    if (Math.abs(nz[to].diameter - need) > .01) { this.respond(say(`Tool ${to} nozzle mismatch: the file needs ${need} mm, but ${nz[to].diameter} mm is installed. It can't take over for tool ${t}. If you changed the nozzle, set it with SET_NOZZLE.`)); this.respond(say(`Tool ${to} can't take over for tool ${t}`)); return this.script('M600'); }
+    this.respond(say(`Joining spools: tool ${to} is taking over for tool ${t}`));
     m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
     this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: now printing with tool ${to}`));
+    // (it goes to a tool without filament, too, and finds that out then: the next one of the order, or the change)
+    if (this.o.indx_filament_sensors.filament_detected[to] === false && this.job) this.scenarios.runout();
   }
   // M25 pauses the file only: no PAUSE_STATE, so RESUME does nothing; M24 goes on
   async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }

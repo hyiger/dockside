@@ -71,6 +71,37 @@ export function tookOver({ set, now, joins, count }) {
   return can.has(key(now));
 }
 
+// --- backup spools --------------------------------------------------------
+// join: by tool, the one that goes on when that one is empty.  So several of them are an order: T0, then T2, then T1.
+// The tools that go on after tool n, in that order.  (one that comes a second time ends it: there are no loops)
+export function chainOf(join, n) { const out = []; for (let x = join?.[n]; x != null && x !== n && !out.includes(x); x = join[x]) out.push(x); return out; }
+// The same with tool t at place i after tool n (t < 0: nobody goes on there, and the order ends).  One that comes
+// later in it changes places with it, and one that comes before has its place already: nothing changes then
+export function chainPut(join, n, i, t) {
+  const was = chainOf(join, n), list = [...was], at = list.indexOf(t);
+  if (t === n || i > was.length || (at >= 0 && at < i)) return join;
+  if (t < 0) list.length = i; else { if (at > i) list[at] = list[i]; list[i] = t; }
+  const out = { ...join }; for (const x of [n, ...was]) delete out[x];
+  [n, ...list].forEach((x, k, l) => { if (k) out[l[k - 1]] = x; });
+  return out;
+}
+// How far does the filament go?  need: grams, spools: [{ n, left, roll, gone }] in the order that they are used
+// (left: null is not known.  A roll that is registered in two tools is there once, and one that is gone counts for nothing)
+// have: what is known of them together, ends: the tool that the last gram comes from, or null, and unknown: the
+// first one before that of which nobody knows how much is on it.  Neither of them: it is not enough, as far as anybody
+// knows (gone: the first one that did not count, before the end)
+export function lasting(need, spools) {
+  let have = 0, ends = null, unknown = null, lost = null; const rolls = new Set();
+  for (const { n, left, roll, gone } of spools) {
+    if (gone) { if (ends === null) lost ??= n; continue; }
+    if (roll && rolls.has(roll)) continue;
+    if (roll) rolls.add(roll);
+    if (left == null) { if (ends === null) unknown ??= n; continue; }
+    have += left; if (ends === null && unknown === null && have >= need) ends = n;
+  }
+  return { have, ends, unknown, gone: lost };
+}
+
 // --- spools --------------------------------------------------------------
 // Whose is a roll that somebody chose for tool n?  read: was the record of all screens read, now and in
 // time?  others: the tools that have it by that.  A record that was not read says nothing of the others

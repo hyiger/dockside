@@ -264,12 +264,19 @@ When a tool does not have what the file asks for, Dockside says so:
 - **If T0 runs out** says what happens when that spool ends in the middle of the print. With
   **Prompt me** the print pauses and asks you for a new one. With **Switch to T2** tool 2 goes on by
   itself. Only tools with the same material are offered.
+- **Then, if T2 runs out** appears once there is a backup. Choose the next tool there, and so on: they go on
+  one after the other, in this order. The line below adds up what is on these spools, and says on which of
+  them the print should finish.
 - **Change** and **Unload** at the bottom are for the filament that is in the tool now. You come back to
   the file afterwards.
 
-Tap **Done**. The row then names the backup, and what both spools have left counts together:
+Tap **Done**. The row then names the backups in their order, and what all of these spools have left counts
+together:
 
 ![Ready to print: tool 0 has 6 g left, then T2 with 365 g](tutorial/file-backup.png)
+
+If a backup gets another filament, or is empty, before the print starts, the row says so. The order then ends
+before that tool until you choose another one.
 
 These choices are for this one print.
 
@@ -330,8 +337,10 @@ says so at the top. Only [STOP](#stop) works at once.
 
 **The spool is empty.** If you chose a [backup](#print-a-file) for that tool, the backup goes on by
 itself. While it waits, its card says **Backup** and the tool that it is for. Tap the card to see whether
-it can take over. Without a backup the print pauses, and Dockside leads you through putting new filament
-in:
+it can take over. The card of the tool that is printing lists all that go on after it. **Check T2** there means
+that the printer would switch to that tool, but it holds another material or nothing, so put that right in time.
+
+Without a backup the print pauses, and Dockside leads you through putting new filament in:
 
 ![Filament change, tool 1: pull the old filament out, then push the new one in](tutorial/pause-change.png)
 
