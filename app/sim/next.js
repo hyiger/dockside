@@ -22,6 +22,8 @@
 //   #453:
 //   - SCREEN_FEED says how far it goes at most (max_push, max_pull) and pulls up to 60 mm back at a time.  Filament
 //     that is 55 mm back from the nozzle, in one pull or in several, is unloaded: the tool is empty then
+//   - [indx_auto_retract] says how far the filament of each tool is back at least (back_at_least, in mm), also what it
+//     pulled back by itself after a print.  A load, an unload and a print begin that anew, another material doesn't
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -45,8 +47,9 @@ export function next(sim, docks = true, loads = false) {
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
   if (docks) sim.counts = [];
+  const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads && sim.reader) sim.o.filament_stock = { spools: [], reader: true, scan: none() }; if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -98,7 +101,6 @@ export function next(sim, docks = true, loads = false) {
     const label = (x) => x.name.split(' ').filter((w) => w !== x.vendor && w !== x.type).join(' ') || x.name;
     const stock = (type) => (!sim.fdb?.on ? [] : sim.fdb.items.flatMap((x) => x.spools.map((r) => ({ spool_id: r.id, filament_id: x.id, type: x.type, vendor: x.vendor, name: x.name, color: x.color, left_g: r.left_g, label: label(x) }))))
       .filter((x) => !type || (x.type === type && !tools().slots?.some((y) => y?.spool_id === x.spool_id)));
-    const back = {};   // (how far the filament of a tool was pulled back by hand)
     sim.notesLoad = () => {};
     const scan = () => sim.o.filament_stock?.scan || none();
     sim.LOAD_FILAMENT = async (a) => {
@@ -106,12 +108,12 @@ export function next(sim, docks = true, loads = false) {
       const spool = a.SCAN !== undefined ? scan().spool : a.SPOOL === undefined ? null : stock().find((x) => x.spool_id === a.SPOOL), type = (a.FILAMENT || spool?.type || 'PLA').toUpperCase();
       if (a.SPOOL !== undefined && !spool) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: that spool isn't in the inventory. Leave out SPOOL to set only the material.`);
       if (a.SPOOL !== undefined && spool.type !== type) throw new Error(`LOAD_FILAMENT SPOOL=${a.SPOOL}: that spool is ${spool.type}, not ${type}`);
-      sim.refusePrint('LOAD_FILAMENT'); Object.assign(lf(), { active: true, material: type, spool: spool || {}, fed: false, empty: tools().loaded[+a.TOOL] === '---' });
+      sim.refusePrint('LOAD_FILAMENT'); Object.assign(lf(), { active: true, material: type, spool: spool || {}, fed: false, empty: tools().loaded[+a.TOOL] === '---' }); back[+a.TOOL] = 0;
       await was('LOAD_FILAMENT', { ...a, FILAMENT: type });
     };
     // (not when the feed is going to refuse: it feeds nothing then)
     sim.feeds = (l) => {
-      if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true; back[l.tool] = 0;
+      if (!xy()) return; const f = tools(), { vendor, name, color, filament_id, spool_id } = l.spool; l.fed = true;
       f.loaded[l.tool] = l.material; sim.removed[l.tool] = false; if (!sim.hasSlots) return;
       f.slots[l.tool] = null; sim.slots(); if (spool_id || vendor || name || color) Object.assign(f.slots[l.tool], { vendor: vendor || null, name: name || null, color: color || null, filament_id: filament_id || null, spool_id: spool_id || null }); sim.slots();
     };
@@ -127,16 +129,16 @@ export function next(sim, docks = true, loads = false) {
     };
     sim.SCREEN_FEED = async (a) => {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
-      if (Math.abs(mm) <= 10 || !m.max_pull) await was('SCREEN_FEED', a);
-      else {
-        if (!(mm <= m.max_push && mm >= -m.max_pull)) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
-        await was('SCREEN_FEED', { ...a, LENGTH: -.001 }); sim.msg('Pulling back'); await sim.wait(-mm / 10); sim.msg();
-      }
-      if (tools().loaded[n] === '---') { back[n] = 0; return; }
-      back[n] = Math.max(0, (back[n] || 0) - mm); if (back[n] < 55) return;
-      sim.CLEAR_FILAMENT({ TOOL: `${n}` }); sim.respond(say(`The filament of tool ${n} is ${Math.round(back[n])} mm back from the nozzle, so the tool is now recorded as empty. Pull the filament out of the tool by hand.`)); back[n] = 0;
+      if (!m.max_pull) return was('SCREEN_FEED', a);
+      if (!mm || mm > m.max_push || mm < -m.max_pull) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
+      // (what is refused moves nothing.  The count goes with the start of the move)
+      await was('SCREEN_FEED', { ...a, LENGTH: Math.sign(mm) / 1000 }); back[n] = Math.max(0, back[n] - mm); sim.publish();
+      sim.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await sim.wait(Math.abs(mm) / (mm < -10 ? 10 : 5)); sim.msg();
+      if (mm > 0 || back[n] < 55) return;
+      if (tools().loaded[n] !== '---') sim.CLEAR_FILAMENT({ TOOL: `${n}` }), sim.respond(say(`The filament of tool ${n} is ${Math.round(back[n])} mm back from the nozzle, so the tool is now recorded as empty. Pull the filament out of the tool by hand.`)); back[n] = 0;
     };
-    sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); back[a.TOOL === undefined ? tc().tool : +a.TOOL] = 0; sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
+    sim.CLEAR_FILAMENT = (a) => { was('CLEAR_FILAMENT', a); sim.removed[a.TOOL === undefined ? tc().tool : +a.TOOL] = false; };
+    sim.UNLOAD_FILAMENT = async (a) => { await was('UNLOAD_FILAMENT', a); back[+a.TOOL] = 0; };
     // The printer's own questions after its offer
     sim.choose = ' CHOOSE=1';
     const offered = (a) => {
@@ -261,7 +263,8 @@ export function next(sim, docks = true, loads = false) {
     g.speed_factor = g.extrude_factor = 1; sim.respond(say(`Speed and flow are back at 100% for the next print (they were ${Math.round(v * 100)}% and ${Math.round(e * 100)}%)`));
   };
   sim.begin = (f, at) => { if (!sim.host) pace(); was('begin', f, at); map().job = ++prints; };
-  sim.finish = (state) => { const had = sim.job; was('finish', state); over(); if (had) pace(); };
+  // (a tool that has printed goes into its dock with its filament 8 mm back)
+  sim.finish = (state) => { const had = sim.job; was('finish', state); over(); if (had) pace(); had?.used.forEach((n) => { back[n] = 8; }); };
   sim.hostJob = (on, marked = true) => { const had = sim.host; was('hostJob', on, marked); if (on && !had) map().job = ++prints; else if (!on && had) over(); if (!sim.job && (on ? !had && marked : had)) pace(); };
   sim.map = async (a) => { notInPrint('M863'); return was('map', a); };
   sim.INDX_TOOL_MAPPING = async (a) => {
