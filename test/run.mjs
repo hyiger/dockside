@@ -4346,7 +4346,7 @@ await test('name: another material than the one on record is set first, by a pri
   // one that the printer has no temperatures for is not noted: that tool could not be unloaded
   await p.js(`dockside.acts.tname('1');dockside.ui.picker={...dockside.ui.picker,type:'UNOBTAINIUM',to:{type:'UNOBTAINIUM',name:'Example',vendor:'',color:'#123456'}};ran.length=0;dockside.set({})`); await p.see('has no temperatures for UNOBTAINIUM'); await dead(p, 'Save'); await p.js('dockside.acts.record()'); await sleep(300); eq([await sentNm(p), (await hasNm(p, 1))[0]], [[], 'PETG'], 'not sent');
   // a printer that refuses: it is said, and the record stays
-  await p.tap('Back'); await p.tap('Back'); await p.js(`window.kept=sim._SCREEN_CHECK;sim._SCREEN_CHECK=()=>{throw new Error('Not now')}`); await p.tap('1 PETG'); await p.tap('Filament PETG'); await p.tap('PLA'); await p.tap('Other PLA'); await sleep(550); await p.tap('Save'); await p.see('Not now'); await sleep(400); eq((await hasNm(p, 1))[0], 'PETG', 'refused'); if ((await p.text()).includes('Saved for')) throw new Error('said to be saved');
+  await p.tap('Back'); await p.tap('Back'); await p.js(`window.kept=sim._SCREEN_CHECK;sim._SCREEN_CHECK=()=>{throw new Error('Not now')}`); await p.tap('1 PETG'); await p.tap('Filament PETG'); await p.tap('PLA'); await p.tap('Other PLA'); await sleep(550); await p.js('dockside.set({toast:null})'); await p.tap('Save'); await p.see('Not now'); await sleep(400); eq((await hasNm(p, 1))[0], 'PETG', 'refused'); if ((await p.text()).includes('Saved for')) throw new Error('said to be saved');
 });
 await test('name: a tool that has changed meanwhile, a print, and an empty tool', 'speed=4', async (p) => {
   await ear(p); const review = async () => { await p.js(`dockside.acts.tool('1')`); await p.tap('Filament PLA'); await p.tap('Galaxy Black'); await p.see('Filament in tool 1'); await sleep(550); };
@@ -4373,6 +4373,17 @@ await test('name: a spool of Filament DB, and one that another tool has', 'speed
   const roll = await p.js(`(()=>{const x=dockside.s.fdb.items.flatMap(f=>f.spools.map(sp=>({f,sp}))).find(x=>/PLA/.test(x.f.type)&&x.sp.id!=='sp-3');return [x.sp.id,x.f.name]})()`); await p.js(`dockside.acts.spool('d${roll[0]}')`); await p.see('Filament in tool 1'); await sleep(550); await p.tap('Save'); await till(p, `sim.o.filaments.slots[1]?.spool_id==='${roll[0]}'`); await sleep(500); eq(await p.js('dockside.spoolNow(1)?.db?.spool'), roll[0], 'here too');
   // ... and it got into another tool while it was looked at
   await p.tap('Filament PLA'); await p.js(`dockside.acts.spool('d${roll[0]}')`); await p.see('Filament in tool 1'); await p.js(`dockside.setSpool(1,null)`); await sleep(300); await p.js(`dockside.ui.picker.was=null;dockside.set({})`); await sleep(300); await p.js('ran.length=0'); await p.tap('Save'); await p.see('changed meanwhile'); eq((await sentNm(p)).filter((l) => /SPOOL_ID/.test(l)), [], 'nothing sent');
+});
+await test('name: what somebody says of the tool meanwhile, elsewhere or here, is newer and stays', 'speed=8&port=next&fdb=on', async (p) => {
+  // (the question for the record of all screens is held on its way there: the answer has what another screen has written)
+  const holdRead = () => p.js(`(()=>{const c=sim.call;window.held=0;window.letGo=()=>{};let on=true;sim.call=async(m,q)=>{if(on&&m==='server.database.get_item'&&/tool_spools/.test(JSON.stringify(q))){on=false;window.held++;await new Promise(f=>window.letGo=f)}return c.call(sim,m,q)}})()`);
+  const page = async () => { await p.js(`dockside.set({sheet:null});dockside.acts.tool('1')`); await p.see('Manual feed'); await p.js(`dockside.acts.tname(1)`); await p.see('Which filament is in tool 1?'); }, now = () => p.js(`[sim.spoolsKept[1]?.name,dockside.spoolNow(1)?.name,dockside.spoolNow(1)?.db?.spool??null]`);
+  await p.see('Ready'); await sleep(600); await page(); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Save'); await sleep(550); await holdRead(); await p.tap('Save'); await holds(p);
+  await p.js(`sim.keepSpool(1,{type:'PLA',vendor:'Examplevendor',name:'Named elsewhere',color:'#3355aa'})`); await p.js('letGo()'); await p.see('was changed somewhere else meanwhile'); await sleep(700); eq(await now(), ['Named elsewhere', 'Named elsewhere', null], 'the other screen’s');
+  // two of this screen, and the first one is slow: the second one counts
+  await page(); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Save'); await sleep(550); await holdRead(); await p.tap('Save'); await holds(p); await page(); await p.tap('Other PLA'); await p.see('Save'); await sleep(550); await p.tap('Save'); await p.see('Saved for tool 1'); await p.js('letGo()'); await sleep(900); eq((await now()).slice(1), ['No color set', null], 'the second one');
+  // and with nobody else it is kept, also when it takes a moment
+  await page(); await p.js(`dockside.acts.spool('dsp-3')`); await p.see('Save'); await sleep(550); await holdRead(); await p.tap('Save'); await holds(p); await sleep(400); await p.js('letGo()'); await p.see('Saved for tool 1'); await sleep(700); eq((await now())[2], 'sp-3', 'that roll');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

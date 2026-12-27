@@ -221,24 +221,36 @@ const names = (n, to) => { past.delete(n); setSpool(n, to); };
 const begins = [];   // by tool: how many loads and changes have begun
 const begun = (n, x) => { begins[n] = (begins[n] || 0) + 1; past.set(n, x); };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-async function nameIn(n, { to, tools = [n] }) {
-  if (!to?.db?.spool || tools.length > 1) return names(n, rollOf({ to, tools }, n));
+// (still: is what it was decided for still so?  Resolves to true, false when that is not so any more, or null when
+// this screen has said something newer of the tool, or a load has begun)
+const naming = [];   // by tool: how often this screen has said what is in it
+async function nameIn(n, { to, tools = [n], still = () => true }) {
+  const nth = naming[n] = (naming[n] || 0) + 1; if (!still()) return false;
+  if (!to?.db?.spool || tools.length > 1) { names(n, rollOf({ to, tools }, n)); return true; }
   const was = begins[n], id = to.db.spool; past.delete(n);
   // (an answer that does not come, or not in time, says nothing of where the roll is: then nobody knows)
   const read = await Promise.race([readSpools(), nap(3000).then(() => false)]);
-  if (begins[n] !== was) return;   // (another load of it has begun: this one is over)
+  if (begins[n] !== was || naming[n] !== nth) return null;   // (another load of it has begun: this one is over)
+  if (!still()) return false;
   const is = rollIs({ read, others: withRoll(n, id) });
-  if (is === 'free') return keepRoll(n, to, was);
-  names(n, { ...noRoll(to), db: { filament: to.db.filament, ...(is === 'unknown' ? { maybe: id } : {}) } }); doubtRoll(n, to, withRoll(n, id)[0], is === 'unknown');
+  if (is === 'free') keepRoll(n, to, was);
+  else { names(n, { ...noRoll(to), db: { filament: to.db.filament, ...(is === 'unknown' ? { maybe: id } : {}) } }); doubtRoll(n, to, withRoll(n, id)[0], is === 'unknown'); }
+  return true;
 }
 // The filament that is in a tool already, as somebody says: only what is noted of it changes.  (other: it is another
 // material than the one that is noted.  The printer forgets the spool of a tool whose material is set, also when it is
 // the same: so it is set only then, and the spool comes after it)
+//   All of it takes a moment, and somebody can say something else of the tool in it, at another screen or at the
+// printer.  That is newer, and stays.  (What this one does itself is no such thing: the material that it sets, and that the
+// printer has no spool for it then.)  Resolves as nameIn does, and to null when the printer has refused it
 export async function assign(n, to, other) {
-  const was = begins[n];
-  if (other && !(await gcode(atRest(`SET_FILAMENT TOOL=${n} TYPE=${to.type}`)))) return false;
-  if (begins[n] !== was) return false;   // (a load of it has begun: that says what is in it)
-  nameIn(n, { to }); return true;
+  naming[n] = (naming[n] || 0) + 1;   // (one of this screen that is still on its way is over)
+  const was = begins[n], noted = () => { const x = s.spools[n]; return x ? JSON.stringify([x.type, x.name, x.vendor, x.color, x.id, x.db]) : ''; }, slot = () => s.p.filaments?.slots?.[n]?.spool_id || '';
+  const had = noted(), id = slot(), type = tool(n).type, is = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase() || sameAs(a, b);
+  const still = () => !tool(n).empty && ['', had].includes(noted()) && ['', id].includes(slot()) && [type, to.type].some((x) => is(x, tool(n).type));
+  if (other && !(await gcode(atRest(`SET_FILAMENT TOOL=${n} TYPE=${to.type}`)))) return null;
+  if (begins[n] !== was) return null;   // (a load of it has begun: that says what is in it)
+  return nameIn(n, { to, still });
 }
 // It is written, and then looked at once more.  Another screen can have said the same of another tool in this
 // very moment and found nothing either, or meanwhile, when this one could write it only later: the one that

@@ -121,7 +121,8 @@ acts.record = async () => {
   if (whole(n) !== p.was) { set({ picker: null, sheet }); return toast('This tool changed meanwhile. Nothing was sent.'); }
   if (at >= 0) { set({ picker: { ...p, to: null } }); return taken(at); }
   const other = !same(p.to.type, tool(n).type); if (other && !loadable(p.to.type)) return set({});
-  set({ picker: null, sheet }); if (await assign(n, p.to, other)) toast(`Saved for tool ${n}`);
+  set({ picker: null, sheet }); const done = await assign(n, p.to, other);
+  if (done) toast(`Saved for tool ${n}`); else if (done === false) toast(`Tool ${n} was changed somewhere else meanwhile. That newer entry was kept.`);
 };
 
 const NOZZLES = ['0.25', '0.4', '0.4HF', '0.6', '0.6HF', '0.8'];
