@@ -4359,7 +4359,7 @@ await test('name: a tool that has changed meanwhile, a print, and an empty tool'
   await p.js(`dockside.acts.tool(1)`); await p.see('Print in progress'); eq(await rowNm(p), null, 'in a print');
 });
 await test('name: on a phone, upright', 'speed=4&page&narrow', async (p) => {
-  await p.size(390, 844, true); await p.see('Ready'); await p.js(`dockside.acts.tool('1')`); await p.see('Manual feed'); await fine(p, 'name-phone-tool'); await p.look('name-phone-tool'); await p.tap('Filament PLA'); await p.see('Which filament is in tool 1?'); await p.tap('PETG'); await p.tap('Other PETG'); await p.see('From now on'); await fine(p, 'name-phone'); await p.look('name-phone');
+  await p.size(390, 844, true); await p.see('Ready'); await p.js(`dockside.acts.tool('1')`); await p.see('Manual feed'); await fine(p, 'name-phone-tool'); await p.tap('Filament PLA'); await p.see('Which filament is in tool 1?'); await p.tap('PETG'); await p.tap('Other PETG'); await p.see('From now on'); await fine(p, 'name-phone');
 });
 await test('name: an empty tool, and a screen that only looks', 'speed=4', async (p) => {
   await p.tap('6 Empty'); await p.see('Load'); eq(await rowNm(p), null, 'an empty one'); await p.tap('Close');
