@@ -233,13 +233,15 @@ export function addError(text, title) {
   else if (!title && text.includes(UNSENT)) title = NOT_SENT;
   const last = s.errors.at(-1);
   if (last && last.text === text && Date.now() - last.at < 3000) return;
+  if (last && !shown(last)) delete last.seen;   // (this one takes its place on the page)
   s.errors.push({ text, title, at: Date.now() });
   changed('error');
 }
 // A message with a heading of its own (the chamber got too hot, that fan stopped, a print may still start by itself) comes up by
 // itself, and waits while a question or a page lies over it: nobody has read it by then.  So what is begun or answered there
-// takes only what the printer has refused before
-const NOT_SENT = 'Command not sent', waits = (e) => !!e.title && e.title !== NOT_SENT;
+// takes only what the printer has refused before, and what that page has said itself, as its last word, for a second
+const NOT_SENT = 'Command not sent', shown = (e) => Date.now() - e.seen > 1000, waits = (e) => !!e.title && e.title !== NOT_SENT && !shown(e);
+export const lastError = () => { const e = s.errors.at(-1); if (e) e.seen ??= Date.now(); return e?.text || ''; };
 export const clearErrors = () => { s.errors = s.errors.filter(waits); };
 // ... and a page that says itself what went wrong takes that one, the last, with it: its words, '' there is none
 export const takeError = () => { const e = s.errors.at(-1); s.errors = s.errors.filter((x) => x !== e && waits(x)); return e?.text || ''; };
