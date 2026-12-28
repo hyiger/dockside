@@ -2470,9 +2470,13 @@ await test('66: the page of the prototype keeps the whole screen in the window',
   await p.size(390, 844, true, 'wide'); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
 });
 // --- Words that stick out of their box, on the smallest phones and with the longest words -----------
-const SIZES = [[320, 568], [360, 640], [375, 667], [390, 844], [430, 932], [600, 960], [768, 1024], [844, 390], [667, 375], [568, 320]], stills = (p) => p.js('sim.publish=()=>{};sim.tick=()=>{}');
-// (as fits, but for the words under the icons at the edge: below 390 px they are 12.4 px, and "STOP disabled" is 11.7 to 12)
-const sized = async (p, what) => { await sleep(250); await p.shot(what); const a = (await thin(p)).filter((x) => !/^tiny text: (Home|Print|Files|Control|Care|Settings|STOP|View only)/.test(x)); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+// (the last three: iPhones held sideways, whose camera takes that much at both sides)
+const SIZES = [[320, 568], [360, 640], [375, 667], [390, 844], [430, 932], [600, 960], [620, 960], [768, 1024], [844, 390], [740, 360], [667, 375], [568, 320], [812, 375, 50], [852, 393, 59], [956, 440, 62]];
+const sizeOf = async (p, [w, h, side = 0]) => { await p.size(w, h); await p.safe({ top: 0, bottom: side && 21, left: side, right: side }); await sleep(150); }, stills = (p) => p.js('sim.publish=()=>{};sim.tick=()=>{}');
+// (as fits, but the words under the icons at the edge may be a little smaller: below 390 px they are 12.4 px, and "STOP disabled" is 11.7)
+const sized = async (p, what) => { await sleep(250); await p.shot(what); const nav = await p.js(`[...document.querySelectorAll('nav *')].filter((e)=>!e.closest('svg')&&[...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim())&&e.getBoundingClientRect().width).map((e)=>['tiny text: '+e.innerText.replace(/\\s+/g,' ').trim().slice(0,30),parseFloat(getComputedStyle(e).fontSize)*(e.currentCSSZoom||1)])`), small = nav.filter(([, px]) => px < 11.6);
+  const a = (await thin(p)).filter((x) => !nav.some(([words]) => words === x)); if (small.length) a.push(`too small at the edge: ${JSON.stringify(small)}`);
+  if (await p.js(`(()=>{const b=[...document.querySelectorAll('.objb')].map((e)=>e.getBoundingClientRect());return b.some((x,i)=>b.some((y,j)=>j>i&&Math.min(x.right,y.right)>Math.max(x.left,y.left)&&Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top)))})()`)) a.push('the buttons on the picture are over each other'); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
 // (where the middle of each is, from the top of the page)
 const mids = (p, ...q) => p.js(`${JSON.stringify(q)}.map((x)=>{const r=document.querySelector(x).getBoundingClientRect();return Math.round(r.top+r.height/2+scrollY)})`);
 await test('sizes: "STOP disabled" is in its box on the display', 'speed=4', async (p) => {
@@ -2480,33 +2484,51 @@ await test('sizes: "STOP disabled" is in its box on the display', 'speed=4', asy
   await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await box('on the display'); await p.look('look-only-box'); eq((await p.audit()).filter((x) => x.startsWith('beside')), [], 'and nothing else is out of its own');
 });
 await test('sizes: ... and on every phone', 'page&narrow&speed=4', async (p) => {
-  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); for (const [w, h] of SIZES) { await p.size(w, h); await sized(p, `narrow-look-only-${w}`); }
+  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-look-only-${z[0]}`); }
 });
 await test('sizes: a scheduled print and a camera leave the clock in the window, on every phone', 'page&narrow&speed=4', async (p) => {
   await p.sim('camera'); await p.size(390, 844); await sched157(p); await p.js(`dockside.acts.go('home')`); await p.ready('Camera'); await p.gone('Scheduled to start', 9000);
-  for (const h24 of [true, false]) for (const [w, h] of SIZES) { await p.js(`dockside.s.prefs.h24=${h24};dockside.set({})`); await p.size(w, h); await p.js('scrollTo(0,0)'); await sized(p, `narrow-scheduled-camera-${w}`); const b = await p.js(`[...document.querySelectorAll('header h1,header .sub,header .r>*')].map((e)=>e.getBoundingClientRect()).map((r)=>[r.left,r.top,r.right,r.bottom])`);
-    eq(b.some((x, i) => b.some((y, j) => j > i && Math.min(x[2], y[2]) - Math.max(x[0], y[0]) > 1 && Math.min(x[3], y[3]) - Math.max(x[1], y[1]) > 1)), false, `${w}: nothing in the header is over something else`); }
-  // (held upright it is beside the title, and the buttons are below both)
-  await p.size(390, 844); await sleep(300); const [title, clock, select] = await mids(p, 'header h1', 'header .r>b', 'header [data-act=select]'); if (Math.abs(title - clock) > 6 || select < clock + 30) throw new Error(`title ${title}, clock ${clock}, buttons ${select}`);
+  for (const h24 of [true, false]) for (const z of SIZES) { const [w, h] = z; await p.js(`dockside.s.prefs.h24=${h24};dockside.set({})`); await sizeOf(p, z); await p.js('scrollTo(0,0)'); await sized(p, `narrow-scheduled-camera-${w}`); const b = await p.js(`[...document.querySelectorAll('header h1,header .sub,header .r>*')].map((e)=>e.getBoundingClientRect()).map((r)=>[r.left,r.top,r.right,r.bottom])`);
+    eq(b.some((x, i) => b.some((y, j) => j > i && Math.min(x[2], y[2]) - Math.max(x[0], y[0]) > 1 && Math.min(x[3], y[3]) - Math.max(x[1], y[1]) > 1)), false, `${w}: nothing in the header is over something else`);
+    // (held upright the clock is beside the title, and the buttons are below both)
+    if (h > w) { const [title, clock, cancel, select] = await mids(p, 'header h1', 'header .r>b', 'header [data-act=unwait],header [data-act=unlater]', 'header [data-act=select]'); if (Math.abs(title - clock) > 6 || cancel < clock + 30 || cancel !== select) throw new Error(`${w}: title ${title}, clock ${clock}, buttons ${cancel} and ${select}`); } }
 });
 await test('sizes: the times of a print are clear of the arrow however long they are, and Pause stays where it is', 'page&narrow&speed=1&scene=print', async (p) => {
   await p.see('Printing'); await p.size(390, 844); await stills(p); await p.js('dockside.s.prefs.h24=false');
   const job = (est, run, at, now, all) => p.js(`(()=>{const s=dockside.s,t=s.p.print_stats,f=s.files.find((x)=>x.path===t.filename);f.meta.estimated_time=${est};t.print_duration=${run};t.total_duration=${run}+300;t.info={current_layer:${now},total_layer:${all}};s.p.virtual_sdcard.progress=${at};dockside.set({})})()`);
-  const out = `(()=>{const w=document.querySelector('.prog>.row'),q=w.getBoundingClientRect(),end=q.right-parseFloat(getComputedStyle(w).paddingRight)*(w.currentCSSZoom||1),g=document.createRange();return [...w.querySelectorAll('dt,dd')].filter((e)=>{g.selectNodeContents(e);return g.getBoundingClientRect().right>end+1}).map((e)=>e.innerText)})()`;
-  for (const [w, h] of SIZES) {
-    await p.size(w, h); const pause = []; for (const [what, ...j] of [['short', 3600, 1200, .3, 8, 90], ['long', 3600, 72000, .58, 1288, 1290], ['at its end', 72000, 71990, 1, 1290, 1290]]) { await job(...j); await sized(p, `narrow-times-${w}`); eq(await p.js(out), [], `${w}, ${what}: beside the arrow`); pause.push(...await mids(p, '[data-act=pause]')); }
+  const out = `(()=>{const end=document.querySelector('.opener svg').getBoundingClientRect().left,g=document.createRange();return [...document.querySelectorAll('.prog>.row dt,.prog>.row dd')].filter((e)=>{g.selectNodeContents(e);return g.getBoundingClientRect().right>end-1}).map((e)=>e.innerText)})()`;
+  const fan = (on) => p.js(`(()=>{const q=dockside.s.p;q.indx_heatbreak_fan={...q.indx_heatbreak_fan,stalled:${on}};dockside.set({})})()`);
+  for (const z of SIZES) {
+    const [w, h] = z; await fan(false); await sizeOf(p, z); const pause = []; for (const [what, ...j] of [['short', 3600, 1200, .3, 8, 90], ['long', 3600, 72000, .58, 1288, 1290], ['at its end', 72000, 71990, 1, 1290, 1290]]) { await job(...j); await sized(p, `narrow-times-${w}`); eq(await p.js(out), [], `${w}, ${what}: beside the arrow`); pause.push(...await mids(p, '[data-act=pause]')); }
     eq(new Set(pause).size, 1, `${w}: Pause at ${pause}`);
+    await fan(true); await p.see('fan stopped turning'); await sized(p, `narrow-times-fan-${w}`); if (h > w) { const [at] = await mids(p, '[data-act=pause]'); if (Math.abs(at - pause[0]) > 2) throw new Error(`${w}: Pause goes from ${pause[0]} to ${at} with a warning`); }
   }
 });
 await test('sizes: the times of a print that is over are in their box', 'page&narrow&speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.size(390, 844); await p.js(`sim.o.print_stats.state='complete';sim.publish()`); await p.see('Total time', 9000); await stills(p);
-  for (const [w, h] of SIZES) { await p.size(w, h); for (const secs of [20, 363599]) { await p.js(`(()=>{const t=dockside.s.p.print_stats;t.total_duration=${secs};t.info={current_layer:1290,total_layer:1290};dockside.set({})})()`); await p.see(secs === 20 ? 'Less than 1 min' : '101 h 0 min'); await sized(p, `narrow-over-${w}`); } }
+  for (const z of SIZES) { const [w] = z; await sizeOf(p, z); for (const secs of [20, 363599]) { await p.js(`(()=>{const t=dockside.s.p.print_stats;t.total_duration=${secs};t.info={current_layer:1290,total_layer:1290};dockside.set({})})()`); await p.see(secs === 20 ? 'Less than 1 min' : '101 h 0 min'); await sized(p, `narrow-over-${w}`); } }
 });
 for (const [scene, where] of [['', 'on Home'], ['&scene=print', 'in a print']]) await test(`sizes: a temperature and the one that is wanted are on a line each at most, ${where}`, `page&narrow&speed=1${scene}`, async (p) => {
   await p.see(scene ? 'Printing' : 'Ready'); await p.size(390, 844); await stills(p);
   const heat = (on) => p.js(`(()=>{const q=dockside.s.p;Object.assign(q.extruder,{temperature:288,target:${on ? 288 : 0}});Object.assign(q.heater_bed,{temperature:108,target:${on ? 108 : 0}});dockside.set({})})()`);
   const says = `[...document.querySelectorAll('.temps .temp')].map((t)=>{const g=document.createRange(),r=(q)=>{g.selectNodeContents(t.querySelector(q));return g.getBoundingClientRect()},b=r('b'),i=r('i'),lines=new Set([...g.getClientRects()].map((x)=>Math.round(x.top))).size;return lines>1?'in '+lines+' lines':i.width&&b.right>i.left&&b.bottom>i.top+5&&b.top<i.bottom-5?'over each other':''}).filter(Boolean)`;
-  for (const [w, h] of SIZES) { await p.size(w, h); const high = []; for (const on of [true, false]) { await heat(on); await sized(p, `narrow-hot-${w}`); eq(await p.js(says), [], `${w}, ${on ? 'on' : 'off'}`); high.push(await p.js(`document.querySelector('.temps').offsetHeight`)); } eq(high[0], high[1], `${w}: as high with the heaters on`); }
+  for (const z of SIZES) { const [w] = z; await sizeOf(p, z); const high = []; for (const on of [true, false]) { await heat(on); await sized(p, `narrow-hot-${w}`); eq(await p.js(says), [], `${w}, ${on ? 'on' : 'off'}`); high.push(await p.js(`document.querySelector('.temps').offsetHeight`)); } eq(high[0], high[1], `${w}: as high with the heaters on`); }
+});
+await test('sizes: whatever a phone is headed with, the clock and the buttons are in the window', 'page&narrow&speed=1', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await stills(p); const say = (a, b, w) => `<button class="late"><span class="${w ? 'w' : ''}">${a}</span>${b ? ` <span>${b}</span>` : ''}</button>`, chip = (x, a = '') => `<button class="chip ${a}">${x}</button>`, ico = '<svg class="ico" width="30" height="30"></svg>', lamp = '<button class="lamp" aria-label="light"><svg class="ico" width="36" height="36"></svg></button>';
+  // (some of these need a printer that is hard to bring there: so the header is put into the page as it is drawn then)
+  const heads = { 'a warning, one button': ['Ready', say('The heat break fan stopped turning', '', 1), chip(`${ico}Select tools`)], 'a long name': ['Ready', say('Panorama_PLA_Matte_Blue_bracket_left_v12_final.gcode', 'is scheduled for 12:57 AM'), chip('Cancel') + chip(`${ico}Select tools`)], 'a cold pull': ['Working', say('The cold pull of T3 isn’t finished', 'cable_clip_4x is scheduled for 12:57 AM', 1), chip('End cold pull', 'alarm') + chip('Cancel') + chip(`${ico}Select tools`)],
+    'a setup': ['Setup needs your input', say('Chamber temperature unavailable: fans at full speed', 'cable_clip_4x is scheduled for 12:57 AM', 1), chip('Resume setup', 'alarm') + chip('Cancel')], 'a fault': ['Paused', say('The heat break fan stopped turning', 'A computer is sending this print, and it’s paused', 1), chip(`${ico}What to do`, 'alarm') + chip('End pause', 'alarm') + chip('Continue print', 'alarm')] };
+  for (const z of SIZES) { await sizeOf(p, z); for (const [what, [title, sub, chips]] of Object.entries(heads)) for (const lamps of [lamp, lamp + lamp]) {
+    const out = await p.js(`(()=>{const h=document.querySelector('header'),out=[];h.innerHTML=${JSON.stringify(`<h1>${title}</h1><span class="sub">${sub}</span><div class="r">${chips}${lamps}<b>12:57 PM</b></div>`)};const all=[...h.querySelectorAll('h1,.sub,.r>button,.r>b')].map((e)=>[e.innerText||'light',e.getBoundingClientRect()]);
+      if(document.documentElement.scrollWidth>innerWidth)out.push('the page is '+document.documentElement.scrollWidth+' wide');for(const [t,r] of all)if(r.right>innerWidth-8||r.left<8)out.push('beside the window: '+t);
+      all.forEach(([t,x],i)=>all.forEach(([u,y],j)=>{if(j>i&&Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)out.push(t+' is over '+u)}));return out})()`);
+    eq(out, [], `${z[0]}, ${what}${lamps === lamp ? '' : ', camera'}`); } }
+});
+await test('sizes: Preheat, on every phone', 'page&narrow&speed=4', async (p) => { await p.see('Ready'); await p.size(390, 844); await p.tap('Preheat'); await p.see('Hold to start'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-preheat-${z[0]}`); eq(await p.js(`(()=>{const g=document.createRange();g.selectNodeContents(document.querySelector('#dlg-title').firstChild);return [new Set([...g.getClientRects()].map((r)=>Math.round(r.top))).size,[...document.querySelectorAll('.goal div')].some((d)=>{const a=d.querySelector('span').getBoundingClientRect(),b=d.querySelector('b').getBoundingClientRect(),i=d.querySelector('svg').getBoundingClientRect();return i.width<i.height-1||(b.left<a.right+3&&b.top<a.bottom-6)})]})()`), [1, false], `${z[0]}: the title on one line, and nothing squeezed`); } });
+await test('sizes: a backup is in its tile, and the camera and the objects are beside each other on the picture', 'page&narrow&speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('camera'); await p.js(`sim.o.indx_tool_mapping={...sim.o.indx_tool_mapping,joins:[[1,2],[2,3],[3,0],[4,7]]};sim.publish()`); await p.see('Backup T'); await p.ready('Camera'); await p.see('objects'); await p.size(390, 844); await stills(p);
+  for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); }
 });
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');

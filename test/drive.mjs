@@ -16,11 +16,11 @@ export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applicati
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
-// beside it.  (what is scrolled sideways may, and so may what ends with "…")
-export const BESIDE = `(()=>{const out=[],box=(a,c)=>/^(BUTTON|LI)$/.test(a.tagName)||c.backgroundColor!=='rgba(0, 0, 0, 0)'||parseFloat(c.borderLeftWidth)>0||/hidden|clip/.test(c.overflowX);
+// beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)
+export const BESIDE = `(()=>{const out=[],box=(a,c)=>/^(BUTTON|LI)$/.test(a.tagName)||c.backgroundColor!=='rgba(0, 0, 0, 0)'||parseFloat(c.borderLeftWidth)>0||/hidden|clip|auto|scroll/.test(c.overflowX);
   for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;for(const n of e.childNodes){if(n.nodeType!==3||!n.data.trim())continue;const g=document.createRange();g.selectNodeContents(n);
-    for(const t of g.getClientRects())if(t.width&&t.height)for(let a=e;a&&a.id!=='screen';a=a.parentElement){const c=getComputedStyle(a),cuts=/hidden|clip/.test(c.overflowX);if(/auto|scroll/.test(c.overflowX)||(cuts&&c.textOverflow==='ellipsis'))break;if(!box(a,c))continue;
-      const q=a.getBoundingClientRect(),by=Math.max(t.right-q.right,q.left-t.left);if(by>1)out.push('beside its box by '+Math.round(by)+': '+n.data.trim().slice(0,40));break}}}
+    for(const t of g.getClientRects())if(t.width&&t.height)for(let a=e;a&&a.id!=='screen';a=a.parentElement){const c=getComputedStyle(a);if(/hidden|clip/.test(c.overflowX)&&c.textOverflow==='ellipsis')break;if(!box(a,c))continue;
+      const q=a.getBoundingClientRect(),by=Math.max(t.right-q.right,q.left-t.left);if(by>1){out.push('beside its box by '+Math.round(by)+': '+n.data.trim().slice(0,40));break}}}}
   return out})()`;
 
 // Each test has a browser and a profile of its own.  Both go with it, also
