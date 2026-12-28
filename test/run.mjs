@@ -5690,6 +5690,11 @@ await test('answer: ... and neither by the Extruder page', 'speed=6&port=needs',
   await p.js(`sim.G4=(a)=>sim.wait(a.P*sim.speed/1000);for(const l of ['G4 P2500\\nG4 P100','G4 P100'])sim.script(l).catch(()=>{});0`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await till(p, `dockside.s.log.filter(x=>/^!! Shutdown/.test(x)).length>=2`, 9000); await sleep(500); eq(await p.js('asks'), 1, 'not asked');
   await p.tap('Restart firmware'); await till(p, 'asks===2&&!!dockside.s.profiles', 20000); await sleep(700); eq([await unread(p), await dlgName(p)], [[], ''], 'nothing to put away');
 });
+await test('answer: ... and what STOP has ended says nothing more after the restart', 'speed=2&port=needs', async (p) => {
+  // (a home says it in its own words, and once for each macro around it)
+  await p.see('Ready'); await p.js(`sim.script('SCREEN_HOME').catch(()=>{});0`); await sleep(300); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await till(p, `dockside.s.log.some(x=>/Homing failed due to printer shutdown/.test(x))`, 9000); await sleep(300); eq(await unread(p), [], 'the page of the stop says it');
+  await p.tap('Restart firmware'); await p.see('Ready', 20000); await sleep(700); eq([await unread(p), await dlgName(p)], [[], ''], 'nothing to put away');
+});
 await test('answer: what the console says first and the whole answer after it are one, also in the list of what came before', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`(()=>{const at=Date.now();dockside.s.errors=[{title:'Printer rejected the command',text:'Extrude below minimum temp',at:at-9000},{title:'Printer rejected the command',text:'Another one',at:at-8000},{title:'Printer rejected the command',text:"Extrude below minimum temp\\nSee the option for details",at}];dockside.set({})})()`); await p.see('See the option'); await p.see('Before that'); const t = await p.text(); eq([t.split('Extrude below').length - 1, t.includes('Another one')], [1, true], 'once'); await p.tap('OK');
 });

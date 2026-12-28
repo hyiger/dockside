@@ -223,7 +223,7 @@ const owed = (no) => {
   cut.shift(); paid = { text: no, at: Date.now() }; return true;
 };
 // A Klipper that has stopped says so for every command that was running or waiting, too.  It has a page of its own for that
-const itsStop = (no) => ['shutdown', 'error'].includes(s.klippy) && (no === 'Printer is shutdown' || (!!s.klippyMessage && oneError(s.klippyMessage.trim(), no)));
+const itsStop = (no) => ['shutdown', 'error'].includes(s.klippy) && (/^(?:Printer is|(?:Homing|Probing) failed due to printer) shutdown$/.test(no) || (!!s.klippyMessage && oneError(s.klippyMessage.trim(), no)));
 function line(text) {
   const no = text.startsWith('!! ') ? unwrap(text.slice(3)) : null;   // (the list of messages keeps it as it came)
   if (single(text)) heard?.push(text);
@@ -313,7 +313,10 @@ export function promptLine(text) {
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
 let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
+let began = 0;   // the time at the printer of the last line that says how Klipper stands: a newer one is that of another start
 function replay(store, now) {
+  const start = store.findLast((l) => l.type === 'response' && /^\/\/ Klipper state: /m.test(l.message))?.time || 0;
+  if (start > began) { began = start; cut = []; }
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
   // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
   // from before that has nobody left who asks it)
