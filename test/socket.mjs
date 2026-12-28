@@ -1278,6 +1278,19 @@ await test('answer: a refusal whose command lost its connection is still said wh
   // once: the next one is for somebody else again
   await sleep(500); for (const w of [p, q]) await w.js('dockside.s.errors=[];dockside.set({});0'); await s.sim.script('SCREEN_FEED TOOL=3 LENGTH=-10 MAX_BACK=50').catch(() => {}); await sleep(900); eq([await texts(p), await texts(q)], [[], []], 'not for good');
 }), LOOKS310);
+await test('answer: two commands of one screen that are refused with the same words', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const NO = 'The load of tool 6 is waiting for an answer. Finish or abort it first.'; s.sim.screenCheck = () => { throw new Error(NO); };
+  // (the one is said by the page, the other by who asked it quietly: that takes nothing of the first one away)
+  await p.js(`(async()=>{const m=performance.getEntriesByType('resource').map(e=>e.name).find(x=>/\\/app\\/store\\.js/.test(x)),x=await import(m);window.both=Promise.all([x.gcode('SCREEN_HOME'),x.quietly('SCREEN_PARK')])})()`); eq(await p.js('both'), [false, NO], 'both refused'); await sleep(1000); eq(await texts(p), [NO], 'the first one stays');
+}, LOOKS310);
+await test('answer: only a command that was lost with the connection is still owed an answer', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const old = 'No tool change is waiting to be repeated', other = 'That print is over, so nothing was done', twice = (l) => { for (let i = 0; i < 2; i++) s.sim.respond(`!! ${l}`); }, send = (l) => p.js(`(async()=>{const m=performance.getEntriesByType('resource').map(e=>e.name).find(x=>/\\/app\\/store\\.js/.test(x)),x=await import(m);void x.gcode(${JSON.stringify(l)})})()`);
+  s.sim.G4 = (a) => s.sim.wait(a.P * s.sim.speed / 1000);   // (this one takes its time)
+  // two of them, and each refusal comes twice
+  await send('G4 P2500'); await send('G4 P2600'); await sleep(400); s.cut(); await p.see('Printer connection lost'); for (const end = Date.now() + 20000; !(await p.js('dockside.s.synced')); await sleep(50)) if (Date.now() > end) throw new Error('no connection'); await sleep(300); twice(old); await sleep(200); twice(other); await sleep(900); eq(await texts(p), [old, other], 'both are said'); twice(old); await sleep(700); eq((await texts(p)).length, 2, 'and no more'); await p.js('dockside.s.errors=[];dockside.set({});0');
+  // a stop has ended it, and a Klipper that was started anew owes nothing
+  await sleep(1200); await send('G4 P2500\nG4 P100'); await sleep(300); s.sim.shutdown('Shutdown due to webhooks request'); await p.see('Restart firmware'); await sleep(3500); s.sim.restart(); await p.see('Ready', 20000); await sleep(1500); eq(await texts(p), [], 'the stop has its own page'); twice(old); await sleep(900); eq(await texts(p), [], 'not for this screen');
+}, LOOKS310);
 await test('answer: a scheduled print that another screen has set again is told from a refusal by the printer', 'control=1', async (p, { s }) => {
   await p.see('Ready'); const no = await p.js(`(async()=>{const m=Object.keys(performance.getEntriesByType('resource').reduce((o,e)=>(/\\/app\\/store\\.js/.test(e.name)&&(o[e.name]=1),o),{}))[0];const x=await import(m);return [await x.quietly('PRINT_AFTER FILE="benchy4_224.gcode" MINUTES=5 AFTER=77'),await x.refusal('SCREEN_LIVE_Z Z=9')]})()`);
   eq([/^PRINT_AFTER\b/.test(no[0]), /^SCREEN_LIVE_Z needs/.test(no[1]), no.some((x) => FORM.test(x) || x !== x.trim())], [true, true, false], 'the start of its words'); await sleep(900); eq((await texts(p)).filter((x) => /PRINT_AFTER/.test(x)), [], 'and nothing else says it');

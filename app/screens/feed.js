@@ -1,7 +1,7 @@
 // Filament by hand, forth or back, with the tool that is in the head: the page Extruder of Control, and the
 // dialog of a tool (Home, the tool, Manual feed).  What is too cold, how far at a time and what it means for the
 // tool are the rules of the printer's SCREEN_FEED.  Nothing here moves the head
-import { s, gcode, looksFor, unread, can, notHot, readProfiles, onChange } from '../store.js';
+import { s, gcode, looksFor, unread, can, live, notHot, readProfiles, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, atWork, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
 import { outdated } from './sheets.js';
 
@@ -32,7 +32,7 @@ onChange(() => {
     if (!t && (h.pulls || Date.now() - h.at < 3000)) Object.assign(h, { out: true, as: null }); else ui.hand = null;
   });
   // (a new connection forgets the temperatures)
-  if (shown() && !s.profiles && !s.profilesNote && can('LIST_FILAMENTS')) readProfiles();
+  if (shown() && live() && !s.profiles && !s.profilesNote && can('LIST_FILAMENTS')) readProfiles();
 });
 const shown = () => (ui.sheet ? ui.sheet.k === 'feed' : ui.view === 'control' && ui.control === 'feed');
 function facts(n) {

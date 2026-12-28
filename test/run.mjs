@@ -5684,6 +5684,12 @@ await test('answer: a Klipper that has stopped is not asked for them, and once i
   await p.see('Ready'); await heldList(p); await p.js('go();0'); await fil314(p, { 0: 'TPU', 1: 'PLA', 2: 'FLEX' }); await openFile(p, 'runout_test.gcode', ''); await till(p, 'asks===1&&!!dockside.s.profiles'); const n = await p.js('dockside.s.log.length');
   await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await sleep(900); eq(await p.js('asks'), 1, 'not asked'); await p.tap('Restart firmware'); await p.see('Ready', 20000).catch(() => {}); await till(p, 'asks===2&&!!dockside.s.profiles', 20000); await sleep(700); eq([await unread(p), await dlgName(p)], [[], ''], 'and nothing to put away');
 });
+await test('answer: ... and neither by the Extruder page', 'speed=6&port=needs', async (p) => {
+  await p.see('Ready'); await heldList(p); await p.js('go();0'); await p.js(`dockside.acts.go('control');dockside.acts.ctab('feed');0`); await till(p, 'asks===1&&!!dockside.s.profiles');
+  // (a command that runs at the stop, and one that waits behind it: the printer refuses the rest of each with the stop)
+  await p.js(`sim.G4=(a)=>sim.wait(a.P*sim.speed/1000);for(const l of ['G4 P2500\\nG4 P100','G4 P100'])sim.script(l).catch(()=>{});0`); await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await till(p, `dockside.s.log.filter(x=>/^!! Shutdown/.test(x)).length>=2`, 9000); await sleep(500); eq(await p.js('asks'), 1, 'not asked');
+  await p.tap('Restart firmware'); await till(p, 'asks===2&&!!dockside.s.profiles', 20000); await sleep(700); eq([await unread(p), await dlgName(p)], [[], ''], 'nothing to put away');
+});
 await test('answer: what the console says first and the whole answer after it are one, also in the list of what came before', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`(()=>{const at=Date.now();dockside.s.errors=[{title:'Printer rejected the command',text:'Extrude below minimum temp',at:at-9000},{title:'Printer rejected the command',text:'Another one',at:at-8000},{title:'Printer rejected the command',text:"Extrude below minimum temp\\nSee the option for details",at}];dockside.set({})})()`); await p.see('See the option'); await p.see('Before that'); const t = await p.text(); eq([t.split('Extrude below').length - 1, t.includes('Another one')], [1, true], 'once'); await p.tap('OK');
 });

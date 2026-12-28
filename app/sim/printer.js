@@ -244,12 +244,16 @@ export class SimPrinter {
     // (a Klipper that has stopped says so on the console, too, to every screen)
     if (this.o.webhooks.state !== 'ready') { const e = new Error(this.o.webhooks.state_message); if (['shutdown', 'error'].includes(this.o.webhooks.state)) this.refuse(e, ''); return Promise.reject(e); }
     const run = this.mutex.then(async () => {
-      if (epoch !== this.epoch) throw new Stopped('Klippy Disconnected');
-      // (idle_timeout says "Printing" while commands run, whatever they are)
-      const o = this.o; o.idle_timeout.state = 'Printing';
-      let l; try { for (l of text.split('\n')) await this.run(l); }
-      catch (e) { if (!(e instanceof Stopped) && !e.asked) this.refuse(e, l); throw e; }
-      finally { o.idle_timeout.state = 'Ready'; }
+      const o = this.o; let l;
+      try {
+        if (epoch !== this.epoch) throw new Stopped('Klippy Disconnected');
+        // (idle_timeout says "Printing" while commands run, whatever they are)
+        o.idle_timeout.state = 'Printing'; for (l of text.split('\n')) await this.run(l);
+      } catch (e) {
+        // (after a stop the next line of each script that ran or waited is refused with that)
+        if (!(e instanceof Stopped)) { if (!e.asked) this.refuse(e, l); } else if (this.o.webhooks.state === 'shutdown') this.refuse(new Error(this.o.webhooks.state_message), '');
+        throw e;
+      } finally { o.idle_timeout.state = 'Ready'; }
     });
     this.mutex = run.catch(() => {});
     return run;
