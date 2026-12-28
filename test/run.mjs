@@ -5544,8 +5544,9 @@ await test('488: its file is gone: said before anybody clears the plate', 'port=
 });
 // --- the camera on an iPhone ----------------------------------------------------
 // An iPhone has no MediaSource.  Since iOS 17.1 it has ManagedMediaSource, which opens only in a picture that can't
-// be sent elsewhere.  This browser has no such thing, so its own stands for it here (tried in Safari's engine by hand)
-const IPHONE = `(()=>{const M=window.MediaSource;window.kinds=[];delete window.MediaSource;window.ManagedMediaSource=class extends M{constructor(){super();window.kinds.push('managed')}}})()`;
+// be sent elsewhere.  This browser has no such thing, so its own stands for it here (tried in Safari's engine by hand),
+// and says whether the picture was such a one when it opened: an iPhone would never open it otherwise
+const IPHONE = `(()=>{const M=window.MediaSource;window.kinds=[];delete window.MediaSource;window.ManagedMediaSource=class extends M{constructor(){super();this.addEventListener('sourceopen',()=>window.kinds.push(document.querySelector('video[data-cam]')?.hasAttribute('disableremoteplayback')?'managed':'an iPhone would not open this'))}}})()`;
 const OLDPHONE = `delete window.MediaSource;delete window.ManagedMediaSource`;
 await test('the camera on an iPhone: its own kind of player, live as everywhere, and nothing while nobody looks', 'speed=4', async (p) => {
   const r = relay(7316); r.still = true;
@@ -5587,16 +5588,22 @@ await test('the camera with a snapshot address of its own: that one is shown whe
 });
 await test('the camera whose picture the browser takes and can not play: single pictures instead', 'speed=4', async (p) => {
   const r = relay(7321); r.still = true;
-  try { await p.js(`MediaSource.prototype.addSourceBuffer=()=>{throw new DOMException('no','NotSupportedError')}`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 10000); await sleep(2500); eq([r.asked.length, r.open(), await clip(p)], [1, 0, null], 'asked for the video once, and not again and again'); } finally { r.stop(); }
+  try { await p.js(`MediaSource.prototype.addSourceBuffer=()=>{throw new DOMException('no','NotSupportedError')}`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 10000); const n = r.stills; await sleep(5000); if (!(r.stills >= n + 2 && r.stills <= n + 4)) throw new Error(`${r.stills - n} pictures in 5 s`); eq([r.asked.length, r.open(), await clip(p)], [1, 0, null], 'asked for the video once, and not again and again'); } finally { r.stop(); }
 });
 await test('the camera on a phone that saves its battery: it says that it waits for a tap, and Play starts it', 'speed=4&page&narrow', async (p) => {
   const r = relay(7322);
   try {
     await p.size(390, 844, true); await p.js(`(()=>{const P=HTMLMediaElement.prototype;window.may=false;window.asks=0;const play=P.play;P.play=function(){window.asks++;return window.may?play.call(this):Promise.reject(new DOMException('no','NotAllowedError'))};document.addEventListener('play',(e)=>{if(!window.may)e.target.pause()},true)})()`);
-    await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Tap Play to start the video', 10000); await p.shot('cam-play'); const n = await p.js('window.asks');
+    await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Tap Play to start the video', 10000); await p.shot('cam-play'); 
     // (longer than a camera is waited for: it is there, and nothing is wrong with it)
-    await sleep(11500); eq([await p.js('window.asks'), r.asked.length, r.open(), (await p.text()).includes('isn’t responding'), (await p.text()).includes('Live')], [n, 1, 1, false, false], 'it waits, on one connection');
-    await p.js('window.may=true'); await p.tap('Play'); await p.see('Live', 8000); await p.gone('Tap Play'); eq([await p.js(`!!document.querySelector('[data-act=camplay]')`), r.asked.length], [false, 1], 'it plays, and the button is gone');
+    await sleep(11500); eq([r.asked.length, r.open(), (await p.text()).includes('isn’t responding'), (await p.text()).includes('Live')], [1, 1, false, false], 'it waits, on one connection');
+    // (asked again about once a second, not with every piece of the picture)
+    const n = await p.js('window.asks'); await sleep(4000); const m = await p.js('window.asks') - n; if (!(m >= 2 && m <= 6)) throw new Error(`asked ${m} times in 4 s`);
+    // the connection drops while it waits: said, and when it is there again the page waits for the tap as before
+    r.cut(); await p.see('The camera isn’t responding', 5000); await p.see('Tap Play to start the video', 10000); await p.gone('The camera isn’t responding'); eq([r.asked.length, r.open(), (await p.text()).includes('No image')], [2, 1, false], 'connected again, and nothing is wrong');
+    await p.js('window.may=true'); await p.tap('Play'); await p.see('Live', 8000); await p.gone('Tap Play'); eq([await p.js(`!!document.querySelector('[data-act=camplay]')`), r.asked.length], [false, 2], 'it plays, and the button is gone');
+    // and without a tap, when the browser lets it by itself again
+    await p.js('window.may=false'); r.cut(); await p.see('Tap Play to start the video', 12000); await p.js('window.may=true'); await p.see('Live', 5000); await p.gone('Tap Play');
   } finally { r.stop(); }
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');

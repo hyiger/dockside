@@ -92,8 +92,14 @@ function feed() {
   const end = b.end(b.length - 1);
   if (el && end - el.currentTime > 3) el.currentTime = end - 0.3;
   if (end - b.start(0) > 15) { try { sb.remove(b.start(0), end - 5); } catch { /* busy: next time */ } }
-  // (an iPhone that saves its battery plays nothing before a tap: that is said, and it isn't asked again with every piece)
-  if (el?.paused && !v.held) el.play().catch((e) => { if (e?.name === 'NotAllowedError' && v.sb === sb) { v.held = true; set({}); } });
+  if (el?.paused && !v.held) run(el);   // (not with every piece while it is held: watch asks then)
+}
+// The browser is asked to play.  An iPhone that saves its battery may refuse before there is a tap: that is said, and
+// not that the camera is silent.  (what an earlier connection was answered does not count for this one)
+function run(el) {
+  const ms = v.ms;
+  el.play().then(() => { if (v.ms === ms && v.held) { v.held = false; c.since = Date.now(); set({}); } },
+    (e) => { if (e?.name === 'NotAllowedError' && v.ms === ms && !v.held) { v.held = true; c.err = ''; set({}); } });
 }
 // It does not answer: said, the connection ended, and asked for again in 3 s while the page is looked at
 function fail() {
@@ -110,7 +116,7 @@ function quit() {
 // Whether it moves: once a second while it is looked at.  Still for ten seconds is not answering.
 function watch() {
   const el = video(); if (!el || !v.ms) return;
-  if (v.held) { if (el.paused) return; v.held = false; c.since = Date.now(); }   // (it waits for a tap, not for the camera)
+  if (v.held) { if (el.paused) return run(el); v.held = false; c.since = Date.now(); }   // (it waits for a tap, not for the camera.  Asked again each time: it may play by itself again by now)
   // (moving is a picture that is there and whose time goes on: a connection that brings nothing is not Live)
   if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); c.err = ''; if (was) set({}); return; }   // (a picture that moves says that all is well, whatever was said before, of this camera or another)
   if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
@@ -195,7 +201,7 @@ export function camBar() {
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (place() + 1) % cams().length; c.of = ''; start(); };
 // (within the tap: that is what the browser waits for.  From the newest picture, not from where it stood)
-acts.camplay = () => { const el = video(), b = v.sb?.buffered; if (!el || !v.held) return; if (b?.length) el.currentTime = Math.max(0, b.end(b.length - 1) - 0.3); el.play().then(() => { v.held = false; c.since = Date.now(); set({}); }).catch(() => {}); };
+acts.camplay = () => { const el = video(), b = v.sb?.buffered; if (!el || !v.held) return; if (b?.length) el.currentTime = Math.max(0, b.end(b.length - 1) - 0.3); run(el); };
 acts.camanew = () => { const w = now(); if (w && c.live && moving(w) && !w.relay) { c.err = ''; c.since = Date.now(); anew(w); } };
 acts.camlive = () => { drop(); c.live = !c.live; c.at = 0; c.asked = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
 // (called when the page is on a camera, and when it is not any more)
