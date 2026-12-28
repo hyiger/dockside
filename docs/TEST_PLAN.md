@@ -107,14 +107,14 @@ time comes while hands are in the printer, and STOP during a tool change.
 | `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
 | `test/driver.mjs` | the test driver itself |
 | `test/run.mjs` | every page and flow, in the browser. `node --experimental-websocket test/run.mjs 232: "cold pull"` runs only the tests with these words |
-| `test/order.mjs` | what stays true in any order of events. A failure prints its number, to run it again |
+| `test/order.mjs` | what stays true in any order of events, and that the page then has a way on: it is pressed on the page that is there, or on Home, until the printer homes. A failure prints its number, to run it again, and what the printer refused, what it waits for and which buttons there were. One sequence has its way on taken off the page and has to fail |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
 | `test/cache.mjs` | a new version reaches a browser that has the old one |
 | `pi/test_kiosk.py` | the program that runs the display |
 
 For a version to be released, also:
 
-- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415` and `--next`.
+- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next` and `--needs`.
 - [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
