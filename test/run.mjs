@@ -4,11 +4,11 @@ import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
 const audits = {};
-// (PRINTER=415, 414, next or needs: all of them with that version of the printer, see app/sim/next.js, but for those
+// (PRINTER=415, 414, next, needs or asks: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
 // do or refuse themselves, see the tests that begin with 232, 251 and 417.  keep=0: a printer from before that)
 const AS = process.env.PRINTER;
-const SWITCHES = AS === 'needs' ? '&port=next' : '';   // (for what is said of a printer that switches to a backup without a look at its material)
+const SWITCHES = ['needs', 'asks'].includes(AS) ? '&port=next' : '';   // (for what is said of a printer that switches to a backup without a look at its material)
 async function test(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
   let p; try { p = await open(AS && !/\b(port|keep)=/.test(query) ? `${query}&port=${AS}` : query); unopened = 0; }
@@ -529,8 +529,8 @@ await test('readings: from a fault and back', 'speed=3&scene=print', async (p) =
   await p.tap('Readings'); await p.sim('binfull'); await p.see('fell off the head'); await p.tap('Later'); await p.see('The waste bin is full'); await sleep(550); await p.tap('Later');
   await p.sim('shutdown'); await p.see('Timer too close'); await p.tap('Last readings'); await p.see('Printer stopped'); await p.tap('Back'); await p.tap('Restart firmware'); await p.see('Home', 20000);
 });
-// (what a printer that looks itself is told beside the command: NEEDS.md, 45 and 47.  The tests of that are in socket.mjs)
-const alone = (l) => (AS === 'needs' ? l.filter((x) => !/^_PRINT_CHECK /.test(x)).map((x) => x.replace(/ MAX_BACK=\S+/, '')) : l);
+// (what a printer that looks itself is told beside the command: NEEDS.md, 45, 47 and 49 to 52.  The tests of that are in socket.mjs)
+const alone = (l) => (['needs', 'asks'].includes(AS) ? l.filter((x) => !/^_PRINT_CHECK /.test(x)).map((x) => x.replace(/ MAX_BACK=\S+| PAUSE=\d+| SIZE=\d+ MODIFIED=[\d.]+( SEEN=[\d.]+)?/g, '')) : l);
 await test('feed by hand: cold, hot, another tool', 'speed=4', async (p) => {
   await ear(p); await p.tap('1 PLA'); await p.see('Pick up this tool first'); await dead(p, 'Manual feed'); await p.tap('Close'); await p.tap('3 Active'); await p.look('tool-feed'); await p.tap('Manual feed'); await p.see('too cold to feed filament'); await dead(p, 'Extrude'); await dead(p, 'Retract'); await p.look('feed-cold');
   await p.tap('Heat to 230 °C'); await p.see('The printhead stays in place'); await p.tap('10 mm'); await p.tap('Extrude'); await p.see('10 mm extruded so far'); await p.tap('2 mm'); await p.tap('Retract'); await p.see('8 mm extruded so far'); await p.look('feed-hot'); eq(alone(await ran(p, '/SCREEN_FEED/')), ['SCREEN_FEED TOOL=3 LENGTH=10', 'SCREEN_FEED TOOL=3 LENGTH=-2'], 'sent');
@@ -5715,6 +5715,20 @@ await test('answer: the simulated printer goes by the rules of the real one', 's
 await test('answer: a change that waits is asked once more: by another screen, and where no dock is noted', LATE.replace('next', 'needs'), async (p) => {
   await stuck303(p); const a = await due$(p); await p.js('sim.o.indx_toolchanger.head_in_dock=null;0'); await on303(p); await p.ready('Turn motors off'); eq((await simNo(p, `INDX_RETRY_CHANGE CHANGE=${a.number} ASK=2`)).includes('ASK must have maximum of 1'), true, 'no such answer'); await sleep(700); await p.js('dockside.s.errors=[];dockside.set({});0');
   await p.js(`void sim.script('INDX_RETRY_CHANGE CHANGE=${a.number} ASK=1');0`); await p.ready('Printhead is out', 5000); await p.see('couldn’t be moved by hand. They’re off now'); const b = await due$(p); eq([b.number > a.number, b.motors_off, await p.js('[sim.o.indx_toolchanger.head_in_dock,sim.o.toolhead.homed_axes]'), await p.js('dockside.s.errors.length')], [true, true, [null, 'z'], 0], 'the next question, and no dock from nowhere');
+});
+// NEEDS.md 49 to 52 --------------------------------------------------------------------------------------------------------
+await test('asks: what another screen was refused stays there', 'port=asks&speed=4&scene=print', async (p) => {
+  await runsL(p); for (const [m, t] of [['_PRINT_CHECK', 'Another print has run since, so nothing was done'], ['', "The print went on and was paused again since, so it wasn't resumed. Try again if you mean this pause"], ['_PRINT_CHECK', 'The print went on and was paused again since, so nothing was done'], ['', "The file parts/cube 2.gcode has changed since it was checked, so it wasn't printed. Check it again."], ['PRINT_AFTER', 'PRINT_AFTER: the file cube.gcode has changed since it was checked, so nothing was changed. Check it again.'], ['_PRINT_CHECK', "What is recorded for tool 1 has changed since (it's PETG now), so nothing was done"], ['_PRINT_CHECK', "The sensor of tool 1 doesn't see filament any more, so nothing was done"]]) await sayIt(p, m ? byMacro(m, t) : `!! ${t}`);
+  await sleep(900); eq([await dlgName(p), await unread(p)], ['', []], 'none of them here');
+  // ... but a scheduled print that didn't start for it is everybody's
+  await sayIt(p, "!! The delayed print of cube.gcode wasn't started: the file has changed since it was scheduled. Check it, then start or schedule it again."); await p.see('Scheduled print didn’t start'); await p.see('the file has changed since it was scheduled'); await p.tap('OK');
+});
+await test('asks: the printer counts every pause once, and a print that has gone on since is another pause', 'port=asks&speed=4&scene=print', async (p) => {
+  await runsL(p); const n = () => p.js('sim.o.indx_toolchanger.pause'), a = await n(); await p.js(`sim.script('PAUSE')`); eq(await n(), a + 1, 'PAUSE'); await p.js(`sim.script('PAUSE')`); eq(await n(), a + 1, 'once'); eq(await simNo(p, `RESUME JOB=1 PAUSE=${a}`), "The print went on and was paused again since, so it wasn't resumed. Try again if you mean this pause", 'another one');
+  eq(await simNo(p, `RESUME JOB=1 PAUSE=${a + 1}`), null, 'this one'); await p.js(`sim.script('M25')`); eq([await n(), await simNo(p, `_PRINT_CHECK JOB=1 STATE=M25 PAUSE=${a + 1}`), await simNo(p, `_PRINT_CHECK JOB=1 STATE=M25 PAUSE=${a + 2}`)], [a + 2, 'The print went on and was paused again since, so nothing was done', null], 'M25');
+});
+await test('asks: a file that is changed while its scheduled print waits does not start', 'port=asks&speed=4', async (p) => {
+  await p.see('Ready'); const f = `dockside.s.files.find(f=>f.path==='cable_clip_4x.gcode')`; await p.js(`(async()=>{const f=${f};await sim.script('PRINT_AFTER FILE="'+f.path+'" MINUTES=60 SIZE='+f.size+' MODIFIED='+f.modified+' SEEN='+(Date.now()/1000))})()`); await sleep(1200); await p.js(`dockside.s.errors=[];sim.edit('cable_clip_4x.gcode',{filament_type:'ASA'},false);sim.o['gcode_macro PRINT_AFTER'].file='';void sim.late('cable_clip_4x.gcode');0`); await p.see('the file has changed since it was scheduled'); eq(await p.js('sim.o.print_stats.state'), 'standby', 'nothing began');
 });
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

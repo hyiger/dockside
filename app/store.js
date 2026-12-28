@@ -218,6 +218,7 @@ export const spoken = (text) => text.split('\n').map((l) => { const m = marks.fi
 // of a print or when somebody pushes filament in, and then every screen has to say it
 const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$',
   '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
+  '^The print went on and was paused again since\\b', '^The file [^]+ has changed since it was checked, so it wasn\'t printed\\b',
   '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '^That prompt to load tool \\d+ has expired\\b', '^Tool \\d+ wasn\'t loaded because (?:another tag has been scanned since|that spool is)\\b'].join('|'));
 // (where the connection was lost with a command on its way, its answer can only come on the console.  So one such line is
 // said here for each of those, for some minutes: a command can wait behind a long one)
