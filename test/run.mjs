@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { open, sleep } from './drive.mjs';
+import { open, sleep, BESIDE } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
@@ -2364,7 +2364,7 @@ if (!/^https:/.test(process.env.DOCKSIDE || '')) await test('78: a camera that i
 // nothing beside the window, and the page no wider than it
 const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText||b.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim().slice(0,30);if(document.documentElement.scrollWidth>W+1)out.push('the page is wider than the window');
   for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if((r.width<(b.matches('.keys:not(.pad) .key')?30:43.5))||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
-  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
+  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set([...out,...${BESIDE}])]})()`);
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
 // fits: that holds for what is shown now, in whatever window.  fine: on a phone (the picture is refused on any other page)
 const fits = async (p, what) => { await sleep(350); await p.shot(what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); }, fine = (p, what) => fits(p, 'narrow-' + what);
@@ -2468,6 +2468,45 @@ await test('66: on a phone the results of vibrations and pressure advance fit', 
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
+});
+// --- Words that stick out of their box, on the smallest phones and with the longest words -----------
+const SIZES = [[320, 568], [360, 640], [375, 667], [390, 844], [430, 932], [600, 960], [768, 1024], [844, 390], [667, 375], [568, 320]], stills = (p) => p.js('sim.publish=()=>{};sim.tick=()=>{}');
+// (as fits, but for the words under the icons at the edge: below 390 px they are 12.4 px, and "STOP disabled" is 11.7 to 12)
+const sized = async (p, what) => { await sleep(250); await p.shot(what); const a = (await thin(p)).filter((x) => !/^tiny text: (Home|Print|Files|Control|Care|Settings|STOP|View only)/.test(x)); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+// (where the middle of each is, from the top of the page)
+const mids = (p, ...q) => p.js(`${JSON.stringify(q)}.map((x)=>{const r=document.querySelector(x).getBoundingClientRect();return Math.round(r.top+r.height/2+scrollY)})`);
+await test('sizes: "STOP disabled" is in its box on the display', 'speed=4', async (p) => {
+  const box = async (what) => { await sleep(300); eq(await p.js(`(()=>{const b=document.querySelector('.stop.none').getBoundingClientRect(),g=document.createRange();g.selectNodeContents(document.querySelector('.stop.none'));return [...g.getClientRects()].every((r)=>r.left>=b.left+2&&r.right<=b.right-2&&r.top>=b.top+2&&r.bottom<=b.bottom-2)})()`), true, what); };
+  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await box('on the display'); await p.look('look-only-box'); eq((await p.audit()).filter((x) => x.startsWith('beside')), [], 'and nothing else is out of its own');
+});
+await test('sizes: ... and on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); for (const [w, h] of SIZES) { await p.size(w, h); await sized(p, `narrow-look-only-${w}`); }
+});
+await test('sizes: a scheduled print and a camera leave the clock in the window, on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.sim('camera'); await p.size(390, 844); await sched157(p); await p.js(`dockside.acts.go('home')`); await p.ready('Camera'); await p.gone('Scheduled to start', 9000);
+  for (const h24 of [true, false]) for (const [w, h] of SIZES) { await p.js(`dockside.s.prefs.h24=${h24};dockside.set({})`); await p.size(w, h); await p.js('scrollTo(0,0)'); await sized(p, `narrow-scheduled-camera-${w}`); const b = await p.js(`[...document.querySelectorAll('header h1,header .sub,header .r>*')].map((e)=>e.getBoundingClientRect()).map((r)=>[r.left,r.top,r.right,r.bottom])`);
+    eq(b.some((x, i) => b.some((y, j) => j > i && Math.min(x[2], y[2]) - Math.max(x[0], y[0]) > 1 && Math.min(x[3], y[3]) - Math.max(x[1], y[1]) > 1)), false, `${w}: nothing in the header is over something else`); }
+  // (held upright it is beside the title, and the buttons are below both)
+  await p.size(390, 844); await sleep(300); const [title, clock, select] = await mids(p, 'header h1', 'header .r>b', 'header [data-act=select]'); if (Math.abs(title - clock) > 6 || select < clock + 30) throw new Error(`title ${title}, clock ${clock}, buttons ${select}`);
+});
+await test('sizes: the times of a print are clear of the arrow however long they are, and Pause stays where it is', 'page&narrow&speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.size(390, 844); await stills(p); await p.js('dockside.s.prefs.h24=false');
+  const job = (est, run, at, now, all) => p.js(`(()=>{const s=dockside.s,t=s.p.print_stats,f=s.files.find((x)=>x.path===t.filename);f.meta.estimated_time=${est};t.print_duration=${run};t.total_duration=${run}+300;t.info={current_layer:${now},total_layer:${all}};s.p.virtual_sdcard.progress=${at};dockside.set({})})()`);
+  const out = `(()=>{const w=document.querySelector('.prog>.row'),q=w.getBoundingClientRect(),end=q.right-parseFloat(getComputedStyle(w).paddingRight)*(w.currentCSSZoom||1),g=document.createRange();return [...w.querySelectorAll('dt,dd')].filter((e)=>{g.selectNodeContents(e);return g.getBoundingClientRect().right>end+1}).map((e)=>e.innerText)})()`;
+  for (const [w, h] of SIZES) {
+    await p.size(w, h); const pause = []; for (const [what, ...j] of [['short', 3600, 1200, .3, 8, 90], ['long', 3600, 72000, .58, 1288, 1290], ['at its end', 72000, 71990, 1, 1290, 1290]]) { await job(...j); await sized(p, `narrow-times-${w}`); eq(await p.js(out), [], `${w}, ${what}: beside the arrow`); pause.push(...await mids(p, '[data-act=pause]')); }
+    eq(new Set(pause).size, 1, `${w}: Pause at ${pause}`);
+  }
+});
+await test('sizes: the times of a print that is over are in their box', 'page&narrow&speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.size(390, 844); await p.js(`sim.o.print_stats.state='complete';sim.publish()`); await p.see('Total time', 9000); await stills(p);
+  for (const [w, h] of SIZES) { await p.size(w, h); for (const secs of [20, 363599]) { await p.js(`(()=>{const t=dockside.s.p.print_stats;t.total_duration=${secs};t.info={current_layer:1290,total_layer:1290};dockside.set({})})()`); await p.see(secs === 20 ? 'Less than 1 min' : '101 h 0 min'); await sized(p, `narrow-over-${w}`); } }
+});
+for (const [scene, where] of [['', 'on Home'], ['&scene=print', 'in a print']]) await test(`sizes: a temperature and the one that is wanted are on a line each at most, ${where}`, `page&narrow&speed=1${scene}`, async (p) => {
+  await p.see(scene ? 'Printing' : 'Ready'); await p.size(390, 844); await stills(p);
+  const heat = (on) => p.js(`(()=>{const q=dockside.s.p;Object.assign(q.extruder,{temperature:288,target:${on ? 288 : 0}});Object.assign(q.heater_bed,{temperature:108,target:${on ? 108 : 0}});dockside.set({})})()`);
+  const says = `[...document.querySelectorAll('.temps .temp')].map((t)=>{const g=document.createRange(),r=(q)=>{g.selectNodeContents(t.querySelector(q));return g.getBoundingClientRect()},b=r('b'),i=r('i'),lines=new Set([...g.getClientRects()].map((x)=>Math.round(x.top))).size;return lines>1?'in '+lines+' lines':i.width&&b.right>i.left&&b.bottom>i.top+5&&b.top<i.bottom-5?'over each other':''}).filter(Boolean)`;
+  for (const [w, h] of SIZES) { await p.size(w, h); const high = []; for (const on of [true, false]) { await heat(on); await sized(p, `narrow-hot-${w}`); eq(await p.js(says), [], `${w}, ${on ? 'on' : 'off'}`); high.push(await p.js(`document.querySelector('.temps').offsetHeight`)); } eq(high[0], high[1], `${w}: as high with the heaters on`); }
 });
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');

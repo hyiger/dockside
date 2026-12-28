@@ -27,7 +27,7 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-
 nav button:active{background:var(--card)}nav .on{background:var(--up);color:var(--ink)}nav .on .ico{color:var(--acc)}
 nav.locked button:not(.stop){opacity:.35}
 .stop{touch-action:none}nav .stop{flex:1.15;margin-top:10px;background:var(--stop);color:#fff;font-weight:700}nav .stop:active{background:#b93742}nav .stop:disabled{opacity:.35}
-nav .stop.none{opacity:1;background:none;border:2px dashed var(--hot);color:var(--hot);font-weight:600;gap:2px;font-size:20px;letter-spacing:-.035em;white-space:nowrap;margin-inline:-4px}nav .stop.none b{font-weight:700}
+nav .stop.none{opacity:1;background:none;border:2px dashed var(--hot);color:var(--hot);font-weight:600;gap:2px;font-size:20px;line-height:1.15;text-align:center}nav .stop.none b{font-weight:700}
 nav .stop.armed{background:#fff;color:#b3202c;box-shadow:inset 0 0 0 7px var(--stop)}
 .arm,.toast{position:absolute;left:144px;bottom:20px;z-index:9;padding:24px 28px;border-radius:var(--r);font-size:26px;font-weight:600;background:#fff;color:#b3202c}.toast{background:var(--ink);color:#0d191e;bottom:auto;top:12px;left:50%;padding:16px 26px;pointer-events:none}
 
@@ -261,10 +261,14 @@ html.narrow #screen{zoom:var(--kn,1);transform:none;width:calc(100vw/var(--kn,1)
 html.narrow #more{display:none!important}
 html.narrow nav{order:2;position:sticky;bottom:0;flex-direction:row;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));height:auto;min-height:96px}
 html.narrow nav button{font-size:18px;gap:4px;min-width:0;padding:6px 2px;min-height:80px}
-html.narrow nav .stop{flex:1.25;margin:0 0 0 6px}html.narrow nav .stop.none{margin-inline:6px 0;font-size:17px;white-space:normal;text-align:center}
+html.narrow nav .stop{flex:1.25;margin:0 0 0 6px}html.narrow nav .stop.none{font-size:17px}
 html.narrow main{order:1;flex:1;height:auto;padding:14px 14px 18px;min-height:0}
 html.narrow header{height:auto;min-height:60px;flex-wrap:wrap;row-gap:8px}html.narrow h1{font-size:30px}html.narrow header .r{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
 html.narrow header .sub{flex:0 1 auto;white-space:normal}
+/* (what doesn't fit beside each other takes another line.  With two buttons in it the clock stays at the top, beside the title, and the buttons and lamps are below) */
+html.narrow header:has(.late) .r{flex:0 1 auto}
+html.narrow:not(.low) header:has(.late):has(.chip+.chip){column-gap:10px;justify-content:flex-end}html.narrow:not(.low) header:has(.late):has(.chip+.chip) .r{display:contents}
+html.narrow:not(.low) header:has(.late):has(.chip+.chip) h1{margin-right:auto}html.narrow:not(.low) header:has(.late):has(.chip+.chip) .sub{flex:1 1 max(240px,45%)}html.narrow:not(.low) header:has(.late):has(.chip+.chip) .r>b{order:1;margin-left:auto}html.narrow:not(.low) header:has(.late):has(.chip+.chip) .r>button{order:2}
 /* (a warning gets a line of its own below the lamp and the clock, and the picture of a print gives it the room: Pause stays where it was.  Held sideways there is room beside the title, and so there is with two chips, which have a line of their own) */
 html.narrow:not(.low) header:has(.late):not(:has(.chip+.chip)) .sub{order:4;flex:1 1 100%}html.narrow:not(.low) header:has(.late)+.print .shot{height:262px}
 html.narrow .over{position:fixed;inset:0 0 calc(96px + env(safe-area-inset-bottom)) 0}html.narrow .veil{padding:10px}
@@ -281,6 +285,18 @@ html.narrow .tools{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gri
 /* a print */
 html.narrow .print{display:flex;flex-direction:column;flex:none}html.narrow .shot{height:330px;flex:none}
 html.narrow .pct{font-size:104px}html.narrow:not(.low) .plate:has(.btn){flex-wrap:wrap;padding:14px;gap:14px 18px}html.narrow:not(.low) .plate .btn{width:100%}html.narrow .prog{gap:16px}html.narrow .temps.flat{flex-wrap:wrap}html.narrow .temps.flat .temp{flex:1 1 30%;min-height:84px}
+html.narrow .prog>.row{gap:12px}html.narrow .prog>.row .pct{font-size:88px}html.narrow .prog>.row .pct small{font-size:40px}html.narrow .prog>.row dl div{gap:12px}html.narrow .prog>.row dd{font-size:26px}html.narrow .prog>.row dt{font-size:21px}
+/* (however long the times are, they stay beside the percentage and clear of the arrow: so the figures are smaller, and held sideways the picture is.
+   On the smallest phones they are below it, always, and the picture gives them the room: Pause stays where it was) */
+@media (max-width:760px){html.narrow .prog>.row,html.narrow .prog>.row dl div{gap:8px}html.narrow .prog>.row .pct{font-size:72px}html.narrow .prog>.row .pct small{font-size:34px}html.narrow .prog>.row dd{font-size:24px}html.narrow .prog>.row dd i{font-size:21px}}
+@media (max-width:600px){html.low .prog>.row{flex-direction:column;align-items:stretch}}
+@media (max-width:384px){html.narrow .prog>.row{flex-direction:column;align-items:stretch}html.narrow .print .shot{height:240px}html.narrow header:has(.late)+.print .shot{height:172px}}
+/* (the temperature and the one that is wanted are beside each other, or on small phones always below) */
+@media (max-width:600px){html.narrow:not(.low) .temps .temp{padding-inline:10px}html.narrow:not(.low) .temps .temp b{font-size:38px}html.narrow:not(.low) .temps.flat .temp b{font-size:32px}html.narrow:not(.low) .temps .temp i{font-size:18.5px;white-space:nowrap}}
+@media (max-width:384px){html.narrow .temps .temp{grid-template:auto auto auto/1fr}html.narrow .temps .temp span{grid-column:1}html.narrow .temps .temp i{min-height:1.4em}}
+@media (max-width:374px){html.narrow .temps .temp .ico{display:none}}
+@media (max-width:760px){html.low .temps.flat .temp{padding-inline:10px}html.low .temps.flat .temp b{font-size:30px}html.low .temps.flat .temp i{font-size:18.5px;white-space:nowrap}}
+@media (max-width:600px){html.low .temps.flat .temp{grid-template:auto auto auto/1fr}html.low .temps.flat .temp span{grid-column:1}html.low .temps.flat .temp i{min-height:1.4em}html.low .temps.flat .temp .ico{display:none}}
 html.narrow .strip{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .cell{min-height:96px}
 html.narrow .print .acts{display:grid;grid-template-columns:1fr 1fr}
 /* files */
@@ -356,6 +372,7 @@ html.low nav .stop{margin:4px 0 0;flex:1.2}html.low nav .stop.none{margin:4px 0 
 html.low main{padding-bottom:calc(18px + var(--sb))}html.low .veil{padding-bottom:calc(10px + var(--sb))}
 html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
+@media (max-width:760px){html.low .print{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}}
 html.low .one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}html.low .one .thumb{height:auto;min-height:200px}
 html.low .stage{height:calc((100dvh/var(--kn,1)) - 200px)}
 html.low .move{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 120px}html.low .move .map{grid-area:1/1;aspect-ratio:auto;height:calc(100dvh/var(--kn,1) - 200px);min-height:300px}html.low .move .side{grid-area:1/2}html.low .zpad{grid-area:1/3}html.low .move .pad{min-height:230px}
@@ -386,7 +403,7 @@ html:not(.narrow) .plate .late:has(.still){grid-template-columns:minmax(0,max-co
 .todo{margin:0;padding-left:1.4em;display:grid;gap:10px;font-size:26px;color:var(--ink)}.todo li::marker{color:var(--acc);font-weight:700}.more{align-self:flex-start;min-height:64px;padding:0 4px;color:var(--dim);font-size:22px;text-decoration:underline;text-underline-offset:5px}.say p.told{font-size:22px}.night .w{font-size:34px;text-align:center;padding:0 24px}html.narrow .night .w{font-size:24px}html.narrow .night{grid-template-columns:100%}html.narrow .night i{width:calc(100% - 96px)}
 .blob .roll{font-size:24px;color:var(--ink);overflow-wrap:anywhere}
 /* The times of a print: the whole row is the button that opens the details, laid over it */
-.row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{gap:12px;padding-right:44px}html.narrow .row.opens .pct{font-size:88px}html.narrow .row.opens .pct small{font-size:40px}html.narrow .row.opens dl div{gap:12px}html.narrow .row.opens dd{font-size:26px}html.narrow .row.opens dt{font-size:21px;white-space:nowrap}
+.row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{padding-right:44px}html.narrow .row.opens dt{white-space:nowrap}
 .dlg:has(.spent) .body{gap:14px}.dlg:has(.spent) .need{gap:8px}.spent dt{font-size:22px}.spent .dimt{font-weight:500}.dlg h3{font-size:25px;font-weight:600}
 .trow.long span{flex:1 0 42%}.trow.long b{text-align:right}.mrow em small.then,html.narrow .mrow em small{white-space:normal}
 /* The camera: how the print stands stands beside Pause, with its name.  Pause keeps its place whatever else is there, so that a
