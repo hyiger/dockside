@@ -60,12 +60,14 @@
 import { FILES, ALIASES } from './data.js';
 
 const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
-// What the port doesn't have yet and is asked for (NEEDS.md, items 44 to 48), only with ?port=needs
+// In the port since 2026-12-28 (NEEDS.md, items 44 to 48), only with ?port=needs
 const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
+// What it doesn't have yet and is asked for (NEEDS.md, items 49 to 52), on top of those, only with ?port=asks
+const ASKS = ['jobs', 'pause', 'tool_record', 'file'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
-export function next(sim, docks = true, loads = false, needs = false) {
+export function next(sim, docks = true, loads = false, needs = false, asks = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
   const put = (n) => { dock = n; tc().head_in_dock = n; };
@@ -77,7 +79,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
-  const fields = () => { if (loads) sim.o.filament_stock = Object.defineProperty({ reader: !!sim.reader, scan: none() }, 'spools', { get: () => listed() }); if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
+  const fields = () => { if (loads) sim.o.filament_stock = Object.defineProperty({ reader: !!sim.reader, scan: none() }, 'spools', { get: () => listed() }); if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : []), ...(asks ? ASKS : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
   // (what a print has is its own: from the file, not from a screen.  The simulated files send no commands)
   const notInPrint = (name) => { if (sim.occupied) throw new Error(`${name}: ${PRINTS}`); };
   const about = (a, n) => { if (a.DOCK !== undefined && +a.DOCK !== n) throw new Error(`Nothing was done. That was for dock ${a.DOCK}, but dock ${n} is the one waiting`); };
@@ -281,20 +283,21 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const m6 = () => sim.o['gcode_macro M600'], mine = () => { const m = m6(), pr = sim.o.pause_resume; return pr.is_paused && !!m.step && m.pause === pr.pause_count && m.job === tc().job; };
     eachBoot(() => { m6().change = 0; });
     // (a script with nothing else in it.  In any other one the macros don't look at JOB)
-    const SENT = /^\s*(CANCEL_PRINT|PAUSE|RESUME)(?:\s+JOB=(\d+))?\s*$/i, DONE = { CANCEL_PRINT: 'canceled', PAUSE: 'paused', RESUME: 'resumed' }, now = () => { sim.changerJob(); return tc().job_state === 'none' ? null : tc().job; };
+    const SENT = /^\s*(CANCEL_PRINT|PAUSE|RESUME)(?:\s+JOB=(\d+))?(?:\s+PAUSE=(\d+))?\s*$/i, DONE = { CANCEL_PRINT: 'canceled', PAUSE: 'paused', RESUME: 'resumed' }, now = () => { sim.changerJob(); return tc().job_state === 'none' ? null : tc().job; };
     let sent = [], cancels = false;
     const tell = () => { const of = (k) => sent.find((x) => x.k === k)?.job ?? null; Object.assign(sim.o.pause_resume, { cancel_job: of('CANCEL_PRINT'), pause_job: of('PAUSE') }); }, waiting = () => !cancels && now() !== null && sent.some((x) => x.k === 'CANCEL_PRINT' && x.job === now());
     eachBoot(() => { sent = []; tell(); });
     sim.script = (text) => {
       const bad = /^\s*(CANCEL_PRINT|PAUSE|RESUME)\b[^\n]*?\bJOB=(?!\d+(?:\s|;|$))/i.exec(text); if (bad && sim.o.webhooks.state === 'ready') { const k = bad[1].toUpperCase(), e = `${k}: JOB has to be a whole number. No print was ${DONE[k]}.`; sim.respond(err(e)); return Promise.reject(new Error(e)); }
       const m = SENT.exec(text.replace(/\s*;[^\n]*$/, '')); if (!m || sim.o.webhooks.state !== 'ready') return was('script', text);
-      const x = { text, k: m[1].toUpperCase(), job: m[2] === undefined ? now() : +m[2] }; sent.push(x); tell(); return was('script', text);
+      const x = { text, k: m[1].toUpperCase(), job: m[2] === undefined ? now() : +m[2], pause: m[3] }; sent.push(x); tell(); return was('script', text);
     };
     sim.run = async (line) => {
       const x = sent[0]?.text === line ? sent[0] : null; if (!x) return was('run', line);
       const at = now(), how = DONE[x.k]; sent = sent.filter((y) => y !== x); tell();
       if (x.job !== at) { if (at === null) return sim.respond(say(`That print is already over, so it wasn't ${how}`)); throw new Error(`Another print has started since, so it wasn't ${how}. Try again if you mean this one`); }
       if (x.k !== 'CANCEL_PRINT' && waiting()) return sim.respond(say(`The print is being canceled, so it wasn't ${how}`));
+      if (asks && x.pause !== undefined && x.pause !== `${tc().pause}`) throw new Error(`The print went on and was paused again since, so it wasn't ${how}. Try again if you mean this pause`);
       if (sim.endsNow && sim.job && x.k !== 'RESUME') { sim.endsNow = false; sim.finish('complete'); const e = `That print is already over, so it wasn't ${how}`; if (x.k === 'PAUSE') throw new Error(e); return sim.respond(say(e)); }   // (the file comes to its end in that moment)
       cancels = x.k === 'CANCEL_PRINT'; try { return await sim[x.k]({}); } finally { cancels = false; }
     };
@@ -494,6 +497,31 @@ export function next(sim, docks = true, loads = false, needs = false) {
   };
   sim._PRINT_AFTER_START = async (a) => { const m = sim.o['gcode_macro PRINT_AFTER']; if (m.file && !m.asking && stops(m.file)) return; return was('_PRINT_AFTER_START', a); };
   sim.late = async (f) => { if (dock === null && stops(f)) return; if (loads) sim.o['gcode_macro PRINT_AFTER'].kept = false; if (dock === null && sim.o.save_variables.variables.calibrate_screws) { drop(); return sim.respond(err(`The delayed print of ${f} wasn't started: the dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.`)); } if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
+  // What a screen has gone by when somebody decided, looked at once more as the command runs: how many prints there have
+  // been, which pause it is, what is noted of a tool, and which version of a file.  (Here the names are Dockside's proposal)
+  if (asks) {
+    const check = sim._PRINT_CHECK, no = (why) => { throw new Error(`${why}, so nothing was done`); }, jobs = () => sim.o.print_stats.job_count + tc().host_prints;
+    sim._PRINT_CHECK = (a) => {
+      check(a); if (a.JOBS !== undefined && a.JOBS !== `${jobs()}`) no('Another print has run since');
+      if (a.PAUSE !== undefined && a.PAUSE !== `${tc().pause}`) no('The print went on and was paused again since');
+      if (a.TOOL === undefined) return;
+      const n = +a.TOOL, f = sim.o.filaments, l = lf(), sees = sim.o.indx_filament_sensors.filament_detected[n];
+      if ((a.TYPE !== undefined && a.TYPE !== f.loaded[n]) || (a.CHANGES !== undefined && a.CHANGES !== `${f.slots?.[n]?.changes}`)) no(`What is recorded for tool ${n} has changed since (it's ${f.loaded[n] === '---' ? 'empty' : f.loaded[n]} now)`);
+      if (a.SENSOR !== undefined && a.SENSOR !== (sees ? '1' : '0')) no(`The sensor of tool ${n} ${sees ? 'sees filament' : "doesn't see filament any more"}`);
+      if (l.tool === n && (l.waiting || l.check)) no(`Tool ${n} is being loaded`);
+    };
+    // (each pause has a number, whatever began it: PAUSE, M25, a sensor.  One that is paused already is not paused again)
+    tc().pause = 0; let rests = false; const count = () => { const is = tc().job_state === 'paused'; if (is && !rests) tc().pause++; rests = is; }, job = sim.changerJob.bind(sim);
+    sim.changerJob = () => { job(); tc().pause ??= 0; count(); };
+    for (const k of ['PAUSE', 'RESUME', 'M24', 'M25']) { const does = Object.hasOwn(sim, k) ? sim[k] : (a) => was(k, a); sim[k] = async (a) => { sim.changerJob(); const r = await does(a); sim.changerJob(); return r; }; }
+    // (SIZE and MODIFIED as Moonraker lists them; SEEN: the printer's clock when the file was looked at.  A file that was written
+    // later is another one, whatever its time says)
+    const other = (name, a) => { const f = FILES.find((x) => x.path === name); return !!f && ((a.SIZE !== undefined && +a.SIZE !== f.size) || (a.MODIFIED !== undefined && !(Math.abs(+a.MODIFIED - f.modified) < .001)) || (a.SEEN !== undefined && f.written > +a.SEEN)); };
+    const starts = sim.SDCARD_PRINT_FILE, after = sim.PRINT_AFTER, begins = sim.late; let its = {};
+    sim.SDCARD_PRINT_FILE = async (a) => { if (other(a.FILENAME, a)) throw new Error(`The file ${a.FILENAME} has changed since it was checked, so it wasn't printed. Check it again.`); return starts(a); };
+    sim.PRINT_AFTER = async (a) => { if (!a.CANCEL && other(a.FILE, a)) throw new Error(`PRINT_AFTER: the file ${a.FILE} has changed since it was checked, so nothing was changed. Check it again.`); const r = await after(a); its = a.CANCEL ? {} : a; return r; };
+    sim.late = async (f) => { const a = its; its = {}; if (a.FILE !== f || !other(f, a)) return begins(f); sim.o['gcode_macro PRINT_AFTER'].kept = false; drop(); sim.respond(err(`The delayed print of ${f} wasn't started: the file has changed since it was scheduled. Check it, then start or schedule it again.`)); };
+  }
   fields();
 }
 

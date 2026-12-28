@@ -61,7 +61,7 @@ export class SimPrinter {
     for (const j of this.jobs) { const f = FILES.find((x) => x.path === j.filename); if (f) j.metadata = { size: f.size, modified: f.modified, ...j.metadata }; }
     this.up = false;
     this.boot();
-    setInterval(() => this.tick(.1), 100);
+    setInterval(() => this.tick(.1), 100); setInterval(() => this.notify('notify_proc_stat_update', { moonraker_stats: { time: Date.now() / 1000 } }), 1000);
     setInterval(() => this.publish(), 250);
   }
   on(e, fn) { this.handlers[e].push(fn); return this; }
@@ -704,7 +704,7 @@ export class SimPrinter {
     if (!j || !this.printing || !on) return;
     const prints = o.print_stats.state === 'printing'; this.goesOn(dt * FAST * this.speed, prints && j.warm); if (!prints) return;
     if (!j.warm) { if (o.heater_bed.temperature > o.heater_bed.target - 3 && o.extruder.temperature > o.extruder.target - 4) { j.warm = true; this.msg(); o.fan.speed = .6; } return; }
-    const p = j.at / j.f.meta.estimated_time; o.virtual_sdcard.progress = Math.min(p, 1); o.display_status.progress = Math.min(p, 1);
+    const p = j.at / j.f.meta.estimated_time; o.virtual_sdcard.progress = Math.min(p, 1); o.virtual_sdcard.file_position = Math.floor(Math.min(p, 1) * j.f.size); o.display_status.progress = Math.min(p, 1);
     o.print_stats.info = { total_layer: j.layers, current_layer: Math.min(j.layers, Math.floor(p * j.layers) + 1) }; o.gcode_move.gcode_position[2] = +(o.print_stats.info.current_layer * .2).toFixed(2);
     if (p >= 1) return this.finish('complete');
     if (j.used.length > 1 && (j.next -= dt) < 0) { j.next = 9; const e = this.epoch, u = j.used, to = u[(u.indexOf(o.indx_toolchanger.tool) + 1) % u.length]; this.bin(1);
@@ -728,7 +728,7 @@ export class SimPrinter {
 
   // What the buttons below the screen do
   // The slicer sends a file again: the same name, another file
-  resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = Date.now() / 1000; this.sentFile(f); }
+  resend(path) { const f = FILES.find((x) => x.path === path); if (!f) return; f.modified = f.written = Date.now() / 1000; this.sentFile(f); }
   // The spools as the screens keep them: one record for each tool, over the list of before
   get spoolsKept() {
     const a = [...(this.db.spools || [])], at = [], l = Object.entries(this.db.tool_spools || {});
@@ -740,7 +740,7 @@ export class SimPrinter {
   keepSpool(n, x) { const r = this.db.tool_spools ||= {}; for (const k of Object.keys(r)) if (parseInt(k, 10) === n) delete r[k]; r[n] = { none: true }; if (x) r[`${n}_sim${this.named = (this.named || 0) + 1}`] = { at: Date.now(), spool: x }; }
   sentFile(f, action = 'modify_file') { this.notify('notify_filelist_changed', { action, item: { path: f.path, root: 'gcodes', modified: f.modified, size: f.size } }); }
   // Another content under the same name, time and size
-  edit(path, meta, say = true) { const f = FILES.find((x) => x.path === path); f.meta = { ...f.meta, ...meta }; if (say) this.sentFile(f); }
+  edit(path, meta, say = true) { const f = FILES.find((x) => x.path === path); f.meta = { ...f.meta, ...meta }; f.written = Date.now() / 1000; if (say) this.sentFile(f); }
   // A library that has grown: n more files, some in folders, each with what one of the first ten has
   library(n = 300) {
     const names = ['bracket', 'hook', 'clip', 'gear', 'knob', 'case', 'lid', 'spacer', 'mount', 'stand'], dirs = ['', '', 'brackets/', 'fixtures/2026/', 'calibration/', 'toys/'], base = FILES.slice(0, 10);

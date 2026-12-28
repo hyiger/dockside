@@ -217,7 +217,7 @@ if (q.get('printer')) {
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1', reader: q.get('reader') === '1' });
   // (?port=415: the port on the printer now, ?port=414: the one before it, ?port=next: with what it does not have yet, see there,
   // ?port=needs: and with what the port is only asked for, see NEEDS.md)
-  const port = q.get('port'); if (['414', '415', 'next', 'needs'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', ['next', 'needs'].includes(port), port === 'needs');
+  const port = q.get('port'); if (['414', '415', 'next', 'needs', 'asks'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', ['next', 'needs', 'asks'].includes(port), ['needs', 'asks'].includes(port), port === 'asks');
   // (?port=old: with the macros of before 2026-12-20)
   if (port === 'old') (await part(import('./sim/next.js'))).old(sim);
   s.simulated = true;

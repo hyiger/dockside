@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -263,22 +263,23 @@ acts.pause = () => { clearErrors(); letHeight(); return unsure('pause', () => s.
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
-acts.resume = () => (failedChange() ? acts.recover() : binBack() ? null : fanFirst(goOn, { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }));
-const goOn = async (fine) => {
+// (and for the pause that was there when it was pressed, also while the question about the fan was open)
+acts.resume = () => { const its = { more: thisPause(), same: samePause() }; return failedChange() ? acts.recover() : binBack() ? null : fanFirst((fine) => goOn(fine, its), { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }); };
+const goOn = async (fine, its) => {
   const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
-  const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused'], ...FAN_ASK() }).catch(() => null);
+  const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused', 'pause_count'], virtual_sdcard: ['file_position'], ...(s.p.indx_toolchanger ? { indx_toolchanger: ['pause'] } : {}), ...FAN_ASK() }).catch(() => null);
   // (STOP, a lost connection or a stop of Klipper meanwhile: nothing goes on)
   if (s.era !== e) return addError('STOP was pressed or the printer stopped before the print resumed. Resume it again if you still want it.', 'Print didn’t resume');
   if (!p?.print_stats) return no();
   const st = p.print_stats, kept = p.pause_resume?.is_paused;
   // (the answer, and what the printer has told since: the answer can be of the print before this one)
-  if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null) || job() !== mine || told() || s.p.print_stats.state !== 'paused') return toast('The print status changed. Nothing was sent.');
+  if (st.state !== 'paused' || st.filename !== was.filename || (st.job_count ?? null) !== (was.job_count ?? null) || job() !== mine || told() || !its.same(p) || !its.same() || s.p.print_stats.state !== 'paused') return toast('The print status changed. Nothing was sent.');
   if (typeof kept !== 'boolean') return no();
   // (the fan stopped while that was asked: the print stays paused, and somebody says first that it was seen to)
   if (!fine(p)) return fine.ask();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
   // (RESUME names its print.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
-  const same = alike(), still = () => (fine() ? same() : fine.no), sent = await (kept ? printDo('resume', of, still) : forPrint('M24', still, { ask: false, state: 'M25', turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
+  const same = alike(), still = () => (fine() ? same() && its.same() : fine.no), sent = await (kept ? printDo('resume', of && of + its.more, still) : forPrint('M24', still, { ask: false, state: 'M25', more: its.more, turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
   // (a print that somebody has canceled meanwhile, while it was heating up, needs no word about the fan)
   if (!sent && live() && job() === mine && s.p.print_stats?.state === 'paused' && !fine()) fine.ask();
 };
@@ -286,13 +287,14 @@ const goOn = async (fine) => {
 // in a print.  This is the command that the printer names when it refuses to resume)
 // (the printer heats the tool that it picks up to what that one had in the print)
 export const PICK_FAN = { text: 'The printer saw it stop. In a print, a tool that is picked up can be heated right away. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, pick up' };
+export const HEAT_FAN = { text: 'The printer saw it stop. If it still isn’t turning, filament softens above the hot nozzle and clogs it.', yes: 'It’s fixed, heat' };
 // (what it says when that may have reached another print: see forPrint)
 export const PICK_SAYS = (n) => ({ title: 'Check the tool', other: `Another print started just as the printer was told to pick up T${n}. Check that the right tool is in the printhead.` });
 acts.fetch = (n) => {
-  const of = job(), ok = () => job() === of && !!wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy; if (!ok()) return set({});
+  const of = job(), more = thisPause(), ok = () => job() === of && !!wrongTool() && +n === pausedWith() && !fault() && !s.p.indx_toolchanger?.busy; if (!ok()) return set({});
   return fanFirst(async (fine) => {
     if (!ok()) return toast('The printer status changed. Nothing was sent.');
-    if (!(await forPrint(`INDX_PICK_TOOL TOOL=${+n}`, () => (fine() ? ok() : fine.no), { state: 'PAUSE', turns: !fine.said(), ...PICK_SAYS(+n) })) && live() && ok() && !fine()) fine.ask();
+    if (!(await forPrint(`INDX_PICK_TOOL TOOL=${+n}`, () => (fine() ? ok() : fine.no), { state: 'PAUSE', more, turns: !fine.said(), ...PICK_SAYS(+n) })) && live() && ok() && !fine()) fine.ask();
   }, PICK_FAN);
 };
 acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => (clearErrors(), unsure('cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled')) } });

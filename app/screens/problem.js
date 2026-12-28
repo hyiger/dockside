@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, printDo, onLine, looksFor } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -298,12 +298,12 @@ acts.repick = (n) => {
   const left = lost && changeLeft(); if (left?.lost) { const now = fault(); return +n === left.tool ? carryOn(() => fault() === now && still(now) && (now === 'unknown' || heats() === 0)) : set({}); }
   // (in the pause of a print the printer heats the nozzle again as soon as it has picked that tool up.  Without a print the
   // printer keeps it off by itself while that fan stands still)
-  const now = lost ? fault() : null, of = job(), same = () => job() === of && !failedChange() && (now ? fault() === now && still(now) && (now === 'unknown' || heats() === 0) : pickable() && (pausedWith() === null || +n === pausedWith()));
+  const now = lost ? fault() : null, of = job(), more = thisPause(), same = () => job() === of && !failedChange() && (now ? fault() === now && still(now) && (now === 'unknown' || heats() === 0) : pickable() && (pausedWith() === null || +n === pausedWith()));
   // (and it is for that pause only: the next print can have lost another one by then)
   const pick = async (fine) => {
     if (!same()) return toast('The printer status changed. Nothing was sent.');
     clearErrors(); set({ guess: null, sheet: null }); if (!fine) return gcode(`SCREEN_PICK TOOL=${n}`);
-    if (!(await forPrint(`SCREEN_PICK TOOL=${n}`, () => (fine() ? held() < 0 && same() : fine.no), { state: 'PAUSE,M25', turns: !fine.said(), ...PICK_SAYS(n) })) && live() && same() && !fine()) fine.ask();
+    if (!(await forPrint(`SCREEN_PICK TOOL=${n}`, () => (fine() ? held() < 0 && same() : fine.no), { state: 'PAUSE,M25', more, turns: !fine.said(), ...PICK_SAYS(n) })) && live() && same() && !fine()) fine.ask();
   };
   return occupied() ? fanFirst(pick, PICK_FAN) : pick();
 };

@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, forPrint, unread } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, sameTool, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -13,7 +13,7 @@ import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
 import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, stands, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
-import { fanStopped, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
+import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
 import { keepsPlan, tidiesUp, waiting } from './plate.js';
 
@@ -211,14 +211,14 @@ acts.phgo = () => {
 };
 // The filament that is assigned to a tool, when there is none in it
 acts.forget = (n) => {
-  const t = tool(+n), seen = sensed(+n); if (t.empty || occupied()) return;
+  const t = tool(+n), seen = sensed(+n), more = sameTool(+n); if (t.empty || occupied()) return;
   set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
     text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${spoolNow(+n)?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
     // (a load that began elsewhere meanwhile needs the material that it has noted)
     // (nor another spool of the same name, nor filament that the sensor sees since)
     run: () => {
       const is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]), same = () => { const lf = macro('LOAD_FILAMENT'); return !lf.waiting && !lf.check && is(tool(+n)) === is(t) && sensed(+n) === seen; };
-      return same() ? forget(+n, () => same() || 'This tool changed meanwhile.') : toast('This tool changed meanwhile. Nothing was sent.');
+      return same() ? forget(+n, () => same() || 'This tool changed meanwhile.', more) : toast('This tool changed meanwhile. Nothing was sent.');
     } } });
 };
 // Filament that is fed when a load is aborted stays in the tool, and a tool that was empty is empty again by the printer's
@@ -251,7 +251,23 @@ acts.hkeys = () => {
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
 acts.hback = () => set({ sheet: ui.sheet?.back || null });
-acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: o.back || null }); const script = o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`; if (o.job) forPrint(script, () => true, { other: o.what === 'bed' ? justAs('set the bed temperature', 'Check the bed temperature of this print.') : justAs(`set the nozzle temperature of T${o.tool}`, 'Check the nozzle temperature of this print.') }); else if (o.value) gcode(atRest(script)); else coolDown(script); };   // (o.job: for the print that runs.  It names its tool, so another one in the head is no reason not to)
+acts.hgo = () => {
+  const o = ui.sheet, bed = o.what === 'bed'; if (moved(o) || changed(o)) return set({});
+  if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); }
+  if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); }
+  set({ sheet: o.back || null }); const script = bed ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`;
+  if (!o.job) return o.value ? gcode(atRest(script)) : coolDown(script);
+  // (o.job: for the print that runs.  It names its tool, so another one in the head is no reason not to)
+  if (bed) return forPrint(script, () => true, { other: justAs('set the bed temperature', 'Check the bed temperature of this print.') });
+  const says = { other: justAs(`set the nozzle temperature of T${o.tool}`, 'Check the nozzle temperature of this print.') }; if (!o.value) return forPrint(script, () => true, says);
+  // (without its heat break fan the nozzle clogs when it is hot: as for Resume, somebody says first that it was seen to.  In a
+  // pause the printer leaves that to whoever heats)
+  const heat = async (fine) => {
+    if (job() !== o.job) return toast('The print status changed. Nothing was sent.');
+    if (!(await forPrint(script, () => fine() || fine.no, { ...says, turns: !fine.said() })) && live() && job() === o.job && !fine()) fine.ask();
+  };
+  return fanFirst(heat, HEAT_FAN);
+};
 // (from the sheet of a print that is over: not for the next one)
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
 // (a pause by PAUSE has 100 % of its own, and what is set in it is lost with Resume.  One of the file alone, by M25, keeps it)

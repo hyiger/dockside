@@ -1297,4 +1297,98 @@ await test('answer: a scheduled print that another screen has set again is told 
   await p.see('Ready'); const no = await p.js(`(async()=>{const m=Object.keys(performance.getEntriesByType('resource').reduce((o,e)=>(/\\/app\\/store\\.js/.test(e.name)&&(o[e.name]=1),o),{}))[0];const x=await import(m);return [await x.quietly('PRINT_AFTER FILE="benchy4_224.gcode" MINUTES=5 AFTER=77'),await x.refusal('SCREEN_LIVE_Z Z=9')]})()`);
   eq([/^PRINT_AFTER\b/.test(no[0]), /^SCREEN_LIVE_Z needs/.test(no[1]), no.some((x) => FORM.test(x) || x !== x.trim())], [true, true, false], 'the start of its words'); await sleep(900); eq((await texts(p)).filter((x) => /PRINT_AFTER/.test(x)), [], 'and nothing else says it');
 }, LOOKS310);
+// --- 322, 323, 326, 327, 328, 330: what somebody has looked at is another one by the time that the printer runs the command ---
+// (three printers: one of before, the port of 2026-12-28, and one that can look for all of that: NEEDS.md, 49 to 52)
+const ASKS333 = { speed: 3, before: (sim) => next(sim, true, true, true, true) }, all333 = [[', a printer of before', NEW310, 0], [', the port of 2026-12-28', LOOKS310, 1], [', a printer that looks for it', ASKS333, 2]];
+const paused333 = async (p, s, how) => { await print310(p, s); await s.sim.script(how); await p.see('Paused'); await p.ready('Resume'); await sleep(500); }, hot333 = (s) => [s.sim.o.print_stats.state, s.sim.o.indx_toolchanger.job_state];
+// (somebody else lets it go on, and pauses it again)
+const twice333 = async (s, how) => { await s.sim.script(how === 'PAUSE' ? 'RESUME' : 'M24'); await sleep(700); s.sim.publish(); await s.sim.script(how); s.sim.publish(); await sleep(200); };
+for (const how of ['PAUSE', 'M25']) for (const [what, printer, looks] of all333) {
+  await test(`323: Resume is for the pause that was there, ${how}${what}`, 'control=1', async (p, { s }) => {
+    await paused333(p, s, how); const got = sentTo(s), RE = /^RESUME|M24$/, line = (n) => [how === 'PAUSE' ? `RESUME JOB=1${looks > 1 ? ` PAUSE=${n}` : ''}` : `${looks ? `_PRINT_CHECK JOB=1 STATE=M25${looks > 1 ? ` PAUSE=${n}` : ''} FAN=0\n` : ''}M24`];
+    // while this screen waits for the printer: every printer
+    s.quiet(); await sleep(1200); await p.tap('Resume'); await twice333(s, how); s.back(); await p.see('Nothing was sent'); await sleep(900); eq([got(RE), hot333(s)], [[], ['paused', 'paused']], 'held back');
+    // on its way.  Only the printer can look then
+    await p.gone('Nothing was sent', 9000); await p.ready('Resume'); onWay310(s, RE, () => twice333(s, how)); await p.tap('Resume');
+    if (looks > 1) { await p.see('The print went on and was paused again since'); await sleep(900); eq([got(RE), hot333(s), (await errs(p)).length], [line(2), ['paused', 'paused'], 1], 'it stays paused, and that is said once'); await clean310(p); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(600); eq([got(RE).at(-1), hot333(s), await errs(p)], [line(3)[0], ['printing', 'printing'], []], 'a new press is for this pause'); }
+    else { for (const end = Date.now() + 15000; (!got(RE).length || hot333(s)[1] !== 'printing') && Date.now() < end;) await sleep(100); await sleep(900); eq([got(RE), hot333(s)], [line(), ['printing', 'printing']], 'goes on: a printer of before can’t tell'); }
+  }, printer);
+}
+await test('323: ... nor for the next one that comes while the fan is asked about', 'control=1', async (p, { s }) => {
+  await paused333(p, s, 'PAUSE'); s.sim.o.indx_heatbreak_fan = { enabled: true, stalled: true }; s.sim.publish(); await sleep(500); const got = sentTo(s); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await twice333(s, 'PAUSE'); await sleep(600); await p.tap('It’s fixed, resume'); await p.see('Nothing was sent'); await sleep(700); eq([got(/^RESUME/), hot333(s)], [[], ['paused', 'paused']], 'another pause');
+  await p.ready('Resume'); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('It’s fixed, resume'); await p.see('Printing'); eq(got(/^RESUME/), ['RESUME JOB=1 PAUSE=2'], 'and this one');
+}, ASKS333);
+// 322: the nozzle of a paused print, with the small fan standing still
+const heat322 = async (p) => { await p.js(`dockside.acts.go('home');dockside.acts.heat('nozzle');0`); await p.see('currently'); await p.js(`dockside.acts.hset(215);0`); await p.ready('Heat to 215 °C'); await sleep(500); }, target322 = (s) => s.sim.o.extruder.target, stall322 = async (s, on = true) => { s.sim.o.indx_heatbreak_fan = { enabled: true, stalled: on }; s.sim.publish(); await sleep(400); };
+for (const how of ['PAUSE', 'M25']) for (const [what, printer, looks] of all333.slice(0, 2)) {
+  await test(`322: heat for a print asks about the fan that stands still, ${how}${what}`, 'control=1', async (p, { s }) => {
+    await paused333(p, s, how); await s.sim.script('M104 S0'); await stall322(s); const got = sentTo(s), RE = /SET_INDX_TOOL_TEMPERATURE|M140/, n = s.sim.o.indx_toolchanger.tool, line = (fan) => `${looks ? `_PRINT_CHECK JOB=1${fan ? ' FAN=0' : ''}\n` : ''}SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=215`;
+    await heat322(p); await p.tap('Heat to 215 °C'); await p.see('Is the heat break fan fixed?'); await sleep(600); if (looks && how === 'PAUSE') await p.shot('heat-fan'); eq([got(RE), target322(s)], [[], 0], 'asked first'); await p.tap('Not yet'); await sleep(500); eq([got(RE), target322(s)], [[], 0], 'not yet');
+    // the bed, and what turns heat off, need no word about it
+    await p.js(`dockside.acts.heat('bed');0`); await p.see('currently'); await p.js('dockside.acts.hset(60);0'); await p.ready('Heat to 60 °C'); await sleep(400); await p.tap('Heat to 60 °C'); await sleep(700); eq([got(RE), s.sim.o.heater_bed.target], [[`${looks ? '_PRINT_CHECK JOB=1\n' : ''}M140 S60`], 60], 'the bed');
+    await heat322(p); await p.tap('Heat to 215 °C'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('It’s fixed, heat'); await sleep(900); eq([got(RE).at(-1), target322(s), await errs(p)], [line(false), 215, []], 'said, and heated');
+    await p.js(`dockside.acts.heat('nozzle');0`); await p.see('currently'); await p.js('dockside.acts.hset(0);0'); await p.ready('Turn off'); await sleep(400); await p.tap('Turn off'); await sleep(700); eq(target322(s), 0, 'off, without a question');
+    // it turns, and stops while the sheet is open, while the printer is asked, and on its way
+    await stall322(s, false); await heat322(p); await stall322(s); await p.tap('Heat to 215 °C'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('Not yet'); await stall322(s, false);
+    await heat322(p); s.quiet(); await sleep(1200); await p.tap('Heat to 215 °C'); s.sim.o.indx_heatbreak_fan = { enabled: true, stalled: true }; s.back(); await p.see('The heat break fan stopped turning. No command was sent.'); await p.tap('OK'); await p.see('Is the heat break fan fixed?'); await sleep(600); eq(target322(s), 0, 'found out before it went out'); await p.js('dockside.s.errors=[];dockside.set({sheet:null});0'); await stall322(s, false);
+    await heat322(p); onWay310(s, RE, () => { s.sim.o.indx_heatbreak_fan = { enabled: true, stalled: true }; }); await p.tap('Heat to 215 °C'); await sleep(1500); eq([got(RE).at(-1), target322(s)], [line(true), looks ? 0 : 215], looks ? 'the printer looks' : 'a printer of before can’t');
+    // and with a fan that turns nobody is asked
+    await clean310(p); await s.sim.script('M104 S0'); await stall322(s, false); await heat322(p); await p.tap('Heat to 215 °C'); await sleep(900); eq([got(RE).at(-1), target322(s), await errs(p)], [line(true), 215, []], 'as ever');
+  }, printer);
+}
+// 326: a tool that is recorded as empty when a short pull is tapped, and has a filament by the time that the printer pulls
+for (const dialog of [false, true]) await test(`326: a short pull from an empty tool has its limit, too, ${dialog ? 'Manual feed' : 'Control'}`, 'control=1', async (p, { s }) => {
+  const o = s.sim.o, F = 'SCREEN_FEED TOOL=3 LENGTH=-10 MAX_BACK=50'; await feed305(p, s, 40, dialog, '---'); const got = sentTo(s); onWay310(s, /FEED/, async () => { await s.sim.script('SET_FILAMENT TOOL=3 TYPE=PETG'); o.indx_auto_retract.back_at_least[3] = 50; });
+  await p.tap('Retract'); await p.see('would pull the filament 60.0 mm back'); await sleep(500); eq([got(/FEED/), is305(s)], [[F], ['PETG', 50]], 'empty, then loaded: it stays loaded'); await clean310(p);
+  await feed305(p, s, 40, dialog, '---'); await p.tap('Retract'); await sleep(1500); eq([got(/FEED/).at(-1), is305(s), await errs(p)], [F, ['---', 50], []], 'empty, and still empty: it moves'); await p.tap('Retract'); await sleep(1500); eq([got(/FEED/).length, is305(s)[0], await errs(p)], [3, '---', []], 'and as far as somebody wants');
+}, LOOKS310);
+// 330: Mark as empty
+const forget330 = async (p, s, sees = false) => { const o = s.sim.o; o.filaments.loaded[1] = 'PLA'; o.indx_filament_sensors.filament_detected[1] = sees; s.sim.publish(); await sleep(600); await p.js('dockside.acts.forget(1);0'); await p.see('Mark tool 1 as empty?'); await p.ready('Mark as empty'); await sleep(500); }, one330 = (s) => [s.sim.o.filaments.loaded[1], s.sim.o.indx_filament_sensors.filament_detected[1]];
+for (const [name, then, stays, says] of [
+  ['another material, and the sensor sees it', async (s) => { await s.sim.script('SET_FILAMENT TOOL=1 TYPE=PETG'); s.sim.o.indx_filament_sensors.filament_detected[1] = true; }, ['PETG', true], 'What is recorded for tool 1 has changed since'],
+  ['another spool of the same material', async (s) => { await s.sim.script('SET_FILAMENT_SPOOL TOOL=1 VENDOR="Example" NAME="Other Red" COLOR="#aa0000"'); }, ['PLA', false], 'What is recorded for tool 1 has changed since'],
+  ['filament at the sensor', async (s) => { s.sim.o.indx_filament_sensors.filament_detected[1] = true; }, ['PLA', true], 'The sensor of tool 1 sees filament'],
+  ['a load of it', async (s) => { Object.assign(s.sim.o['gcode_macro LOAD_FILAMENT'], { tool: 1, waiting: true }); }, ['PLA', false], 'Tool 1 is being loaded'],
+  ['a print', async (s) => { await other310(s); }, ['PLA', false], 'A print has started since']]) await test(`330: Mark as empty finds ${name} by then`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await forget330(p, s); const got = sentTo(s); onWay310(s, /CLEAR_FILAMENT/, () => then(s)); await p.tap('Mark as empty'); await p.see(says); await sleep(700); eq([/^_PRINT_CHECK JOB=none TOOL=1 TYPE="PLA" CHANGES=\d+ SENSOR=0\nCLEAR_FILAMENT TOOL=1$/.test(got(/CLEAR_FILAMENT/)[0]), got(/CLEAR_FILAMENT/).length, one330(s), (await errs(p)).length, await p.js('dockside.s.p.filaments.loaded[1]')], [true, 1, stays, 1, stays[0]], 'it stays, and is shown');
+}, ASKS333);
+await test('330: Mark as empty as it was meant: nothing has changed, and with filament at the sensor all along', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); for (const sees of [false, true]) { await forget330(p, s, sees); if (sees) await p.see('The sensor still sees filament'); await p.tap('Mark as empty'); await sleep(1200); eq([one330(s), await errs(p)], [['---', sees], []], `sensor ${sees}`); }
+}, ASKS333);
+await test('330: a printer of before gets what it always got', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await forget330(p, s); const got = sentTo(s); await p.tap('Mark as empty'); await sleep(1200); eq([got(/CLEAR_FILAMENT/), one330(s), await errs(p)], [['_PRINT_CHECK JOB=none\nCLEAR_FILAMENT TOOL=1'], ['---', false], []], 'no word that it doesn’t know');
+}, LOOKS310);
+// 327: a start is for the plate that somebody has looked at
+const page327 = async (p) => { await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.ready('Start print'); await sleep(700); }, START327 = /SDCARD_PRINT_FILE/, sd327 = (s) => [s.sim.o.print_stats.filename, s.sim.o.print_stats.job_count];
+const more327 = async (s, end) => { if (end === 'host') { s.sim.hostJob(true); await sleep(300); s.sim.hostJob(false); return s.sim.publish(); } await other310(s); await sleep(600); if (end === 'paused') await s.sim.script('PAUSE'); if (end === 'canceled') await s.sim.script('CANCEL_PRINT'); if (end === 'completed') s.sim.finish('complete'); s.sim.publish(); };
+for (const end of ['running', 'paused', 'canceled', 'completed', 'host']) await test(`327: Start print finds another print by then: ${end}`, 'control=1', async (p, { s }) => {
+  await page327(p); const got = sentTo(s), over = !['running', 'paused'].includes(end), maps = JSON.stringify(s.sim.o.indx_tool_mapping.gcode_to_tool); onWay310(s, START327, () => more327(s, end)); await p.tap('Start print');
+  await p.see(over ? 'Another print has run since' : end === 'paused' ? 'while a print is paused' : 'while a print is running'); await sleep(900); eq([got(START327).length, /^_SCREEN_CHECK\n_PRINT_CHECK JOB=none JOBS=0\n/.test(got(START327)[0]), sd327(s)[0] === 'cable_clip_4x.gcode', JSON.stringify(s.sim.o.indx_tool_mapping.gcode_to_tool) === maps, s.sim.o.indx_tool_mapping.enabled], [1, true, false, true, false], 'no start, and no tools of it');
+  if (!over) return; await p.js('dockside.s.errors=[];dockside.set({});0'); await p.see('Is the plate clear?'); eq(await p.js(`document.querySelector('#screen [data-act="start"]').disabled`), true, 'the plate first'); await p.tap('Plate is clear'); await p.ready('Start print'); await sleep(600); await p.tap('Start print'); await p.see('Printing'); await sleep(500); eq([/JOBS=1\n/.test(got(START327).at(-1)), sd327(s)[0], await errs(p)], [true, 'cable_clip_4x.gcode', []], 'a new look and a new press');
+}, ASKS333);
+for (const [what, printer] of all333.slice(0, 2)) await test(`327: with a printer that can’t look for it, that is said afterwards${what}`, 'control=1', async (p, { s }) => {
+  await page327(p); const got = sentTo(s); onWay310(s, START327, () => more327(s, 'canceled')); await p.tap('Start print'); await p.see('Another print ran just before this one started, so the plate may not be clear.'); await sleep(600); eq([/JOBS=|SIZE=/.test(got(START327)[0]), sd327(s), (await errs(p)).length], [false, ['cable_clip_4x.gcode', 2], 1], 'it runs, and once');
+}, printer);
+// 328: ... and for the version of the file
+const swap328 = (s, quiet) => { const f = s.sim, m = { referenced_tools: [7], filament_type: 'ASA', filament_weights: [0, 0, 0, 0, 0, 0, 0, 12] }; f.edit('cable_clip_4x.gcode', m, false); if (!quiet) f.resend('cable_clip_4x.gcode'); };
+for (const [name, quiet] of [['with a new time', false], ['with the same size and time', true]]) {
+  await test(`328: Start print finds another file of that name, ${name}`, 'control=1', async (p, { s }) => {
+    await page327(p); await sleep(1500); const got = sentTo(s); onWay310(s, START327, () => swap328(s, quiet)); await p.tap('Start print'); await p.see('has changed since it was checked'); await sleep(1200);
+    eq([/SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode" SIZE=\d+ MODIFIED=[\d.]+ SEEN=[\d.]+$/.test(got(START327)[0]), s.sim.o.print_stats.state, s.sim.o.indx_tool_mapping.enabled, (await errs(p)).length], [true, 'standby', false, 1], 'no start'); await p.js('dockside.s.errors=[];dockside.set({});0'); await p.see('ASA'); eq(await p.js('dockside.ui.file'), 'cable_clip_4x.gcode', 'the new one is there to look at');
+  }, ASKS333);
+  await test(`328: a scheduled print, too, ${name}`, 'control=1', async (p, { s }) => {
+    await page327(p); await sleep(1500); const got = sentTo(s); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); onWay310(s, /^(_PRINT_CHECK.*\n)?PRINT_AFTER FILE/, () => swap328(s, quiet)); await p.tap('1 h'); await p.see('has changed since it was checked'); await sleep(1200);
+    eq([/^_PRINT_CHECK JOB=none JOBS=0\nPRINT_AFTER FILE="cable_clip_4x.gcode" SIZE=\d+ MODIFIED=[\d.]+ SEEN=[\d.]+ MINUTES=60/.test(got(/PRINT_AFTER FILE/)[0]), s.sim.o['gcode_macro PRINT_AFTER'].file, (await errs(p)).length], [true, '', 1], 'nothing is scheduled');
+  }, ASKS333);
+}
+await test('328: with a printer that can’t look for it, that is said afterwards', 'control=1', async (p, { s }) => {
+  await page327(p); onWay310(s, START327, () => swap328(s)); await p.tap('Start print'); await p.see('The file was replaced just as the print started.'); await sleep(500); eq([s.sim.o.print_stats.state, (await errs(p)).length], ['printing', 1], 'it runs, and once');
+}, LOOKS310);
+await test('327, 328: a start and a schedule of what was looked at, with tools of its own', 'control=1', async (p, { s }) => {
+  await page327(p); await sleep(1500); const got = sentTo(s); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(900); eq([s.sim.o['gcode_macro PRINT_AFTER'].file, await errs(p)], ['cable_clip_4x.gcode', []], 'scheduled');
+  await s.sim.script('PRINT_AFTER CANCEL=1'); s.sim.publish(); await sleep(900); await clean310(p); await page327(p); await p.tap('Start print'); await p.see('Printing'); await sleep(700); eq([sd327(s), got(START327).length, await errs(p)], [['cable_clip_4x.gcode', 1], 1, []], 'started');
+}, ASKS333);
+await test('327: a scheduled print is for the plate that somebody has looked at', 'control=1', async (p, { s }) => {
+  await page327(p); const got = sentTo(s); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); onWay310(s, /PRINT_AFTER FILE/, () => more327(s, 'canceled')); await p.tap('1 h'); await p.see('Another print has run since'); await sleep(900); eq([got(/PRINT_AFTER FILE/).length, s.sim.o['gcode_macro PRINT_AFTER'].file, (await errs(p)).length], [1, '', 1], 'nothing is scheduled'); await p.js('dockside.s.errors=[];dockside.set({});0'); await p.see('Is the plate clear?');
+}, ASKS333);
 process.exit(bad);

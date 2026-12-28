@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, sameTool, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -397,10 +397,10 @@ function watchChange(first) {
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
 // heats), and so does the spool here once the printer says so, unless a load has begun since.
 // (it is for the time without a print: one that has begun meanwhile can be printing with this tool.  same: what else has to
-// be as it was, by itself the material that is forgotten)
-export async function forget(n, same) {
+// be as it was, by itself the material that is forgotten.  more: that, for the printer to look at in the moment in which it clears)
+export async function forget(n, same, more = sameTool(n)) {
   const still = unnamed(n), { type } = tool(n);
-  if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
+  if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { more, other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
   for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   past.set(n, { always: true, still }); forgetOver();
   return true;

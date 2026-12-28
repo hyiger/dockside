@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, onChange } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, printerTime, samePlate, sameVersion, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -540,7 +540,8 @@ acts.start = async (p, o) => {
   starting = true; try { await begin(p, o); } finally { starting = false; }
 };
 async function begin(p, { tag } = {}) {
-  const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  // (jobs, at: the plate and the file are looked at now.  See samePlate and sameVersion)
+  const e = s.era, jobs = printCount(), at = printerTime(), no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
   // (changed while the button was held, and not drawn yet)
@@ -555,22 +556,39 @@ async function begin(p, { tag } = {}) {
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
   if (no() || other()) return;
   const m = mapOf(fileOf(p)), mine = own(m), joined = s.p.indx_tool_mapping?.join_count; set({ view: 'home', file: null, map: null });
-  if (!canMap()) { if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) stopped(e, true); return; }
+  // (that plate and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
+  // the file.  With one that doesn't, what has come in between is said afterwards)
+  const ver = verOf(fileOf(p)), first = samePlate(jobs), which = sameVersion(fileOf(p), at), go = `SDCARD_PRINT_FILE FILENAME=${quote(p)}${which}`;
+  const check = async () => {
+    if (!(await renew(['print_stats', 'indx_toolchanger'])) || s.era !== e) return; const n = printCount();
+    if (!first && jobs !== null && n !== null && n > jobs + 1) addError('Another print ran just before this one started, so the plate may not be clear. Check it right away, and cancel the print if something is on the plate.', 'Check the plate');
+    if (!which && fileOf(p) && verOf(fileOf(p)) !== ver) addError('The file was replaced just as the print started. The printer may be printing a version that you haven’t reviewed. Check the print, or cancel it.', 'Check the print');
+  };
+  // (refused: its page is there again, with the file and the plate as they are now, for another look and another press)
+  const again = async () => {
+    if (!(first || which) || s.era !== e || !live() || occupied()) return; await fileNow(p);
+    if (s.era === e && ui.view === 'home' && !ui.file && !ui.sheet && !occupied()) set({ view: 'files', file: p, map: seen });
+  };
+  if (!canMap()) {
+    if (first || which) { if (!(await gcode(atRest(`${first}${closeFirst()}${`${restPace()}\n${go}`.trim()}`)))) return stopped(e, true) || again(); return check(); }
+    if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) return void stopped(e, true); return check();
+  }
   // The tools and the start go out as one script: the printer runs nothing of anybody else before that
   // is done.  In two steps, what another screen sets in between would be what is printed with
   // (and the printer looks first whether it is free: a print that began in this moment keeps its tools)
-  if (await gcode(atRest(`${closeFirst()}${mapScript(m)}${restPace()}\nSDCARD_PRINT_FILE FILENAME=${quote(p)}`))) {
+  if (await gcode(atRest(`${first}${closeFirst()}${mapScript(m)}${restPace()}\n${go}`))) {
     const st = await renew(['indx_tool_mapping']);
     // (a tool that has taken over for another one since is no other screen)
     if (st && s.era === e && !asMapped(m) && !tookOn(m, joined)) addError('The tool assignments were changed on another screen while the print was starting. Check which tools it uses, or cancel it.', 'Check the print');
-    return;
+    return check();
   }
-  if (stopped(e, true) || !mine) return;
+  if (stopped(e, true)) return; if (!mine) return again();
   // When it does not start, its tools must not stay for the next one.  (What somebody else has set since does)
   const read = await renew(['indx_tool_mapping']); if (s.era !== e || !live() || occupied()) return;
   // (one message is shown at a time: this one says why it did not start, too)
   if (!read) { const why = s.errors.at(-1)?.text; return addError(`The print didn’t start${why ? ` (${why})` : ''}, and Dockside couldn’t check which tools are assigned now. Start the next print from this screen, or restart Klipper to clear them.`, 'Check the tool assignments'); }
   if (asMapped(m, true)) await gcode(atRest(AS_SLICED));
+  return again();
 }
 // Is it set at the printer as it was sent?  (part: or some of the tools that go on for others)
 export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
@@ -598,7 +616,7 @@ export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), looked = printerTime(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
   const { now, plate, why: blind } = await askAll(f); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (blind || !plate) return set({ sheet: null }), addError(blind || NOPLATE, 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
@@ -615,8 +633,10 @@ acts.laterrun = async (m) => {
   };
   if (halt()) return;
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt });
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs, looked });
   // (not scheduled: its page is there again, with what was chosen for it.  Not where something else is on its way)
   if (ui.map?.file === f && !ui.file) set(d ? { map: null } : ui.view === 'home' && fileOf(f) && !occupied() && !macro('PRINT_AFTER').file ? { view: 'files', file: f } : {});
+  // (refused, maybe as its file or the plate is another one by now: its page is there with that)
+  else if (!d && (looksFor('jobs') || looksFor('file')) && live() && s.era === e && !occupied() && !macro('PRINT_AFTER').file) { await fileNow(f); if (ui.view === 'home' && !ui.file && !ui.sheet && fileOf(f) && !occupied()) set({ view: 'files', file: f }); }
   if (d) { note(d, old); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };
