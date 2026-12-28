@@ -47,6 +47,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
 | `/app/?port=next` | the newest port, up to #436: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
+| `/app/?port=needs` | the newest, and what is asked for and not in the port yet (`NEEDS.md`, 44 to 48): it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
@@ -157,7 +158,8 @@ Placeholder:
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
-  switch in Settings is a switch, and tools taken together are pressed buttons. The tests ask the
+  switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
+  such as a warning, a short message or the next step of a load, is read out once. The tests ask the
   browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
@@ -352,11 +354,14 @@ Placeholder:
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
   forgetting an old spool deletes that one and never one that was named since. A load is named
-  only by the screen where the filament was chosen; the others read it. When a load begins, what was
-  known of that tool's spool is over. Several tools loaded with one choice get the filament and no
-  spool of Filament DB: which one is where, nobody has said. While Filament DB does not answer, what it
-  said last counts, and is marked so. The printer keeps a spool for each tool, too. If it got another one since
-  (from its own screen, its reader or the console), or was told to forget it, that counts.
+  only by the screen where the filament was chosen; the others read it. A printer that takes the spool
+  with the load is told it, and then every screen says which one goes in, also one that was loaded anew.
+  A screen that can't know it says so and asks, and what is chosen there is what counts. When a load
+  begins, what was known of that tool's spool is over. Several tools loaded with one choice get the
+  filament and no spool of Filament DB: which one is where, nobody has said. While Filament DB does not
+  answer, what it said last counts, and is marked so. The printer keeps a spool for each tool, too. If
+  it got another one since (from its own screen, its reader or the console), or was told to forget it,
+  that counts.
 - **A spool that is held to the printer's NFC reader** fills in material, vendor and color while a filament is
   being chosen. It sends nothing: the load is held as always. A spool that is in another tool, a tag that can't
   be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the

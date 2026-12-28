@@ -145,7 +145,8 @@ to the reader again there.
 ![Load tool 6 with PLA, Prusament PLA Jungle Green](tutorial/load-scanned.png)
 
 From here on it goes like a filament change, [from step 4](#change-the-filament-of-a-tool): push the
-filament in, look at the nozzle, done.
+filament in, look at the nozzle, done. A screen that was opened later may not know which spool goes in. It
+says so and asks: **Which spool are you loading?** What is chosen there counts.
 
 You can also simply push filament into an empty tool: then
 [the printer asks](#when-the-printer-asks-you-something) what it is.
@@ -316,8 +317,8 @@ tomorrow's; the dialog says which day it is.
 
   With newer printer software there is **Nozzle height**, too, for a first layer that sticks badly or is
   pressed too flat. **Lower** brings the nozzle closer to the plate, **Higher** farther away, in steps of
-  0.01 or 0.05 mm. Change it a little, look at the next lines, then change it again. Far down the button
-  has to be held, as the nozzle could scrape the plate. It is for this print only: the next one begins at 0.
+  0.01 or 0.05 mm. Change it a little, look at the next lines, then change it again. Below −0.15 mm the button
+  says **Hold to lower**, as the nozzle could scrape the plate. It is for this print only: the next one starts at 0.
 
   Drag anywhere on a bar. The small button on the right sets it back to 100 %. The next print you start here is
   at 100 % again. While a print is paused, only the cooling can be changed.
@@ -339,12 +340,20 @@ says so at the top. Only [STOP](#stop) works at once.
 itself. While it waits, its card says **Backup** and the tool that it is for. Tap the card to see whether
 it can take over. The card of the tool that is printing lists all that go on after it. **Check T2** there means
 that the printer would switch to that tool, but it holds another material or nothing, so put that right in time.
+The top of the page says it, too: **Check backup T2** if the printer may still switch to it, or **Backup T2
+can't take over** if the print would pause instead. Tap it to see the whole order.
+
+If the filament of that tool is out of its inlet, push it back in. If it holds another material, it can't be
+changed while the print runs. Change the filament of the tool that is printing before it runs out, with
+**Change filament on T0**.
 
 Without a backup the print pauses, and Dockside leads you through putting new filament in:
 
 ![Filament change, tool 1: pull the old filament out, then push the new one in](tutorial/pause-change.png)
 
 Tap **Which spool are you loading?** if it is another spool than before, or hold it to the reader.
+A screen that was opened after the old filament came out can't tell the new one from the old one. It says
+**There’s filament at the inlet. Make sure it’s the new one.**
 
 **The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
 the filament breaks:
@@ -375,7 +384,8 @@ This fan keeps the filament above the nozzle hard. Without it the filament goes 
 nozzle, so the printer pauses the print and switches the nozzle heater off. Look for something caught in the fan,
 then check its cable. The nozzle can still be hot. When it's fixed, tap **Close**, then **Resume**. Dockside asks
 whether the fan is fixed: tap **It's fixed, resume**, and the nozzle heats up first. The print is not paused for this a
-second time, so be sure that the fan turns. A filament change heats the nozzle as well, so fix the fan before that too.
+second time, so be sure that the fan turns. Dockside asks the same before **Load again** and before it picks up a tool
+in the pause. A filament change heats the nozzle as well, so fix the fan before that too.
 
 While nothing prints, the nozzle heater goes off as well, and Dockside says why. The line **The heat break fan
 stopped turning** stays until the fan turns again. This also needs the version from December 25, 2026, or later.
@@ -490,7 +500,8 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 - **Stuck nozzle:** when a nozzle does not let go of the printhead.
 - **Waste bin:** how full it is. Tap it after you have emptied the bin, so that it counts from zero
   again.
-- **Tool changer:** how many tool changes there were, and how often a nozzle fell off.
+- **Tool changer:** how many tool changes there were, and how often a nozzle fell off. If Home says **The
+  printhead stopped on a heat fault**, a tap on it opens this, too: it names the fault and says what to do.
 - **Readings:** all sensors, fans and temperatures, live. **Temperatures** at the top shows how the
   nozzle, the bed and the chamber went over the last ten minutes.
 

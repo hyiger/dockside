@@ -1,9 +1,10 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
-import { offsetsHold, tookOver, chainOf, chainPut, lasting } from '../rules.js';
+import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
+import { loadsNow } from './flow.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
 
@@ -111,9 +112,11 @@ const changedMap = (m) => m.to.some((t, i) => t !== i), own = (m) => changedMap(
 // And in both cases what each of its tools had when it was looked at (has: held), but for a tool that did not fit:
 // that was to be put right, and what is wrong with it then is looked at anyway.  (A note of before has it in its plan)
 //   (the filament's own number where it has one, and that of the roll: its name can be corrected.  A tool of which
-// nobody has said which filament it is can be named later)
-const has = (n) => { const t = tool(n); return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', ...(t.db?.spool ? { roll: String(t.db.spool) } : {}), look: spoolNow(n) ? [t.vendor, t.name, t.color].join('|') : '' }; };
-const holds = (n, was) => { const is = has(n); return !!is && is.type === was?.type && !(is.roll && was.roll && is.roll !== was.roll) && (is.id && was.id ? is.id === was.id : !is.look || !was.look || is.look === was.look); };
+// nobody has said which filament it is can be named later, also one that was loaded as any filament of its material)
+const has = (n) => { const t = tool(n), named = spoolNow(n) && t.name !== 'No color set'; return t.empty ? null : { type: t.type, id: t.db?.filament ? `db ${t.db.filament}` : t.sid ? `own ${t.sid}` : '', ...(t.db?.spool ? { roll: String(t.db.spool) } : {}), look: named ? [t.vendor, t.name, t.color].join('|') : '' }; };
+// ('' or what is not so any more, see sameSpool.  A tool that is being loaded gets its spool at the end, and the printer
+// begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
+const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });
@@ -122,8 +125,8 @@ function planFault(f, d) {
   const p = d?.plan, had = d?.has || p?.has || {};
   if (p?.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p && p.to?.length !== count()) return 'the printer has another number of tools now';
-  const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && !holds(+x, had[x])) : undefined;
-  if (n !== undefined) { const is = has(+n), was = had[n]; return is && is.type === was?.type && is.id && is.id === was.id ? `T${n} has a different spool now` : `T${n} has different filament now`; }
+  const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && turned(+x, had[x])) : undefined;
+  if (n !== undefined) return { spool: `T${n} has a different spool now`, other: `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])];
   if (!p) return '';
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
   if (Object.keys(p.join || {}).length && s.runout === undefined) return NOBACKUP;
@@ -159,13 +162,15 @@ export function check(f, m = mapOf(f)) {
 }
 // Is it noticed when the filament of tool n ends?
 const noticed = (n) => { const fs = s.p.indx_filament_sensors; return !fs || (senses(fs, n) && reads(fs, n)); };
+const INLET = 'no filament at its inlet';
 // Why tool b can not go on when tool n is empty, whatever is printed: this is about the tools as they are
 // now, and is asked before a print and during it (the print page, a tool's sheet).  first: the tool that the order
-// began with, which has what the file needs
+// began with, which has what the file needs, unless that is known (want: the material that the file asks for there)
 // (hard: the printer does not switch then.  It looks at neither the material nor the inlet of the next tool: in a
-// print that runs it switches to that one all the same, and somebody has to be told in time)
-function handover(n, b, first = n) {
-  const a = tool(first), t = tool(b), no = (why, hard = true) => ({ why, hard });
+// print that runs it switches to that one all the same, and somebody has to be told in time.  A newer one looks at
+// both, and holds the material against that of the tool that has run out ('join_material').  not: what it should have)
+function handover(n, b, first = n, want = '') {
+  const a = tool(first), t = tool(b), ran = tool(n), looks = looksFor('join_material'), no = (why, hard = true, not = '') => ({ why, hard, not });
   if (!joinsItself()) return no('won’t switch automatically');
   // (its end has to be noticed for that: a sensor that is off, or a board that answers no more, or that was
   // read only when Klipper started, notices none)
@@ -176,9 +181,11 @@ function handover(n, b, first = n) {
   if (t.stale && s.stalePolicy === 'error') return no('its offsets aren’t measured');
   if (a.noz && t.noz && Math.abs(t.noz.diameter - a.noz.diameter) > .01) return no(`${t.noz.diameter} mm nozzle`);
   // (its own sensor, where that works, knows better than what is registered)
-  if (sensed(b) === false) return no('no filament at its inlet', false);
+  if (sensed(b) === false) return no(INLET, looks);
+  if (looks && !t.empty && !ran.empty && !suits(ran.type, t.type)) return no(`${t.type} loaded`, true, ran.type);
   if (unsensed(b)) return no('no reading from its sensor', false);
-  return no(t.empty ? 'empty' : !a.empty && !suits(a.type, t.type) ? `${t.type} loaded` : '', false);
+  // (a tool that has taken over needn't have what the file asks for: the one after it is no worse for that)
+  return t.empty ? no('empty', false) : !a.empty && !suits(a.type, t.type) && !(want && suits(want, t.type)) ? no(`${t.type} loaded`, false, want || a.type) : no('', false);
 }
 // What a backup lacks that the first tool has.  Which of it the file asks for only the printer learns, when it
 // prints: it may decline the tool then.  So it is said, and somebody decides
@@ -203,15 +210,51 @@ export const joinsNow = () => {
 };
 // ... and all that go on after tool n in it, one after the other: [{ n, why, hard, off: the one before it at which the
 // printer stops, or null }]
-const whose = (by, b) => by.find((j) => j[1] === b)?.[0], firstOf = (by, n) => { for (let i = 0; i < by.length && whose(by, n) !== undefined; i++) n = whose(by, n); return n; };
+const whose = (by, b) => by.find((j) => j[1] === b)?.[0];
+// The tools that the file of the print uses, as they stand for it now: { n, type: what it asks for there } ([]: not known,
+// null: not read yet, as on a page that was just opened)
+const usedNow = () => { const tm = s.p.indx_tool_mapping, f = s.files?.find((x) => x.path === s.p.print_stats?.filename); return (f ? !f.meta && !f.failed : s.listed === null) ? null : (f?.meta?.uses || []).map((u) => ({ n: tm?.enabled ? tm.gcode_to_tool?.[u.tool] : u.tool, type: u.type || '' })); };
+// The tool whose work tool n goes on with in it: the first one of its order that the file uses.  (Where that is none, or is
+// not known, the first one of all)
+const headOf = (by, n) => { const used = (usedNow() || []).map((u) => u.n); let at = null; for (let i = 0; i <= by.length; i++) { if (used.includes(n)) at = n; const up = whose(by, n); if (up === undefined) break; n = up; } return at ?? n; };
 export const nextNow = (n) => {
-  const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = firstOf(by, n); let off = null;
-  return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, first), off }; if (x.why && x.hard) off ??= b; return x; });
+  const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = headOf(by, n), want = usedNow()?.find((u) => u.n === first)?.type; let off = null;
+  return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, first, want), off }; if (x.why && x.hard) off ??= b; return x; });
 };
 // The tool that tool b waits for, as a list: { n: whose, and why, hard and off as above }
 export const backs = (b) => {
   const by = joinsItself() ? joinsNow() : [], n = whose(by, b); if (n === undefined) return [];
-  return nextNow(firstOf(by, b)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
+  return nextNow(headOf(by, n)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
+};
+// ... and how that one stands, in words
+export const stands = ({ off, why, hard }) => (off !== null ? `Not reached: ${why}` : !why ? 'Ready' : `${hard ? 'Can’t take over' : 'Check it'}: ${why}`);
+// What is wrong with the backups of the print that runs, for the page of the print: [{ prev: the tool that has to run
+// out first, n, why, hard, not }], in the order of their tools, so that a tool change does not turn the words around.
+// What lies behind a tool at which the printer stops is never reached: that one is what to look at.  (A tool that
+// the file does not use never runs out in this print.  Which it uses is not known of every file, and until it has been
+// read nothing is said)
+export const poorBackups = () => {
+  if (!printing() || !joinsItself()) return [];
+  const by = joinsNow(), used = usedNow()?.map((u) => u.n); if (!used) return [];
+  return [...new Set(by.map(([n]) => headOf(by, n)))].filter((n) => !used.length || used.includes(n)).sort((a, b) => a - b)
+    .flatMap((n) => nextNow(n).filter((x) => x.why && x.off === null).map((x) => ({ ...x, prev: whose(by, x.n) })));
+};
+// (one that notices nothing when it ends: that is a fault of the tool before)
+const deaf = ({ prev, why }) => why.startsWith(`T${prev} `);
+// ... in words: what to look at, and what happens then
+const poor = (x) => { const { prev, n, why, hard, not } = x, is = `${why}${not ? `, not ${not}` : ''}`; return deaf(x) ? [why, `If it runs out, the printer won’t switch to T${n}.`]
+  : hard ? [`Backup T${n} can’t take over: ${is}`, `If T${prev} runs out, the print pauses.`] : [`Check backup T${n}: ${is}`, `If T${prev} runs out, the printer may still switch to it.`]; };
+export const backupSays = () => {
+  const [x, ...more] = poorBackups(); if (!x) return null; const at = (y) => (deaf(y) ? y.prev : y.n), [what, then] = poor(x), also = [...new Set(more.map(at))].filter((n) => n !== at(x));
+  return { tool: x.prev, what: also.length ? `${what}. Also check ${also.length > 2 ? `${also.length} more` : tnames(also)}.` : what, then };
+};
+// ... and what helps then, for the sheet of a tool: about the first thing that is wrong in the order that it is in ('' there
+// is nothing).  While a print runs nothing can be loaded into another tool, and nothing set there: filament that is out can
+// be pushed in again (not where there is none), and else the tool before it needs a new spool in time
+export const inTime = (n) => {
+  const by = joinsNow(), first = headOf(by, n), x = poorBackups().find((y) => headOf(by, y.prev) === first); if (!x) return '';
+  return deaf(x) ? `The printer won’t notice when T${x.prev} is empty, so change its filament before that.`
+    : x.why === INLET && !tool(x.n).empty ? `Push the filament of T${x.n} back into its inlet, or change the filament of T${x.prev} before it runs out.` : `T${x.n} can’t be changed now, so change the filament of T${x.prev} before it runs out.`;
 };
 // The tools that can be at place i after tool n: none that has its place before that, or in the order of another tool.
 // (one that comes later changes places with what is there)

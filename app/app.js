@@ -2,7 +2,7 @@
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
 import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
-import { home, afterPrint, watchWord } from './screens/home.js';
+import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
@@ -28,13 +28,16 @@ const NAV = [['home', 'home', 'Home'], ['files', 'files', 'Files'], ['control', 
 // least of all
 const safely = (draw, instead) => { try { return draw(); } catch (e) { reportError(e); return instead; } };
 let dueAt = null;
+const ARMED = 'Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.', HALTING = 'STOP sent. Waiting for the printer to confirm.';
 const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t display this page</h1><p>This error doesn’t stop the printer. Choose another page.</p></div>`;
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchPlate, watchMap, watchSpool, binAway]) safely(w);
+  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
+  // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
+  if ((ui.sheet?.of !== undefined && ui.sheet.of !== job()) || (ui.sheet?.asks && ui.sheet.asks !== s.prompt)) ui.sheet = null;
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
   // (a question that was asked before a failed tool change had its own, such as "Cancel this print?": it would come up
   // again under the finger once that change is repeated)
@@ -42,7 +45,7 @@ function view() {
   const dead = fatal(); safely(freshGuess);
   if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
-  if (ui.sheet?.k === 'times' && ui.sheet.job !== job()) ui.sheet = null;   // (the time of a print goes with it)
+  if (['times', 'fans'].includes(ui.sheet?.k) && ui.sheet.job !== job()) ui.sheet = null;   // (the time of a print goes with it, and so do its fans)
   if (ui.sleep) return asleep();
   if (!dead) { safely(followPrompt); safely(watchPull); } else { putAside(); ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
   safely(sample);
@@ -65,7 +68,7 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' || ui.sheet?.over ? sheet() : trouble() || (plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' || ui.sheet?.over ? sheet() : trouble() || (ui.sheet?.asks ? sheet() : plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)
@@ -75,9 +78,9 @@ function view() {
   // keyboard wait behind it with what was typed, and come back when it is over)
   const edits = calRuns ? '' : ui.keys ? 'keys' : ui.fil || ui.fils ? 'fils' : '';
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
-   ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
+   ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${ui.armed ? 'aria-label="Again: STOP the printer"' : ''} ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
    <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? '<div class="arm">Tap again within 4 seconds to shut off the heaters and motors. You won’t be able to resume the print.</div>' : ui.halt?.state === 'sent' ? '<div class="arm">STOP sent. Waiting for the printer to confirm.</div>' : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   ${ui.armed ? `<div class="arm">${ARMED}</div>` : ui.halt?.state === 'sent' ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Narrow, when the window is small: every page has a layout for it (index.html says how large the
@@ -93,9 +96,49 @@ const shape = () => {
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
+// For who hears the screen instead of seeing it: what comes up by itself, takes no focus and is no page.  It lies beside
+// the screen and stays there, as a page is drawn anew and the dimmed screen takes the place of all of them.  Each
+// thing is a line of its own, and only one that comes is read: not again with every status of the printer, not because
+// another one is over, and not because a temperature in it is another one.
+//   Two of them: the second one doesn't wait for what is being read.  It has what is over in a moment, and what somebody
+// has to know who may have a hand in the printer
+const ear = (cls, how) => { const e = document.createElement('div'); e.className = cls; for (const k in how) e.setAttribute(k, how[k]); return e; };
+const calm = ear('ear', { 'aria-live': 'polite' }), loud = ear('ear loud', { role: 'alert', 'aria-atomic': 'false' }); root.after(calm, loud);
+const but = (text) => text.replace(/\d+\s*°/g, '°');
+function say(e, lines) {
+  const now = new Map(lines.filter(Boolean).map((x) => [but(x), x])), there = [...e.children].map((p) => [but(p.textContent), p]);
+  for (const [k, p] of there) if (!now.has(k)) p.remove();
+  for (const [k, x] of now) if (!there.some(([was]) => was === k)) e.append(Object.assign(document.createElement('p'), { textContent: x }));
+}
+function tell() {
+  const all = (q) => [...root.querySelectorAll(q)].map((e) => e.textContent.trim());
+  // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
+  // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
+  // are open, and the focus is on the title all the time)
+  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ['head', 'fan', 'fans'].includes(ui.sheet?.k);
+  // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
+  // STOP or about a hand in the printer)
+  const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;
+  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(hand ? all(ui.cal.state === 'aside' ? '.calp .say p' : '.calp .say p.w') : [])];
+  say(loud, urgent);
+  // (while the printer is gone or has stopped, that is all there is to say: how its print stands then is what it said last,
+  // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
+  const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
+  // (the other calibrations change their title many times a second)
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+}
+// Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
+// was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top
+let toldIt = [], atPage = '', atDlg = '';
+function inSight() {
+  const over = root.querySelector('.over .dlg'), key = `${page}|${s.prompt?.at ?? ''}`, opens = over ? over.dataset.dlg !== atDlg : key !== atPage;
+  const all = [...root.querySelectorAll('p.came,.over .dlg p.why')], come = all.filter((e) => !toldIt.includes(e.textContent)), here = come.filter((e) => !over || over.contains(e));
+  atDlg = over?.dataset.dlg || ''; if (!over) atPage = key; toldIt = all.filter((e) => !come.includes(e) || here.includes(e)).map((e) => e.textContent);
+  if (!opens) here[0]?.scrollIntoView({ block: 'nearest' });
+}
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.
@@ -172,8 +215,9 @@ if (q.get('printer')) {
   await part(import('./sim/calibrations.js'));
   await part(import('./sim/setup.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1', reader: q.get('reader') === '1' });
-  // (?port=415: the port on the printer now, ?port=414: the one before it, ?port=next: with what it does not have yet, see there)
-  const port = q.get('port'); if (['414', '415', 'next'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', port === 'next');
+  // (?port=415: the port on the printer now, ?port=414: the one before it, ?port=next: with what it does not have yet, see there,
+  // ?port=needs: and with what the port is only asked for, see NEEDS.md)
+  const port = q.get('port'); if (['414', '415', 'next', 'needs'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', ['next', 'needs'].includes(port), port === 'needs');
   // (?port=old: with the macros of before 2026-12-20)
   if (port === 'old') (await part(import('./sim/next.js'))).old(sim);
   s.simulated = true;

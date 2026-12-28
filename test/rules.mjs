@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -94,10 +94,32 @@ for (const [o, want] of [[{ read: true, others: [] }, 'free'], [{ read: true, ot
   is('the key of no spool', [spoolKey(null), spoolKey(undefined), spoolKey(none)], ['', '', '']); is('the key of a spool goes by its fields only', spoolKey({ material: 'PLA', changes: 3, ...green }), spoolKey(green)); is('what is noted of no spool', [spoolNote({ ...none, changes: 3 }), spoolNote(none), spoolNote(undefined)], [{ spool: '', changes: 3 }, { spool: '' }, null]);
 }
 
+// --- has a tool still what it had when a print was scheduled (hyiger/dockside#307)
+{
+  const of = (o) => ({ type: 'PLA', id: '', roll: '', look: '', ...o }), one = of({ id: 'db a', roll: '1', look: 'x' }), bare = of({ id: 'db a', look: 'x' }), own = of({ look: 'x' }), none = of({});
+  for (const [what, was, is_, want] of [
+    ['the same', one, one, ''], ['the same roll under another name', one, { ...one, look: 'y' }, ''], ['another roll of it', one, { ...one, roll: '2' }, 'spool'], ['the roll is gone', one, bare, 'lost'], ['all of it is gone', one, none, 'lost'],
+    ['a filament without a roll, and all of it is gone', bare, none, 'lost'], ['only its look was known, and it is gone', own, none, 'lost'], ['named later', none, one, ''], ['its look was named later', none, own, ''], ['its roll was named later', bare, one, ''],
+    ['the same roll, entered under another filament', one, of({ id: 'db b', roll: '1', look: 'z' }), ''], ['another filament', one, of({ id: 'db b', look: 'q' }), 'other'], ['another filament, with its roll', one, of({ id: 'db b', roll: '2', look: 'q' }), 'other'],
+    ['another look, of nothing in a database', own, of({ look: 'y' }), 'other'], ['another material', one, of({ ...one, type: 'PETG' }), 'other'], ['an empty tool', one, null, 'other'], ['nothing was noted of it', null, one, 'other'], ['nobody ever knew', none, none, ''],
+    ['its entry is gone, and it looks the same', bare, own, ''], ['its entry is gone, and it looks different', bare, of({ look: 'y' }), 'other'], ['its roll and entry are gone, and it looks the same', one, own, 'lost'], ['a note of an older Dockside, without some of it', { type: 'PLA' }, { type: 'PLA', look: 'x' }, ''],
+  ]) is(`the filament of a scheduled print: ${what}`, sameSpool(was, is_), want);
+}
+
 // --- of when a reading is
 for (const [st, want] of [['ok', 'now'], ['no_answer', 'last'], ['startup_only', 'start'], [undefined, 'now']]) is(`board ${st}`, boardSays(st), want);
 for (const [x, o, want] of [[{ n: 3, target: 210 }, { n: 3, target: 210 }, true], [{ n: 3, target: 210 }, { n: 5, target: 210 }, false], [{ n: 3, target: 210 }, { n: 3, target: 235 }, false], [{ n: 3, target: 0 }, { n: 3, target: 210 }, false], [{ n: 3, target: null }, { n: 3, target: undefined }, true], [{ n: -1, target: 0 }, { n: -1, target: 0 }, true]]) is(`heat ${JSON.stringify([x, o])}`, sameHeat(x, o), want);
 
+// --- a tool change of a print that failed: may a hand go in?
+const DUE = { live: true, fresh: true, same: true, busy: false, working: false, moves: false, heater: 0, push: true, motors: 'off' };
+is('change: all is well', changeStep(DUE), '');
+for (const [k, v, want] of [['live', false, 'contact'], ['live', undefined, 'contact'], ['fresh', false, 'quiet'], ['fresh', undefined, 'quiet'], ['same', false, 'other'], ['same', undefined, 'other'], ['busy', true, 'moving'], ['busy', undefined, 'moving'], ['working', true, 'moving'], ['working', undefined, 'moving'], ['moves', true, 'moving'], ['moves', null, 'quiet'], ['moves', undefined, 'quiet'],
+  ['heater', 215, 'hot'], ['heater', null, 'heat'], ['heater', undefined, 'heat'], ['motors', 'on', 'on'], ['motors', 'unknown', 'motors'], ['motors', undefined, 'motors']]) is(`change: ${k} ${v}`, changeStep({ ...DUE, [k]: v }), want);
+is('change: nothing to push', ['on', 'off', 'unknown', undefined].map((m) => changeStep({ ...DUE, push: false, motors: m })).join(), ',,,');
+is('change: the heat comes before the motors', changeStep({ ...DUE, heater: 215, motors: 'on' }), 'hot');
+let may = 0; for (const live of [true, false]) for (const fresh of [true, false]) for (const same of [true, false]) for (const busy of [true, false, undefined]) for (const working of [true, false, undefined]) for (const moves of [true, false, null]) for (const heater of [0, 215, null]) for (const m of ['on', 'off', 'unknown']) if (changeStep({ live, fresh, same, busy, working, moves, heater, push: true, motors: m }) === '') may++;
+is('change: one single state of all lets somebody push the head', may, 1);
+for (const x of NOT_KNOWN) is(`change: nothing is known (${x})`, changeStep({ live: x, fresh: x, same: x, busy: x, working: x, moves: x, heater: x, push: true, motors: x }) !== '', true);
 for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, fresh: x, moves: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error

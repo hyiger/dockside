@@ -3,6 +3,22 @@
 // without a browser.  What is not known is null or undefined, and never counts as good.  docs/SAFETY.md
 // has them as tables.
 
+// --- filament -------------------------------------------------------------
+// Has a tool still what it had when somebody looked at it?  was, is: { type, id, roll, look }, each of them '' or missing
+// where nobody has said it (id: which filament, roll: which spool of it, look: its vendor, name and color).  '' it has, or:
+//   other  other filament
+//   spool  another spool of the same filament
+//   lost   which one it was, was known then, and nobody knows it now: it can be the same one, and nothing says so
+// What nobody had said then can be said later: that is no change.  Nor is another name of the same filament, or a spool
+// that was only entered under another filament
+export function sameSpool(was, is) {
+  if (!was || !is || was.type !== is.type) return 'other';
+  if (was.roll && is.roll && was.roll === is.roll) return '';
+  if (was.id && is.id ? was.id !== is.id : was.look && is.look && was.look !== is.look) return 'other';
+  if (was.roll && is.roll) return 'spool';
+  return was.roll || ((was.id || was.look) && !is.id && !is.look) ? 'lost' : '';
+}
+
 // --- hands ---------------------------------------------------------------
 // The X and Y motors, by what Klipper says of its steppers ([stepper_x], and a second one of an axis is
 // [stepper_x1]).  'on' as soon as one is, 'off' only when it says so of both axes, else 'unknown'
@@ -29,6 +45,21 @@ export function handStep(n, { live, fresh, printing, waiting, busy, working, mov
   if (busy !== false || working !== false || moves === true) return 'moving';
   if (moves !== false) return 'quiet';
   return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
+}
+// May a hand go in for a tool change of a print that failed?  '' yes, or why not:
+//   contact, quiet   as above                    other   it is not known to be about that change (same) any more
+//   moving           something moves, or is about to
+//   hot, heat        the nozzle heater is on, or not known to be off
+//   on, motors       a motor holds the head, or not known whether one does (push: only where the head has to be pushed)
+// (the print is paused for it, so that is no reason here.  The heat comes before the motors: it takes the longest)
+export function changeStep({ live, fresh, same, busy, working, moves, heater, push, motors: m }) {
+  if (!live) return 'contact';
+  if (fresh !== true) return 'quiet';
+  if (same !== true) return 'other';
+  if (busy !== false || working !== false || moves === true) return 'moving';
+  if (moves !== false) return 'quiet';
+  if (heater !== 0) return heater > 0 ? 'hot' : 'heat';
+  return !push || m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
 }
 // What has to be done by hand before anything here moves the head, or lets it be moved later: a print,
 // now or at its time, a tool, a calibration.  '' nothing, or:

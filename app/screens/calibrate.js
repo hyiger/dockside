@@ -4,8 +4,8 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, watchHand, askNow, HANDS } from '../ui.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -139,11 +139,11 @@ const SCRIPT = {
 // (Z is homed with a nozzle, and an empty head fetches one for that)
 const fetches = (k) => ['heaters', 'bin', 'offsets', 'pa'].includes(k) || (['bed', 'shaper'].includes(k) && held() < 0);
 // (what it has heated goes off: that is no step of it)
-const interrupted = async (heat) => { s.errors = []; await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
+const interrupted = async (heat) => { clearErrors(); await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
 // (a print has begun since, whoever sends it, also one that is over again: nothing more is sent, no
 // heat is touched, since that is the print's now, and it takes a new start)
-const taken = () => { s.errors = []; up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
-const failure = () => { const t = s.errors.at(-1)?.text || 'Calibration stopped without an error message'; s.errors = []; return t; };
+const taken = () => { clearErrors(); up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
+const failure = () => takeError() || 'Calibration stopped without an error message';
 
 acts.calrun = async (a) => {
   const c = ui.cal; if (occupied()) return toast('Print in progress');
@@ -198,6 +198,9 @@ export function followDock() {
   else if (!mine && leftIn() !== null && !s.prompt && (toldIn() === null || setup().k !== 'stopped') && !occupied() && !lookOnly() && !ui.flow) Object.assign(ui, { view: 'care', care: 'cal', sheet: null, viewer: null, picker: null, cal: aside(fresh('docks')) });
 }
 let asking = 0, toldOf = '';   // (toldOf: the connection in which the printer has named a dock last)
+// The printer took a command of this screen for the word that the head is out, and nobody has said that: it is asked for
+// here then, as for a printer that doesn't keep the dock itself.  (after the status has said that it let go of it)
+export const stillIn = (n) => { toldOf = ''; return notePut(n, true); };
 // Is a page open that asks for a hand at the head?  (the printer is asked again and again until it is not: watchHand)
 const asksHand = () => live() && !occupied() && ui.cal?.k === 'docks' && ['hand', 'aside'].includes(ui.cal.state);
 // Why nobody may pull the head out of a dock now ('' go on, 'motors': somebody has to turn them off first)
@@ -242,7 +245,14 @@ acts.dockin = async (a) => {
     if (ui.cal) set({ cal: aside({ ...ui.cal, state: 'failed', note }) }); if (ui.cal?.state === 'aside' && xy() !== 'off') acts.dockfree(); return; }
   up({ results: { ...ui.cal.results, [n]: true }, state: ui.cal.queue.length ? 'next' : 'result', note: '', seen: false });
 };
-acts.dockabort = async () => { const n = ui.cal.at; if (await gcode(`INDX_DOCK_ABORT DOCK=${n}`)) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead', 'indx_toolchanger']); if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) }); };
+acts.dockabort = async () => {
+  const n = ui.cal.at, of = session(); clearErrors(); if (ui.cal.note) up({ note: '' });
+  const ok = await gcode(`INDX_DOCK_ABORT DOCK=${n}`); if (ok) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead', 'indx_toolchanger']);
+  // (it wasn't: the same dock waits still, and its page says why)
+  if (!ok && live() && session() === of && ui.cal?.k === 'docks' && ui.cal.at === n && s.p.indx_toolchanger?.calibrating === n) return up({ state: 'hand', note: takeError() || 'The calibration wasn’t canceled. Try again.', told: false });
+  if (ok === false && live() && session() === of && s.p.indx_toolchanger?.calibrating !== n) takeError();   // (another screen has canceled it just before: that is what was wanted)
+  if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) });
+};
 acts.docknext = () => dock(ui.cal.queue[0], ui.cal.queue.slice(1));
 acts.dockagain = () => dock(ui.cal.at, ui.cal.queue);
 
@@ -323,7 +333,7 @@ const PIC = {
   // (what is not read now is of another time: see boardSays)
   sensors: () => { const f = s.p.indx_filament_sensors, of = boardSays(f?.state); return `${BOARD[of] ? `<p class="w err">${icon('warn', 26)}<span>${BOARD[of]}</span></p>` : ''}<div class="sens">${tools().map((t) => { const st = f?.sensors?.[t.n], was = of !== 'now' && { has_filament: 'filament', no_filament: 'empty' }[st]; return `<div><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span class="${st === 'not_calibrated' || was ? 'w' : st === 'has_filament' ? 'good' : ''}">${was ? `${of === 'last' ? 'Last' : 'At start'}: ${was}` : { has_filament: 'Filament detected', no_filament: 'Empty', not_calibrated: 'Uncalibrated', disconnected: 'Disconnected' }[st] || '--'}</span></div>`; }).join('')}</div>`; },
   homing: (c) => `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="50" y="50" width="320" height="320" rx="14" fill="none" stroke="#3a5a66" stroke-width="14"/><g stroke="#26424d" stroke-width="2"><path d="M130 57v306M210 57v306M290 57v306M57 130h306M57 210h306M57 290h306"/></g><g transform="translate(${c.state === 'run' ? 108 : 210} ${c.state === 'run' ? 108 : 210})"><rect x="-36" y="-36" width="72" height="72" rx="12" fill="#5d818e"/><circle r="13" fill="#0f1d23"/></g><circle cx="64" cy="64" r="16" fill="${s.p.corexy_home_refine?.calibrated ? '#7fd6a0' : '#ffb257'}"/></svg>`,
-  docks: (c) => (c.at != null && c.state !== 'result' && c.state !== 'intro' ? dockArt(c.at, c.state === 'run' && c.note === 'in', c.state === 'aside', c.state === 'aside' ? atWork() || pull() !== '' : c.state !== 'hand' || handWhy(c.at) !== '') : `<div class="dockl">${docks().map((d, i) => { const on = c.pick.includes(i), p = c.state === 'intro'; return `<button data-act="calpick" data-arg="${i}" class="${p && on ? 'on' : ''}" ${p ? pressed(on) : 'disabled'}><b>${i}</b><span class="${d ? '' : 'w'}">${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'Not measured'}</span>${p && on ? icon('check', 30) : c.results[i] ? `<em class="good">${icon('check', 30)}</em>` : ''}</button>`; }).join('')}</div>`),
+  docks: (c) => (c.at != null && c.state !== 'result' && c.state !== 'intro' ? dockArt(c.at, c.state === 'run' && c.note === 'in', c.state === 'aside', c.state === 'aside' ? atWork() || pull() !== '' : c.state !== 'hand' || handWhy(c.at) !== '') : `<div class="dockl">${docks().map((d, i) => { const on = c.pick.includes(i), p = c.state === 'intro'; return `<button data-act="calpick" data-arg="${i}" class="${p && on ? 'on' : ''}" aria-label="Dock ${i}, ${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'not measured'}${c.results[i] ? ', measured now' : ''}" ${p ? pressed(on) : 'disabled'}><b>${i}</b><span class="${d ? '' : 'w'}">${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'Not measured'}</span>${p && on ? icon('check', 30) : c.results[i] ? `<em class="good">${icon('check', 30)}</em>` : ''}</button>`; }).join('')}</div>`),
   heaters: (c) => { const t = s.p.indx_heater_selftest || {}, ran = c.state === 'result' || c.state === 'failed'; return `<div class="hls">${heatLine('Nozzle', c.hist.map((h) => [h[0], h[1]]), 290, deg(s.p.extruder?.temperature), ran || c.state === 'intro' ? t.nozzle : t.nozzle === 'passed' ? 'passed' : '')}${heatLine('Bed', c.hist.map((h) => [h[0], h[2]]), 110, deg(s.p.heater_bed?.temperature), ran || c.state === 'intro' ? t.bed : t.bed === 'passed' ? 'passed' : '')}</div>`; },
   bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0]; return `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="-40" y="40" width="250" height="340" rx="12" fill="#1b3038" stroke="#35535f" stroke-width="3"/><g transform="translate(${o[0] * 24} ${-o[1] * 24})"><path d="M258 130h120v210H258z" fill="#3a5a66"/><path d="M276 148h84v110h-84z" fill="#0f1d23"/><g stroke="#93abb3" stroke-width="6" stroke-linecap="round"><path d="M282 284v38M298 284v38M314 284v38M330 284v38M346 284v38"/></g></g><path d="M258 130h120v210H258z" fill="none" stroke="#ffb257" stroke-width="3" stroke-dasharray="8 8"/><circle cx="234" cy="200" r="15" fill="#e6f0f2"/></svg>`; },
   offsets: () => offsetPlot(tools().map((t) => ({ n: t.n, color: t.color, o: s.p.indx_toolchanger.offsets?.[t.n] || [0, 0, 0] }))),
@@ -356,7 +366,7 @@ function table(c) { const now = c.state === 'run' ? /T(\d+)/.exec(s.p.display_st
 const WHY = [[/motors were on/i, (n) => `Dock ${n} wasn’t measured. The X and Y motors were on, so the printhead couldn’t be pushed.`], [/come to a stop/i, (n) => `Dock ${n} wasn’t measured. The printhead didn’t come to a stop in it.`], [/wasn't found/i, (n) => `Dock ${n} wasn’t measured. The printhead wasn’t found where that dock is.`],
   [/more than [\d.]+ ?mm away/i, (n, t) => `Dock ${n} was found more than ${/more than ([\d.]+)/.exec(t)[1]} mm from where it should be, so nothing was saved. Check the dock, and that the printhead was in dock ${n}.`]];
 const dockNote = (c) => { const t = c.note; if (!t) return ''; const own = WHY.find(([re]) => re.test(t))?.[1](c.at, t) ?? (/INDX_/.test(t) ? `Dock ${c.at} wasn’t measured.` : '');
-  return `<p class="w err">${icon('warn', 30)}<span>${esc(own || t)}</span></p>${own ? `<button class="more" data-act="docktold" aria-expanded="${!!c.told}">${c.told ? 'Hide printer message' : 'Show printer message'}</button>${c.told ? `<p class="dimt told">${esc(t)}</p>` : ''}` : ''}`; };
+  return `<p class="w err came">${icon('warn', 30)}<span>${esc(own || messageOf(t))}</span></p>${own ? `<button class="more" data-act="docktold" aria-expanded="${!!c.told}">${c.told ? 'Hide printer message' : 'Show printer message'}</button>${c.told ? `<p class="dimt told">${esc(messageOf(t))}</p>` : ''}` : ''}`; };
 acts.docktold = () => ui.cal && up({ told: !ui.cal.told });
 
 export function calibrate() {
@@ -381,25 +391,25 @@ export function calibrate() {
     foot = btn(`Skip T${c.at}`, 'calskip') + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, tag: seen(c.at, c.name, c.temp), off: !c.temp || off, sub: c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
     // (asked for as long as it is so, and for no moment longer: see hand)
-    watchHand(asksHand); const why = handWhy(c.at), out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
-    say = !why ? `<h2>Push the printhead into dock ${c.at}</h2>${c.note !== 'in' ? dockNote(c) : ''}<p>The X and Y motors are off.</p><ol class="todo"><li>Push the printhead straight into dock ${c.at} by hand until it stops.</li><li>Let go and move your hands clear.</li><li>Press and hold <b>Measure dock</b>. The printhead moves then.</li></ol>`
-      : why === 'on' ? `<h2>Don’t push the printhead</h2><p class="w err">${icon('warn', 30)}<span>The X and Y motors are on, so the printhead can’t be moved by hand.</span></p><p>To measure dock ${c.at}, tap Cancel calibration, turn the motors off when asked, and start again.</p>`
-        : why === 'motors' ? `<h2>Don’t push the printhead yet</h2><p class="w err">${icon('warn', 30)}<span>Couldn’t read whether the X and Y motors are off.</span></p><p>Dockside keeps asking the printer. You can also cancel the calibration.</p>`
-          : why === 'moving' ? `<h2>The printer is moving</h2>${out}<p>You can push the printhead into dock ${c.at} after it stops.</p>`
-            : `<h2>Checking dock ${c.at}</h2>${out}<p>${['job', 'quiet'].includes(why) ? HANDS[why] : 'Waiting for the printer.'}</p>`;
+    watchHand(asksHand); const why = handWhy(c.at), told = c.note !== 'in' ? dockNote(c) : '', out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
+    say = !why ? `<h2>Push the printhead into dock ${c.at}</h2>${told}<p>The X and Y motors are off.</p><ol class="todo"><li>Push the printhead straight into dock ${c.at} by hand until it stops.</li><li>Let go and move your hands clear.</li><li>Press and hold <b>Measure dock</b>. The printhead moves then.</li></ol>`
+      : why === 'on' ? `<h2>Don’t push the printhead</h2>${told}<p class="w err">${icon('warn', 30)}<span>The X and Y motors are on, so the printhead can’t be moved by hand.</span></p><p>To measure dock ${c.at}, tap Cancel calibration, turn the motors off when asked, and start again.</p>`
+        : why === 'motors' ? `<h2>Don’t push the printhead yet</h2>${told}<p class="w err">${icon('warn', 30)}<span>Couldn’t read whether the X and Y motors are off.</span></p><p>Dockside keeps asking the printer. You can also cancel the calibration.</p>`
+          : why === 'moving' ? `<h2>The printer is moving</h2>${told}${out}<p>You can push the printhead into dock ${c.at} after it stops.</p>`
+            : `<h2>Checking dock ${c.at}</h2>${told}${out}<p>${['job', 'quiet'].includes(why) ? HANDS[why] : 'Waiting for the printer.'}</p>`;
     foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 }) + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session(), why), cls: why ? '' : 'primary', hold: true, off: off || !!why, sub: occupied() ? 'Print in progress' : why === 'on' ? 'Motors are on' : why ? 'Not available yet' : 'Hold' });
   } else if (st === 'aside') {
     watchHand(asksHand); const why = pull(), moves = atWork() || why === 'moving', m = xy(), on = !moves && why === 'on', ask = why === 'motors', wait = !moves && !['', 'on', 'motors'].includes(why), free = btn('Turn motors off', 'dockfree', { cls: ask ? '' : 'primary', off: off || moves }), out = btn('It’s in the middle', 'dockaside', { cls: 'primary', tag: seen(c.at), off: off || moves || wait });
     // (not only after a calibration: a tool change of a print that is over can have left the head in a dock, with a hot nozzle)
-    const heat = s.p.extruder?.target, temp = s.p.extruder?.temperature, hot = !moves && !wait && heat > 0;
-    say = `<h2>Move the printhead away from dock ${c.at}</h2>${dockNote(c)}${hot ? `<p class="w err">${icon('warn', 30)}<span>The nozzle heater is on, set to ${deg(heat)}. Don’t touch the nozzle or the printhead.</span></p><p>Turn the heater off before you move the printhead.</p>` : !moves && !wait && temp > 50 ? `<p class="w err">${icon('warn', 30)}<span>The nozzle is still at ${deg(temp)}. Don’t touch it.</span></p>` : ''}${hot ? '' : moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : wait ? `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p><p>${HANDS[why]}</p>` : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : ask ? '<p>Couldn’t read whether the X and Y motors are off. Turn them off before you touch the printhead. If it’s in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
+    const heat = heatNow(), temp = s.p.extruder?.temperature, hot = !moves && !wait && heat !== 0;
+    say = `<h2>Move the printhead away from dock ${c.at}</h2>${dockNote(c)}${hot ? `<p class="w err">${icon('warn', 30)}<span>${heat > 0 ? `The nozzle heater is on, set to ${deg(heat)}.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle or the printhead.</span></p><p>Turn the heater off before you move the printhead.</p>` : !moves && !wait && temp > 50 ? `<p class="w err">${icon('warn', 30)}<span>The nozzle is still at ${deg(temp)}. Don’t touch it.</span></p>` : ''}${hot ? '' : moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : wait ? `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p><p>${HANDS[why]}</p>` : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : ask ? '<p>Couldn’t read whether the X and Y motors are off. Turn them off before you touch the printhead. This page says what to do by hand when the printer reports that they’re off.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
     foot = hot ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off }) : on ? free : ask || (wait && m === 'unknown') ? free + out : out;
   } else if (st === 'next') {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off, sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'failed') {
     const hot = [['The nozzle', s.p.extruder], ['The bed', s.p.heater_bed]].filter(([, h]) => h?.target > 0).map(([w, h], i) => `${i ? w.toLowerCase() : w} is set to ${deg(h.target)}`);
-    say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
+    say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
     foot = btn('Back to calibration', 'uncal') + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off, sub: 'Hold' }) : btn('Try again', 'calredo', { cls: 'primary', off }));
   } else {
     const [title, ...rest] = OUT[c.k](c); say = `<h2>${title}</h2>${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
@@ -407,7 +417,7 @@ export function calibrate() {
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
   const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
-  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(c.note)}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
+  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
   else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
    <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;

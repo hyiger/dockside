@@ -103,7 +103,7 @@ const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!ty
 function slideKey(el, key) {
   const { min, max, step } = el.dataset, was = pending(el);
   clearTimeout(typed?.timer);
-  typed = { el, id: id(el), seen: was?.seen || new Set([value(el)]), v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : (was ? was.v : value(el)) + STEP[key] * step), timer: setTimeout(rest, 350) };
+  typed = { el, id: id(el), step: key in STEP, seen: was?.seen || new Set([value(el)]), v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : (was ? was.v : value(el)) + STEP[key] * step), timer: setTimeout(rest, 350) };
 }
 function rest() {
   if (!typed || typed.t) return;
@@ -112,7 +112,7 @@ function rest() {
 }
 function send(q) {
   typed = q; q.t = Date.now(); q.seen.add(q.v);
-  Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
+  Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v, q.step && q.seen)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
 }
 
 // STOP is pressed in a hurry: with a second finger or the heel of the hand on the glass, or with a
@@ -191,7 +191,8 @@ export function listen(root, fresh) {
       spent = true;
       // a touch that does not slide: one step towards the finger
       if (!q.moved) { const r = q.el.getBoundingClientRect(), { min, max, step } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()); q.now = slideTo(q.el, q.v + (x > (q.v - min) / (max - min) ? 1 : -1) * step); ui.slide = null; }
-      send({ el: q.el, id: q.id, v: q.now, seen: q.seen });
+      // (nor does one that slips a little and ends where it began)
+      send({ el: q.el, id: q.id, v: q.now, seen: q.seen, step: !q.moved || Math.abs(q.now - q.v) <= +q.el.dataset.step });
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };

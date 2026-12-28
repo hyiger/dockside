@@ -1,6 +1,6 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
-import { s, readOwn } from '../store.js';
+import { s, readOwn, statusNow, idOf } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
@@ -141,16 +141,17 @@ function eachReview() {
   const steps = [...(kind === 'change' ? ['The printer retracts the old filament of each tool', 'Pull the old filaments out by hand'] : []), 'The printer moves the first tool to the waste bin', 'Insert the filament for that tool', 'The printer feeds and purges it. Check the color.', 'The other tools follow, one at a time'];
   return `<header>${back('respool')}<h1>${verb} ${what}</h1><span class="sub">Tap a tool to give it another filament</span></header>${noted(note)}<div class="rev re"><div class="eachs scroll">${ts.map((n) => { const x = each[n], sub = rollText(x), twice = ` ${x.name} `.toUpperCase().includes(` ${x.type} `.toUpperCase()); return `<button data-act="eachat" data-arg="${n}"><i style="background:${esc(x.color)};color:${ink(x.color)}">${n}</i><span>${twice ? '' : `<b>${esc(x.type)}</b> `}${esc(x.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`; }).join('')}</div>
    <div class="says scroll">${odd.length ? `<p class="w">The printer doesn’t know ${esc(odd.join(', '))} and may refuse to load it. Choose the material it’s based on.</p>` : ''}${rolls.length ? `<p class="dimt">Dockside doesn’t know which spool goes into ${rolls.length === ts.length ? 'which tool' : rolls.map((n) => `T${n}`).join(', ')}, so the remaining weight isn’t tracked. To track it, tap ${rolls.length === 1 ? 'that tool' : 'each tool'} and choose its spool.</p>` : ''}<ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div></div>
-   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'runeach', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), each, ui.picker.scan), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
+   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'runeach', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), each, ui.picker.scan), off: asking, sub: holdSays() })}</div>`;
 }
-acts.runeach = () => {
+acts.runeach = () => (stray() ? set({}) : told(ownEach() ? ui.picker?.each : null, loadEach));
+function loadEach(ids) {
   if (stray()) return set({});
   const p = ui.picker, { kind, tools: ts, each } = p; if (!p?.done) return set({});
   // (another load can have taken one of those rolls since it was chosen)
   for (const n of ts) { const at = rollIn(each[n].db?.spool, ts); if (at >= 0) { const { [n]: gone, ...rest } = each; set({ picker: byHand(aim({ ...p, each: rest, edit: false }, n)) }); return taken(at); } }
   const types = ts.map((n) => each[n].type), one = types.every((t) => t === types[0]); if (!one && !ownEach()) return set({ picker: null });
-  launch(p, each[ts[0]], `${kind === 'load' ? 'LOAD_ALL' : 'CHANGE_ALL'} TOOLS=${ts.join(',')} ${one ? `FILAMENT=${types[0]}` : `FILAMENTS=${types.join(',')}`}`, { each });
-};
+  launch(p, each[ts[0]], `${kind === 'load' ? 'LOAD_ALL' : 'CHANGE_ALL'} TOOLS=${ts.join(',')} ${one ? `FILAMENT=${types[0]}` : `FILAMENTS=${types.join(',')}`}${Object.keys(ids).length ? ` SPOOLS=${ts.map((n) => ids[n] || '').join(',')}` : ''}`, { each, ids });
+}
 
 // What is in a tool already, and nobody has said which spool it is, or somebody was wrong: only the record changes.
 // (Nothing moves or heats, so this is a tap.  A material that the printer has no temperatures for is none to note:
@@ -188,10 +189,12 @@ function review() {
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header>${noted(note)}<div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name, one ? rollText(to) : '', 'role="status" aria-label="Filament to load"') : ''}</div>
    <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${to && kind !== 'unload' && kind !== 'purge' && !loadable(to.type) ? `<p class="w">The printer doesn’t know ${esc(to.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : ''}${rolls}</div>
    ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
-   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked, ui.picker.keep ? 0 : ui.picker.scan), sub: 'Hold to start. The printer will move and heat up.' })}</div>`;
+   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked, ui.picker.keep ? 0 : ui.picker.scan), off: asking, sub: holdSays() })}</div>`;
 }
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
-acts.run = () => {
+// (a change of one tool takes no spool at the printer, and one choice for several tools is no roll)
+acts.run = () => { const p = ui.picker; return stray() ? set({}) : told(p?.kind === 'load' && p.tools.length === 1 && !(p.offer >= 0) ? { [p.tools[0]]: p.to } : null, loadThese); };
+function loadThese(ids) {
   if (stray()) return set({});
   // (another load can have taken that roll since it was chosen: another one is chosen then)
   const at = ui.picker.tools.length > 1 ? -1 : rollIn(ui.picker.to?.db?.spool, ui.picker.tools); if (at >= 0) { set({ picker: { ...ui.picker, to: null } }); return taken(at); }
@@ -209,8 +212,24 @@ acts.run = () => {
     unload: one ? `UNLOAD_FILAMENT TOOL=${list}` : `UNLOAD_ALL TOOLS=${list}`,
     purge: ts.map((t) => `PURGE_FILAMENT TOOL=${t}`).join('\n'),
   }[kind];
-  launch(ui.picker, to, script);
-};
+  launch(ui.picker, to, `${script}${ids[ts[0]] ? ` SPOOL=${ids[ts[0]]}` : ''}`, { ids });
+}
+// A load that is told which spool it is keeps that at the printer: it notes it for the tool when it feeds, and says it to
+// every screen that comes later.  A page keeps it only as long as it is open.  The printer refuses all of it for a spool
+// that it doesn't have in its list, or has with another material: so that list is read right before, and what isn't in
+// it goes without, as on a printer that has no list.  each: by tool, what was chosen.  go: { tool: id }
+let asking = false;
+async function told(each, go) {
+  const want = s.p.filament_stock ? Object.entries(each || {}).filter(([, x]) => idOf(x?.db?.spool)) : []; if (!want.length) return go({});
+  if (asking) return; asking = true; set({}); const p = ui.picker, e = s.era;
+  const list = await Promise.race([statusNow({ filament_stock: ['spools'] }).then((r) => r?.filament_stock?.spools, () => null), new Promise((f) => setTimeout(f, 2000))]); asking = false;
+  // (a press that sends nothing says so.  STOP, a print that has begun and a tool that has something else now are said already)
+  if (s.era === e && ui.picker === p) return go(Object.fromEntries(want.filter(([, x]) => list?.some((y) => y.spool_id === x.db.spool && y.type === x.type)).map(([n, x]) => [n, x.db.spool])));
+  set({}); if (ui.halt || s.klippy !== 'ready' || occupied() || stray()) return;
+  toast(`${s.era === e ? 'The filament choice changed.' : 'The connection was lost.'} Nothing was sent.`);
+}
+// (what the button says of it)
+const holdSays = () => (asking ? 'Checking the spool' : 'Hold to start. The printer will move and heat up.');
 function launch({ kind, tools: ts }, to, script, more = {}) {
   // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
   const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;

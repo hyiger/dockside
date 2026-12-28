@@ -138,8 +138,8 @@ somebody at the printer.
      refused by the file or by that state leaves the tools set.)*
    - *With #414* the printer says what it keeps (`kept_tools`, `kept_joins`), and the screen compares
      that. It sends its `KEEP=1` without an `ID`, as it can't know the new number inside the same script,
-     and that empties `kept_id`. A `KEEP=1` without one could leave the number that `PRINT_AFTER` has
-     just given.
+     and that emptied `kept_id`. *(Done in #488 to #491: a `KEEP=1` without one leaves the number that
+     `PRINT_AFTER` has just given, and the print starts with the tools of its own number or not at all.)*
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
@@ -312,7 +312,7 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      in the bin.
    - `printer["gcode_macro _SCREEN_CHECK"].covers`, a list of what the printer looks for: `job`, `change`, `last_object`.
      Dockside sends the numbers only to one that says so. A printer that doesn't know them would ignore them, and a print
-     that is canceled by mistake can't be brought back. For the rest Dockside still looks for `print_active` and
+     that is canceled by mistake can't be brought back. (Five more words are asked for: 44 to 48.) For the rest Dockside still looks for `print_active` and
      `calibrating` in the text of the macro (`docs/SAFETY.md`, "Versions of the port").
    - A scheduled print is refused while the dock screws are tight, when it is set and again when it is due:
      hyiger/coreone-indx-klipper#474.
@@ -330,6 +330,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    And `gcode_macro _FILAMENT_QUEUE.per_tool`, which says that the printer takes it: one that doesn't would load the
    same into every tool. Without it Dockside asks for one filament for all of them. When all of them get the same
    material, `FILAMENT=` goes out, as before.
+   `SPOOLS=<spool_id,...>` goes along where spools of the printer's list were chosen, with an empty entry for a tool
+   without one. So the printer notes each spool itself, also when the screen that began it is gone by then.
 
 ## A tool change that fails in a print
 
@@ -345,16 +347,123 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 43. *Done.* **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
    **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27. Without
-   them Dockside shows the printer's question as it comes, no switch, and no word of those fans.
+   them Dockside shows the printer's question as it comes, no switch, and no word of those fans. An empty `stopped`
+   isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
+   empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
+   warning went while the same print ran on.
 
 ## A backup that doesn't fit any more, in a print
 
 44. **`INDX_SPOOL_JOIN` looks at the nozzle and the offsets of the next tool, and not at what is in it.** With another
    material in it, or with nothing at its inlet, the printer switches to it all the same: it prints on with the wrong
-   material, or picks the tool, purges nothing, and then finds the next runout. It could decline such a tool as it
-   does one with another nozzle, or go on to the one after it (`filaments.loaded`,
-   `indx_filament_sensors.filament_detected`). Until then Dockside refuses such a backup before the start, and says
-   **Check T2** on the page of the print. Nothing in Dockside waits for this.
+   material, or picks the tool, purges nothing, and then finds the next runout. It is asked for as `join_material` in
+   `_SCREEN_CHECK.covers`: such a tool is declined as one with another nozzle is (`do_join`, right after `check_join`),
+   before anything moves or heats, and the runout goes to `no_join_gcode` or to a pause. Declined, with the reason:
+   - `Tool 2 can't take over for tool 0: its sensor sees no filament`: `indx_filament_sensors.filament_detected` of the
+     next tool is false. A sensor that is off or reads nothing declines no tool
+   - `Tool 2 can't take over for tool 0: it has PETG, and tool 0 had PLA`: both materials are known (`filaments.loaded`,
+     neither is `---`), and they differ. **The comparison is with the tool that ran out** (`old_tool` in `do_join`), not
+     with the number that the file names: after an earlier join these are two tools. Another name for the same material,
+     with the same nozzle and bed temperature, is no difference. A material that isn't known declines nothing
+
+   This changes one thing on purpose: a print whose backup has another material because somebody wants it so pauses at the
+   runout, too. `INDX_SPOOL_JOIN` should then name the material as the reason, and not the nozzle.
+
+   Without the word, Dockside refuses such a backup before the start of a print. In one that runs, the top of its
+   page says **Check backup T2**, and that the printer may still switch to it. With the word it says that the print will pause.
+
+## What only the printer can check, the second part
+
+*Asked for on 2026-12-27, and not in the port. The simulator has 44 to 48 at `?port=needs`.*
+
+Dockside asks the printer right before it sends one of these, and sends nothing if the print, the height or the filament
+isn't what it was when somebody pressed the button. The command can still wait then, for its turn or in a connection that
+has gone silent, and be carried out for something else. Only the printer can look in the moment in which it runs it.
+
+Each of them has its own word in `printer["gcode_macro _SCREEN_CHECK"].covers`, so each can be built alone, in any order.
+**The word has to be there only when the check is.** Dockside sends the new line and the new parameters to a printer that
+lists the word, and to no other one: Klipper answers a line that it doesn't know, or ignores a parameter, and goes on.
+Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Dockside
+shows the text as it is, and reads nothing from it. Sent without them, from a console or a file, every command does what
+it does now.
+
+45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
+   the command itself in the second:
+
+   ```
+   _PRINT_CHECK JOB=12 STATE=PRINTING,M25
+   M220 S120
+   ```
+
+   It moves, heats and sets nothing. It either passes or is refused, and is looked at in this order:
+
+   | Parameter | Passes | Refused with |
+   | --- | --- | --- |
+   | `JOB=<n>` | `indx_toolchanger.job` is that number, a print of a file or of a host is there (`job_state` isn't `none`), and no cancel of it waits (`pause_resume.cancel_job`) | `That print is already over, so nothing was done` without a print. `Another print has started since, so nothing was done` in one with another number. `The print is being canceled, so nothing was done` |
+   | `JOB=none` | there is no print, neither running nor paused, of a file or of a host | `A print has started since, so nothing was done` |
+   | `STATE=` | the print stands as one of those named. `PRINTING`: it runs. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `No print is running or paused, so nothing was done` |
+   | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first` |
+
+   `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. Dockside puts the
+   line in front of these:
+
+   | Command | Line |
+   | --- | --- |
+   | `M220`, `M221` | `JOB=<n> STATE=PRINTING,M25`: *Resume* after a `PAUSE` brings back what was before it |
+   | `M106`, and `M140` and `SET_INDX_TOOL_TEMPERATURE` in a print | `JOB=<n>` |
+   | `M106`, `CLEAR_FILAMENT` and `SET_NOZZLE` without a print | `JOB=none` |
+   | `M24` | `JOB=<n> STATE=M25`, and `FAN=0` unless somebody has just said that the fan is fixed |
+   | `M104 S0`, when the nozzle came off the head | `JOB=<n> STATE=PAUSE,M25` |
+   | `INDX_PICK_TOOL`, `SCREEN_PICK` and `INDX_PARK_NOZZLE` in a pause | `JOB=<n>`, `STATE=PAUSE` or `STATE=PAUSE,M25`, and `FAN=0` for a pick as for `M24` |
+
+   It is a line of its own, and not a `JOB` for each of them, because files and hosts use most of these commands too.
+
+   **Never in front of `CANCEL_PRINT`, `PAUSE` and `RESUME`.** The printer notes those when they come, before they have
+   their turn, and only where they are the whole script (`SENT_R` in `pause_resume.py`). That is what lets a cancel end a
+   wait for a temperature, and what tells every screen that one waits (`cancel_job`, `pause_job`). Behind another line they
+   would be ordinary lines that wait. They have their own `JOB=<n>` (39), and Dockside sends them alone, as before.
+
+   Without the word the command goes out alone. One that was on its way when another print began is taken by that print: it
+   gets the speed, the flow, the fan or the heat, and an `M24` starts one that was stopped with `M25`. Dockside looks
+   afterwards, and says which value to check.
+
+46. **`SCREEN_LIVE_Z Z=<mm> JOB=<n> FROM=<mm>`** (`live_z_from`). `FROM` is the height that the step was made from, as in
+   `gcode_move.homing_origin.z`. A tap is a step from the height that is shown, and goes out as a whole height. Refused
+   when the printer's height is more than 0.001 mm from `FROM`, or when `FROM` is no number:
+   `The nozzle height has changed since. It's 0.400 mm now, so nothing was changed`. It is looked at after `JOB`, the pause
+   and the limits, and **before `SET_GCODE_OFFSET`**: an offset stays set even when its move is refused.
+
+   Without the word there is no `FROM`. Dockside compares the height itself, right before it sends. A step that is on its
+   way when another screen sets a height overwrites that one. Dockside says that it was changed somewhere else, if it has
+   seen it.
+
+47. **`SCREEN_FEED TOOL=<n> LENGTH=-<mm> MAX_BACK=<mm>`** (`feed_max_back`). Refused, before anything moves, when the pull
+   would bring the filament of that tool further back than `MAX_BACK` (`indx_auto_retract.back_at_least` of the tool, and
+   the length of this pull):
+   `SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.`
+   It goes by `back_at_least` alone, also where `retracted` is null: it then says how far the filament was pulled back
+   since the distance became unknown. Refused as well only when `back_at_least` of the tool is no number
+   (`an unknown length back`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
+
+   Dockside sends `MAX_BACK=50` with a pull that was a tap, and only where a tool has a filament that such a pull doesn't
+   unload. It sends none with a pull that was held, as that is allowed to unload the tool, none to push, and none for an
+   empty tool. The printer records a tool as empty from 55 mm on.
+
+   Without the word there is no `MAX_BACK`. Dockside looks at `back_at_least` right before it sends. A tap that is on its
+   way while another screen pulls can unload the tool, and `CLEAR_FILAMENT` follows by itself.
+
+48. **`INDX_RETRY_CHANGE CHANGE=<n> ASK=1`** (`change_ask`), for a tool change that failed and waits for a hand
+   (`change_due.motors_off`), when an X or Y motor is on again: nobody can move the head then. X and Y go off, their home is
+   forgotten, and the question comes once more with the next `number`. **It never homes, moves or heats, and never goes on
+   with the print**, also when the motors are off by the time it has its turn. `head_in_dock` stays as it is, and doesn't
+   have to be known. `busy` stays false, as nothing is repeated: at that Dockside calls hands out of the printer. Refused as without `ASK`: `No tool change is waiting to be repeated`, and for another number
+   `Nothing was done. That button belongs to an earlier question. Use the current prompt`.
+
+   Without the word Dockside sends `INDX_DOCK_ASIDE DOCK=<n>`, **never `INDX_RETRY_CHANGE` alone**: if the motors have gone
+   off by then, that one takes the press for "the head is out" and homes, with a hand in the printer. `INDX_DOCK_ASIDE`
+   turns the motors off and refuses, which is what is wanted here. If they are off by then, it clears `head_in_dock`, and
+   still moves nothing. It needs a dock that the printer knows (`head_in_dock`). Where that isn't known, Dockside only says
+   that the motors are on.
 
 ## For the Pi, when the display is there
 
