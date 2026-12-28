@@ -384,7 +384,8 @@ Placeholder:
   connection broke while it was sent, and shortly before its time when one of its tools has another
   filament by then: another roll, not another name for the same one. That also goes for a print that
   is scheduled as it was sliced (`has` in `plate.js`). What was wrong with a tool when it
-  was scheduled can be put right until then. If the printer does not start it after all, its tools are
+  was scheduled can be put right until then, and Home keeps saying what that tool needs until it is
+  (`toDo` in `files.js`). If the printer does not start it after all, its tools are
   not left for the next print. An older printer can only start a file as it was sliced, and "Start
   later" says so (`/app/?keep=0`).
 - **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that
