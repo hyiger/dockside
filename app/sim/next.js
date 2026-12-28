@@ -180,14 +180,14 @@ export function next(sim, docks = true, loads = false, needs = false) {
       const z = +a.Z, m = sim.o['gcode_macro SCREEN_LIVE_Z'];
       if (a.Z === undefined || !Number.isFinite(z) || z < -m.max_down || z > m.max_up) throw new Error(`SCREEN_LIVE_Z needs Z=<mm> from ${(-m.max_down).toFixed(2)} to ${m.max_up.toFixed(2)}. Below 0 the nozzle is closer to the bed.`);
       if (a.JOB !== undefined && +a.JOB !== tc().job) throw new Error('That print is over, so the nozzle height wasn\'t changed');
-      if (sim.o.print_stats.state === 'paused' || ((sim.job || sim.host) && sim.o.pause_resume.is_paused)) throw new Error('You can\'t change the nozzle height while the print is paused. Resume it first.');
-      if (!(sim.job || sim.host)) throw new Error('The nozzle height can only be changed during a print');
+      sim.changerJob(); if (tc().job_state === 'paused') throw new Error('You can\'t change the nozzle height while the print is paused. Resume it first.');
+      if (tc().job_state !== 'printing') throw new Error('The nozzle height can only be changed during a print');
       const at = sim.o.gcode_move.homing_origin[2]; if (needs && a.FROM !== undefined && !(Math.abs(+a.FROM - at) <= .001)) throw new Error(`The nozzle height has changed since. It's ${at.toFixed(3)} mm now, so nothing was changed`);
       await sim.SET_GCODE_OFFSET({ Z: `${z}` });
     };
     sim.SCREEN_FEED = async (a) => {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
-      if (!m.max_pull) return was('SCREEN_FEED', a); sim.screenCheck();
+      if (!m.max_pull) return was('SCREEN_FEED', a); sim.looks();
       if (!mm || mm > m.max_push || mm < -m.max_pull) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
       // (what is refused moves nothing.  The count goes with the start of the move)
       sim.feedCheck = () => {
@@ -208,7 +208,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
       const t = +a.TOOL; if (!sim.offerIs(a)) throw new Error(`That prompt to load tool ${t} has expired. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
       if (sim.occupied) throw new Error(`The load of tool ${t}: ${PRINTS}`);
       if (!sim.o.indx_filament_sensors.filament_detected[t]) throw new Error(`That prompt to load tool ${t} has expired because its sensor no longer sees filament. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
-      if (tools().loaded[t] !== '---') throw new Error(`That offer to load tool ${t} is over: the tool has ${tools().loaded[t]} by now`);
+      if (tools().loaded[t] !== '---') throw new Error(`That prompt to load tool ${t} has expired because the tool now has ${tools().loaded[t]}`);
     };
     sim._AUTOLOAD_LOAD = async (a) => {
       offered(a); if (a.CHOOSE === '1' && stock(a.FILAMENT).length) return sim._AUTOLOAD_SPOOL({ TOOL: a.TOOL, FILAMENT: a.FILAMENT, OFFER: sim.offer });
@@ -219,12 +219,12 @@ export function next(sim, docks = true, loads = false, needs = false) {
       if (!type) return sim.offers(t);
       if (a.SCAN !== undefined) {
         const { number, spool } = scan(), at = spool?.spool_id ? tools().slots.findIndex((y) => y?.spool_id === spool.spool_id) : -1;
-        if (a.SCAN !== `${number}` || !spool) throw new Error(`The load of tool ${t}: another tag was held to the reader since. Look at the prompt again`);
-        if (at >= 0) throw new Error(`The load of tool ${t}: that spool is in tool ${at} by now`);
+        if (a.SCAN !== `${number}` || !spool) throw new Error(`Tool ${t} wasn't loaded because another tag has been scanned since then. Check the prompt and try again.`);
+        if (at >= 0) throw new Error(`Tool ${t} wasn't loaded because that spool is now in tool ${at}`);
         sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, SCAN: a.SCAN });
       }
       if (a.SPOOL !== undefined) {
-        if (a.SPOOL !== 'none' && !some.some((x) => x.spool_id === a.SPOOL)) throw new Error(`The load of tool ${t}: wasn't loaded because that spool is no longer in the inventory, or another tool has it now. Go back and choose again.`);
+        if (a.SPOOL !== 'none' && !some.some((x) => x.spool_id === a.SPOOL)) throw new Error(`Tool ${t} wasn't loaded because that spool is no longer in the inventory, or another tool has it now. Go back and choose again.`);
         sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, ...(a.SPOOL === 'none' ? {} : { SPOOL: a.SPOOL }) });
       }
       const vendors = [...new Set(some.map(key))], one = vendors.length === 1, mine = one || a.VENDOR ? some.filter((x) => key(x) === (a.VENDOR ?? vendors[0])) : [], twice = (x) => mine.filter((y) => y.label === x.label).length > 1;
@@ -281,7 +281,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const m6 = () => sim.o['gcode_macro M600'], mine = () => { const m = m6(), pr = sim.o.pause_resume; return pr.is_paused && !!m.step && m.pause === pr.pause_count && m.job === tc().job; };
     eachBoot(() => { m6().change = 0; });
     // (a script with nothing else in it.  In any other one the macros don't look at JOB)
-    const SENT = /^\s*(CANCEL_PRINT|PAUSE|RESUME)(?:\s+JOB=(\d+))?\s*$/i, DONE = { CANCEL_PRINT: 'canceled', PAUSE: 'paused', RESUME: 'resumed' }, now = () => { sim.changerJob(); return sim.job || sim.host ? tc().job : null; };
+    const SENT = /^\s*(CANCEL_PRINT|PAUSE|RESUME)(?:\s+JOB=(\d+))?\s*$/i, DONE = { CANCEL_PRINT: 'canceled', PAUSE: 'paused', RESUME: 'resumed' }, now = () => { sim.changerJob(); return tc().job_state === 'none' ? null : tc().job; };
     let sent = [], cancels = false;
     const tell = () => { const of = (k) => sent.find((x) => x.k === k)?.job ?? null; Object.assign(sim.o.pause_resume, { cancel_job: of('CANCEL_PRINT'), pause_job: of('PAUSE') }); }, waiting = () => !cancels && now() !== null && sent.some((x) => x.k === 'CANCEL_PRINT' && x.job === now());
     eachBoot(() => { sent = []; tell(); });
@@ -477,10 +477,10 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const m = sim.o['gcode_macro PRINT_AFTER'], { file } = m;
     if (a.CANCEL) { await was('PRINT_AFTER', a); return drop(); }
     sim.refusePrint('PRINT_AFTER'); if (loads && /["'\\]/.test(a.FILE)) throw new Error("PRINT_AFTER can't start a file that has a quotation mark or a backslash in its name.");
-    if (!there(a.FILE)) throw new Error(`The printer can't open the file ${a.FILE}. Check that it is in the G-code folder.`);
     if (sim.o.save_variables.variables.calibrate_screws) throw new Error("PRINT_AFTER isn't available yet. The dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.");
     if (a.AFTER !== undefined && file) throw new Error(`PRINT_AFTER: the print of ${file} is already waiting, so nothing was changed. To cancel it, run PRINT_AFTER CANCEL=1`);
     if (a.AFTER !== undefined && a.AFTER !== String(m.id)) throw new Error(`PRINT_AFTER AFTER=${a.AFTER}: another print has been scheduled since then, so nothing was changed. Check again.`);
+    if (!there(a.FILE)) throw Object.assign(new Error(`The printer can't open the file ${a.FILE}. Check that it is in the G-code folder.`), { nested: '' });   // (_SDCARD_CHECK_START)
     if (file) sim.respond(say(`The delayed print of ${file} was canceled because another one replaces it.`));
     await was('PRINT_AFTER', a); map().kept_id = m.id; if (loads) m.kept = true;
   };

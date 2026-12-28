@@ -208,8 +208,13 @@ export const spoken = (text) => text.split('\n').map((l) => { const m = marks.fi
 // than was looked at, is the answer to one screen, which says it itself: at the others, one of which has changed it, it
 // would be false.  They are named one by one: a home that ends in "Nothing was moved" can be nobody's answer, as in the start
 // of a print or when somebody pushes filament in, and then every screen has to say it
-const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock)\\b', '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
-  '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '\\banother tag has been scanned since\\b'].join('|'));
+const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$',
+  '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
+  '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '^That prompt to load tool \\d+ has expired\\b', '^Tool \\d+ wasn\'t loaded because (?:another tag has been scanned since|that spool is)\\b'].join('|'));
+// (where the connection was lost with a command on its way, its answer can only come on the console.  So one such line is
+// said here for each of those, for some minutes: a command can wait behind a long one)
+let cut = [];
+const owed = () => { cut = cut.filter((at) => Date.now() - at < 300000); return !!cut.shift(); };
 function line(text) {
   const no = text.startsWith('!! ') ? unwrap(text.slice(3)) : null;   // (the list of messages keeps it as it came)
   if (single(text)) heard?.push(text);
@@ -217,7 +222,7 @@ function line(text) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
     // lost nozzle has a page of its own, from the status)
-    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !TO_ONE.test(no)) heardError(no); }
+    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && (!TO_ONE.test(no) || owed())) heardError(no); }
   }
   for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
@@ -230,7 +235,8 @@ let mayFail = 0; const unsaid = [], knownNo = [];
 // (is it the same one?  The console has only the first line of an error as an error, and the answer has all of them)
 export const oneError = (a, b) => a === b || (!(a.includes('\n') && b.includes('\n')) && a.split('\n', 1)[0] === b.split('\n', 1)[0]);
 function heardError(text) {
-  const at = knownNo.findIndex((x) => oneError(x.text, text) && Date.now() - x.at < 1000); if (at >= 0) return void knownNo.splice(at, 1);
+  while (knownNo.length && Date.now() - knownNo[0].at >= 1000) knownNo.shift();
+  if (knownNo.some((x) => oneError(x.text, text))) return;
   if (!mayFail) return addError(text);
   const x = { text }; unsaid.push(x); setTimeout(() => { const i = unsaid.indexOf(x); if (i >= 0) { unsaid.splice(i, 1); addError(text); } }, 500);
 }
@@ -324,14 +330,16 @@ export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
   const seen = asSeen(still), own = ownLook(script); s.running++; open++; changed('run');
   try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
-  catch (e) { return e.message; }
+  catch (e) { if (!live()) cut.push(Date.now()); return e.message; }
   finally { s.running--; open--; changed('run'); }
 }
-// ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
+// ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does.  (A macro
+// that another one runs is refused once for each of them, so the console can have the same line several times)
 export async function quietly(script, still, how) {
   mayFail++; const from = Date.now(), no = await refusal(script, still, how); mayFail--; if (no === null) return null;
-  const i = unsaid.findIndex((x) => oneError(x.text, no)), k = i < 0 ? s.errors.findIndex((x) => oneError(x.text, no) && x.at >= from) : -1;
-  if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
+  for (let i = unsaid.length; i--;) if (oneError(unsaid[i].text, no)) unsaid.splice(i, 1);
+  for (let i = s.errors.length; i--;) if (oneError(s.errors[i].text, no) && s.errors[i].at >= from) { s.errors.splice(i, 1); changed('error'); }
+  knownNo.push({ text: no, at: Date.now() });
   return no;
 }
 // Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an

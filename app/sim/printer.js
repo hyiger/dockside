@@ -34,7 +34,7 @@ const FAST = 4;
 const NOT_THAT = 'That answer was for a delayed print that is no longer waiting. Check the prompt again.';
 // The commands that are macros on the printer and refuse things themselves (action_raise_error).  Klipper puts their name in
 // front of what they say: see refuse
-const RAISES = new Set(('AUTOLOAD CALIBRATE_PRINTER CHANGE_ALL CHANGE_FILAMENT COLD_PULL LOAD_ALL LOAD_FILAMENT M600 PRINT_AFTER PURGE_FILAMENT SCREEN_FEED SCREEN_HOME SCREEN_LIVE_Z SCREEN_MOVE SCREEN_PARK SCREEN_PICK SELFTEST_PRINTER SETUP_PRINTER UNLOAD_ALL UNLOAD_FILAMENT WASTEBIN _AUTOLOAD_LOAD _AUTOLOAD_SPOOL _CAL_CHECK _CAL_CLOSE _CAL_DOCKS_DONE _CAL_DOCKS_START _CAL_DOCK_ASIDE _CAL_DOCK_ASK _CAL_DOCK_SKIP _CAL_FREE _CAL_GO _CAL_OFFSETS_RUN _CAL_SENSORS_RUN _CAL_SKIP _CAL_STOP _CHANGE_ALL_ABORT _CHANGE_ALL_LOAD _CHANGE_FILAMENT_ABORT _CHANGE_FILAMENT_LOAD _COLD_PULL_ABORT _COLD_PULL_FINISH _LOAD_FILAMENT_ABORT _LOAD_FILAMENT_RUN _PRINT_AFTER_CLEAR _PRINT_CHANGE_CHECK _PRINT_CHANGE_LOAD _PRINT_CHECK _RELEASE_NOZZLE_RUN _SCREEN_CHECK _SETUP_START _ST_FREE _ST_HEAT_RUN _ST_RUN _TOOL_CHANGE_CANCEL _WASTEBIN_EMPTIED _WASTEBIN_EXTENDED _WASTEBIN_GO_ON').split(' '));
+const RAISES = new Set(('AUTOLOAD CALIBRATE_PRINTER CHANGE_ALL CHANGE_FILAMENT COLD_PULL INDX_RELEASE_NOZZLE LOAD_ALL LOAD_FILAMENT M600 PRINT_AFTER PURGE_FILAMENT SCREEN_FEED SCREEN_HOME SCREEN_LIVE_Z SCREEN_MOVE SCREEN_PARK SCREEN_PICK SELFTEST_PRINTER SETUP_PRINTER UNLOAD_ALL UNLOAD_FILAMENT WASTEBIN _AUTOLOAD_LOAD _AUTOLOAD_SPOOL _CAL_AGAIN _CAL_BED_DOWN _CAL_BED_RUN _CAL_BIN_RUN _CAL_CHECK _CAL_CLOSE _CAL_DOCKS_DONE _CAL_DOCKS_START _CAL_DOCK_ASIDE _CAL_DOCK_ASK _CAL_DOCK_GO _CAL_DOCK_MEASURE _CAL_DOCK_ON _CAL_DOCK_SKIP _CAL_FREE _CAL_GO _CAL_HEIGHT_RUN _CAL_HOME_FIND _CAL_HOME_MEASURE _CAL_NEXT _CAL_OFFSETS_RUN _CAL_SAVE _CAL_SENSORS_RUN _CAL_SHAPER_RUN _CAL_SKIP _CAL_STOP _CAL_TOOLS_FIRST _CAL_TOOLS_REST _CHANGE_ALL_ABORT _CHANGE_ALL_LOAD _CHANGE_FILAMENT_ABORT _CHANGE_FILAMENT_LOAD _COLD_PULL_ABORT _COLD_PULL_DOCK _COLD_PULL_FILAMENT _COLD_PULL_FINISH _COLD_PULL_FLUSH _COLD_PULL_PACK _COLD_PULL_PICK _COLD_PULL_PULL _COLD_PULL_PURGE _LOAD_FILAMENT_ABORT _LOAD_FILAMENT_AGAIN _LOAD_FILAMENT_DONE _LOAD_FILAMENT_RUN _PRINT_AFTER_CLEAR _PRINT_CHANGE_CHECK _PRINT_CHANGE_LOAD _PRINT_CHANGE_PURGE _PRINT_CHANGE_RESUME _PRINT_CHECK _RELEASE_NOZZLE_RUN _SCREEN_CHECK _SCREEN_FEED_RUN _SETUP_START _ST_FREE _ST_HEAT_RUN _ST_RUN _TOOL_CHANGE_CANCEL _WASTEBIN_EMPTIED _WASTEBIN_EXTENDED _WASTEBIN_GO_ON').split(' '));
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
@@ -241,7 +241,8 @@ export class SimPrinter {
   // --- g-code ------------------------------------------------------------
   script(text) {
     const epoch = this.epoch;
-    if (this.o.webhooks.state !== 'ready') return Promise.reject(new Error(this.o.webhooks.state_message));
+    // (a Klipper that has stopped says so on the console, too, to every screen)
+    if (this.o.webhooks.state !== 'ready') { const e = new Error(this.o.webhooks.state_message); if (['shutdown', 'error'].includes(this.o.webhooks.state)) this.refuse(e, ''); return Promise.reject(e); }
     const run = this.mutex.then(async () => {
       if (epoch !== this.epoch) throw new Stopped('Klippy Disconnected');
       // (idle_timeout says "Printing" while commands run, whatever they are)
@@ -254,10 +255,12 @@ export class SimPrinter {
     return run;
   }
   // An error, as Klipper says it on the console: with several lines all of it as text, and the first one as the error.  said:
-  // what the command gets as its answer, before Dockside takes that apart (test/fake-moonraker.mjs)
+  // what the command gets as its answer, before Dockside takes that apart (test/fake-moonraker.mjs).  nested: what was refused
+  // is another command that this macro runs, and then the console has it once for each of the two
   refuse(e, line) {
-    const name = line.trim().split(/\s/, 1)[0].toUpperCase(); e.said = RAISES.has(name) ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
-    const l = e.said.trim().split('\n'); if (l.length > 1) this.respond(l.map(say).join('\n')); this.respond(`!! ${l[0].trim()}`);
+    const own = line.trim().split(/\s/, 1)[0].toUpperCase(), name = e.nested ?? (own === 'SCREEN_FEED' ? '_SCREEN_FEED_RUN' : own);
+    e.said = RAISES.has(name) ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
+    const l = e.said.trim().split('\n'); for (let i = name === own ? 1 : 2; i--;) { if (l.length > 1) this.respond(l.map(say).join('\n')); this.respond(`!! ${l[0].trim()}`); }
   }
   async run(line) {
     line = line.trim(); if (!line) return;
@@ -350,6 +353,8 @@ export class SimPrinter {
   // (its text is in the printer's configuration, and says what it looks for: here only by the names)
   checks = '{% if printer.print_stats.state == "printing" or printer.indx_toolchanger.print_active %}…{% endif %}{% if printer.indx_toolchanger.calibrating is not none %}…{% endif %}';
   async _SCREEN_CHECK(a) { this.screenCheck(a?.LOST); }
+  // ... as a macro runs it before it does anything
+  looks(lost) { try { this.screenCheck(lost); } catch (e) { e.nested = '_SCREEN_CHECK'; throw e; } }
   screenCheck(lost = false) {
     const { state } = this.o.print_stats, tc = this.o.indx_toolchanger, gone = lost && !(tc.tool >= 0), step = (k) => !['none', '', undefined].includes(this.o[`gcode_macro ${k}`]?.step); this.changerJob();
     if (state === 'printing') throw new Error('You can\'t do this while a print is running');
@@ -361,12 +366,12 @@ export class SimPrinter {
     if (step('COLD_PULL')) throw new Error('A cold pull is waiting for its next step. Finish or abort it first.');
     if (step('CALIBRATE_PRINTER')) throw new Error('The calibration is waiting for an answer. Finish or stop it first.');
   }
-  async SCREEN_HOME(a) { this.screenCheck(); await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
-  async SCREEN_PICK(a) { this.screenCheck(true); await this.INDX_PICK_TOOL(a); }
-  async SCREEN_PARK() { this.screenCheck(); await this.P0(); }
-  async SCREEN_MOVE(a) { this.screenCheck(); const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
+  async SCREEN_HOME(a) { this.looks(); await this.G28(a?.AXES === 'XY' ? { X: '', Y: '' } : {}); }
+  async SCREEN_PICK(a) { this.looks(true); await this.INDX_PICK_TOOL(a); }
+  async SCREEN_PARK() { this.looks(); await this.P0(); }
+  async SCREEN_MOVE(a) { this.looks(); const n = 6; this.rel = true; for (let i = 0; i < n; i++) await this.G1({ ...(a.X && { X: a.X / n }), ...(a.Y && { Y: a.Y / n }), ...(a.Z && { Z: a.Z / n }) }); this.rel = false; }
   async SCREEN_FEED(a) {
-    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, (this.temps(this.o.filaments.loaded[held]) || [0])[0] - 30); this.screenCheck();
+    const mm = +a.LENGTH, held = this.o.indx_toolchanger.tool, t = this.o.extruder.temperature, need = Math.max(170, (this.temps(this.o.filaments.loaded[held]) || [0])[0] - 30); this.looks();
     if (!mm || Math.abs(mm) > 10) throw new Error('SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>, at most 10 mm. Use a negative length to pull.');
     if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
     if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);

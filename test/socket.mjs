@@ -1263,6 +1263,21 @@ await test('answer: an error with two lines is one error, with both of them wher
   await p.see('Ready'); for (const k of ['SET_LED', 'SET_PIN']) if (s.sim[k]) s.sim[k] = async () => { throw new Error("Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details"); };
   await p.tap('Chamber light'); await p.see('See the '); await sleep(900); eq([await texts(p), await texts(q)], [["Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details"], ['Extrude below minimum temp']], 'one each'); eq((await p.text()).includes('Before that'), false, 'not twice');
 }), NEW310);
+await test('answer: what a macro inside another one refuses comes several times, and is said once', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const lines = () => p.js(`dockside.s.log.filter(x=>x.startsWith('!! ')).length`), quiet = (l) => p.js(`(async()=>{const m=performance.getEntriesByType('resource').map(e=>e.name).find(x=>/\\/app\\/store\\.js/.test(x));return (await import(m)).quietly(${JSON.stringify(l)})})()`);
+  eq(await quiet('PRINT_AFTER FILE="not_there.gcode" MINUTES=5'), "The printer can't open the file not_there.gcode. Check that it is in the G-code folder.", 'the answer'); await sleep(1000); eq([await lines(), await texts(p)], [2, []], 'twice on the console, and left to who asked');
+  // (the same with the answer before the console, and with one that has two lines)
+  const say = s.sim.respond.bind(s.sim); s.sim.respond = (l) => void setTimeout(() => say(l), 250); await quiet('PRINT_AFTER FILE="not_there.gcode" MINUTES=5'); await sleep(1200); eq([await lines(), await texts(p)], [4, []], 'the console later'); s.sim.respond = say;
+  s.sim.M221 = async () => { throw new Error('Extrude below minimum temp\nSee the option for details'); }; eq(await quiet('M221 S100'), 'Extrude below minimum temp\nSee the option for details', 'all of it'); await sleep(1000); eq(await texts(p), [], 'two lines');
+  // and a command that says it by itself: once, too
+const from = await lines(); await s.sim.script('SCREEN_FEED TOOL=3 LENGTH=-5').catch(() => {}); await p.see('Heat it to at least'); await sleep(600); const e = await texts(p); eq([e.length, /^SCREEN_FEED: the nozzle is at /.test(e[0]), await lines() - from], [1, true, 2], 'once');
+}, LOOKS310);
+await test('answer: a refusal whose command lost its connection is still said where it was asked', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await feed305(p, s, 40); const o = s.sim.o; let on = true; const call = s.sim.call.bind(s.sim); s.sim.call = async (m, a) => { if (!on || !/FEED/.test(a?.script || '')) return call(m, a); on = false; await sleep(1500); o.indx_auto_retract.back_at_least[3] = 50; return call(m, a); };
+  await p.tap('Retract'); await sleep(300); for (const k of [...s.sockets || []]) k.destroy?.(); s.cut(); await p.see('would pull the filament 60.0 mm back', 15000); await sleep(900); eq([await texts(p), (await texts(q)).filter((x) => /would pull/.test(x)).length <= 1], [['SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.'], true], 'here'); await p.tap('OK');
+  // once: the next one is for somebody else again
+  await sleep(500); for (const w of [p, q]) await w.js('dockside.s.errors=[];dockside.set({});0'); await s.sim.script('SCREEN_FEED TOOL=3 LENGTH=-10 MAX_BACK=50').catch(() => {}); await sleep(900); eq([await texts(p), await texts(q)], [[], []], 'not for good');
+}), LOOKS310);
 await test('answer: a scheduled print that another screen has set again is told from a refusal by the printer', 'control=1', async (p, { s }) => {
   await p.see('Ready'); const no = await p.js(`(async()=>{const m=Object.keys(performance.getEntriesByType('resource').reduce((o,e)=>(/\\/app\\/store\\.js/.test(e.name)&&(o[e.name]=1),o),{}))[0];const x=await import(m);return [await x.quietly('PRINT_AFTER FILE="benchy4_224.gcode" MINUTES=5 AFTER=77'),await x.refusal('SCREEN_LIVE_Z Z=9')]})()`);
   eq([/^PRINT_AFTER\b/.test(no[0]), /^SCREEN_LIVE_Z needs/.test(no[1]), no.some((x) => FORM.test(x) || x !== x.trim())], [true, true, false], 'the start of its words'); await sleep(900); eq((await texts(p)).filter((x) => /PRINT_AFTER/.test(x)), [], 'and nothing else says it');

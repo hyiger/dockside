@@ -393,8 +393,9 @@ lists the word, and to no other one: Klipper answers a line that it doesn't know
 Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Klipper puts
 `Error evaluating 'gcode_macro <name>:gcode': gcode.CommandError: ` in front of such a text. Dockside takes that off, in one
 place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. The
-answers to one press, such as those below, are shown only at the screen that has asked. `TO_ONE` in `app/store.js` has them
-one by one, and `, so nothing was done` for all that end so: a new text of that kind has to end so, or to be added there. Sent without them, from a console or a file, every command does what
+answers to one press, such as those below and those to an old button, are shown only at the screen that has asked. `TO_ONE`
+in `app/store.js` has them one by one, and `, so nothing was done` for all that end so: a new text of that kind has to end
+so, or to be added there. Sent without them, from a console or a file, every command does what
 it does now.
 
 45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
@@ -411,7 +412,7 @@ it does now.
    | --- | --- | --- |
    | `JOB=<n>` | `indx_toolchanger.job` is that number, a print of a file or of a host is there (`job_state` isn't `none`), and no cancel of it waits (`pause_resume.cancel_job`) | `That print is already over, so nothing was done` without a print. `Another print has started since, so nothing was done` in one with another number. `The print is being canceled, so nothing was done` |
    | `JOB=none` | there is no print, neither running nor paused, of a file or of a host | `A print has started since, so nothing was done` |
-   | `STATE=` | the print stands as one of those named. `PRINTING`: it runs. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `The print is paused by the computer that sends it, so nothing was done`, `No print is running or paused, so nothing was done` |
+   | `STATE=` | the print stands as one of those named. `PRINTING`: neither `PAUSE` nor `M25` has stopped it, also when the computer that sends it has paused it itself. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `The print is paused by the computer that sends it, so nothing was done`, `No print is running or paused, so nothing was done` |
    | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first`. Any other value than 0: `_PRINT_CHECK: FAN has to be 0. Nothing was done.` |
 
    `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. A computer can hand
@@ -454,8 +455,8 @@ it does now.
    the length of this pull):
    `SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.`
    It goes by `back_at_least` alone, also where `retracted` is null: it then says how far the filament was pulled back
-   since the distance became unknown. Refused as well only when `back_at_least` of the tool is no number
-   (`an unknown length back`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
+   since the distance became unknown. Refused as well when `back_at_least` of the tool is no number (`an unknown length
+   back`), and when `MAX_BACK` is no length from 0 to 9999 mm (`SCREEN_FEED: MAX_BACK needs a length in mm. Nothing was moved.`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
 
    Dockside sends `MAX_BACK=50` with a pull that was a tap, and only where a tool has a filament that such a pull doesn't
    unload. It sends none with a pull that was held, as that is allowed to unload the tool, none to push, and none for an
