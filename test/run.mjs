@@ -5795,9 +5795,10 @@ for (const [more, where, port] of [['&page&narrow', ' on a phone', 7341], ['', '
     r.refuse = false; await sleep(2500); eq(r.asked.length, n, 'it stays as it was chosen'); await p.tap('Live video'); await p.see('Live', 15000); await sleep(400); const k = r.stills; eq([r.open(), await p.js(`!!document.querySelector('[data-act=camvideo],[data-act=camstills],img[data-cam]')`)], [1, false], 'the video'); await sleep(2500); eq(r.stills, k, 'and no more snapshots');
     // it fails now: how old the last picture is, and it gets older
     r.refuse = true; r.cut(); await p.see(/No image, last one \d+ s ago/, 5000); await p.see(TRY, 1000); const age = async () => +/(\d+) s ago/.exec(await bar325(p))[1], a = await age(); await sleep(3000); const b = await age(); if (!(b >= a + 2 && b <= a + 5)) throw new Error(`${a} s and three seconds later ${b} s`); await (more ? fine(p, 'cam-offer-age') : p.look('cam-offer-age'));
-    await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await p.tap('Back'); await p.see('Cancel print'); await quiet325(p, r, 'left: nothing is asked for');
+    // (taken in the middle of a try, while the relay holds the connection: that one ends)
+    r.refuse = false; r.mute = true; for (let i = 0; i < 100 && !r.open(); i++) await sleep(100); eq([r.open(), (await p.text()).includes(TRY)], [1, true], 'it tries once more'); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(300); eq(r.open(), 0, 'one of them only'); await p.tap('Back'); await p.see('Cancel print'); await quiet325(p, r, 'left: nothing is asked for');
     // another visit begins with the video
-    await p.tap('Camera'); await sleep(1500); eq(r.asked.length > n, true, 'asked for the video again');
+    const q = [r.asked.length, r.stills]; await p.tap('Camera'); await sleep(1500); eq([r.asked.length > q[0], r.stills], [true, q[1]], 'asked for the video again');
   } finally { r.stop(); }
 });
 await test('325: neither video nor snapshots: that is said, and the way back stays', PRINT324, async (p) => {

@@ -169,8 +169,7 @@ function fetchNow() {
 // (each tick: the page is still the camera's and is on the screen, or what fetches for it ends.  Something that
 // lies over the page, as the steps of a filament change, takes its place on the screen and ends it too)
 const drawn = () => !!document.querySelector('main .stage.cam');
-// (what is wrong says how old the last picture is: that goes on)
-const pace = () => { clearInterval(c.timer); const w = now(); c.timer = setInterval(() => { if (!shown() || !drawn()) return stop(); fetchNow(); if (c.err && mem().last) set({}); }, w?.relay && !stills(w) ? 1000 : EVERY); };
+const pace = () => { clearInterval(c.timer); const w = now(); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), w?.relay && !stills(w) ? 1000 : EVERY); };
 const anewIn = () => { begin(); pace(); fetchNow(); };
 function start() { stop(); v.cant = ''; anewIn(); }
 // (what was seen before is not seen now: a page that comes back says Live only for a new picture)
