@@ -64,7 +64,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }

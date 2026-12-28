@@ -1371,6 +1371,12 @@ for (const [what, printer] of all333.slice(0, 2)) await test(`327: with a printe
 }, printer);
 // 328: ... and for the version of the file
 const swap328 = (s, quiet) => { const f = s.sim, m = { referenced_tools: [7], filament_type: 'ASA', filament_weights: [0, 0, 0, 0, 0, 0, 0, 12] }; f.edit('cable_clip_4x.gcode', m, false); if (!quiet) f.resend('cable_clip_4x.gcode'); };
+await test('328: the time of the printer is asked anew after a lost connection, and left out until it has told it', 'control=1', async (p, { s }) => {
+  await page327(p); await sleep(1500); const got = sentTo(s), notify = s.sim.notify.bind(s.sim); let mute = true; s.sim.notify = (m, a) => (mute && m === 'notify_proc_stat_update' ? undefined : notify(m, a));
+  s.cut(); await p.see('Printer connection lost'); await p.ready('Start print'); await sleep(900); onWay310(s, START327, () => swap328(s, false)); await p.tap('Start print'); await p.see('has changed since it was checked'); await sleep(900);
+  eq([/SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode" SIZE=\d+ MODIFIED=[\d.]+$/.test(got(START327)[0]), s.sim.o.print_stats.state], [true, 'standby'], 'no time of before, and the file is looked at all the same');
+  mute = false; await sleep(1500); await p.js('dockside.s.errors=[];dockside.set({});0'); await p.see('ASA');
+}, ASKS333);
 for (const [name, quiet] of [['with a new time', false], ['with the same size and time', true]]) {
   await test(`328: Start print finds another file of that name, ${name}`, 'control=1', async (p, { s }) => {
     await page327(p); await sleep(1500); const got = sentTo(s); onWay310(s, START327, () => swap328(s, quiet)); await p.tap('Start print'); await p.see('has changed since it was checked'); await sleep(1200);
