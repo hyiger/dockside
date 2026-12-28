@@ -132,7 +132,9 @@ export class SimPrinter {
       case 'machine.shutdown': this.off(); return;
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
-      case 'printer.objects.query': this.profile(); this.changerJob(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x] ?? null])) : o[k]])) };
+      // (as Klipper does: in the round that answers this, every page that is subscribed hears what has changed.  Else a value
+      // that is back before the next notice would stay on the page that has asked)
+      case 'printer.objects.query': this.profile(); this.publish(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x] ?? null])) : o[k]])) };
       case 'printer.objects.subscribe': this.sent = structuredClone(o); if (o.filament_stock && p.objects.filament_stock) { const { spools, ...rest } = o.filament_stock; return { eventtime: 0, status: { ...o, filament_stock: rest } }; } return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
