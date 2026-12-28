@@ -238,7 +238,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    (`/api/ws?src=<name>`, MSE), which go2rtc must let through (`allow_paths` with `/api/ws`, as on
    the printer now) and answer for this page's origin (`origin: "*"`, as now). For a browser that can't play
    that, as an iPhone before iOS 17.1, it takes single pictures of go2rtc (`/api/frame.jpeg` in `allow_paths`, the
-   module `mjpeg`, and `ffmpeg` on the Pi, as now); without them the page says that the browser can't play it. An `http` address that
+   module `mjpeg`, and `ffmpeg` on the Pi, as now); without them the page says that the browser can't play it. Every other browser takes them too, when somebody taps
+   *Try snapshots* after the video has failed twice, unless the camera has a `snapshot_url` of its own. An `http` address that
    Moonraker lists with a name or an address of the printer itself (`klipper.local`, `localhost`) is asked by
    the name that the page has reached Moonraker by, at the same port, so that port must be open there too. One
    of another computer must be reachable from the browser as it is.
@@ -458,9 +459,9 @@ it does now.
    since the distance became unknown. Refused as well when `back_at_least` of the tool is no number (`an unknown length
    back`), and when `MAX_BACK` is no length from 0 to 9999 mm (`SCREEN_FEED: MAX_BACK needs a length in mm. Nothing was moved.`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
 
-   Dockside sends `MAX_BACK=50` with a pull that was a tap, and only where a tool has a filament that such a pull doesn't
-   unload. It sends none with a pull that was held, as that is allowed to unload the tool, none to push, and none for an
-   empty tool. The printer records a tool as empty from 55 mm on.
+   Dockside sends `MAX_BACK=50` with every pull that was a tap, also for a tool that is shown as empty: somebody can have
+   said what is in it by the time that the printer pulls. It sends none with a pull that was held, as that is allowed to
+   unload the tool, and none to push. The printer records a tool as empty from 55 mm on.
 
    Without the word there is no `MAX_BACK`. Dockside looks at `back_at_least` right before it sends. A tap that is on its
    way while another screen pulls can unload the tool, and `CLEAR_FILAMENT` follows by itself.
@@ -477,6 +478,82 @@ it does now.
    turns the motors off and refuses, which is what is wanted here. If they are off by then, it clears `head_in_dock`, and
    still moves nothing. It needs a dock that the printer knows (`head_in_dock`). Where that isn't known, Dockside only says
    that the motors are on.
+
+## What only the printer can check, the third part
+
+*Asked for on 2026-12-28 (hyiger/dockside#323, #327, #328 and #330). Not in the port yet. The simulator has them at
+`?port=asks`.*
+
+The second part tells one print from the next. These four tell what has changed within one print, or while nothing prints:
+another pause, another plate, another file under the same name, another filament in the tool. The rules are those of the
+second part: a word of its own for each in `covers`, there only when the check is, every refusal an error, and a text that
+ends with `, so nothing was done` wherever `_PRINT_CHECK` says it. Without the new parameter every command does what it does
+now.
+
+49. **`_PRINT_CHECK JOB=none JOBS=<n>`** (`jobs`). `JOBS` is how many prints there have been since Klipper was started:
+    `print_stats.job_count` and `indx_toolchanger.host_prints` together, as `PRINT_AFTER` counts them already
+    (`print_delay.cfg`, `_PRINT_AFTER_CLEAR JOBS=<n>`). Any other number is refused:
+    `Another print has run since, so nothing was done`. It is looked at after `JOB`.
+
+    A start is for the plate that somebody has looked at. `_SCREEN_CHECK` sees a print that runs, and not one that has
+    begun and was canceled while the command waited, which can have left something on the plate. Dockside puts the line
+    behind `_SCREEN_CHECK` of a start, before the tools are assigned, and in front of `PRINT_AFTER FILE=…`. The number is the
+    one of the moment in which *Start print* was pressed, or the plate was said to be clear.
+
+    Without the word Dockside looks at both numbers after the start. If there was another print in between, it says so and
+    asks to check the plate right away. A scheduled print goes back to waiting for a clear plate, as before.
+
+50. **`indx_toolchanger.pause`, `RESUME JOB=<n> PAUSE=<m>` and `_PRINT_CHECK JOB=<n> PAUSE=<m>`** (`pause`). A number that
+    goes up by one each time a print pauses, whatever pauses it: `PAUSE`, `M25`, `M600`, a sensor, or the computer that sends
+    it. A print that is paused already isn't paused again. `pause_resume.pause_count` counts `PAUSE` only. Any other number is
+    refused: `The print went on and was paused again since, so it wasn't resumed. Try again if you mean this pause` for
+    `RESUME`, and `The print went on and was paused again since, so nothing was done` for the line.
+
+    `JOB` and `STATE` are the same for the first pause of a print and for the second one. If somebody at another screen lets
+    the print go on and pauses it again while a *Resume* waits, that *Resume* ends their pause. `RESUME` stays a script of its
+    own (39): `SENT_R` in `pause_resume.py` has to take the second parameter too. `M24` gets it in the line in front, as do
+    `INDX_PICK_TOOL`, `SCREEN_PICK` and `INDX_PARK_NOZZLE` in a pause. What only takes heat away gets none.
+
+    Without the word Dockside compares `pause_count`, and for `M25` how far the file has been read
+    (`virtual_sdcard.file_position`), each time the printer answers. What is on its way ends the newer pause.
+
+51. **`SDCARD_PRINT_FILE FILENAME="…" SIZE=<bytes> MODIFIED=<time> SEEN=<time>`**, and the same three for
+    **`PRINT_AFTER FILE="…"`** (`file`). `SIZE` and `MODIFIED` are those of Moonraker's list (`st_size`, `st_mtime`). `SEEN` is
+    the printer's clock right before Dockside read the file, from `moonraker_stats.time`, which Moonraker sends every second.
+    Refused when the size is another one, when the time differs by more than 1 ms, or when the file was written after `SEEN`
+    (`st_ctime`): that finds a file that was replaced by one of the same size and with the same time. **It has to be asked of
+    the file that was opened** (`fstat`), and not of the name before that, or it can be replaced in between.
+    `The file <name> has changed since it was checked, so it wasn't printed. Check it again.`, and for a schedule
+    `PRINT_AFTER: the file <name> has changed since it was checked, so nothing was changed. Check it again.`
+
+    `PRINT_AFTER` keeps the three and looks once more when its time has come:
+    `The delayed print of <name> wasn't started: the file has changed since it was scheduled. Check it, then start or
+    schedule it again.` A `SEEN` that is missing isn't looked at. Dockside leaves it out until Moonraker has told the time.
+
+    The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
+    is there again with what is in it now.
+
+    Without the word Dockside looks at the version of the file again after the start. If it was replaced, it says that the
+    printer may be printing a version that nobody has reviewed.
+
+52. **`_PRINT_CHECK JOB=none TOOL=<n> [TYPE="<material>"] [CHANGES=<n>] [SENSOR=0|1]`** (`tool_record`), in front of
+    `CLEAR_FILAMENT TOOL=<n>`, and behind `_SCREEN_CHECK` in front of `SET_FILAMENT TOOL=<n> TYPE=<material>`: when somebody says
+    what is in a tool, and before `UNLOAD_FILAMENT` of one that is recorded as empty (`TYPE="---"`). `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
+    `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts spools, and not a
+    material that is set without one, so both are needed. Refused with:
+
+    | What is another one | Text |
+    | --- | --- |
+    | `TYPE` or `CHANGES` | `What is recorded for tool 1 has changed since (it's PETG now), so nothing was done` |
+    | `SENSOR` | `The sensor of tool 1 sees filament, so nothing was done`, or `The sensor of tool 1 doesn't see filament any more, so nothing was done` |
+    | a load of that tool waits, or its result is looked at | `Tool 1 is being loaded, so nothing was done` |
+
+    `SENSOR=1` passes while the sensor still sees filament: somebody has read that on the page, and says that it is empty all
+    the same. Dockside leaves `SENSOR` out where the sensor says nothing: it is off, or doesn't answer. `_SCREEN_CHECK` isn't used
+    for `CLEAR_FILAMENT`, as it refuses during a dock calibration and a cold pull too, where the tool may be cleared.
+
+    Without the word Dockside compares all of this right before it sends. What is on its way writes over whatever the tool has by
+    then. The card shows what is recorded after that, and for `SET_FILAMENT` Dockside says that a newer record was overwritten.
 
 ## For the Pi, when the display is there
 

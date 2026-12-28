@@ -1,6 +1,6 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, onChange } from '../store.js';
-import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, printerTime, samePlate, sameVersion, onChange } from '../store.js';
+import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
@@ -117,6 +117,8 @@ const has = (n) => { const t = tool(n), named = spoolNow(n) && t.name !== 'No co
 // ('' or what is not so any more, see sameSpool.  A tool that is being loaded gets its spool at the end, and the printer
 // begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
 const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
+// ... as text, for who has to put it back ('' it has no name, and the material is the same)
+const wasIn = (n, was) => { const [vendor, name = ''] = (was.look || '').split('|'); return name || was.type !== tool(n).type ? [vendor, was.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });
@@ -125,13 +127,16 @@ function planFault(f, d) {
   const p = d?.plan, had = d?.has || p?.has || {};
   if (p?.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p && p.to?.length !== count()) return 'the printer has another number of tools now';
+  // (a backup of another material by now: what it is to have says more than that it has changed)
+  // (held against what the file asks for, or what the first one had: it can be that one that has changed)
+  const off = s.runout === undefined ? [] : Object.entries(p?.join || {}).map(([a, b]) => [+a, b, unfit(f, planMap(f, d), +a, b)]).filter((x) => x[2]);
+  const bad = off.filter((x) => BOTH.test(x[2])).map(([a, b]) => backupNeeds(f, planMap(f, d), a, b, (x) => had[x]?.type)).find(Boolean); if (bad) return bad;
   const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && turned(+x, had[x])) : undefined;
-  if (n !== undefined) return { spool: `T${n} has a different spool now`, other: `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])];
+  if (n !== undefined) { const was = wasIn(+n, had[n]); return { spool: `T${n} has a different spool now`, other: was ? `T${n} no longer has ${was}` : `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])]; }
   if (!p) return '';
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
   if (Object.keys(p.join || {}).length && s.runout === undefined) return NOBACKUP;
-  for (const [a, b] of Object.entries(p.join || {})) { const why = unfit(f, planMap(f, d), +a, b); if (why) return blame(+a, b, why); }
-  return '';
+  return off.length ? blame(...off[0]) : '';
 }
 const NOBACKUP = 'Checking whether the printer switches to the backup by itself';
 // (one number for a file is that of its first tool: what the others were sliced for is read from the file)
@@ -142,7 +147,24 @@ const nozzleOf = (f, i) => {
 // ... and where that can't be read: a nozzle of another size than the first one is for somebody to look at
 // ('asked': that is being read now, 'unread': it couldn't be.  '' there is nothing to look at)
 const unsized = (f, u, t) => { const d = +f.meta?.nozzle_diameter; return !!t?.noz && d > 0 && nozzleOf(f, u.tool) === null && Math.abs(t.noz.diameter - d) > .01 ? (sizesAsked(f) ? 'asked' : sizesOf(f)?.length === 0 ? 'unread' : '') : ''; };
-const misfit = (f, u, t) => { const d = nozzleOf(f, u.tool); return t.empty ? 'Empty' : u.type && !suits(u.type, t.type) ? `${t.type} loaded` : d && t.noz && Math.abs(t.noz.diameter - d) > .01 ? `${t.noz.diameter} mm nozzle` : ''; };
+const offSize = (f, u, t) => { const d = nozzleOf(f, u.tool); return !!(d && t.noz) && Math.abs(t.noz.diameter - d) > .01; };
+const misfit = (f, u, t) => (t.empty ? 'Empty' : u.type && !suits(u.type, t.type) ? `${t.type} loaded` : offSize(f, u, t) ? `${t.noz.diameter} mm nozzle` : '');
+// ... and with both sides of it, for who has to put it right: what the file asks for there, and what the tool has.  This is
+// only for what is shown.  A scheduled print keeps its faults as faultsOf words them, and they are held against those of
+// later, also at a screen with a Dockside of before: so that wording stays.  (by: whose work it is, where a tool of the
+// printer does that of another one.  A number alone doesn't say then which of the two is meant.  A nozzle that doesn't fit is
+// said beside the filament too: else somebody loads what it needs, and it still doesn't fit)
+const sides = (f, u, t = u.t, by = '') => {
+  const bad = misfit(f, u, t), noz = `a ${nozzleOf(f, u.tool)} mm nozzle`; if (!bad) return '';
+  if (/nozzle$/.test(bad)) return `needs ${noz}${by} · has ${t.noz.diameter} mm`;
+  return twice(f, u, t) ? `needs ${u.type || 'filament'} and ${noz}${by} · ${t.empty ? 'empty' : `has ${t.type}`}, ${t.noz.diameter} mm` : `needs ${u.type || 'filament'}${by} · ${t.empty ? 'empty' : bad}`;
+};
+const twice = (f, u, t) => { const bad = misfit(f, u, t); return !!bad && !/nozzle$/.test(bad) && offSize(f, u, t); };
+// (so that has been seen, too, by who schedules it, in the words that faultsOf has for it once the filament fits.  Also a size
+// that couldn't be read: that comes out then as well)
+export const besides = (f, m = mapOf(f)) => check(f, m).filter((u) => u.t && u.bad).map((u) => (twice(f, u, u.t) ? `T${u.t.n}: ${u.t.noz.diameter} mm nozzle` : unsized(f, u, u.t) === 'unread' ? `T${u.t.n}: ${UNSIZED}` : '')).filter(Boolean);
+export const needs = (f, u) => `T${u.t.n} ${sides(f, u, u.t, u.t.n === u.tool ? '' : ` for file tool ${u.tool}`)}`;
+const inFull = (f, m, x) => { const u = x && check(f, m).find((y) => y.t && y.bad && x === `T${y.t.n}: ${y.bad}`); return u ? needs(f, u) : x; };
 export function check(f, m = mapOf(f)) {
   const all = f.meta?.uses || [], roll = (u) => (u.tool < count() ? tool(m.to[u.tool]).db?.spool : null);
   return all.map((u) => {
@@ -179,7 +201,7 @@ function handover(n, b, first = n, want = '') {
   // (what the printer does with offsets that are not measured is set there: with 'error' it declines the
   // tool at the moment that it is needed.  Otherwise it goes on, and the page says so beside it)
   if (t.stale && s.stalePolicy === 'error') return no('its offsets aren’t measured');
-  if (a.noz && t.noz && Math.abs(t.noz.diameter - a.noz.diameter) > .01) return no(`${t.noz.diameter} mm nozzle`);
+  if (a.noz && t.noz && Math.abs(t.noz.diameter - a.noz.diameter) > .01) return no(`${t.noz.diameter} mm nozzle`, true, `${a.noz.diameter} mm`);
   // (its own sensor, where that works, knows better than what is registered)
   if (sensed(b) === false) return no(INLET, looks);
   if (looks && !t.empty && !ran.empty && !suits(ran.type, t.type)) return no(`${t.type} loaded`, true, ran.type);
@@ -202,6 +224,10 @@ function unfit(f, m, n, b, picks = false) {
 }
 // (which tool it is about: one that can't go on, or the one before it, whose end nobody would notice)
 const blame = (n, b, why) => (why.startsWith(`T${n} `) ? why : `T${b}: ${why}`);
+// (... and away from the page of the file, where its row says what it needs: with that)
+const BOTH = /^empty$| loaded$| nozzle$/i;
+// (had: what the tools are to have where the file names no material.  '' when the backup itself is right)
+const backupNeeds = (f, m, n, b, had) => { const u = check(f, m).find((x) => x.t && (x.t.n === n || x.chain.includes(n))), both = u && sides(f, { ...u, type: u.type || had(u.t.n) || '' }, tool(b), ' as a backup'); return both ? `T${b} ${both}` : ''; };
 // (one that has taken over already is no backup any more: the tool before it has no part in the print then.  A tool
 // that waits for one that waits has one)
 export const joinsNow = () => {
@@ -240,7 +266,8 @@ export const backs = (b) => {
   return nextNow(headOf(by, n)).filter((x) => x.n === b).map((x) => ({ ...x, n, why: x.off !== null ? `T${x.off} can’t take over` : x.why }));
 };
 // ... and how that one stands, in words
-export const stands = ({ off, why, hard }) => (off !== null ? `Not reached: ${why}` : !why ? 'Ready' : `${hard ? 'Can’t take over' : 'Check it'}: ${why}`);
+export const lackText = ({ why, not }) => `${why}${not ? `, not ${not}` : ''}`;
+export const stands = (x) => (x.off !== null ? `Not reached: ${x.why}` : !x.why ? 'Ready' : `${x.hard ? 'Can’t take over' : 'Check it'}: ${lackText(x)}`);
 // What is wrong with the backups of the print that runs, for the page of the print: [{ prev: the tool that has to run
 // out first, n, why, hard, not }], in the order of their tools, so that a tool change does not turn the words around.
 // What lies behind a tool at which the printer stops is never reached: that one is what to look at.  (A tool that
@@ -255,7 +282,7 @@ export const poorBackups = () => {
 // (one that notices nothing when it ends: that is a fault of the tool before)
 const deaf = ({ prev, why }) => why.startsWith(`T${prev} `);
 // ... in words: what to look at, and what happens then
-const poor = (x) => { const { prev, n, why, hard, not } = x, is = `${why}${not ? `, not ${not}` : ''}`; return deaf(x) ? [why, `If it runs out, the printer won’t switch to T${n}.`]
+const poor = (x) => { const { prev, n, why, hard } = x, is = lackText(x); return deaf(x) ? [why, `If it runs out, the printer won’t switch to T${n}.`]
   : hard ? [`Backup T${n} can’t take over: ${is}`, `If T${prev} runs out, the print pauses.`] : [`Check backup T${n}: ${is}`, `If T${prev} runs out, the printer may still switch to it.`]; };
 export const backupSays = () => {
   const [x, ...more] = poorBackups(); if (!x) return null; const at = (y) => (deaf(y) ? y.prev : y.n), [what, then] = poor(x), also = [...new Set(more.map(at))].filter((n) => n !== at(x));
@@ -410,7 +437,7 @@ export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
   if (!sameFile(w, f) || sentAgain(w.file) !== sent) return 'The file has changed since you scheduled it';
   sizesNoted(f, w.sizes); const m = planMap(f, w), no = notNow(f, m);
-  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x)) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
+  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
 }
 // What is wrong with the tools of one that the printer has set, and nobody has seen when it was set, or ''.
 // (grave: only what it must not start with.  Too little filament ends in a pause, as ever.  And a note of before
@@ -419,7 +446,17 @@ export function unfitNow(d, f, grave) {
   if (!f?.meta) return '';
   if (sameFile(d, f)) sizesNoted(f, d.sizes); readSizes(f);
   const m = planMap(f, d), no = unready(f, m);   // (what it does with offsets, it says in a moment: that hides nothing else)
-  return (Object.values(POLICY).includes(no) ? '' : no) || faultsOf(f, m).find((x) => !d.seen?.includes(x) && !(grave && (/low filament|unknown$|not measured$|^Backup/.test(x) || (!d.has && x.endsWith(UNSIZED))))) || known(planFault(f, d));
+  return (Object.values(POLICY).includes(no) ? '' : no) || inFull(f, m, faultsOf(f, m).find((x) => !d.seen?.includes(x) && !(grave && (/low filament|unknown$|not measured$|^Backup/.test(x) || (!d.has && x.endsWith(UNSIZED)))))) || known(planFault(f, d));
+}
+// What is still to be done for one that is scheduled, or that waits for the plate, in one line ('' nothing).  Somebody has seen
+// it and scheduled it all the same, as the filament can be changed after that too: so it is no fault, and it isn't
+// forgotten either.  (Offsets, and amounts that nobody knows: with those somebody has said that it can print.  Where filament
+// and nozzle are both wrong there is only room for what it needs)
+export function toDo(d, f) {
+  if (!d || !f?.meta || !sameFile(d, f)) return '';
+  sizesNoted(f, d.sizes); readSizes(f);
+  const l = check(f, planMap(f, d)).filter((u) => u.t && (u.bad || u.vacant || u.short)).sort((a, b) => a.t.n - b.t.n), [u] = l;
+  return !u ? '' : l.length > 1 ? `Still to do: ${l.length > 4 ? `${l.length} tools` : tnames(l.map((x) => x.t.n))}` : `T${u.t.n} ${u.bad ? (twice(f, u, u.t) ? sides(f, u).split(' · ')[0] : sides(f, u)) : u.vacant ? 'has no filament at its sensor' : 'has too little filament'}`;
 }
 const known = (x) => (x === NOBACKUP ? '' : x);
 const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};color:${ink(c || '#22363e')}">${n}</b>`;
@@ -428,7 +465,7 @@ const num = (n, c) => `<b class="num" style="background:${esc(c || '#22363e')};c
 export function planList(f, d) {
   if (!f?.meta) return '';
   const m = d ? planMap(f, d) : mapOf(f), say = (t) => [t.type || 'Empty', t.name].filter(Boolean).join(' '), faults = d ? faultsOf(f, m) : [];
-  return `<ul class="plan scroll" aria-label="Tool assignments">${check(f, m).map((u) => { const w = u.t ? faults.filter((x) => x.startsWith(`T${u.t.n}: `) || u.chain.some((n) => x.includes(`T${n}: `))).map((x) => x.replace(`T${u.t.n}: `, '')) : [];
+  return `<ul class="plan" aria-label="Tool assignments">${check(f, m).map((u) => { const w = u.t ? faults.filter((x) => x.startsWith(`T${u.t.n}: `) || u.chain.some((n) => x.includes(`T${n}: `))).map((x) => (u.bad && x === `T${u.t.n}: ${u.bad}` ? sides(f, u).replace('needs', 'Needs') : x.replace(`T${u.t.n}: `, ''))) : [];
     return `<li><span class="nums" role="img" aria-label="Tool ${u.tool} in the file, ${u.t ? `T${u.t.n}` : 'no tool'} in the printer">${num(u.tool, u.color)}${icon('right', 22)}${u.t ? num(u.t.n, u.t.color) : num('?')}</span><span>${u.t ? esc(say(u.t)) : 'Not available'}${u.chain.map((n, i) => `<small>${i ? 'Then' : 'Backup'} T${n}, ${esc(say(tool(n)))}</small>`).join('')}${w.length ? `<small class="w">${esc(w.join(', '))}</small>` : ''}</span></li>`; }).join('')}</ul>`;
 }
 // ... and where there is no room for that: what was changed on the page behind the dialog
@@ -445,7 +482,7 @@ function one(f) {
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Enlarge preview">${thumb(f)}</button>
    ${allOf(f.path) ? `<p class="path"><span>Folder</span> ${esc(allOf(f.path)).replace(/\//g, '/<wbr>')}</p>` : ''}<dl class="facts"><div><dt>Estimated time</dt><dd>${meta.estimated_time ? hm(meta.estimated_time) : '--'}</dd></div><div><dt>Filament</dt><dd>${meta.filament_weight_total ? meta.filament_weight_total.toFixed(1) + ' g' : '--'}</dd></div><div><dt>Bed</dt><dd>${meta.first_layer_bed_temp ? meta.first_layer_bed_temp + '°' : '--'}</dd></div></dl></div>
    <div class="needs"><div class="nhead"><h2>${unread ? (failed ? 'Couldn’t read this file' : 'Reading file…') : bad.length ? `Tool mismatches (${bad.length} of ${uses.length})` : hand ? hand.label : undock.length ? `Dock not measured for ${names(undock)}` : unmeasured.length ? `Offsets not measured for ${names(unmeasured)}` : blind.length ? `No sensor reading for ${names(blind)}` : asked ? asked : vacant.length ? `No filament at the sensor of ${names(vacant)}` : unsize.length ? `Check the nozzle size of ${names(unsize)}` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : lost.length ? `Amount unknown on ${lost.map((u) => `T${u.t.n}`).join(', ')}` : sizing.length ? `Checking the nozzle size for ${names(sizing)}…` : mixed ? (!s.profilesNote || s.profilesNote === 'reading' ? 'Checking materials…' : 'Couldn’t check the materials') : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better(f, uses) ? btn('Match tools', 'mapauto', { arg: f.path, cls: 'slim primary' }) : ['setup', 'screws'].includes(hand?.k) ? btn('Resume setup', 'setup', { arg: 'go', cls: 'slim primary', off: occupied() || s.running > 0 || !!s.prompt }) : headAsks() ? btn('Check', 'headask', { cls: 'slim primary', off: occupied() }) : hand ? '' : undock.length ? btn('Measure docks', 'cal', { arg: 'docks', cls: 'slim primary', off: occupied() || s.running > 0 }) : unmeasured.length ? btn('Measure offsets', 'cal', { arg: 'offsets', cls: 'slim primary', off: occupied() || s.running > 0 }) : blind.length ? btn('Try again', 'resense', { cls: 'slim primary', off: s.running > 0 }) : mine ? btn('Reset to sliced settings', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
-   <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any material')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small></span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.undock || u.blind || u.vacant || u.stale || u.short || u.gone || u.unsized || u.sizing ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.undock ? icon('warn', 26) + 'Dock not measured' : u.blind ? icon('warn', 26) + 'No sensor reading' : u.vacant ? icon('warn', 26) + 'No filament at sensor' : u.unsized || u.sizing ? icon('warn', 26) + `${u.t.noz.diameter} mm nozzle?` : u.stale ? icon('warn', 26) + 'Check offsets' : u.short ? icon('warn', 26) + 'Low filament' : u.gone ? icon('warn', 26) + (u.t.away ? 'Filament DB unavailable' : 'Spool not in Filament DB') : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.chain.length ? `<small class="then ${u.jstale || lacks(u) ? 'w' : ''}">then ${tnames(u.chain, ', ')}${u.jstale ? ', check offsets' : lacks(u) ? ', check nozzle' : u.chain.every((n) => tool(n).left != null) ? `, ${sum(u.chain)} g${u.chain.some((n) => tool(n).away) ? ' when last read' : ''}` : ''}</small>` : ''}${u.t && m.lost[u.t.n] ? `<small class="then w">${esc(m.lost[u.t.n])}</small>` : ''}</em></button></li>`).join('')}</ul>
+   <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${u.t && u.bad ? `aria-describedby="needs-${u.tool}"` : ''} ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any material')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small>${u.t && offSize(f, u, u.t) ? `<small>${nozzleOf(f, u.tool)} mm nozzle</small>` : ''}</span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.undock || u.blind || u.vacant || u.stale || u.short || u.gone || u.unsized || u.sizing ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.undock ? icon('warn', 26) + 'Dock not measured' : u.blind ? icon('warn', 26) + 'No sensor reading' : u.vacant ? icon('warn', 26) + 'No filament at sensor' : u.unsized || u.sizing ? icon('warn', 26) + `${u.t.noz.diameter} mm nozzle?` : u.stale ? icon('warn', 26) + 'Check offsets' : u.short ? icon('warn', 26) + 'Low filament' : u.gone ? icon('warn', 26) + (u.t.away ? 'Filament DB unavailable' : 'Spool not in Filament DB') : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.chain.length ? `<small class="then ${u.jstale || lacks(u) ? 'w' : ''}">then ${tnames(u.chain, ', ')}${u.jstale ? ', check offsets' : lacks(u) ? ', check nozzle' : u.chain.every((n) => tool(n).left != null) ? `, ${sum(u.chain)} g${u.chain.some((n) => tool(n).away) ? ' when last read' : ''}` : ''}</small>` : ''}${u.t && m.lost[u.t.n] ? `<small class="then w">${esc(m.lost[u.t.n])}</small>` : ''}</em></button>${u.t && u.bad ? `<span id="needs-${u.tool}" hidden>${esc(toHear(needs(f, u)))}</span>` : ''}</li>`).join('')}</ul>
    <p class="dimt">${unread ? (s.listed === false ? 'Dockside can’t start this print without the printer’s file list.' : failed ? 'Dockside can’t start this print because it couldn’t identify the required tools.' : 'You can start the print once the printer reports which tools the file requires.') : none ? `The file uses a tool number this printer doesn’t have. Slice it again for a printer with ${count()} tools.` : unsize.length ? `Dockside couldn’t read which nozzle size the file was sliced for on ${unsize.length > 1 ? 'these tools' : 'this tool'}. ${unsize.map((u) => `T${u.t.n} has a ${u.t.noz.diameter} mm nozzle`).join(', ')}. Check it in your slicer before you print.` : canMap() ? 'File on the left, printer on the right. Tap a row to change it.' : 'This printer doesn’t have [indx_tool_mapping] enabled. Tool assignments are fixed.'}</p></div></div>
    <div class="acts ${clear ? 'three' : 'two'}">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: atWork(), sub: atWork() ? 'The printer is still moving' : plateSub() || (s.plate?.unread ? 'Plate status unavailable' : 'Previous print removed') }) : ''}${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(odd ? 'Print anyway' : 'Start print', 'start', { arg: f.path, tag: tagOf(f.path), cls: clear ? '' : odd ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0, sub: no || 'Hold to start' })}</div>`;
 }
@@ -480,7 +517,7 @@ export function mapSheet(box, o) {
   const m = mapOf(f), uses = check(f, m), u = uses.find((x) => x.tool === g), by = new Map(uses.filter((x) => x.t).map((x) => [x.t.n, x.tool])), now = u.t, sp = spare(f, m, now.n), after = [now.n, ...u.chain];
   // Who goes on when it is empty, and then, one row for each
   const turn = (n, i) => { const l = i ? spare(f, m, now.n, i) : sp, is = u.chain[i]; return i && !l.length ? '' : `<div class="srow"><span>${i ? `Then, if T${n} runs out` : `If T${n} runs out`}</span><div class="group" ${radios(`If T${n} runs out`)}>${btn('Prompt me', 'mapjoin', { arg: `${n},-1`, on: is == null })}${l.map((t) => btn(`Switch to T${t.n}`, 'mapjoin', { arg: `${n},${t.n}`, sub: grams(t), on: is === t.n })).join('')}</div></div>`; };
-  return box(`Tool ${g} in the file<em>${esc(u.type)}${u.weight ? `, ${u.weight.toFixed(1)} g` : ''}</em>`, `<div class="mapg" ${radios(`Printer tool to use for tool ${g} in the file`)}>${tools().map((t) => { const why = misfit(f, u, t), o = by.get(t.n), warn = /nozzle/.test(why) ? why : t.undocked ? 'Dock not measured' : t.empty ? '' : unsensed(t.n) ? 'No sensor reading' : sensed(t.n) === false ? 'No filament at sensor' : ''; return `<button class="${t.n === now.n ? 'on' : ''} ${why ? 'no' : ''}" ${radio(t.n === now.n)} data-act="mapto" data-arg="${g},${t.n}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><small class="${warn ? 'w' : ''}">${warn ? esc(warn) : o != null && t.n !== now.n ? `Swap with file tool ${o}` : esc(t.name)}</small>${t.empty ? '' : `<small class="${u.weight && t.left != null && t.left < u.weight ? 'w' : ''}">${grams(t)}</small>`}</span></button>`; }).join('')}</div>
+  return box(`Tool ${g} in the file<em>${esc(u.type)}${u.weight ? `, ${u.weight.toFixed(1)} g` : ''}${tools().some((t) => offSize(f, u, t)) ? `, ${nozzleOf(f, g)} mm nozzle` : ''}</em>`, `<div class="mapg" ${radios(`Printer tool to use for tool ${g} in the file`)}>${tools().map((t) => { const why = misfit(f, u, t), o = by.get(t.n), warn = offSize(f, u, t) ? `${t.noz.diameter} mm nozzle` : t.undocked ? 'Dock not measured' : t.empty ? '' : unsensed(t.n) ? 'No sensor reading' : sensed(t.n) === false ? 'No filament at sensor' : ''; return `<button class="${t.n === now.n ? 'on' : ''} ${why ? 'no' : ''}" ${radio(t.n === now.n)} data-act="mapto" data-arg="${g},${t.n}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span><strong>${t.empty ? 'Empty' : esc(t.type)}</strong><small class="${warn ? 'w' : ''}">${warn ? esc(warn) : o != null && t.n !== now.n ? `Swap with file tool ${o}` : esc(t.name)}</small>${t.empty ? '' : `<small class="${u.weight && t.left != null && t.left < u.weight ? 'w' : ''}">${grams(t)}</small>`}</span></button>`; }).join('')}</div>
    ${misfit(f, u, now) ? remedy(f, u, now) : ''}${!joinsItself() ? `<p class="dimt">If T${now.n} runs out of filament, follow the printer’s prompts to change it. Automatic tool switching is unavailable.</p>` : `${after.map(turn).join('')}${m.lost[now.n] && noticed(now.n) ? `<p class="w">${esc(m.lost[now.n])}.${spare(f, m, now.n, u.chain.length).length ? ' Choose another backup tool.' : ''}</p>` : ''}${u.chain.length && u.stock && !u.bad && !u.vacant && !u.gone ? `<p class="${u.stock.ends === null ? 'w' : 'dimt'}">${enough(u)}</p>` : ''}${u.chain.map((n) => `${tool(n).stale ? `<p class="w">The offsets for T${n} aren’t measured. Measure them under Care → Calibration → Tool offsets.</p>` : ''}${lesser(now.n, n) ? `<p class="w">The nozzle in T${n} ${lesser(now.n, n)}. If the file needs that, the printer pauses instead of switching.</p>` : ''}`).join('')}${sp.length ? '' : `<p class="dimt">${noticed(now.n) ? `No other available tool can take over with ${esc(now.type || 'this filament')}.` : `T${now.n} has no working filament sensor, so the printer can’t switch to another tool when it runs out.`}</p>`}`}${misfit(f, u, now) ? '' : remedy(f, u, now)}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide mapd');
 }
 // (in the sheet: before the tool that goes on when it is what the chosen tool lacks, after it otherwise)
@@ -488,8 +525,8 @@ export function mapSheet(box, o) {
 // its steps, after which this file is here again with what was chosen for
 // it; the nozzle by saying which one is on.  Not while something runs.
 function remedy(f, u, now) {
-  const why = misfit(f, u, now), off = occupied() || s.running > 0, noz = /nozzle/.test(why), want = nozzleOf(f, u.tool);
-  return `<div class="srow"><span>T${now.n} ${now.empty ? 'is empty' : sensed(now.n) === false ? `is set to ${esc(now.type)}, but its sensor sees no filament` : `has ${esc(now.type)} loaded`}</span><div class="group">${now.empty ? btn(`Load ${u.type || 'filament'}`, 'mapfil', { arg: `load,${now.n}`, off, cls: why ? 'primary' : '' }) : btn('Change', 'mapfil', { arg: `change,${now.n}`, off, cls: why && !noz ? 'primary' : '' }) + btn('Unload', 'mapfil', { arg: `unload,${now.n}`, off })}${noz ? btn('Update nozzle settings', 'mapnoz', { arg: now.n, off, sub: want ? `File requires a ${want} mm nozzle` : '' }) : ''}</div></div>
+  const why = misfit(f, u, now), off = occupied() || s.running > 0, noz = offSize(f, u, now), want = nozzleOf(f, u.tool);
+  return `<div class="srow"><span>T${now.n} ${now.empty ? 'is empty' : sensed(now.n) === false ? `is set to ${esc(now.type)}, but its sensor sees no filament` : `has ${esc(now.type)} loaded`}</span><div class="group">${now.empty ? btn(`Load ${u.type || 'filament'}`, 'mapfil', { arg: `load,${now.n}`, off, cls: why ? 'primary' : '' }) : btn('Change', 'mapfil', { arg: `change,${now.n}`, off, cls: why && !/nozzle/.test(why) ? 'primary' : '' }) + btn('Unload', 'mapfil', { arg: `unload,${now.n}`, off })}${noz ? btn('Update nozzle settings', 'mapnoz', { arg: now.n, off, sub: want ? `File requires a ${want} mm nozzle` : '' }) : ''}</div></div>
    ${now.undocked ? `<p class="dimt w">The printer can’t pick up T${now.n} until its dock is measured under Care → Calibration → Tool docks.</p>` : now.stale ? `<p class="dimt w">Measure the offsets for T${now.n} under Care → Calibration → Tool offsets.</p>` : ''}`;
 }
 acts.mapfil = (a) => { const [kind, n] = a.split(','); if (!rowOf(ui.sheet) || occupied()) return set({}); const f = rowOf(ui.sheet), want = check(f).find((u) => u.tool === ui.sheet.g)?.type; ui.back = { file: ui.file }; openPicker(kind, [+n], want); if (!ui.picker) ui.back = null; };
@@ -525,7 +562,7 @@ acts.file = (p) => { set({ file: p || null, map: null, ...(p ? { libAt: narrow()
 // What its page says of it: the same file, tools, spools and warnings?  (also the spool as the printer
 // has it: that comes before the record that the page shows is read again.  And with backups on which of them it ends)
 const spoolIn = (t) => t && [t.n, t.type, t.name, t.vendor, t.color, t.sid, t.db?.spool, nameThere(t.n)];
-const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.chain.length && u.stock && [u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0]); };
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.chain.length && u.stock && [u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0, f?.meta ? besides(f) : 0]); };
 // The same in short, on the button that starts it: what somebody who holds it has seen
 export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it
@@ -540,7 +577,8 @@ acts.start = async (p, o) => {
   starting = true; try { await begin(p, o); } finally { starting = false; }
 };
 async function begin(p, { tag } = {}) {
-  const e = s.era, no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  // (jobs, at: the plate and the file are looked at now.  See samePlate and sameVersion)
+  const e = s.era, jobs = printCount(), at = printerTime(), no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
   // (changed while the button was held, and not drawn yet)
@@ -555,22 +593,39 @@ async function begin(p, { tag } = {}) {
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
   if (no() || other()) return;
   const m = mapOf(fileOf(p)), mine = own(m), joined = s.p.indx_tool_mapping?.join_count; set({ view: 'home', file: null, map: null });
-  if (!canMap()) { if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) stopped(e, true); return; }
+  // (that plate and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
+  // the file.  With one that doesn't, what has come in between is said afterwards)
+  const ver = verOf(fileOf(p)), first = samePlate(jobs), which = sameVersion(fileOf(p), at), go = `SDCARD_PRINT_FILE FILENAME=${quote(p)}${which}`;
+  const afterwards = async () => {
+    if (!(await renew(['print_stats', 'indx_toolchanger'])) || s.era !== e) return; const n = printCount();
+    if (!first && jobs !== null && n !== null && n > jobs + 1) addError('Another print ran just before this one started, so the plate may not be clear. Check it right away, and cancel the print if something is on the plate.', 'Check the plate');
+    if (!which && fileOf(p) && verOf(fileOf(p)) !== ver) addError('The file was replaced just as the print started. The printer may be printing a version that you haven’t reviewed. Check the print, or cancel it.', 'Check the print');
+  };
+  // (refused: its page is there again, with the file and the plate as they are now, for another look and another press)
+  const review = async () => {
+    if (!(first || which) || s.era !== e || !live() || occupied()) return; await fileNow(p);
+    if (s.era === e && ui.view === 'home' && !ui.file && !ui.sheet && !occupied()) set({ view: 'files', file: p, map: verOf(fileOf(p)) === ver ? seen : null });
+  };
+  if (!canMap()) {
+    if (first || which) { if (!(await gcode(atRest(`${first}${closeFirst()}${`${restPace()}\n${go}`.trim()}`)))) return stopped(e, true) || review(); return afterwards(); }
+    if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) return void stopped(e, true); return afterwards();
+  }
   // The tools and the start go out as one script: the printer runs nothing of anybody else before that
   // is done.  In two steps, what another screen sets in between would be what is printed with
   // (and the printer looks first whether it is free: a print that began in this moment keeps its tools)
-  if (await gcode(atRest(`${closeFirst()}${mapScript(m)}${restPace()}\nSDCARD_PRINT_FILE FILENAME=${quote(p)}`))) {
+  if (await gcode(atRest(`${first}${closeFirst()}${mapScript(m)}${restPace()}\n${go}`))) {
     const st = await renew(['indx_tool_mapping']);
     // (a tool that has taken over for another one since is no other screen)
     if (st && s.era === e && !asMapped(m) && !tookOn(m, joined)) addError('The tool assignments were changed on another screen while the print was starting. Check which tools it uses, or cancel it.', 'Check the print');
-    return;
+    return afterwards();
   }
-  if (stopped(e, true) || !mine) return;
+  if (stopped(e, true)) return; if (!mine) return review();
   // When it does not start, its tools must not stay for the next one.  (What somebody else has set since does)
   const read = await renew(['indx_tool_mapping']); if (s.era !== e || !live() || occupied()) return;
   // (one message is shown at a time: this one says why it did not start, too)
   if (!read) { const why = s.errors.at(-1)?.text; return addError(`The print didn’t start${why ? ` (${why})` : ''}, and Dockside couldn’t check which tools are assigned now. Start the next print from this screen, or restart Klipper to clear them.`, 'Check the tool assignments'); }
   if (asMapped(m, true)) await gcode(atRest(AS_SLICED));
+  return review();
 }
 // Is it set at the printer as it was sent?  (part: or some of the tools that go on for others)
 export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
@@ -598,11 +653,11 @@ export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), looked = printerTime(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
   const { now, plate, why: blind } = await askAll(f); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (blind || !plate) return set({ sheet: null }), addError(blind || NOPLATE, 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');
-  const map = mapOf(now), rev = revOf(now), need = needOf(now.meta), seen = [...faultsOf(now, map), ...oldAmounts(now, map)], plan = planned(map), has = hadNow(now, map), sizes = sizesOf(now);
+  const map = mapOf(now), rev = revOf(now), need = needOf(now.meta), seen = [...faultsOf(now, map), ...besides(now, map), ...oldAmounts(now, map)], plan = planned(map), has = hadNow(now, map), sizes = sizesOf(now);
   // Is it still what was looked at?  Asked here, and once more right before it goes to the printer:
   // whatever is asked in between takes its time
   const halt = () => {
@@ -615,8 +670,10 @@ acts.laterrun = async (m) => {
   };
   if (halt()) return;
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt });
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs, looked });
   // (not scheduled: its page is there again, with what was chosen for it.  Not where something else is on its way)
   if (ui.map?.file === f && !ui.file) set(d ? { map: null } : ui.view === 'home' && fileOf(f) && !occupied() && !macro('PRINT_AFTER').file ? { view: 'files', file: f } : {});
+  // (refused, maybe as its file or the plate is another one by now: its page is there with that)
+  else if (!d && (looksFor('jobs') || looksFor('file')) && live() && s.era === e && !occupied() && !macro('PRINT_AFTER').file) { await fileNow(f); if (ui.view === 'home' && !ui.file && !ui.sheet && fileOf(f) && !occupied()) set({ view: 'files', file: f }); }
   if (d) { note(d, old); toast(at ? `Scheduled for ${timeText(at)}` : `Scheduled to start in ${waits(+m)}`); }
 };

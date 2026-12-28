@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, forPrint, unread } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -8,12 +8,12 @@ import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
-import { startFlow, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
+import { startFlow, overwrites, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
-import { mapSheet, filterSheet, check, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, stands, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, besides, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
-import { fanStopped, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
+import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
 import { keepsPlan, tidiesUp, waiting } from './plate.js';
 
@@ -79,7 +79,7 @@ const SHEETS = {
       <button class="trow" data-act="forget" data-arg="${n}" ${off ? 'disabled' : ''}><span class="${sensed(n) === false ? 'w' : ''}">${sensed(n) === false ? 'No filament at sensor' : 'Nothing in this tool?'}</span><b>Mark as empty</b>${icon('right', 30)}</button>`}
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? (({ push, pull }) => (push === pull ? `Extrude or retract up to ${push} mm` : `Extrude up to ${push} mm, retract up to ${pull} mm`))(far()) : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow long"><span>If filament runs out</span>${((l) => { const stop = l.find((x) => x.why && x.hard), on = l.filter((x) => x !== stop && x.off === null), odd = on.filter((x) => x.why), text = [on.map((x, k) => `${k ? ', then' : 'Switch to'} T${x.n}`).join(''), ...odd.map((x) => `Check T${x.n}: ${x.why}`), stop && `T${stop.n} can’t take over${on.length ? ' after that' : ''}: ${stop.why}`].filter(Boolean).join('. '); return `<b class="${stop || odd.length ? 'w' : ''}">${l.length ? esc(text) : 'Prompt for filament'}</b>`; })(nextNow(n))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${esc(stands(x))}</b></div>`).join('')}` : ''}</div></div>${printing() ? `<p>Print in progress. ${esc(inTime(n))} To change filament in the active tool, open the Print page.</p>` : ''}`,
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow long"><span>If filament runs out</span>${((l) => { const stop = l.find((x) => x.why && x.hard), on = l.filter((x) => x !== stop && x.off === null), odd = on.filter((x) => x.why), text = [on.map((x, k) => `${k ? ', then' : 'Switch to'} T${x.n}`).join(''), ...odd.map((x) => `Check T${x.n}: ${lackText(x)}`), stop && `T${stop.n} can’t take over${on.length ? ' after that' : ''}: ${lackText(stop)}`].filter(Boolean).join('. '); return `<b class="${stop || odd.length ? 'w' : ''}">${l.length ? esc(text) : 'Prompt for filament'}</b>`; })(nextNow(n))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${esc(stands(x))}</b></div>`).join('')}` : ''}</div></div>${printing() ? `<p>Print in progress. ${esc(inTime(n))} To change filament in the active tool, open the Print page.</p>` : ''}`,
       occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + (stuckIn(n) ? btn('Unload', 'takeout', { arg: n, off }) : '') + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // Filament in a tool that has none by the printer's record (see stuckIn)
@@ -143,15 +143,15 @@ const SHEETS = {
   fmenu: ({ file }) => box(titled(file), '', btn('Open', 'fopen', { arg: file, cls: 'primary', ico: 'play' }) + btn('Start later', 'later', { arg: file, ico: 'clock', off: !!notLater(fileOf(file)), sub: notLater(fileOf(file)) }) + btn('Delete', 'del', { arg: file, cls: 'bad', ico: 'trash', off: printing() && s.p.print_stats.filename === file })),
   m600: ({ tool: n }) => { const t = tool(n); return box(`Change filament in tool ${n}?`, `<p>The printer pauses and unloads the filament over the waste bin. Replace the filament by hand, check the purge, then select Resume print.</p><p>Use the same material (${esc(t.type || 'PLA')}).</p>${fanStopped() ? `<p class="w">The heat break fan stopped turning. ${s.p.pause_resume?.is_paused ? 'Check it first.' : 'Pause the print and check it first.'} The printer heats the nozzle for this change, and without the fan the filament softens above it and clogs it.</p>` : ''}`, btn('Keep printing', 'sheet') + btn('Change filament', 'm600go', { arg: n, cls: 'primary', hold: true, tag: seen(t.type, t.name, job(), fanStopped()), sub: 'Hold to start' })); },
   later: ({ file, at }) => {
-    const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), few = uses.filter((u) => u.short || u.vacant);
+    const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), list = bad.map((u) => esc(needs(fileOf(file), u))), many = list.length > 1, few = uses.filter((u) => u.short || u.vacant);
     // (all that is noted as seen has to be said here: faultsOf and oldAmounts are what is noted)
-    const more = why ? [] : [...faultsOf(fileOf(file)), ...oldAmounts(fileOf(file))].filter((x) => /unknown$|not measured$|be checked$|up to date$|^Backup/.test(x));
-    const lines = why ? [esc(why)] : [bad.length && `Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts. ${esc(bad.map((u) => `T${u.tool} (${u.bad})`).join(', '))}.`, few.length && `Insufficient filament — ${[...new Set(few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : lacking(u))))].join(', ')}.`, more.length && `Check before it starts — ${esc(more.join(', '))}.`].filter(Boolean), note = lines.length ? `<p class="w">${lines.join(' ')}</p>` : '', off = !!why || s.running > 0;
+    const more = why ? [] : [...faultsOf(fileOf(file)), ...besides(fileOf(file)), ...oldAmounts(fileOf(file))].filter((x) => /unknown$|not measured$|be checked$|up to date$|^Backup/.test(x));
+    const lines = why ? [esc(why)] : [bad.length && `Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts.${many ? '' : ` <span class="both">${list[0]}.</span>`}`, few.length && `Insufficient filament — ${[...new Set(few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : lacking(u))))].join(', ')}.`, more.length && `Check before it starts — ${esc(more.join(', '))}.`].filter(Boolean), note = many ? `<div class="w odds"><p>${lines[0]}</p><ul>${list.map((x) => `<li>${x}</li>`).join('')}</ul>${lines.length > 1 ? `<p>${lines.slice(1).join(' ')}</p>` : ''}</div>` : lines.length ? `<p class="w">${lines.join(' ')}</p>` : '', off = !!why || s.running > 0;
     const f = fileOf(file), tools$ = !why && chosen(f) ? planBrief(f) : '';
     if (at) { const d = new Date(at), old = passed(at);
       return box('Start at a set time', `<p class="when"><b>${clock(d)}</b><span>${old ? '<i class="w">That time has passed</i>' : `${dayText(at)}, in ${hm((at - Date.now()) / 1000)}`}</span></p><p>${titled(file)} starts by itself if the printer is free then.</p>${note}${tools$}<div class="group g6">${[-60, 60, -5, 5, -1, 1].map((m) => btn(`${m < 0 ? '−' : '+'}${waits(Math.abs(m))}`, 'laterstep', { arg: m })).join('')}</div>`,
-        btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', tag: tagOf(file), cls: 'primary', ico: 'clock', off: off || old }), tools$ ? 'wide times' : ''); }
-    return box('Start later', `<p>Clear the plate before scheduling ${titled(file)}. It starts by itself if the printer is free then. If another print is still running at that time, this one is dropped. If another print ran before it, you’ll need to confirm that the plate is clear.</p>${note}${tools$}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off, name: `Start in ${waits(m)}` })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'), tools$ ? 'wide times' : '');
+        btn('Back', 'latertime') + btn(old ? 'Schedule' : `Start at ${clock(d)}`, 'laterrun', { arg: 'at', tag: tagOf(file), cls: 'primary', ico: 'clock', off: off || old }), tools$ || bad.length ? 'wide times' : ''); }
+    return box('Start later', `<p>Clear the plate before scheduling ${titled(file)}. It starts by itself if the printer is free then. If another print is still running at that time, this one is dropped. If another print ran before it, you’ll need to confirm that the plate is clear.</p>${note}${tools$}<div class="group g5">${[5, 15, 30, 60, 120, 240, 360, 480, 720].map((m) => btn(waits(m), 'laterrun', { arg: m, tag: tagOf(file), off, name: `Start in ${waits(m)}` })).join('')}${btn('Set time', 'latertime', { off })}</div>`, btn('Back', 'sheet'), tools$ || bad.length ? 'wide times' : '');
   },
   // The small fan of the printhead stands still.  What the printer's own question says, for as long as it is so
   fan: (o) => {
@@ -211,14 +211,14 @@ acts.phgo = () => {
 };
 // The filament that is assigned to a tool, when there is none in it
 acts.forget = (n) => {
-  const t = tool(+n), seen = sensed(+n); if (t.empty || occupied()) return;
+  const t = tool(+n), seen = sensed(+n), more = sameTool(+n); if (t.empty || occupied()) return;
   set({ sheet: { k: 'confirm', title: `Mark tool ${n} as empty?`, good: seen !== true, yes: 'Mark as empty',
     text: `${seen ? 'The sensor still sees filament in this tool. To take loaded filament out, go back and use Unload. ' : ''}This only clears the assignment (${t.type}${spoolNow(+n)?.name && t.name !== 'No color set' ? `, ${t.name}` : ''}). Nothing moves or heats.`,
     // (a load that began elsewhere meanwhile needs the material that it has noted)
     // (nor another spool of the same name, nor filament that the sensor sees since)
     run: () => {
       const is = (x) => JSON.stringify([x.type, x.name, x.color, x.vendor, x.sid, x.db]), same = () => { const lf = macro('LOAD_FILAMENT'); return !lf.waiting && !lf.check && is(tool(+n)) === is(t) && sensed(+n) === seen; };
-      return same() ? forget(+n, () => same() || 'This tool changed meanwhile.') : toast('This tool changed meanwhile. Nothing was sent.');
+      return same() ? forget(+n, () => same() || 'This tool changed meanwhile.', more) : toast('This tool changed meanwhile. Nothing was sent.');
     } } });
 };
 // Filament that is fed when a load is aborted stays in the tool, and a tool that was empty is empty again by the printer's
@@ -229,7 +229,7 @@ acts.takeoutof = (type) => { if (ui.sheet?.k === 'takeout') set({ sheet: { ...ui
 acts.takeoutgo = () => {
   const o = ui.sheet, lf = macro('LOAD_FILAMENT'); if (o?.k !== 'takeout' || !o.type || changed(o) || atWork()) return set({});
   const n = o.tool, t = tool(n); if (!stuckIn(n) || lf.waiting || lf.check) { set({ sheet: null }); return toast('This tool changed meanwhile. Nothing was sent.'); }
-  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`));   // (a print would only refuse the second line)
+  set({ sheet: null }); overwrites(n, o.type, `just as its unload with ${o.type} began, and it’s heated for ${o.type} now`, () => startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`)));   // (a print would only refuse the second line)
 };
 // (a print that waits for the plate is another question: it stays waiting, and is not set again by this)
 acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };
@@ -251,7 +251,23 @@ acts.hkeys = () => {
 // With the number of the tool, so that a tool change on its way to the
 // printer does not turn it into a command for the next one
 acts.hback = () => set({ sheet: ui.sheet?.back || null });
-acts.hgo = () => { const o = ui.sheet; if (moved(o) || changed(o)) return set({}); if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); } if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); } set({ sheet: o.back || null }); const script = o.what === 'bed' ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`; if (o.job) forPrint(script, () => true, { other: o.what === 'bed' ? justAs('set the bed temperature', 'Check the bed temperature of this print.') : justAs(`set the nozzle temperature of T${o.tool}`, 'Check the nozzle temperature of this print.') }); else if (o.value) gcode(atRest(script)); else coolDown(script); };   // (o.job: for the print that runs.  It names its tool, so another one in the head is no reason not to)
+acts.hgo = () => {
+  const o = ui.sheet, bed = o.what === 'bed'; if (moved(o) || changed(o)) return set({});
+  if (o.value > 0 && !s.limits) { set({}); return toast(notHot(o.what, o.value)); }
+  if (o.value > most(o.what)) { set({ sheet: { ...o, value: most(o.what) } }); return toast(`The maximum setting for this heater is ${most(o.what)} °C`); }
+  set({ sheet: o.back || null }); const script = bed ? `M140 S${o.value}` : `SET_INDX_TOOL_TEMPERATURE TOOL=${o.tool} TARGET=${o.value}`;
+  if (!o.job) return o.value ? gcode(atRest(script)) : coolDown(script);
+  // (o.job: for the print that runs.  It names its tool, so another one in the head is no reason not to)
+  if (bed) return forPrint(script, () => true, { other: justAs('set the bed temperature', 'Check the bed temperature of this print.') });
+  const says = { other: justAs(`set the nozzle temperature of T${o.tool}`, 'Check the nozzle temperature of this print.') }; if (!o.value) return forPrint(script, () => true, says);
+  // (without its heat break fan the nozzle clogs when it is hot: as for Resume, somebody says first that it was seen to.  In a
+  // pause the printer leaves that to whoever heats)
+  const heat = async (fine) => {
+    if (job() !== o.job) return toast('The print status changed. Nothing was sent.');
+    if (!(await forPrint(script, () => fine() || fine.no, { ...says, turns: !fine.said() })) && live() && job() === o.job && !fine()) fine.ask();
+  };
+  return fanFirst(heat, HEAT_FAN);
+};
 // (from the sheet of a print that is over: not for the next one)
 export const stale = () => { if (ui.sheet?.k !== 'adjust' || !changed(ui.sheet)) return false; set({}); return true; };
 // (a pause by PAUSE has 100 % of its own, and what is set in it is lost with Resume.  One of the file alone, by M25, keeps it)

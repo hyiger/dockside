@@ -64,7 +64,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -163,6 +163,11 @@ export const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?
 // temperature asks this, before anything moves or heats.
 export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
 
+// What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
+// moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
+let clock = null;
+export const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+
 function notify(method, params) {
   if (method === 'notify_status_update') {
     if (!s.synced) return;   // a part of something that is not known yet
@@ -184,6 +189,8 @@ function notify(method, params) {
     loadCams();
   } else if (method === 'notify_history_changed') {
     loadHistory();
+  } else if (method === 'notify_proc_stat_update') {
+    const t = params?.[0]?.moonraker_stats?.time; if (t > 0) clock = { t, at: performance.now() };
   } else if (method === 'notify_agent_event') {
     agentEvent(params[0]);
   }
@@ -211,6 +218,7 @@ export const spoken = (text) => text.split('\n').map((l) => { const m = marks.fi
 // of a print or when somebody pushes filament in, and then every screen has to say it
 const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$',
   '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
+  '^The print went on and was paused again since\\b', '^The file [^]+ has changed since it was checked, so it wasn\'t printed\\b',
   '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '^That prompt to load tool \\d+ has expired\\b', '^Tool \\d+ wasn\'t loaded because (?:another tag has been scanned since|that spool is)\\b'].join('|'));
 // (where the connection was lost with a command on its way, its answer can only come on the console.  So one such line is
 // said here for each of those, for some minutes: a command can wait behind a long one)
@@ -396,7 +404,7 @@ export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
 // not all of facts(): so what only turns heat off goes out whatever else has changed.
 // Resolves to null, or why nothing may be sent.  Between this and the printer's own turn for the command there
 // is still a moment, and only the printer can look then: see NEEDS.md
-const SEEN = ['print_stats', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan'];
+const SEEN = ['print_stats', 'virtual_sdcard', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan'];
 const facts = () => { const p = s.p, tc = p.indx_toolchanger || {}, m = p['gcode_macro M600'] || {}, pr = p.pause_resume || {};
   return JSON.stringify([p.print_stats?.state, pr.is_paused, pr.pause_count, m.step, m.change, tc.tool, tc.calibrating, tc.head_in_dock, p.filaments?.loaded, p.exclude_object?.excluded_objects, p.toolhead?.homed_axes, p.indx_heatbreak_fan?.stalled, s.prompt?.at]); };
 // Is all of that as it is now?  (for a sender that has something of its own to look at as well)
@@ -470,6 +478,16 @@ export const looksFor = (what) => [].concat(s.p['gcode_macro _SCREEN_CHECK']?.co
 // (the number of this print, to be noted when somebody decides, and not when the command goes out.  A pause that no print
 // has is of none)
 export const thisJob = () => { const tc = s.p.indx_toolchanger || {}; return runs(s.p) && looksFor('job') && Number.isInteger(tc.job) && !tc.pause_without_print ? ` JOB=${tc.job}` : ''; };
+// (... and the number of this pause of it, for what goes on with it or picks up a tool in it.  Two people can use one printer:
+// a print that somebody else has let go on and paused again since is to stay paused.  JOB is the same for both)
+export const thisPause = () => { const { pause, job_state: is } = s.p.indx_toolchanger || {}; return looksFor('pause') && Number.isInteger(pause) && is === 'paused' ? ` PAUSE=${pause}` : ''; };
+// ... and is it still that one, as far as this screen can tell?  PAUSE is counted by every printer.  M25 is not, but a file
+// that has gone on since is further on by now
+// (p: an answer that was asked for since)
+export const samePause = () => { const is = (p) => { const at = (k, f) => p?.[k]?.[f] ?? s.p[k]?.[f] ?? null; return JSON.stringify([job(), at('indx_toolchanger', 'pause'), at('pause_resume', 'pause_count'), at('virtual_sdcard', 'file_position')]); }, was = is(); return (p) => is(p) === was; };
+// How many prints there have been since Klipper was started, of files and of hosts: each one more can have left something on
+// the plate.  null: the printer doesn't count both
+export const printCount = () => { const files = s.p.print_stats?.job_count, hosts = s.p.indx_toolchanger?.host_prints; return Number.isInteger(files) && Number.isInteger(hosts) ? files + hosts : null; };
 // Pause, resume and cancel.  of: thisJob(), as it was then.  Each is a script of its own: the printer notes it for that
 // print when it comes, before it waits for its turn, and in a longer script it would be an ordinary line
 const PRINT = { pause: 'PAUSE', resume: 'RESUME', cancel: 'CANCEL_PRINT' };
@@ -481,19 +499,35 @@ export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[wha
 // of one script.  To one that doesn't know that line it would say nothing, so it is not sent there, and what may have reached
 // another print is said afterwards.
 //   state: how that print has to stand then, PRINTING, M25 or PAUSE, more than one with a comma.  turns: only while the heat
-// break fan isn't known to stand still.  other, title: what is said when it may have been another print
+// break fan isn't known to stand still.  more: what else it has to find as it was, thisPause() or sameTool().  other, title: what
+// is said when it may have been another print
 //   (never for PAUSE, RESUME and CANCEL_PRINT: the printer notes those when they come, and only as a script of their own.
 // And not together with atRest)
-export async function forPrint(script, still, { ask = true, state = '', turns = false, other = '', title = 'Check the print' } = {}) {
+export async function forPrint(script, still, { ask = true, state = '', turns = false, more = '', other = '', title = 'Check the print' } = {}) {
   // (a computer can have handed its print to the printer as a file, and not have said yet that it is done, when that file is:
   // for the printer that print is over.  job_state)
   const mine = job(), { job: n, pause_without_print: loose, job_state: stands } = s.p.indx_toolchanger || {};
   const of = !looksFor('print_check') ? null : !mine || stands === 'none' ? 'none' : Number.isInteger(n) && !loose ? n : null;
-  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${of !== 'none' && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
+  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${of !== 'none' && state ? ` STATE=${state}` : ''}${more}${turns ? ' FAN=0' : ''}\n`;
   const ok = await gcode(line + script, still, { ask });
   if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
   return ok;
 }
+// What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
+// SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (changes counts the spools of a
+// tool, not its materials.  A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
+export const sameTool = (n) => {
+  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
+  return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
+};
+// ... as the line in front of it, without a print
+export const stillHas = (n) => { const more = looksFor('print_check') ? sameTool(n) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };
+// A start is for the plate that somebody has looked at: any print since, also one that is over by now, can have left something
+// on it.  jobs: printCount() of then.  '' where the printer doesn't look for that (_PRINT_CHECK JOBS=<n>)
+export const samePlate = (jobs) => (jobs !== null && looksFor('jobs') && looksFor('print_check') ? `_PRINT_CHECK JOB=none JOBS=${jobs}\n` : '');
+// ... and for that version of its file.  at: printerTime() of before it was read.  What was written later is another file, also
+// with the same size and time
+export const sameVersion = (f, at) => (f && looksFor('file') ? ` SIZE=${f.size} MODIFIED=${f.modified}${at ? ` SEEN=${at.toFixed(3)}` : ''}` : '');
 const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
 const bare = new Set();   // (what goes to a printer at rest that has no such macro)
 const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };

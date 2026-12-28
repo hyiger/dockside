@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -209,12 +209,34 @@ function waits({ kind, step }) {
 // interface, or too long ago for what Moonraker still has.  Until it is ended the printer refuses every
 // load, change and print.  (Not while a step of it runs, wherever it was begun: its question comes at
 // its end, and the printer says that commands run.  So only when nothing has run for some seconds.)
-const SILENT = 3000; let silent = 0;
-const openStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none') && !s.prompt && !s.running && s.p.idle_timeout?.state !== 'Printing';
-export const pullOpen = () => (silent && Date.now() - silent >= SILENT && openStep() ? { tool: macro('COLD_PULL').tool, pull: macro('COLD_PULL').pull ?? null } : null);
+const SILENT = 3000; let silent = 0, silentOf = '';
+const pullStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none');
+const asks = () => (s.prompt ? '' : pullStep() ? 'pull' : lostAsk()?.lines.join() || '');
+const openStep = () => (s.running || s.p.idle_timeout?.state === 'Printing' ? '' : asks());
+const long = () => silent && silentOf === openStep() && Date.now() - silent >= SILENT;
+// (what was found to be gone stays gone while something else runs for a moment, as the light: until the printer waits for
+// something else, or asks.  A load and a change say so when they go on, a cold pull only at the end of its step)
+let gone = ''; export const askGone = () => !!gone && gone === asks();
+export const pullOpen = () => (long() && silentOf === 'pull' ? { tool: macro('COLD_PULL').tool, pull: macro('COLD_PULL').pull ?? null } : null);
+// ... and a load or a filament change.  With those the printer says all that its question was about: what it waits for, the
+// tool, and its number, where it numbers them.  So the question can be asked here again, with the same buttons.  (While this
+// page still knows it, it is asked again by itself: see quiet.  A page that was loaded anew, or was without a connection, has
+// only this)
+function lostAsk() {
+  const lf = macro('LOAD_FILAMENT'), cf = macro('CHANGE_FILAMENT'), of = (k, no) => (no > 0 ? ` ${k}=${no}` : ''), n = lf.tool, nozzle = /\bNOZZLE=(\S+)/.exec(cf.nozzle)?.[1];
+  const q = (says, title, texts, ...btns) => ({ says, lines: [`begin ${title}`, ...texts.map((x) => `text ${x}`), ...btns.map((x) => `footer_button ${x}`), 'show'] });
+  if (lf.waiting) return q(`The load of T${n} isn’t finished`, `Load ${lf.material ? `${lf.material} into ` : ''}tool ${n}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], `Continue|_LOAD_FILAMENT_RUN${of('LOAD', lf.load)}|primary`, `Abort|_LOAD_FILAMENT_ABORT${of('LOAD', lf.load)}|error`);
+  if (lf.check) return q(`The load of T${n} isn’t finished`, `Load tool ${n}`, ['Did filament come out of the nozzle in the right color?', 'If not, push the filament further in until it reaches the drive gears, then press Feed again.'], `Yes|_LOAD_FILAMENT_DONE${of('LOAD', lf.load)}|primary`, `Feed again|_LOAD_FILAMENT_AGAIN${of('LOAD', lf.load)}|secondary`, `Abort|_LOAD_FILAMENT_ABORT${of('LOAD', lf.load)}|error`);
+  if (macro('_FILAMENT_QUEUE').waiting) return q('The filament change isn’t finished', `Change the filament in tools ${row().join(', ')}`, ['The tools are unloaded. Pull the old filament out of each one by hand.', 'Press Continue and the printer will pick up each tool in turn and ask for its new filament at the waste bin.'], `Continue|_CHANGE_ALL_LOAD${of('CHANGE', cf.change)}|primary`, `Abort|_CHANGE_ALL_ABORT${of('CHANGE', cf.change)}|error`);
+  if (cf.waiting) return q(`The filament change of T${cf.tool} isn’t finished`, `Change filament in tool ${cf.tool}`, [`Pull the old filament out of tool ${cf.tool}.${nozzle ? ` Change the nozzle of tool ${cf.tool} now: ${nozzle}.` : ''} Do not insert the new filament yet. The tool will be picked up and taken to the waste bin first.`], `Continue|_CHANGE_FILAMENT_LOAD${of('CHANGE', cf.change)}|primary`, `Abort|_CHANGE_FILAMENT_ABORT${of('CHANGE', cf.change)}|error`);
+  return null;
+}
+export const askOpen = () => (askGone() && gone !== 'pull' ? lostAsk() : null);
+acts.askagain = () => { const q = askOpen(); if (q) for (const l of q.lines) promptLine(`// action:prompt_${l}`); set({}); };
 export function watchPull() {
-  if (!openStep()) { silent = 0; return; }
-  if (!silent) { silent = Date.now(); setTimeout(() => set({}), SILENT + 50); }
+  if (long()) gone = silentOf; else if (gone !== asks()) gone = '';
+  const now = openStep(); if (!now) { silent = 0; return; }
+  if (!silent || silentOf !== now) { silent = Date.now(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
   else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
 }
 // (that one: the printer refuses the number of an earlier one)
@@ -286,10 +308,26 @@ export async function assign(n, to, other) {
   const was = begins[n], noted = () => { const x = s.spools[n]; return x ? JSON.stringify([x.type, x.name, x.vendor, x.color, x.id, x.db]) : ''; }, slot = () => s.p.filaments?.slots?.[n]?.spool_id || '';
   const had = noted(), id = slot(), type = tool(n).type, is = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase() || sameAs(a, b);
   const still = () => !tool(n).empty && ['', had].includes(noted()) && ['', id].includes(slot()) && [type, to.type].some((x) => is(x, tool(n).type));
-  if (other && !(await gcode(atRest(`SET_FILAMENT TOOL=${n} TYPE=${to.type}`)))) return null;
+  let told = false;
+  if (other) { const x = await overwrites(n, to.type, `while ${to.type} was being saved, and that was overwritten`, () => gcode(atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${to.type}`))); if (!x.ok) return null; told = x.said; }
   if (begins[n] !== was) return null;   // (a load of it has begun: that says what is in it)
-  return nameIn(n, { to, still });
+  const done = await nameIn(n, { to, still }); return told ? null : done;   // (told: that is the word on it)
 }
+// Sends what records tool n with that material (type).  A printer that can't look at that (stillHas) writes it over whatever
+// the tool is recorded with by then, also over "empty".  That was newer, and it is seen only until then: in the status, and
+// where both come in one moment only on the console.  So both are watched, and it is said as soon as it is overwritten
+const overs = new Set();
+export async function overwrites(n, type, how, send) {
+  const by = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase(), now = () => s.p.filaments?.loaded?.[n], was = now(); let newer = '', done = false, said = false;
+  const saw = (x) => {
+    if (!x || done) return;
+    if (!by(x, type)) { if (![was, type].some((y) => by(x, y) || sameAs(x, y))) newer = x; return; }
+    done = true; if (newer) { said = true; addError(`${newer === '---' ? `T${n} was recorded as empty` : `Somebody recorded ${newer} for T${n}`} ${how}. Check what is in the tool.`, 'Check the tool'); }
+  };
+  const me = { n, saw }, look = setInterval(() => saw(now()), 50); overs.add(me);
+  try { const ok = await send(); if (ok) saw(type); return { ok, said }; } finally { clearInterval(look); overs.delete(me); }
+}
+onLine((text) => { const m = /^Tool (\d+): (?:(material cleared)|'?(.+?)'?(?: \(parameters from | -- | was saved, but ))/.exec(text); if (m) for (const x of overs) if (x.n === +m[1]) x.saw(m[2] ? '---' : m[3]); });
 // It is written, and then looked at once more.  Another screen can have said the same of another tool in this
 // very moment and found nothing either, or meanwhile, when this one could write it only later: the one that
 // looks last sees both, and then it is not this tool's.  So this look has to come, however long it takes
@@ -397,10 +435,10 @@ function watchChange(first) {
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
 // heats), and so does the spool here once the printer says so, unless a load has begun since.
 // (it is for the time without a print: one that has begun meanwhile can be printing with this tool.  same: what else has to
-// be as it was, by itself the material that is forgotten)
-export async function forget(n, same) {
+// be as it was, by itself the material that is forgotten.  more: that, for the printer to look at in the moment in which it clears)
+export async function forget(n, same, more = sameTool(n)) {
   const still = unnamed(n), { type } = tool(n);
-  if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
+  if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { more, other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
   for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   past.set(n, { always: true, still }); forgetOver();
   return true;

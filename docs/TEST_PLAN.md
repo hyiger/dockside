@@ -50,6 +50,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=415` | also knows in which dock the head was left (#415) |
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418) |
 | `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48). The newest |
+| `/app/?port=asks` | also looks whether it is still for that plate, that pause, that version of the file and that filament (`NEEDS.md`, 49 to 52). No port has that yet |
 | `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
@@ -106,14 +107,14 @@ time comes while hands are in the printer, and STOP during a tool change.
 | `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
 | `test/driver.mjs` | the test driver itself |
 | `test/run.mjs` | every page and flow, in the browser. `node --experimental-websocket test/run.mjs 232: "cold pull"` runs only the tests with these words |
-| `test/order.mjs` | what stays true in any order of events. A failure prints its number, to run it again |
+| `test/order.mjs` | what stays true in any order of events, and that the page then has a way on: it is pressed on the page that is there, or on Home, until the printer homes. A failure prints its number, to run it again, and what the printer refused, what it waits for and which buttons there were. One sequence has its way on taken off the page and has to fail |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
 | `test/cache.mjs` | a new version reaches a browser that has the old one |
 | `pi/test_kiosk.py` | the program that runs the display |
 
 For a version to be released, also:
 
-- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415` and `--next`.
+- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next` and `--needs`.
 - [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
@@ -154,6 +155,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`, `camera: listed by the home name` |
 | HOM-6 | Hold a card, tap others, **All loaded tools**, **All empty tools**, × | The right ones are ticked. Only what fits all of them is offered | S D P | `long press and sweep select several` |
 | HOM-7 | The camera (HOM-5) on an iPhone, in Safari, also with Low Power Mode on | The moving picture, "Live". In Low Power Mode maybe "Tap Play to start the video", and it plays after the tap. A second tap in a print pauses nothing. Before iOS 17.1: "Snapshots only", a new picture every few seconds | S D | `the camera on an iPhone`, `the camera in an older iPhone`, `the camera on a phone that saves its battery` |
+| HOM-8 | Stop go2rtc while its camera is open. After the second failure tap **Try snapshots**, start go2rtc, wait, tap **Live video**. Then close the page | It says that the camera isn't responding and how old the last picture is, and goes on trying. Snapshots or video, never both. Without go2rtc: "The camera isn't sending video or snapshots". Opened again, it begins with the video | S D | `325:` |
 
 ### Tools
 
@@ -200,6 +202,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-23 | Load one tool on the screen, and choose another spool on the phone while it asks for the filament | Both have the one from the phone at the end. With the phone put away right after the choice, the tool has the one from the screen, and the phone says so when it's back: **Couldn’t confirm which spool is in** that tool | S R P | `308: what somebody names` `308: ... and when the screen where it was named` |
 | FIL-24 | Load two tools on a phone. Put it away at the first question, and go on at the screen up to the second one. Then take the phone again | It goes on with the second tool. Where the printer didn't keep the first spool, it says at the end which tool to check | S R P | `308: a row that goes on` |
 | FIL-25 | In a filament change of a print, load the page anew before you pull the old filament out | It says that there is filament at the inlet, and to make sure that it's the new one. After the inlet was empty once it says **Filament detected at the inlet** | S R | `313:` `130:` |
+| FIL-26 | Begin a load, close its question in Mainsail with the X, and load the page anew. Then the same with a filament change of one tool and of several, with the question whether filament came out, and once with a finished print that is still on Home | After 3 seconds **Home** says that the load of T*n* isn’t finished. **Show prompt** brings the question back, and both its answers work | S R D | `332:` `test/socket.mjs` `test/order.mjs` |
 
 ### Heat
 
@@ -238,6 +241,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | LATE-5 | Schedule while the plate isn't clear | It asks for **Plate is clear** before it starts, and doesn't start without | S R | `the plate: a delayed print waits for it` |
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
+| LATE-8 | Hold a file that needs PETG in the list while its tool has PLA, tap **Start later** and schedule it. Then look at Home, at its details and at a second screen. Then load PETG, and PLA again. Once more with another tool chosen for it, and with a nozzle of another size | It says what the tool needs and what it has (“T0 needs PETG · PLA loaded”), and with another tool which file tool that is for. Home keeps that in a quiet line on every screen, without an alarm, until the tool is right, and says it again when it isn't | S R | `331:` |
 
 ### Printing
 
@@ -259,6 +263,8 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-10 | **Print again** | The same file, with a new look at tools and filament | S R | `history: how it went, and again` |
 | PRN-11 | The next print, of a file with its own tools, after one with matched tools | It uses its own tools. Nothing of the last print is left | S R | `233:` |
 | PRN-12 | Enlarge the preview, two fingers, **Bed**, the camera | They follow the fingers. The print doesn't stutter | S D P | `pinch on the picture and the bed` |
+| PRN-21 | With the camera of a print open: cancel the print in Mainsail and start another file there, then the same file once more. **Pause** at the camera | Name, preview, percent and **Pause** are those of the print that runs. "New print" with its time, also for the same file. Pause pauses that one | S D R | `324:` |
+| PRN-22 | With the camera of a print open, stop the print fan (the simulator has a button). Tap the line, then let the fan turn again | One line says it, **Pause** and STOP stay where they are. The tap explains it. The line goes when the fan turns | S R | `329:` |
 | PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
 | PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses | S R | `print: Pause and Cancel` `print: a pause that waits` |
 | PRN-15 | A file with nozzles of two sizes, and another size in one of its tools | **Files** names that tool and the size it needs | S R | `nozzles:` |

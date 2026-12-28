@@ -96,10 +96,11 @@ acts.feedheat = (a) => {
 };
 acts.feedgo = async (a) => {
   const [d, of] = String(a).split(',').map(Number), n = meant(of), mm = length(n ?? held()), { push, pull } = far(); if (n === null || mm > (d > 0 ? push : pull)) return set({});
-  // (tapped: a short pull that leaves this tool loaded, as far back as its filament was then.  Another screen can have pulled
-  // since, and then the same length unloads it, which takes a hold.  So the printer is asked right before, and a newer one looks
-  // once more itself, MAX_BACK.  A tool that is recorded as empty has nothing to unload: its button is never one to hold)
-  const h = hand(n), { type, empty } = tool(n), tapped = d < 0 && !empty && !deep(n, mm); h.pulls = d < 0;
-  const still = (st) => (tapped && unread(st, 'indx_auto_retract')) || (held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
+  // (tapped: a short pull that unloads nothing, as far back as this filament was then.  Another screen can have pulled since,
+  // and then the same length unloads the tool, which takes a hold.  So the printer is asked right before, and a newer one looks
+  // once more itself, MAX_BACK.  It gets that for a tool that is recorded as empty, too: somebody can have said since what is in
+  // there, and as long as nobody has, the printer has nothing to look at)
+  const h = hand(n), { type, empty } = tool(n), tapped = d < 0 && !deep(n, mm); h.pulls = d < 0;
+  const still = (st) => (tapped && !empty && unread(st, 'indx_auto_retract')) || (held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
   try { if (await gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}${tapped && looksFor('feed_max_back') ? ` MAX_BACK=${NEAR}` : ''}`, still, { ask: true })) h.fed += d * mm; } finally { h.pulls = false; h.at = Date.now(); set({}); }
 };

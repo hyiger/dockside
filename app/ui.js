@@ -21,6 +21,8 @@ export const toast = (text) => { const t = { text }; set({ toast: t }); setTimeo
 
 const E = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => E[c]);
+// (a dot between two things is a pause for who hears them)
+export const toHear = (text) => text.replace(/ · /g, ', ');
 
 const P = {
   home: '<path d="M4 11 12 4l8 7v9h-5.500v-6h-5v6H4z"/>',

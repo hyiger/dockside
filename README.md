@@ -48,6 +48,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
 | `/app/?port=next` | the port before that one, up to #474: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the newest port, of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
+| `/app/?port=asks` | what the port doesn't have yet (`NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
@@ -282,15 +283,25 @@ Placeholder:
   on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
   (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
-  camera with how far the print is, "Pause" beside it and STOP where it always is. The picture is
+  camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
+  The page goes along with the printer: when the print ends it says so, and when another one begins, at
+  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05",
+  also for the same file once more. "Pause" is for the print that was shown when it was pressed. What is
+  wrong with the print stands there too, in one line, as with a fan that has stopped; a tap opens what
+  it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
+  opened from Files stays with its file. The picture is
   fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
   moving picture is there when it is asked for. The page says how old the picture is and when the
   camera does not answer, and never shows the picture of the model in its place. A printer without
   a camera has no such button. The simulated printer has "Toggle camera" under the screen.
   A camera behind go2rtc, as Mainsail sets it up (service `webrtc-go2rtc`, its address
-  `.../stream.html?src=<name>`), has no single pictures: its page shows the moving picture at once,
-  as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`, the only part of go2rtc it needs), and
-  says "Live" while it moves. Home has a camera button whenever the printer lists a camera, so it can
+  `.../stream.html?src=<name>`), is shown as its moving picture at once,
+  as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`), and
+  says "Live" while it moves. If that fails twice, without running for 20 seconds in between, the page
+  offers "Try snapshots", says how old the last picture is, and goes on trying. The snapshots are single
+  pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has one),
+  instead of the video and never beside it; "Live video" goes back. The choice is for this camera, until
+  its page is closed. If neither comes, the page says that. Home has a camera button whenever the printer lists a camera, so it can
   be looked at without a print. If the camera is listed at the printer's own name (`klipper.local`), and
   the page has reached the printer by another one, from another network, the camera is asked by that one. Tried once with the printer's own Buddy3D camera through its go2rtc
   (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
@@ -298,9 +309,8 @@ Placeholder:
   decoded by its processor while the page is open.
   On an iPhone every browser is Safari underneath, and has no Media Source, which plays the picture
   everywhere else. Since iOS 17.1 there is Managed Media Source, and Dockside takes that where the usual
-  one can't play, and only there. An older iPhone, or any browser that can play neither, gets single
-  pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has
-  one) and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
+  one can't play, and only there. An older iPhone, or any browser that can play neither, gets the same
+  single pictures without being asked, and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
   is open. A browser that plays nothing by itself, as a phone that saves its battery may, gets "Play" on
   the picture; the page goes on asking about once a second, so it also starts when the browser lets it again.
   Tried with Safari's engine on a Mac, with its usual Media Source and with that taken away: the printer's
@@ -344,7 +354,8 @@ Placeholder:
   the limits of the heaters are not known, and nothing is heated until they are.
 - **A question that is open is about the printer of then.** A step of a load, a change or a cold pull that
   moves, heats or feeds is not sent once a print runs, and the way out stays (where the printer gives
-  none, the screen has "End load" or "End cold pull", which leave that print alone). A stuck nozzle is
+  none, the screen has "End load" or "End cold pull", which leave that print alone). A question that was put away
+  in Mainsail comes back from Home with "Show prompt", as long as the printer waits for its answer. A stuck nozzle is
   only put into its dock while the head still has that nozzle, and no print has begun since. The spool
   that was chosen for a load goes to the tools of that load, and to nothing that was loaded from
   elsewhere. Pressure advance looks at tool and material once more, and says the tool again with the
@@ -383,7 +394,8 @@ Placeholder:
   connection broke while it was sent, and shortly before its time when one of its tools has another
   filament by then: another roll, not another name for the same one. That also goes for a print that
   is scheduled as it was sliced (`has` in `plate.js`). What was wrong with a tool when it
-  was scheduled can be put right until then. If the printer does not start it after all, its tools are
+  was scheduled can be put right until then, and Home keeps saying what that tool needs until it is
+  (`toDo` in `files.js`). If the printer does not start it after all, its tools are
   not left for the next print. An older printer can only start a file as it was sliced, and "Start
   later" says so (`/app/?keep=0`).
 - **After a lost nozzle** nobody is told to reach in before the printer has said, asked anew, that

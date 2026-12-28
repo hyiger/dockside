@@ -1,11 +1,11 @@
 // The bed from above: where the head is, and in a print what lies on it.
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
-import { s, gcode, job, quote, asSeen, live, addError, thisJob } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped } from '../ui.js';
+import { s, gcode, job, jobSince, quote, asSeen, live, addError, thisJob } from '../store.js';
+import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
-import { thumb } from './home.js';
+import { thumb, printThere, standing, freshNote, warnLine, pauseBtn } from './home.js';
 
 const W = 250, D = 206;
 // Where the buttons may send the head: over the bed, away from the docks
@@ -37,15 +37,33 @@ export function placeOf(el, p) {
 }
 
 // --- the large view: the picture of the print, or the bed -------------
+// Opened from the print, or as the camera from Home, it goes with the print that runs: its name, its picture, its objects,
+// how far it is and Pause are all of one print, also when that one is over and another has begun, at whatever screen.
+// Opened for a file, from Files, it is about that file, whatever is printed
+//   (turned: has a print begun or ended since?  fresh: what is said of one that has begun since, for as long as it runs and this
+// is open.  The same file once more looks the same but for that, so it has its time)
+const along = (tab) => ({ file: printThere() ? s.p.print_stats.filename : '', print: true, tab, turned: jobSince(), fresh: '' });
+// (looked at before every drawing, also while the screen is dark)
+export function watchViewer() {
+  const v = ui.viewer, st = s.p.print_stats || {}, host = hostJob() && !!s.p.indx_toolchanger?.host_print; if (!v) return;
+  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${clock(new Date(Date.now() - (host ? 0 : st.total_duration || 0) * 1000))}` : ''; if (v.print) ui.zoom = flat(); }
+  if (!v.print) return;
+  // (closed since, or one of a computer, which has no file here: then the camera is alone.  A picture that is looked at stays)
+  if (printThere()) v.file = st.filename; else if (v.tab === 'cam') v.file = '';
+}
 export function viewer() {
   if (ui.object && ui.objectOf !== job()) ui.object = null;   // (it was chosen in another print: the same file has the same names)
   const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, shown = printing() && s.p.print_stats.filename === v.file, objs = shown ? ex.objects || [] : [];
   const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objectsLeft().length;
   // (opened from Home, the camera has no file beside it: its page is the camera alone)
   const cam = cams().length > 0, tab = v.tab === 'cam' ? (cam ? 'cam' : 'pic') : shown ? v.tab : 'pic', tabs = [...(shown ? ['pic', 'bed'] : cam && v.file ? ['pic'] : []), ...(cam && (v.file || shown) ? ['cam'] : [])];
+  // (opened for a file that isn't printed: the camera is not about that one, and says itself what is printed)
+  const stand = standing(), name = tab === 'cam' && v.file !== stand?.file ? '' : v.file;
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
-  return `<header>${back('unview')}<h1>${v.file ? titled(v.file) : 'Camera'}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
-   ${tab === 'cam' ? camStage() + camBar() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
+  return `<header>${back('unview')}<h1>${name ? titled(name) : 'Camera'}${freshNote() ? `<small>${freshNote()}</small>` : ''}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
+   ${tab === 'cam' ? camStage() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
+   <div class="warns">${v.print || tab !== 'pic' ? warnLine(tab === 'bed' ? 'All objects are skipped' : '') : ''}</div>
+   ${tab === 'cam' ? camBar(stand, s.p.print_stats?.state === 'printing' ? pauseBtn() : '') : ''}
    ${tab === 'bed' ? nowhere(objs, ex) : ''}
    ${tab === 'bed' ? `<div class="obar">${shown && allSkipped() ? `<span><b>All objects are skipped</b>The printer runs through the rest of the file without printing.</span>${btn('Cancel print', 'cancel', { cls: 'bad' })}` : o ? `<span><b>Object ${objs.indexOf(o) + 1}</b>${no ? 'skipped' : esc(o.name.toLowerCase().replaceAll('_', ' '))}</span>${btn(no ? 'Close' : 'Keep printing this object', 'object')}${btn('Skip this object', 'skip', { arg: o.name, tag: ui.objectOf, cls: 'bad', hold: true, off: no || left < 2 || s.running > 0, sub: left < 2 && !no ? 'Only one object left. Cancel the print to stop it.' : 'Hold to skip. The other objects will keep printing.' })}` : `<span class="dimt">${objs.length > 1 ? `${objs.every((x) => !placed(x)) ? 'Tap a name' : objs.some((x) => !placed(x)) ? 'Tap a loose object or a name' : 'Tap a loose object'} to select it, then hold Skip this object.` : objs.length ? 'One object on the plate' : 'No object positions available for this file'}</span>`}</div>` : ''}`;
 }
@@ -56,8 +74,12 @@ function nowhere(objs, ex) {
     return `<button class="chip ${on ? 'on' : ''} ${no ? 'gone' : ''}" data-act="object" data-arg="${esc(o.name)}" data-key="object ${esc(o.name)}" ${pressed(on)}><b>${objs.indexOf(o) + 1}</b><span>${esc(o.name.toLowerCase().replaceAll('_', ' '))}${no || cur ? `<small>${no ? 'Skipped' : 'Printing now'}</small>` : ''}</span></button>`; }).join('')}</div></div>`;
 }
 const flat = () => ({ k: 1, x: 0, y: 0 });
-acts.view = (file) => set({ viewer: { file, tab: 'pic' }, zoom: flat(), object: null });
-acts.viewbed = (file) => set({ viewer: { file, tab: 'bed' }, zoom: flat(), object: null });
+// (with a file: from Files)
+acts.view = (file) => set({ viewer: file ? { file, tab: 'pic', turned: jobSince(), fresh: '' } : along('pic'), zoom: flat(), object: null });
+acts.viewbed = () => set({ viewer: along('bed'), zoom: flat(), object: null });
+acts.viewcam = () => { camShown(false); set({ viewer: along('cam'), zoom: flat(), object: null }); camShown(true); };
+// (what a warning has no page of its own for: the page of the print, or Home, whichever page is behind this one)
+acts.toprint = () => { acts.go('home'); camShown(false); };
 acts.unview = () => { set({ viewer: null, object: null }); camShown(false); };
 acts.vtab = (tab) => { set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object: null }); camShown(tab === 'cam'); };
 acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
