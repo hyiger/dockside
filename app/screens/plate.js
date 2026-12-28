@@ -275,7 +275,7 @@ async function byHand(id) { const x = shown && (shown.id ?? null) === (id ?? nul
 export async function cancelLater(id) {
   const { file } = macro('PRINT_AFTER'), d = itsDue(file, id);
   if (await byHand(id)) forget(file, id, d);
-  else if (!live()) afterCut(() => isSet(file, id), `The connection was lost before the scheduled print was canceled. ${plainName(file)} is still scheduled. Cancel it again if you don’t want it.`, 'Print not canceled');
+  else if (!live()) afterCut(() => isSet(file, id), `The connection was lost before the scheduled print was canceled. ${plainName(file)} is still scheduled. Cancel it again if you don’t want it.`, 'Scheduled print not canceled');
 }
 // What the printer has set now: { file, id, delay }, or null when it does not say
 // (null is not "none": that is an answer with an empty file)
@@ -537,14 +537,17 @@ export async function later({ file, rev, need, seen, plan, has, sizes }, { minut
 const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was replaced' ? 'was replaced and may still start' : x === 'was deleted' ? 'was deleted, so its scheduled print is being canceled' : `scheduled, but ${/^T\d/.test(x) ? x : x[0].toLowerCase() + x.slice(1)}`);
 // The delayed print that the printer has, and when, if this screen set it
 // (two lines: a long name is cut, and not the time)
-export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${outdated(d, f, id, true) ? ` class="w">${esc(lateWhy(outdated(d, f, id, true)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></button>`; };
+// (after a lost connection the file list is not there for a moment, and then nothing is known against it: the warning stays,
+// or it would be read out again)
+let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = outdated(d, f, id, true); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></button>`; };
 export const waitText = () => { const w = waiting(); return !w ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(w.file, 24))}</span> <span class="w">${due(w) ? `due ${timeText(w.at)}, needs a clear plate` : 'needs a clear plate'}</span></button>`; };
 
 // The delayed print that there is, for the dialog about it: { file, d: what is noted of it, id, text, plate: does it wait for that }
 export function pending() {
   const w = waiting(); if (w) return { file: w.file, d: w, id: null, plate: true, text: due(w) ? `Due at ${timeText(w.at)}. It needs a clear plate.` : 'It needs a clear plate.' };
   const m = macro('PRINT_AFTER'), d = itsDue(m.file, m.id); if (!m.file) return null;
-  const no = outdated(d, m.file, m.id, true);
+  const no = lateNow(d, m.file, m.id);
   return { file: m.file, d, id: m.id ?? null, plate: false, warn: no ? `It ${lateWhy(no)}.`.replace('It scheduled, but ', 'It’s scheduled, but ') : '', text: m.asking ? 'It needs a clear plate.' : d ? `Starts at ${timeText(d.at)} if the printer is free then.` : !s.plate || s.plate.unread ? 'Dockside couldn’t read its start time yet.' : 'Scheduled outside Dockside, so its start time isn’t known here.' };
 }
 

@@ -194,7 +194,8 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five words that are only asked for. The tests that begin with `251:`, `417:`, `35:`, `nfc:`, `429:`, `434:`, `435:`, `height:`, `each:` and `late:` always run with them. All others run with
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five words that are only asked for. A test that is about one version names it in its own
+address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
 the version before both, or with the one that is asked for:
 
 ```bash
@@ -304,6 +305,11 @@ The ones after that, from the review of `a36c782` (#318). *Before* is that versi
 | 317 why the height needs a hold, and when it goes back to 0 | `317:` | fails |
 | An answer to a question deletes a message that came up behind it, and that nobody has read | `unread:` | fails |
 | How far a canceled print got | `print: a canceled print`, `canceled:` in `test/socket.mjs` | fails |
+| Why something didn't happen isn't on the page where it was tried (heater, motors, an unknown nozzle, *Cancel print* and *Continue change* in a filament change), and comes up when it is long over | `said:` | fails |
+| *Repeating the tool change* is called out while nothing is repeated | `said: only what repeats` | fails |
+| *STOP* doesn't take its second tap at its right edge, on a phone held sideways | `said: STOP takes` | fails |
+| A tap on the bar for speed or flow undoes what another screen has set | `318:` in `test/socket.mjs` | fails |
+| The page of the heat break fan sends a hand to a running print, and says nothing when the printer moves again | `said: the page of`, `heard: the page of` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

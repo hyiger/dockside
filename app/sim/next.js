@@ -182,7 +182,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
       const mm = +a.LENGTH, n = +a.TOOL, m = sim.o['gcode_macro SCREEN_FEED'];
       if (!m.max_pull) return was('SCREEN_FEED', a);
       if (!mm || mm > m.max_push || mm < -m.max_pull) throw new Error(`SCREEN_FEED needs TOOL=<n> and LENGTH=<mm>: at most ${m.max_push} mm to push. Use a negative length to pull, at most ${m.max_pull} mm.`);
-      if (needs && mm < 0 && a.MAX_BACK !== undefined && tools().loaded[n] !== '---' && back[n] - mm > +a.MAX_BACK + .0005) throw new Error(`SCREEN_FEED: this would pull the filament ${(back[n] - mm).toFixed(1)} mm back from the nozzle, and more than ${+a.MAX_BACK} mm can unload the tool. Nothing was moved.`);
+      if (needs && mm < 0 && a.MAX_BACK !== undefined && tools().loaded[n] !== '---' && !(back[n] - mm <= +a.MAX_BACK + .0005)) throw new Error(`SCREEN_FEED: this would pull the filament ${Number.isFinite(back[n]) ? `${(back[n] - mm).toFixed(1)} mm` : 'an unknown length'} back from the nozzle, and more than ${+a.MAX_BACK} mm can unload the tool. Nothing was moved.`);
       // (what is refused moves nothing.  The count goes with the start of the move)
       await was('SCREEN_FEED', { ...a, LENGTH: Math.sign(mm) / 1000 }); back[n] = Math.max(0, back[n] - mm); sim.publish();
       sim.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await sim.wait(Math.abs(mm) / (mm < -10 ? 10 : 5)); sim.msg();

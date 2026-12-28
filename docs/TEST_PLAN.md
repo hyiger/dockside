@@ -349,6 +349,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-24 | Only in the simulator at first: **Another fan stops** in a print, four times (#467) | The top line names the fans, and a tap says what each is for. The print goes on. Pause and resume it with that page open: it says that there is no warning, and not that the fans turn. When the print ends, the page closes | S | `fans:` `312:` |
 | FLT-25 | Only in the simulator: `test/socket.mjs`, a paused print that another one takes the place of while **Resume**, **Pick up T**n or **Park in dock** n is on its way | A printer that lists `print_check` refuses it. Another one takes it, and the page says so | S | `311:` |
 | FLT-26 | Only in the simulator: load two tools. While **Load** asks for the filament of the first, **Heat break fan stops**. Answer, and finish both | **Heat break fan stopped** comes up when the load is over, and not before. It stays until **OK**. The same after **Abort** | S | `unread:` |
+| FLT-27 | Only in the simulator (`said:` in `test/run.mjs`): the printer refuses **Turn off nozzle heater** or **Turn motors off** after a failed tool change, **Park nozzle** for an unknown nozzle, or **Cancel print** in a filament change | The reason stands on that page, once, under what it says to do. It's gone with the next try, and doesn't come up again later | S | `said:` |
 
 ### Settings
 

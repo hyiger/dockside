@@ -1,7 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
-import { s, gcode, takeError, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -90,8 +90,13 @@ const hostWaits = () => hostJob() && !!(s.p.pause_resume?.is_paused || !s.p.indx
 // nothing has happened.  (When the connection is back it counts what was known before it was lost)
 let found = null;   // { at: how it stood then, same: and still does }
 const turned = () => { const at = hostJob() ? hostWaits() : s.p.print_stats?.state; if (!found) { if (!s.synced) return false; found = { at, same: true }; } if (at !== found.at) found.same = false; return !found.same; };
-// A tool change that failed is repeated: what moves then starts at once
-export const REPEATS = 'Repeating the tool change. Keep your hands out of the printer.', repeats = () => !!failedChange()?.number && atWork();
+// A tool change that failed is repeated: what moves then starts at once.  Only that, and nothing else that is at work while
+// the question is there (a heater turned off, a head that somebody jogs, and Klipper itself counts the last move for half
+// a second more).  So it goes by what this screen has sent (retry.n), or by the changer at work, for the change with that
+// number.  Between the home and the change the printer looks for its nozzle, and the changer is at rest: so it is kept
+export const REPEATS = 'Repeating the tool change. Keep your hands out of the printer.', retry = { n: null };
+let again = null;   // (the number of the change that is being repeated)
+export const repeats = () => { const n = failedChange()?.number || null; again = n && atWork() && (again === n || retry.n === n || s.p.indx_toolchanger?.busy) ? n : null; return !!again; };
 // What a print waits for, or what is wrong with it, that has no dialog of its own: the most urgent first.  The top of its
 // page shows the first of these, and who hears the screen is told all of them (unheard).
 // (what was pressed and waits comes first: it says that STOP ends it now.  A filament change has pages of its own while
@@ -110,7 +115,7 @@ const amber = (html) => [...Object.assign(document.createElement('div'), { inner
 export const unheard = () => {
   const b = backupSays(), news = turned();
   if (!printThere()) return [news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true)))].filter(Boolean);
-  return [news && STANDS[s.p.print_stats.state], ...amiss(true), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : [])].filter(Boolean);
+  return [news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : [])].filter(Boolean);
 };
 // A printhead that stopped on a heat fault keeps that over a restart, and the printer refuses to heat its nozzle until
 // somebody has cleared it.  (a printer that doesn't say: nothing)
@@ -252,7 +257,7 @@ const unsure = async (k, still, text, title) => {
   const done = await order(k, async () => { const no = k === 'cancel' ? await sure() : null; if (no && live()) return addError(no, title), false; return no ? null : printDo(k, number, any); });
   if (done === null && !live()) afterCut(() => job() === of && still(), text, title);
 };
-acts.pause = () => { takeError(); letHeight(); return unsure('pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
+acts.pause = () => { clearErrors(); letHeight(); return unsure('pause', () => s.p.print_stats?.state === 'printing', 'The connection was lost before the print was paused. It’s still running.', 'Print not paused'); };
 // Two kinds of pause: PAUSE (also of M600), which RESUME ends, and M25 of a
 // file, after which Klipper has no PAUSE to resume from (pause_resume says
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
@@ -289,7 +294,7 @@ acts.fetch = (n) => {
     if (!(await forPrint(`INDX_PICK_TOOL TOOL=${+n}`, () => (fine() ? ok() : fine.no), { state: 'PAUSE', turns: !fine.said(), ...PICK_SAYS(+n) })) && live() && ok() && !fine()) fine.ask();
   }, PICK_FAN);
 };
-acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => unsure('cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled') } });
+acts.cancel = () => set({ sheet: { k: 'confirm', title: 'Cancel this print?', text: 'You won’t be able to resume this print.', yes: 'Cancel print', no: 'Keep printing', run: () => (clearErrors(), unsure('cancel', occupied, 'The connection was lost before the print was canceled. It hasn’t ended. Cancel it again if you still want to.', 'Print not canceled')) } });
 acts.again = (f) => set({ view: 'files', file: f, map: null });
 acts.closejob = () => (occupied() ? toast('Print in progress') : gcode(atRest('SDCARD_RESET_FILE')));
 acts.adjust = () => set({ sheet: { k: 'adjust' } });

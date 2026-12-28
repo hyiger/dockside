@@ -1231,4 +1231,20 @@ await elsewhere('without a reason in the record nothing is guessed', async (p, q
   await bothShow(p, q); await behind(q); s.sim.edit(CLIP, { referenced_tools: [7] }); await allSay([p], REPLACED); eq([await goneAt(q), timer(s).file, 'dropped' in s.sim.db.plate], [[], '', false], 'silent as before'); await okAt([p, q]);
   await bothShow(p, q); await p.tap('Cancel'); for (const w of [p, q]) await w.gone('is scheduled'); await noneSay([p, q], 'and it goes on as ever');
 });
+// 318: what one screen is refused is no matter of the others
+await test('318: a step of the height that is refused is said at its screen only, and not where the other one was set', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await p.see('Ready'); s.sim.scenarios.print(); for (const w of [p, q]) { await w.see('Printing', 20000); await w.tap('Adjust'); await w.see('Nozzle height'); } await sleep(600);
+  const call = s.sim.call.bind(s.sim); let on = true; s.sim.call = async (m, a) => { if (on && /LIVE_Z/.test(a?.script || '')) { on = false; await q.tap('+0.05'); await sleep(700); } return call(m, a); };
+  await p.tap('+0.01'); await sleep(2200); eq([at304(s), await errs(q), await errs(p)], [.05, [], []], 'no message at the screen that has set it'); eq(await q.js(`!!document.querySelector('.over .dlg h2')&&/rejected/.test(document.querySelector('.over .dlg h2').textContent)`), false, 'and no dialog');
+}), LOOKS310);
+await test('318: a tap on the bar for speed or flow undoes nobody else’s, and one’s own quick taps all count', 'control=1', async (p, { s }) => {
+  const o = s.sim.o, tap = async (name, side = .95) => { const b = await p.js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return [r.x+r.width*${side},r.y+r.height/2]})()`); await p.touch(b[0], b[1], 60); };
+  await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing', 20000); await sleep(500); await p.tap('Adjust'); await p.see('Cooling'); await sleep(500); const got = sentTo(s), now = () => [Math.round(o.gcode_move.speed_factor * 100), Math.round(o.gcode_move.extrude_factor * 100)];
+  for (const [name, other, key] of [['flow', 'M221 S112', 'flow'], ['speed', 'M220 S140', 'speed']]) for (const how of ['tap', 'key']) {
+    const n = got(/^M22/).length; s.quiet(); await sleep(1200); if (how === 'tap') await tap(name); else { await p.focus(`[data-slide=${name}]`); await p.key('ArrowRight'); } await sleep(how === 'key' ? 500 : 150); await s.sim.script(other); s.sim.publish(); const was = now(); s.back(); await p.see(`The ${key} has changed meanwhile. Check it, then adjust it again.`); eq([got(/^M22/).length, now()], [n, was], `${name}, ${how}: nothing went out`); await p.tap('OK'); await sleep(500); await s.sim.script(name === 'flow' ? 'M221 S100' : 'M220 S100'); s.sim.publish(); await sleep(500);
+  }
+  s.lag(150); for (const n of ['flow', 'flow', 'flow', 'speed', 'speed']) { await tap(n, .97); await sleep(70); } await sleep(2500); eq([now(), await errs(p)], [[110, 103], []], 'own quick taps'); s.lag(500); for (let i = 0; i < 3; i++) { await tap('flow', .97); await sleep(700); } await sleep(2500); eq([now(), await errs(p)], [[110, 106], []], 'and slow ones'); s.lag(0);
+  // (the file sets the cooling all the time: a tap there is no less meant)
+  s.quiet(); await sleep(1200); await tap('fan', .97); await sleep(150); await s.sim.script('M106 S102'); s.sim.publish(); s.back(); await sleep(1500); eq([got(/M106/).length, await errs(p)], [1, []], 'the cooling fan');
+}, NEW310);
 process.exit(bad);

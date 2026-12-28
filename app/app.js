@@ -115,7 +115,7 @@ function tell() {
   // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
   // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
   // are open, and the focus is on the title all the time)
-  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ui.sheet?.k === 'head';
+  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ['head', 'fan', 'fans'].includes(ui.sheet?.k);
   // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
   // STOP or about a hand in the printer)
   const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;

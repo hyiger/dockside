@@ -347,7 +347,7 @@ html.narrow .prob{max-width:100%;padding:24px 4px;font-size:24px;gap:16px}html.n
 html.low #screen{display:grid;grid-template-columns:104px minmax(0,1fr)}
 html.low nav{order:0;position:sticky;top:0;bottom:auto;flex-direction:column;height:calc(100dvh/var(--kn,1));min-height:0;padding:6px;gap:2px}html.low nav button{min-height:0;font-size:19px;gap:2px}html.low nav .ico{width:28px;height:28px}
 html.low nav .stop{margin:4px 0 0;flex:1.2}html.low nav .stop.none{margin:4px 0 0;font-size:15px}
-html.low .over{inset:0 0 0 calc(104px*var(--kn,1))}html.low .arm,html.low .toast{left:calc(116px*var(--kn,1));bottom:12px}
+html.low .over{inset:0 0 0 104px}html.low .arm,html.low .toast{left:116px;bottom:12px}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
 html.low .one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}html.low .one .thumb{height:auto;min-height:200px}
 html.low .stage{height:calc((100dvh/var(--kn,1)) - 200px)}
@@ -373,4 +373,4 @@ button.late{display:inline-grid;align-content:center;min-height:64px;margin:-2px
 /* The times of a print: the whole row is the button that opens the details, laid over it */
 .row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{gap:12px;padding-right:44px}html.narrow .row.opens .pct{font-size:88px}html.narrow .row.opens .pct small{font-size:40px}html.narrow .row.opens dl div{gap:12px}html.narrow .row.opens dd{font-size:26px}html.narrow .row.opens dt{font-size:21px;white-space:nowrap}
 .dlg:has(.spent) .body{gap:14px}.dlg:has(.spent) .need{gap:8px}.spent dt{font-size:22px}.spent .dimt{font-weight:500}.dlg h3{font-size:25px;font-weight:600}
-.trow.long span{flex:1 0 42%}.trow.long b{text-align:right}.mrow em small.then{white-space:normal}
+.trow.long span{flex:1 0 42%}.trow.long b{text-align:right}.mrow em small.then,html.narrow .mrow em small{white-space:normal}

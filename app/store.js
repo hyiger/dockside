@@ -208,8 +208,9 @@ function line(text) {
   if (single(text)) heard?.push(text);
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
-    // (a lost nozzle has a page of its own, from the status)
-    if (text.startsWith('!! ') && !/lost its nozzle/.test(text)) heardError(text.slice(3));
+    // (a lost nozzle has a page of its own, from the status.  And that something has changed since is the answer to one
+    // screen, which says it itself: at the others, one of which has changed it, it would be false)
+    if (text.startsWith('!! ') && !/lost its nozzle|^!! (The nozzle height has changed|(A|Another) print has started) since\b|^!! That print is already over\b/.test(text)) heardError(text.slice(3));
   }
   for (const fn of lineListeners) fn(spoken(text));
   changed('line');
@@ -239,10 +240,18 @@ export function addError(text, title) {
 }
 // A message with a heading of its own (the chamber got too hot, that fan stopped, a print may still start by itself) comes up by
 // itself, and waits while a question or a page lies over it: nobody has read it by then.  So what is begun or answered there
-// takes only what the printer has refused before, and what that page has said itself, as its last word, for a second
-const NOT_SENT = 'Command not sent', shown = (e) => Date.now() - e.seen > 1000, waits = (e) => !!e.title && e.title !== NOT_SENT && !shown(e);
-export const lastError = () => { const e = s.errors.at(-1); if (e) e.seen ??= Date.now(); return e?.text || ''; };
+// takes only what that page has said itself, as its last word, for a second, and what came of a button that was pressed
+// there (tried): what the printer has refused, and these headings.  That is over with the next try, and with the page
+const NOT_SENT = 'Command not sent', TRIED = [NOT_SENT, 'Motors weren’t turned off', 'Printhead not moved', 'Filament change not continued', 'Print not canceled', 'Print not paused'];
+const tried = (e) => !e.title || TRIED.includes(e.title), shown = (e) => Date.now() - e.seen > 1000, waits = (e) => !tried(e) && !shown(e), show = (e) => { if (e) e.seen ??= Date.now(); return e; };
+export const lastMessage = () => show(s.errors.at(-1)), refused = () => show(s.errors.filter(tried).at(-1));
+// (its heading where it has one: it can be about something else than the page.  That a command was not sent, its words say)
+export const headed = (e) => (e?.title && e.title !== NOT_SENT ? `${e.title}. ` : '');
 export const clearErrors = () => { s.errors = s.errors.filter(waits); };
+// ... and when that page goes, answered at another screen, so does what it has said (gone: what has been read there)
+export const pageGone = () => { s.errors = s.errors.filter((e) => !tried(e) || !shown(e)); };
+// ... what the printer has refused as the reason for something that ended, and never what is about something else
+export const takeRefusal = () => { const e = refused(); clearErrors(); return e?.text || ''; };
 // ... and a page that says itself what went wrong takes that one, the last, with it: its words, '' there is none
 export const takeError = () => { const e = s.errors.at(-1); s.errors = s.errors.filter((x) => x !== e && waits(x)); return e?.text || ''; };
 
@@ -257,7 +266,8 @@ export function promptLine(text) {
   if (!m) return false;
   const [, what, arg] = m;
   if (what === 'begin') { building = { title: arg, texts: [], groups: [], footer: [], at: 0 }; group = null; }
-  else if (what === 'end') { s.ended = s.prompt; s.prompt = null; building = null; }
+  // (what was tried on its page, and stood there, goes with it: another screen can have answered it)
+  else if (what === 'end') { if (s.prompt) pageGone(); s.ended = s.prompt; s.prompt = null; building = null; }
   else if (!building) return true;
   else if (what === 'text') building.texts.push(arg);
   else if (what === 'button_group_start') { group = []; building.groups.push(group); }
@@ -832,7 +842,7 @@ export function setSpool(tool, spool, still) {
     if (!holds(x) || ok === OVER) { drop(tool, x); return readSpools(); }
     if (spool || !still?.there) toPrinter(tool, spool);
     if (!ok) return unsaved();
-    drop(tool, x); if (!unkept.size) failing = false;
+    drop(tool, x); if (!unkept.size) saved();
     if (!spool && know(tool).keys.size) return readSpools();   // (named since, and not shown until now)
   }));
 }
@@ -860,6 +870,7 @@ async function write(n, x) {
   for (const key of x.before) { if (!(await (key === String(n) ? put(key, { none: true }) : away(key)))) return false; know(n).keys.delete(key); }
   hadThen[n] = x.there; return true;
 }
+const saved = () => { if (failing) { failing = false; s.errors = s.errors.filter((e) => e.title !== 'Filament not saved'); changed('error'); } };
 function unsaved() {
   if (!failing) addError('Couldn’t save the filament choice in the printer’s database. Dockside keeps it and tries again.', 'Filament not saved');
   failing = true; clearTimeout(retry); retry = setTimeout(saveSpools, 5000);
@@ -868,7 +879,7 @@ function saveSpools() {
   clearTimeout(retry); const t = turn;
   return (spoolLine = spoolLine.then(async () => {
     for (const [n, x] of [...unkept]) if (!holds(x)) drop(n, x);
-    if (!unkept.size) { failing = false; return; }
+    if (!unkept.size) return saved();
     if (t !== turn || lookOnly()) return;   // (loadSpools tries when the connection is back)
     if (!live()) { retry = setTimeout(saveSpools, 1000); return; }   // (nothing goes out before the state is known)
     for (const [n, x] of [...unkept]) {
@@ -880,7 +891,7 @@ function saveSpools() {
       if (!ok) return unsaved();
       drop(n, x);
     }
-    if (!unkept.size) failing = false;
+    if (!unkept.size) saved();
     await readSpools();
   }));
 }

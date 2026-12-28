@@ -441,8 +441,9 @@ it does now.
    would bring the filament of that tool further back than `MAX_BACK` (`indx_auto_retract.back_at_least` of the tool, and
    the length of this pull):
    `SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.`
-   Refused as well when the printer doesn't know how far back it is. For a tool that is recorded as empty (`---`), and
-   with a length to push, it isn't looked at.
+   It goes by `back_at_least` alone, also where `retracted` is null: it then says how far the filament was pulled back
+   since the distance became unknown. Refused as well only when `back_at_least` of the tool is no number
+   (`an unknown length back`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
 
    Dockside sends `MAX_BACK=50` with a pull that was a tap, and only where a tool has a filament that such a pull doesn't
    unload. It sends none with a pull that was held, as that is allowed to unload the tool, none to push, and none for an

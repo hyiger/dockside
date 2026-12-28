@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -362,10 +362,12 @@ export function messageOf(text) {
 }
 // (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
 // printer open they stay on, and it says which: see turnOff)
-const MOTORS = 'Motors weren’t turned off';
+// The last message on a page that shows it, with its heading
+export const whyLast = (e = lastMessage(), cls = 'why') => (!e ? '' : `<p class="${cls}">${esc(headed(e))}${esc(messageOf(e.text))}</p>`);
+export const MOTORS = 'Motors weren’t turned off';
 acts.dockfree = async () => {
   if (occupied()) return toast('Print in progress');
-  s.errors = s.errors.filter((x) => x.title !== MOTORS);   // (tried again: what the last try said is over)
+  clearErrors();   // (tried again: what the last try said is over)
   const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0', { motors: true }); if (!no) return;
   if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
 };
