@@ -230,6 +230,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
   }
 
   // (also after a restart, which makes every status anew)
+  const there = (f) => FILES.some((x) => x.path === f) || !!sim.also?.includes(f);   // (also: files that a test has put into the list)
   // (a question about a tool change has a number of its own: each start of Klipper begins at another one)
   let lastNo = null; const changeNo = () => { lastNo ??= 1e9 + Math.floor(Math.random() * (1e12 - 1e9)); return ++lastNo; };
   const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
@@ -460,7 +461,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const m = sim.o['gcode_macro PRINT_AFTER'], { file } = m;
     if (a.CANCEL) { await was('PRINT_AFTER', a); return drop(); }
     sim.refusePrint('PRINT_AFTER'); if (loads && /["'\\]/.test(a.FILE)) throw new Error("PRINT_AFTER can't start a file that has a quotation mark or a backslash in its name.");
-    if (!FILES.some((x) => x.path === a.FILE)) throw new Error(`The printer can't open the file ${a.FILE}. Check that it is in the G-code folder.`);
+    if (!there(a.FILE)) throw new Error(`The printer can't open the file ${a.FILE}. Check that it is in the G-code folder.`);
     if (sim.o.save_variables.variables.calibrate_screws) throw new Error("PRINT_AFTER isn't available yet. The dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.");
     if (a.AFTER !== undefined && file) throw new Error(`PRINT_AFTER: the print of ${file} is already waiting, so nothing was changed. To cancel it, run PRINT_AFTER CANCEL=1`);
     if (a.AFTER !== undefined && a.AFTER !== String(m.id)) throw new Error(`PRINT_AFTER AFTER=${a.AFTER}: another print has been scheduled since then, so nothing was changed. Check again.`);
@@ -472,7 +473,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
   const stops = (f) => {
     const m = sim.o['gcode_macro PRINT_AFTER'], own = m.kept; if (!loads) return false;
     if (own && map().kept_id !== m.id) { m.kept = false; m.file = ''; sim.respond(err(`The delayed print of ${f} wasn't started: its tool mapping was replaced or dropped while it waited. Map its tools again if it needs that, then start or schedule it again.`)); return true; }
-    if (!FILES.some((x) => x.path === f)) { m.kept = false; m.file = ''; drop(); throw new Error(`The delayed print of ${f} wasn't started. The printer can't open the file ${f}. Check that it is in the G-code folder.`); }
+    if (!there(f)) { m.kept = false; m.file = ''; drop(); throw new Error(`The delayed print of ${f} wasn't started. The printer can't open the file ${f}. Check that it is in the G-code folder.`); }
     return false;
   };
   sim._PRINT_AFTER_START = async (a) => { const m = sim.o['gcode_macro PRINT_AFTER']; if (m.file && !m.asking && stops(m.file)) return; return was('_PRINT_AFTER_START', a); };
