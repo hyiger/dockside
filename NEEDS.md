@@ -238,7 +238,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    (`/api/ws?src=<name>`, MSE), which go2rtc must let through (`allow_paths` with `/api/ws`, as on
    the printer now) and answer for this page's origin (`origin: "*"`, as now). For a browser that can't play
    that, as an iPhone before iOS 17.1, it takes single pictures of go2rtc (`/api/frame.jpeg` in `allow_paths`, the
-   module `mjpeg`, and `ffmpeg` on the Pi, as now); without them the page says that the browser can't play it. An `http` address that
+   module `mjpeg`, and `ffmpeg` on the Pi, as now); without them the page says that the browser can't play it. Every other browser takes them too, when somebody taps
+   *Try snapshots* after the video has failed twice, unless the camera has a `snapshot_url` of its own. An `http` address that
    Moonraker lists with a name or an address of the printer itself (`klipper.local`, `localhost`) is asked by
    the name that the page has reached Moonraker by, at the same port, so that port must be open there too. One
    of another computer must be reachable from the browser as it is.

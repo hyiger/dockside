@@ -202,6 +202,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FIL-23 | Load one tool on the screen, and choose another spool on the phone while it asks for the filament | Both have the one from the phone at the end. With the phone put away right after the choice, the tool has the one from the screen, and the phone says so when it's back: **Couldn’t confirm which spool is in** that tool | S R P | `308: what somebody names` `308: ... and when the screen where it was named` |
 | FIL-24 | Load two tools on a phone. Put it away at the first question, and go on at the screen up to the second one. Then take the phone again | It goes on with the second tool. Where the printer didn't keep the first spool, it says at the end which tool to check | S R P | `308: a row that goes on` |
 | FIL-25 | In a filament change of a print, load the page anew before you pull the old filament out | It says that there is filament at the inlet, and to make sure that it's the new one. After the inlet was empty once it says **Filament detected at the inlet** | S R | `313:` `130:` |
+| FIL-26 | Begin a load, close its question in Mainsail with the X, and load the page anew. Then the same with a filament change of one tool and of several, and with the question whether filament came out | After 3 seconds **Home** says that the load of T*n* isn’t finished. **Show prompt** brings the question back, and both its answers work | S R D | `332:` `test/socket.mjs` `test/order.mjs` |
 
 ### Heat
 

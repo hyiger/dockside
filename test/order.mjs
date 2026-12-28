@@ -47,7 +47,11 @@ const STORIES = [
   // helped, or the printer went on by itself
   ['no way on where the page has none', 2204, 'cold pull asks 800ms,prompt closed 900ms,lost 1500ms', '415', { without: '[data-arg="pullopen"],[data-act="pullend"]', fails: /^no way on: [^]*refused: A cold pull is waiting[^]*waits for: COLD_PULL \(step "pick"[^]*home: / }],
   ['a load whose question is gone', 1, 'load asks 800ms,prompt closed 900ms', '415', { by: ['Abort', 'home'], sent: '_LOAD_FILAMENT_ABORT' }],
+  // (found with these, in c8ed5e6: Home said "Ready", and the printer refused every home until it was started anew)
+  ['a load whose question is gone, and the page that knew it', 1, 'load asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Abort', 'home'], sent: '_LOAD_FILAMENT_ABORT' }],
   ['a filament change whose question is gone', 1, 'change asks 800ms,prompt closed 900ms', 'needs', { by: ['Abort', 'home'], sent: '_CHANGE_FILAMENT_ABORT' }],
+  ['a filament change whose question is gone, and the page that knew it', 1, 'change asks 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Show prompt', 'Abort', 'home'], sent: '_CHANGE_FILAMENT_ABORT' }],
+  ['a filament change of several tools whose question is gone', 1, 'change of several asks 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Show prompt', 'Abort', 'home'], sent: '_CHANGE_ALL_ABORT' }],
   ['a setup whose question is gone', 1, 'setup asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'home'], sent: '_CAL_STOP' }],
   ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
   ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],
@@ -157,7 +161,7 @@ const EVENTS = {
   'late home': [2, 'sim.up', 'dockside.acts.home()'], 'late fetch': [2, 'sim.up', `dockside.acts.pickup('2')`], 'late move': [2, 'sim.up', `dockside.acts.jog('X 10')`],
   // (a question of the printer lies over the page that says where the head is.  What is under it can be pressed only when it is gone)
   'cold pull asks': [2, `${FREE}&&sim.up&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy`, other('COLD_PULL TOOL=1')],
-  answer: [4, ...tap('Continue')], 'answer stop': [4, ...tap('Stop')],
+  answer: [4, ...tap('Continue')], 'answer stop': [4, ...tap('Stop')], 'answer abort': [3, ...tap('Abort')],
   // (put away in another interface: the printer still waits for the answer)
   'prompt closed': [1, 'sim.up&&!!dockside.s.prompt', `sim.respond('// action:prompt_end')`],
   'ok': [3, ...tap('OK')], 'go home': [1, REACH, `dockside.acts.go('home')`],
@@ -175,10 +179,11 @@ const EVENTS = {
   'computer prints': [3, AT_REST, inTurn(`sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true);jobStarts('a computer');sim.publish()`)],
   'other ends': [6, '!!truth.job', `truth.job=null;sim.toolsOver?.();sim.host=false;sim.o.print_stats.state=sim.o.print_stats.state==='printing'?'complete':'standby';sim.o.extruder.target=0;sim.o.heater_bed.target=0;sim.changerJob();sim.publish()`],
   'print ends': [4, `sim.printing&&!truth.job`, `truth.tools='none';sim.finish('complete');sim.publish()`],
-  // Its other questions.  (Not drawn: the question of a load or of a filament change that is put away elsewhere, and then the
-  // connection lost, leaves a page that says "Ready" and has no way on.  That is the page, and not this runner)
-  'load asks': [0, AT_REST, other('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'), `sim.o['gcode_macro LOAD_FILAMENT'].waiting`],
-  'change asks': [0, AT_REST, other('CHANGE_FILAMENT TOOL=1 FILAMENT=PLA'), `sim.o['gcode_macro CHANGE_FILAMENT'].waiting`],
+  // Its other questions
+  'load asks': [1, AT_REST, other('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'), `sim.o['gcode_macro LOAD_FILAMENT'].waiting`],
+  'change asks': [1, AT_REST, other('CHANGE_FILAMENT TOOL=1 FILAMENT=PLA'), `sim.o['gcode_macro CHANGE_FILAMENT'].waiting`],
+  'change of several asks': [1, AT_REST, other('CHANGE_ALL TOOLS=1,2 FILAMENT=PLA'), `sim.o['gcode_macro _FILAMENT_QUEUE'].waiting`],
+  // (these are for the sequences that name them)
   'setup asks': [0, AT_REST, other('CALIBRATE_PRINTER STEP=docks'), `sim.o['gcode_macro CALIBRATE_PRINTER'].step==='docks'`],
   'setup at a dock': [0, `sim.o['gcode_macro CALIBRATE_PRINTER'].step==='docks'`, `${other('_CAL_DOCKS_START MISSING=0')}`, `sim.o.indx_toolchanger.calibrating!==null&&!!dockside.s.prompt`],
   'other pauses': [0, AT_REST, other('PAUSE'), 'sim.o.pause_resume.is_paused'],

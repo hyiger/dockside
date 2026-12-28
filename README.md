@@ -354,7 +354,8 @@ Placeholder:
   the limits of the heaters are not known, and nothing is heated until they are.
 - **A question that is open is about the printer of then.** A step of a load, a change or a cold pull that
   moves, heats or feeds is not sent once a print runs, and the way out stays (where the printer gives
-  none, the screen has "End load" or "End cold pull", which leave that print alone). A stuck nozzle is
+  none, the screen has "End load" or "End cold pull", which leave that print alone). A question that was put away
+  in Mainsail comes back from Home with "Show prompt", as long as the printer waits for its answer. A stuck nozzle is
   only put into its dock while the head still has that nozzle, and no print has begun since. The spool
   that was chosen for a load goes to the tools of that load, and to nothing that was loaded from
   elsewhere. Pressure advance looks at tool and material once more, and says the tool again with the

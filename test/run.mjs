@@ -5966,6 +5966,12 @@ await test('329: a warning without a page of its own leads to the print, and the
     await p.gone('Pause sent'); await p.tap('Preview'); await p.tap('Camera'); await p.see('Live', 15000); await hot('hot', 63); await p.ready('Chamber at 63 °C'); await p.tap('Chamber at 63 °C'); await p.see('Cancel print'); await sleep(400); eq([await p.js('[dockside.ui.view,dockside.ui.viewer]'), r.open()], [['home', null], 0], 'the page of the print, and no connection');
   } finally { r.stop(); }
 });
+// --- 332: what waits at the printer without its question, at Home ----------------------------------------------------------
+for (const [q, on] of [['', ''], ['&page&narrow', ', on a phone']]) await test(`332: Home names a load or a change that waits without its question${on}`, `speed=8${q}`, async (p) => {
+  const lose = () => p.js(`sim.respond('// action:prompt_end');dockside.ui.flow=null;dockside.set({});0`), pic = (n) => (on ? fine(p, n) : p.look(n)); await big331(p, on); await p.see('Ready');
+  await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Push the filament into the tool'); await sleep(300); await lose(); await sleep(1500); eq((await p.text()).includes('Show prompt'), false, 'not at once'); await p.see('The load of T6 isn’t finished', 9000); await pic(`gone-load${q ? '-phone' : ''}`); await p.tap('Show prompt'); await p.see('Push the filament into the tool'); await pic(`gone-load-asked${q ? '-phone' : ''}`); await sleep(550); await p.tap('Abort'); await p.gone('isn’t finished'); await sleep(800);
+  await p.js(`void sim.script('CHANGE_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('Pull the old filament out of tool 1', 20000); await sleep(300); await lose(); await p.see('The filament change of T1 isn’t finished', 9000); await pic(`gone-change${q ? '-phone' : ''}`); await p.tap('Show prompt'); await p.see('Change filament in tool 1'); await sleep(550); await p.tap('Abort'); await p.gone('isn’t finished');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

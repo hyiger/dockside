@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, sameTool, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, promptLine, sameTool, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -209,12 +209,29 @@ function waits({ kind, step }) {
 // interface, or too long ago for what Moonraker still has.  Until it is ended the printer refuses every
 // load, change and print.  (Not while a step of it runs, wherever it was begun: its question comes at
 // its end, and the printer says that commands run.  So only when nothing has run for some seconds.)
-const SILENT = 3000; let silent = 0;
-const openStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none') && !s.prompt && !s.running && s.p.idle_timeout?.state !== 'Printing';
-export const pullOpen = () => (silent && Date.now() - silent >= SILENT && openStep() ? { tool: macro('COLD_PULL').tool, pull: macro('COLD_PULL').pull ?? null } : null);
+const SILENT = 3000; let silent = 0, silentOf = '';
+const pullStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none');
+const openStep = () => (s.prompt || s.running || s.p.idle_timeout?.state === 'Printing' ? '' : pullStep() ? 'pull' : lostAsk()?.lines.join() || '');
+const long = () => silent && silentOf === openStep() && Date.now() - silent >= SILENT;
+export const pullOpen = () => (long() && silentOf === 'pull' ? { tool: macro('COLD_PULL').tool, pull: macro('COLD_PULL').pull ?? null } : null);
+// ... and a load or a filament change.  With those the printer says all that its question was about: what it waits for, the
+// tool, and its number, where it numbers them.  So the question can be asked here again, with the same buttons.  (While this
+// page still knows it, it is asked again by itself: see quiet.  A page that was loaded anew, or was without a connection, has
+// only this)
+function lostAsk() {
+  const lf = macro('LOAD_FILAMENT'), cf = macro('CHANGE_FILAMENT'), of = (k, no) => (no > 0 ? ` ${k}=${no}` : ''), n = lf.tool, nozzle = /\bNOZZLE=(\S+)/.exec(cf.nozzle)?.[1];
+  const q = (says, title, texts, ...btns) => ({ says, lines: [`begin ${title}`, ...texts.map((x) => `text ${x}`), ...btns.map((x) => `footer_button ${x}`), 'show'] });
+  if (lf.waiting) return q(`The load of T${n} isn’t finished`, `Load ${lf.material ? `${lf.material} into ` : ''}tool ${n}`, ['Push the filament into the tool until it reaches the drive gears. Do not force it.'], `Continue|_LOAD_FILAMENT_RUN${of('LOAD', lf.load)}|primary`, `Abort|_LOAD_FILAMENT_ABORT${of('LOAD', lf.load)}|error`);
+  if (lf.check) return q(`The load of T${n} isn’t finished`, `Load tool ${n}`, ['Did filament come out of the nozzle in the right color?', 'If not, push the filament further in until it reaches the drive gears, then press Feed again.'], `Yes|_LOAD_FILAMENT_DONE${of('LOAD', lf.load)}|primary`, `Feed again|_LOAD_FILAMENT_AGAIN${of('LOAD', lf.load)}|secondary`, `Abort|_LOAD_FILAMENT_ABORT${of('LOAD', lf.load)}|error`);
+  if (macro('_FILAMENT_QUEUE').waiting) return q('The filament change isn’t finished', `Change the filament in tools ${row().join(', ')}`, ['The tools are unloaded. Pull the old filament out of each one by hand.', 'Press Continue and the printer will pick up each tool in turn and ask for its new filament at the waste bin.'], `Continue|_CHANGE_ALL_LOAD${of('CHANGE', cf.change)}|primary`, `Abort|_CHANGE_ALL_ABORT${of('CHANGE', cf.change)}|error`);
+  if (cf.waiting) return q(`The filament change of T${cf.tool} isn’t finished`, `Change filament in tool ${cf.tool}`, [`Pull the old filament out of tool ${cf.tool}.${nozzle ? ` Change the nozzle of tool ${cf.tool} now: ${nozzle}.` : ''} Do not insert the new filament yet. The tool will be picked up and taken to the waste bin first.`], `Continue|_CHANGE_FILAMENT_LOAD${of('CHANGE', cf.change)}|primary`, `Abort|_CHANGE_FILAMENT_ABORT${of('CHANGE', cf.change)}|error`);
+  return null;
+}
+export const askOpen = () => (long() && silentOf !== 'pull' ? lostAsk() : null);
+acts.askagain = () => { const q = askOpen(); if (q) for (const l of q.lines) promptLine(`// action:prompt_${l}`); set({}); };
 export function watchPull() {
-  if (!openStep()) { silent = 0; return; }
-  if (!silent) { silent = Date.now(); setTimeout(() => set({}), SILENT + 50); }
+  const now = openStep(); if (!now) { silent = 0; return; }
+  if (!silent || silentOf !== now) { silent = Date.now(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
   else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
 }
 // (that one: the printer refuses the number of an earlier one)
