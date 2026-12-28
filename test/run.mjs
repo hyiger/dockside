@@ -5508,6 +5508,26 @@ for (const [side, i] of [['left', { top: 0, left: 59, right: 0, bottom: 21 }], [
   await p.size(844, 390); await p.safe(i); await p.see('Printing'); await sleep(500); const out = () => p.js(`[...document.querySelectorAll('nav button,main button,.over button,.toast,.arm')].map(e=>[e,e.getBoundingClientRect()]).filter(([,r])=>r.width&&(r.left<${i.left}||r.right>844-${i.right})).map(([e])=>e.innerText)`);
   eq(await out(), [], 'the page'); eq(await p.js(`document.querySelector('.stop').getBoundingClientRect().bottom<=${390 - i.bottom}`), true, 'STOP'); await p.tap('Adjust'); await p.see('Cooling'); await p.js(`import('./ui.js').then(m=>m.toast('Saved for later'));0`); await p.see('Saved for later'); eq(await out(), [], 'a page of its own'); await p.tap('Control'); await sleep(400); eq(await out(), [], 'Control'); await p.js(`import('./store.js').then(m=>m.addError('It is just a test'));0`); await p.see('It is just a test'); eq(await out(), [], 'a dialog'); await fine(p, `once-camera-${side}`);
 });
+// --- Klipper pull requests 488 to 491
+await test('488: Pause in the moment in which the print ends', 'port=next&scene=print&speed=4', async (p) => {
+  await ear(p); await p.see('Printing'); await p.ready('Pause'); await p.js('sim.endsNow=true'); await p.tap('Pause'); await p.see("That print is already over, so it wasn't paused"); await sleep(900);
+  eq(await p.js('[sim.o.pause_resume.is_paused,sim.o.print_stats.state]'), [false, 'complete'], 'no pause is left'); await p.shot('488-pause'); await p.tap('OK'); await p.gone("wasn't paused"); await p.see('Finished'); await p.gone('End pause');
+});
+await test('488: Cancel print in that moment', 'port=next&scene=print&speed=4', async (p) => {
+  await p.see('Printing'); await p.ready('Cancel print'); await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.js('sim.endsNow=true'); await p.tap('Cancel print'); await p.see('Finished'); await sleep(900);
+  eq(await p.js('[sim.o.print_stats.state,dockside.s.errors.length]'), ['complete', 0], 'finished, and no error'); await p.gone('Cancel this print?');
+});
+await test('488: a scheduled print starts with the tools that were picked for it', 'port=next&speed=4', async (p) => {
+  await ear(p); await planned(p); eq(await p.js(`[sim.o.indx_tool_mapping.kept,sim.o.indx_tool_mapping.kept_id===sim.o['gcode_macro PRINT_AFTER'].id,sim.o['gcode_macro PRINT_AFTER'].kept]`), [true, true, true], 'its number stays with KEEP=1');
+  await p.js(`(async()=>{const m=sim.o['gcode_macro PRINT_AFTER'],f=m.file;m.file='';await sim.late(f);sim.publish()})()`); await p.see('Preparing', 15000); eq(await p.js('sim.o.indx_tool_mapping.gcode_to_tool[0]'), 2, 'tool 2 does the work of tool 0');
+});
+await test('488: its tools were dropped meanwhile: no print, and the screen says why', 'port=next&speed=4', async (p) => {
+  await ear(p); await planned(p); await p.js(`sim.script('INDX_TOOL_MAPPING DROP=1')`); await sleep(500); await p.js(`sim.script('_PRINT_AFTER_START').catch(()=>{})`); await p.see('its tool mapping was replaced or dropped while it waited'); await p.shot('488-tools');
+  await sleep(6000); eq([await p.js(`sim.o['gcode_macro PRINT_AFTER'].file`), await p.js('sim.o.print_stats.state')], ['', 'standby'], 'nothing prints'); await p.see('its tool mapping was replaced or dropped'); await p.tap('OK'); await p.gone('is scheduled for'); await p.see('Ready');
+});
+await test('488: its file is gone: said before anybody clears the plate', 'port=next&speed=4', async (p) => {
+  await ear(p); await sched157(p); await p.js(`sim.o['gcode_macro PRINT_AFTER'].file='gone.gcode'`); await p.js(`sim.script('_PRINT_AFTER_START').catch(()=>{})`); await p.see("The printer can't open the file gone.gcode"); await p.gone('Is the plate clear?'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].asking`), false, 'no question');
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

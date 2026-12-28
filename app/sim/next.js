@@ -39,6 +39,11 @@
 //   - a print pauses when the waste bin is full (indx_waste_bin.asking, WASTEBIN PAUSE=0 turns it off), and the answer
 //     to that question goes on with it
 //   - no delayed print is taken, or begun, while the dock screws are tight
+//   #488 to #491, of 2026-12-27:
+//   - PAUSE and CANCEL_PRINT of a print that comes to its end just then leave it finished, and no pause behind it
+//   - the question about a tool change that failed begins at another number after each start of Klipper
+//   - a delayed print starts with its own tools or not at all: INDX_TOOL_MAPPING RESTORE= and DROP= take its ID, and
+//     KEEP=1 without one leaves it.  What would stop it is said before anybody clears the plate
 //   #473, merged by 2026-12-27:
 //   - a tool change of a print that fails pauses it, asks, and waits (indx_toolchanger.change_due).  Until it is
 //     repeated (INDX_RETRY_CHANGE) or the print is over, nothing else resumes it or fetches a tool
@@ -52,6 +57,8 @@
 //   - which tool does the work of which is of one print (indx_tool_mapping.job), and ends with it.  A delayed
 //     one takes it along: another print that starts before has none of it
 //   - PRINT_AFTER AFTER=<id> replaces nothing
+import { FILES } from './data.js';
+
 const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 // What the port doesn't have yet and is asked for (NEEDS.md, items 44 to 48), only with ?port=needs
 const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
@@ -223,6 +230,8 @@ export function next(sim, docks = true, loads = false, needs = false) {
   }
 
   // (also after a restart, which makes every status anew)
+  // (a question about a tool change has a number of its own: each start of Klipper begins at another one)
+  let lastNo = null; const changeNo = () => { lastNo ??= 1e9 + Math.floor(Math.random() * (1e12 - 1e9)); return ++lastNo; };
   const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
   // The tool of a pause
   const alsoOn = (names, first) => { for (const k of names) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { first(k); return before(...a); }; } };
@@ -266,7 +275,8 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const tell = () => { const of = (k) => sent.find((x) => x.k === k)?.job ?? null; Object.assign(sim.o.pause_resume, { cancel_job: of('CANCEL_PRINT'), pause_job: of('PAUSE') }); }, waiting = () => !cancels && now() !== null && sent.some((x) => x.k === 'CANCEL_PRINT' && x.job === now());
     eachBoot(() => { sent = []; tell(); });
     sim.script = (text) => {
-      const m = SENT.exec(text); if (!m || sim.o.webhooks.state !== 'ready') return was('script', text);
+      const bad = /^\s*(CANCEL_PRINT|PAUSE|RESUME)\b[^\n]*?\bJOB=(?!\d+(?:\s|;|$))/i.exec(text); if (bad && sim.o.webhooks.state === 'ready') { const k = bad[1].toUpperCase(), e = `${k}: JOB has to be a whole number. No print was ${DONE[k]}.`; sim.respond(err(e)); return Promise.reject(new Error(e)); }
+      const m = SENT.exec(text.replace(/\s*;[^\n]*$/, '')); if (!m || sim.o.webhooks.state !== 'ready') return was('script', text);
       const x = { text, k: m[1].toUpperCase(), job: m[2] === undefined ? now() : +m[2] }; sent.push(x); tell(); return was('script', text);
     };
     sim.run = async (line) => {
@@ -274,6 +284,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
       const at = now(), how = DONE[x.k]; sent = sent.filter((y) => y !== x); tell();
       if (x.job !== at) { if (at === null) return sim.respond(say(`That print is already over, so it wasn't ${how}`)); throw new Error(`Another print has started since, so it wasn't ${how}. Try again if you mean this one`); }
       if (x.k !== 'CANCEL_PRINT' && waiting()) return sim.respond(say(`The print is being canceled, so it wasn't ${how}`));
+      if (sim.endsNow && sim.job && x.k !== 'RESUME') { sim.endsNow = false; sim.finish('complete'); const e = `That print is already over, so it wasn't ${how}`; if (x.k === 'PAUSE') throw new Error(e); return sim.respond(say(e)); }   // (the file comes to its end in that moment)
       cancels = x.k === 'CANCEL_PRINT'; try { return await sim[x.k]({}); } finally { cancels = false; }
     };
     // (that somebody has asked for it is no error, and the console has none)
@@ -281,7 +292,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     const skip = Object.hasOwn(sim, 'EXCLUDE_OBJECT') ? sim.EXCLUDE_OBJECT : (a) => was('EXCLUDE_OBJECT', a);
     sim.EXCLUDE_OBJECT = async (a) => {
       if (a.JOB !== undefined) {
-        const e = sim.o.exclude_object, all = e.objects.map((x) => x.name); if (+a.JOB !== now()) throw new Error('That print is already over, so no object was skipped');
+        const e = sim.o.exclude_object, all = e.objects.map((x) => x.name); if (+a.JOB !== now()) throw new Error('That print is already over, so nothing was changed');
         if (!all.includes(a.NAME)) throw new Error(`This print has no object ${a.NAME}, so no object was skipped`);
         if (!all.some((x) => x !== a.NAME && !e.excluded_objects.includes(x))) throw new Error(`${a.NAME} is the last object of this print, so it wasn't skipped. Cancel the print instead`);
       }
@@ -343,7 +354,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     };
     sim._TOOL_CHANGE_CANCEL = async (a) => { num(a); if (a.SURE === '1') return sim.CANCEL_PRINT(); sim.prompt('Cancel the print?', ["You won't be able to continue it."], ['Keep print|_TOOL_CHANGE_ASK|primary', `Cancel print|_TOOL_CHANGE_CANCEL CHANGE=${due.number} SURE=1|error`]); };
     // (out of the docks and home, where that goes)
-    const asks = async (off, still) => { tc().busy = !still; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { put(due.dock); was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
+    const asks = async (off, still) => { tc().busy = !still; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { put(due.dock); was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = loads ? changeNo() : sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
     const fails = async (kind, off) => {
       const j = sim.job, u = j?.used; if (!j || sim.o.print_stats.state !== 'printing' || u.length < 2) return; const at = tc().tool, to = u[(u.indexOf(at) + 1) % u.length];
       due = { to, dock: kind === 'park' ? at : to, kind, number: 0, off: true }; tell(); if (kind === 'pick') sim.hold(-1); await sim.PAUSE(); await asks(off);
@@ -436,25 +447,36 @@ export function next(sim, docks = true, loads = false, needs = false) {
   sim.hostJob = (on, marked = true) => { const had = sim.host; was('hostJob', on, marked); if (on && !had) map().job = ++prints; else if (!on && had) over(); if (!sim.job && (on ? !had && marked : had)) pace(); };
   sim.map = async (a) => { notInPrint('M863'); return was('map', a); };
   sim.INDX_TOOL_MAPPING = async (a) => {
-    notInPrint('INDX_TOOL_MAPPING'); if (a.DROP === '1') return drop();
+    notInPrint('INDX_TOOL_MAPPING'); const its = sim.kept ? map().kept_id : null, other = loads && a.ID !== undefined && +a.ID !== map().kept_id;   // (KEEP=1 without a number changes the tools of the one that has some)
+    if (a.DROP === '1') return other ? undefined : drop();
+    if (a.RESTORE === '1' && sim.kept && other) throw new Error(`The tool mapping that is set aside isn't the one with ID=${+a.ID}, so nothing was changed. Check the ID.`);
     await was('INDX_TOOL_MAPPING', a); if (a.RESTORE === '1') return drop();
     const { enabled, gcode_to_tool, joins } = sim.kept;
-    Object.assign(map(), plain(), { kept_id: a.ID === undefined ? null : +a.ID, kept_tools: enabled ? [...gcode_to_tool] : gcode_to_tool.map((_, i) => i), kept_joins: structuredClone(joins) });
+    Object.assign(map(), plain(), { kept_id: a.ID !== undefined ? +a.ID : loads ? its : null, kept_tools: enabled ? [...gcode_to_tool] : gcode_to_tool.map((_, i) => i), kept_joins: structuredClone(joins) });
   };
   for (const k of ['M84', 'SET_STEPPER_ENABLE', 'SDCARD_RESET_FILE']) sim[k] = async (a) => { notInPrint(k); return was(k, a); };
 
   sim.PRINT_AFTER = async (a) => {
     const m = sim.o['gcode_macro PRINT_AFTER'], { file } = m;
     if (a.CANCEL) { await was('PRINT_AFTER', a); return drop(); }
-    sim.refusePrint('PRINT_AFTER');
+    sim.refusePrint('PRINT_AFTER'); if (loads && /["'\\]/.test(a.FILE)) throw new Error("PRINT_AFTER can't start a file that has a quotation mark or a backslash in its name.");
+    if (!FILES.some((x) => x.path === a.FILE)) throw new Error(`The printer can't open the file ${a.FILE}. Check that it is in the G-code folder.`);
     if (sim.o.save_variables.variables.calibrate_screws) throw new Error("PRINT_AFTER isn't available yet. The dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.");
     if (a.AFTER !== undefined && file) throw new Error(`PRINT_AFTER: the print of ${file} is already waiting, so nothing was changed. To cancel it, run PRINT_AFTER CANCEL=1`);
     if (a.AFTER !== undefined && a.AFTER !== String(m.id)) throw new Error(`PRINT_AFTER AFTER=${a.AFTER}: another print has been scheduled since then, so nothing was changed. Check again.`);
     if (file) sim.respond(say(`The delayed print of ${file} was canceled because another one replaces it.`));
-    await was('PRINT_AFTER', a); map().kept_id = m.id;
+    await was('PRINT_AFTER', a); map().kept_id = m.id; if (loads) m.kept = true;
   };
   // (its time has come: nothing begins with the head in a dock, and it is dropped with its tools)
-  sim.late = async (f) => { if (dock === null && sim.o.save_variables.variables.calibrate_screws) { drop(); return sim.respond(err(`The delayed print of ${f} wasn't started: the dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.`)); } if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
+  // (what would stop it is said before anybody clears the plate for it: its tools or its file are gone)
+  const stops = (f) => {
+    const m = sim.o['gcode_macro PRINT_AFTER'], own = m.kept; if (!loads) return false;
+    if (own && map().kept_id !== m.id) { m.kept = false; m.file = ''; sim.respond(err(`The delayed print of ${f} wasn't started: its tool mapping was replaced or dropped while it waited. Map its tools again if it needs that, then start or schedule it again.`)); return true; }
+    if (!FILES.some((x) => x.path === f)) { m.kept = false; m.file = ''; drop(); throw new Error(`The delayed print of ${f} wasn't started. The printer can't open the file ${f}. Check that it is in the G-code folder.`); }
+    return false;
+  };
+  sim._PRINT_AFTER_START = async (a) => { const m = sim.o['gcode_macro PRINT_AFTER']; if (m.file && !m.asking && stops(m.file)) return; return was('_PRINT_AFTER_START', a); };
+  sim.late = async (f) => { if (dock === null && stops(f)) return; if (loads) sim.o['gcode_macro PRINT_AFTER'].kept = false; if (dock === null && sim.o.save_variables.variables.calibrate_screws) { drop(); return sim.respond(err(`The delayed print of ${f} wasn't started: the dock screws are still tight from the calibration. Run CALIBRATE_PRINTER to see what to do.`)); } if (dock === null) return was('late', f); drop(); sim.respond(err(`The delayed print of ${f} wasn't started: t${WAITS(dock)}.`)); };
   fields();
 }
 

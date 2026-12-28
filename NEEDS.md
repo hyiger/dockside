@@ -138,8 +138,8 @@ somebody at the printer.
      refused by the file or by that state leaves the tools set.)*
    - *With #414* the printer says what it keeps (`kept_tools`, `kept_joins`), and the screen compares
      that. It sends its `KEEP=1` without an `ID`, as it can't know the new number inside the same script,
-     and that empties `kept_id`. A `KEEP=1` without one could leave the number that `PRINT_AFTER` has
-     just given.
+     and that emptied `kept_id`. *(Done in #488 to #491: a `KEEP=1` without one leaves the number that
+     `PRINT_AFTER` has just given, and the print starts with the tools of its own number or not at all.)*
 30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
    `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
    `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
