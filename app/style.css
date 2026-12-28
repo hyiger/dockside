@@ -39,6 +39,8 @@ h2{font-size:30px;font-weight:700;line-height:1.15}
 header .late{display:grid;line-height:1.2}header .late>span{overflow:hidden;text-overflow:ellipsis}header:has(.late) h1,header:has(.late) .r{flex:none}
 /* (what is wrong is not cut off beside a long title: it takes a second line, and there is just room for three) */
 header .late>.w:first-child,header .late:not(:has(.still))>.w{white-space:normal;text-wrap:balance}
+/* (under the name of the file there are two lines for it: the rest is in the dialog that it opens) */
+html:not(.narrow) header .late:not(:has(.still))>.w:last-child:not(:first-child){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* (the line below the last of them isn't cut off) */
 header .late>:last-child{padding-bottom:2px}
 header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{font-size:28px;font-weight:600;min-width:80px;text-align:right}
@@ -408,4 +410,6 @@ html.low .stage.cam{height:max(110px,calc(100dvh/var(--kn,1) - 232px))}html.low 
 /* ... with the names in one line above it, however long: a line more would push Pause off the screen */
 html.low main:has(.stage.cam)>header{flex-wrap:nowrap}html.low main:has(.stage.cam)>header h1{flex:0 1 auto;min-width:0}html.low main:has(.stage.cam)>header .r{flex:none;flex-wrap:nowrap}
 /* ... and upright the picture leaves room for what stands below it: Pause and that line */
-html.narrow:not(.low) .stage.cam,html.narrow:not(.low) .stage.cam.upright{max-height:max(170px,calc((100dvh - env(safe-area-inset-bottom,0px))/var(--kn,1) - 650px))}
+html.narrow:not(.low) main:has(.stage.cam)>header h1{flex:1 1 300px;min-width:0}html.narrow:not(.low) .stage.cam,html.narrow:not(.low) .stage.cam.upright{max-height:max(170px,calc((100dvh - env(safe-area-inset-bottom,0px))/var(--kn,1) - 650px))}
+/* (with a second row of buttons: that much less, and the name of the camera in one line) */
+html.narrow:not(.low) .stage.cam:has(~.obar .btn:nth-of-type(4)){max-height:max(140px,calc((100dvh - env(safe-area-inset-bottom,0px))/var(--kn,1) - 680px))}html.narrow:not(.low) .obar.cam:has(.btn:nth-of-type(4))>span b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

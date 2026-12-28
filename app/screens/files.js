@@ -160,8 +160,9 @@ const sides = (f, u, t = u.t, by = '') => {
   return twice(f, u, t) ? `needs ${u.type || 'filament'} and ${noz}${by} · ${t.empty ? 'empty' : `has ${t.type}`}, ${t.noz.diameter} mm` : `needs ${u.type || 'filament'}${by} · ${t.empty ? 'empty' : bad}`;
 };
 const twice = (f, u, t) => { const bad = misfit(f, u, t); return !!bad && !/nozzle$/.test(bad) && offSize(f, u, t); };
-// (so that has been seen, too, by who schedules it, in the words that faultsOf has for it once the filament fits)
-const besides = (f, m) => check(f, m).filter((u) => u.t && twice(f, u, u.t)).map((u) => `T${u.t.n}: ${u.t.noz.diameter} mm nozzle`);
+// (so that has been seen, too, by who schedules it, in the words that faultsOf has for it once the filament fits.  Also a size
+// that couldn't be read: that comes out then as well)
+export const besides = (f, m = mapOf(f)) => check(f, m).filter((u) => u.t && u.bad).map((u) => (twice(f, u, u.t) ? `T${u.t.n}: ${u.t.noz.diameter} mm nozzle` : unsized(f, u, u.t) === 'unread' ? `T${u.t.n}: ${UNSIZED}` : '')).filter(Boolean);
 export const needs = (f, u) => `T${u.t.n} ${sides(f, u, u.t, u.t.n === u.tool ? '' : ` for file tool ${u.tool}`)}`;
 const inFull = (f, m, x) => { const u = x && check(f, m).find((y) => y.t && y.bad && x === `T${y.t.n}: ${y.bad}`); return u ? needs(f, u) : x; };
 export function check(f, m = mapOf(f)) {
@@ -561,7 +562,7 @@ acts.file = (p) => { set({ file: p || null, map: null, ...(p ? { libAt: narrow()
 // What its page says of it: the same file, tools, spools and warnings?  (also the spool as the printer
 // has it: that comes before the record that the page shows is read again.  And with backups on which of them it ends)
 const spoolIn = (t) => t && [t.n, t.type, t.name, t.vendor, t.color, t.sid, t.db?.spool, nameThere(t.n)];
-const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.chain.length && u.stock && [u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0]); };
+const says = (p) => { watchMap(); const f = fileOf(p); return JSON.stringify([f && verOf(f), notNow(f), f?.meta ? check(f).map((u) => [u.tool, u.type, u.weight, spoolIn(u.t), u.bad, u.undock, u.blind, u.vacant, u.short, u.chain.length && u.stock && [u.stock.ends, u.stock.unknown, u.stock.gone], u.chain.map((n) => [spoolIn(tool(n)), lesser(u.t.n, n), !!tool(n).away]), u.jstale, u.stale, u.gone, u.unsized, !!u.t?.away]) : 0, f?.meta ? besides(f) : 0]); };
 // The same in short, on the button that starts it: what somebody who holds it has seen
 export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 // STOP, a lost connection or a stop of Klipper since it was pressed: it

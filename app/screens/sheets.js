@@ -8,10 +8,10 @@ import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
-import { startFlow, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
+import { startFlow, overwrites, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
-import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, besides, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
 import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
@@ -145,7 +145,7 @@ const SHEETS = {
   later: ({ file, at }) => {
     const why = notLater(fileOf(file)), uses = why ? [] : check(fileOf(file)), bad = uses.filter((u) => u.bad), list = bad.map((u) => esc(needs(fileOf(file), u))), many = list.length > 1, few = uses.filter((u) => u.short || u.vacant);
     // (all that is noted as seen has to be said here: faultsOf and oldAmounts are what is noted)
-    const more = why ? [] : [...faultsOf(fileOf(file)), ...oldAmounts(fileOf(file))].filter((x) => /unknown$|not measured$|be checked$|up to date$|^Backup/.test(x));
+    const more = why ? [] : [...faultsOf(fileOf(file)), ...besides(fileOf(file)), ...oldAmounts(fileOf(file))].filter((x) => /unknown$|not measured$|be checked$|up to date$|^Backup/.test(x));
     const lines = why ? [esc(why)] : [bad.length && `Resolve these tool mismatches (${bad.length} of ${uses.length}) before the print starts.${many ? '' : ` <span class="both">${list[0]}.</span>`}`, few.length && `Insufficient filament — ${[...new Set(few.map((u) => (u.vacant ? `the sensor of T${u.t.n} sees none` : lacking(u))))].join(', ')}.`, more.length && `Check before it starts — ${esc(more.join(', '))}.`].filter(Boolean), note = many ? `<div class="w odds"><p>${lines[0]}</p><ul>${list.map((x) => `<li>${x}</li>`).join('')}</ul>${lines.length > 1 ? `<p>${lines.slice(1).join(' ')}</p>` : ''}</div>` : lines.length ? `<p class="w">${lines.join(' ')}</p>` : '', off = !!why || s.running > 0;
     const f = fileOf(file), tools$ = !why && chosen(f) ? planBrief(f) : '';
     if (at) { const d = new Date(at), old = passed(at);
@@ -229,7 +229,7 @@ acts.takeoutof = (type) => { if (ui.sheet?.k === 'takeout') set({ sheet: { ...ui
 acts.takeoutgo = () => {
   const o = ui.sheet, lf = macro('LOAD_FILAMENT'); if (o?.k !== 'takeout' || !o.type || changed(o) || atWork()) return set({});
   const n = o.tool, t = tool(n); if (!stuckIn(n) || lf.waiting || lf.check) { set({ sheet: null }); return toast('This tool changed meanwhile. Nothing was sent.'); }
-  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`));   // (a print would only refuse the second line)
+  set({ sheet: null }); overwrites(n, o.type, `just as its unload with ${o.type} began, and it’s heated for ${o.type} now`, () => startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`)));   // (a print would only refuse the second line)
 };
 // (a print that waits for the plate is another question: it stays waiting, and is not set again by this)
 acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };

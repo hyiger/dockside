@@ -6,7 +6,7 @@ import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles,
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
-import { pullOpen, askOpen, binBack, binAway } from './flow.js';
+import { pullOpen, askOpen, askGone, binBack, binAway } from './flow.js';
 import { cams } from './cam.js';
 import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
@@ -119,7 +119,7 @@ const amiss = (aloud = false) => {
 };
 // The page of the print is there: it runs, or it is over and nobody has closed it.  (while the printer waits for an answer that
 // no page asks for, it refuses to close that one too: then Home is there, with the way out, and the summary comes back after it)
-export const printThere = () => printing() || (!hostJob() && over() && !pullOpen() && !askOpen() && setupSays().k !== 'waits');
+export const printThere = () => printing() || (!hostJob() && over() && !askGone() && setupSays().k !== 'waits');
 // The amber lines of such a row, as text.  (one that begins with a name, as that of a file, is one sentence)
 const amber = (html) => [...Object.assign(document.createElement('div'), { innerHTML: html }).children].filter((e) => e.matches('.w') || e.querySelector('.w')).map((e) => (e.matches('.w') ? e.textContent : [...e.children].filter((x) => !x.matches('.still')).map((x) => x.textContent).join(e.firstElementChild?.matches('.w') ? '. ' : ' ')));
 // What comes up by itself and no dialog says, for who hears the screen (tell in app.js).  A dialog takes the focus to its
