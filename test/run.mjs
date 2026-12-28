@@ -2103,8 +2103,10 @@ await test('48: many notices about the files, one reading', '', async (p) => {
 });
 await test('49: objects with a space in the name', 'speed=2&scene=print', async (p) => {
   await ear(p); const name = (i, n) => p.js(`sim.o.exclude_object={...sim.o.exclude_object,objects:sim.o.exclude_object.objects.map((o,i)=>i===${i}?{...o,name:${JSON.stringify(n)}}:o)}`), out = () => p.js('sim.o.exclude_object.excluded_objects');
-  await p.see('4 objects'); await name(0, 'LEFT CLIP'); await name(1, 'LEFT'); await name(2, 'A "B" \\C'); await p.see('4 objects'); await sleep(400); await p.tap('4 objects'); await p.see('loose object'); await p.tap('Object 1'); await p.see('left clip'); await p.tap('Skip this object'); await p.see('skipped'); eq([await out(), (await ran(p, '/EXCLUDE/')).map((x) => x.replace(/ JOB=\d+$/, ''))], [['LEFT CLIP'], ['EXCLUDE_OBJECT NAME="LEFT CLIP"']], 'the one');
-  await p.tap('Object 3'); await p.tap('Skip this object'); await p.see('skipped'); eq(await out(), ['LEFT CLIP', 'A "B" \\C'], 'quotes'); await p.js(`sim.script('EXCLUDE_OBJECT NAME=LEFT CLIP').catch(()=>{})`); await p.see('Malformed command');
+  // (the one that is being printed says so in its name)
+  const pick = async (n) => p.tap(await p.js(`document.querySelectorAll('[data-act=object]')[${n - 1}].getAttribute('aria-label')`));
+  await p.see('4 objects'); await name(0, 'LEFT CLIP'); await name(1, 'LEFT'); await name(2, 'A "B" \\C'); await p.see('4 objects'); await sleep(400); await p.tap('4 objects'); await p.see('loose object'); await pick(1); await p.see('left clip'); await p.tap('Skip this object'); await p.see('skipped'); eq([await out(), (await ran(p, '/EXCLUDE/')).map((x) => x.replace(/ JOB=\d+$/, ''))], [['LEFT CLIP'], ['EXCLUDE_OBJECT NAME="LEFT CLIP"']], 'the one');
+  await pick(3); await p.tap('Skip this object'); await p.see('skipped'); eq(await out(), ['LEFT CLIP', 'A "B" \\C'], 'quotes'); await p.js(`sim.script('EXCLUDE_OBJECT NAME=LEFT CLIP').catch(()=>{})`); await p.see('Malformed command');
 });
 await test('50: a printer that does not go on by itself', 'speed=4&runout=m600', async (p) => {
   await p.tap('Files'); await p.tap('runout_test'); await p.see('T0 has too little filament'); await p.tap('0 PLA'); await p.see('follow the printer’s prompts to change it'); await dead(p, 'Switch to T2'); await p.look('no-join');
