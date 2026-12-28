@@ -153,7 +153,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | HOM-4 | Switch the light with the bulb at the top. Switch it in Mainsail | The light and the bulb follow, from both sides | R D | `the light and the switches do what they said` |
 | HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`, `camera: listed by the home name` |
 | HOM-6 | Hold a card, tap others, **All loaded tools**, **All empty tools**, × | The right ones are ticked. Only what fits all of them is offered | S D P | `long press and sweep select several` |
-| HOM-7 | The camera (HOM-5) on an iPhone, in Safari, also with Low Power Mode on | The moving picture, "Live". In Low Power Mode maybe "Tap Play to start the video", and it plays after the tap. Before iOS 17.1: "Snapshots only", a new picture every few seconds | S D | `the camera on an iPhone`, `the camera in an older iPhone`, `the camera on a phone that saves its battery` |
+| HOM-7 | The camera (HOM-5) on an iPhone, in Safari, also with Low Power Mode on | The moving picture, "Live". In Low Power Mode maybe "Tap Play to start the video", and it plays after the tap. A second tap in a print pauses nothing. Before iOS 17.1: "Snapshots only", a new picture every few seconds | S D | `the camera on an iPhone`, `the camera in an older iPhone`, `the camera on a phone that saves its battery` |
 
 ### Tools
 

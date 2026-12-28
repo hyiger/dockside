@@ -43,8 +43,8 @@ const moving = (w) => /mjpe?g|ipstream/i.test(w?.service || '') && !!w?.stream;
 // --- the moving picture of go2rtc ----------------------------------------------
 // (the kinds that go2rtc is told this browser can play, as go2rtc's own page tells them)
 const CODECS = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
-// (url: the relay that is played.  held: the browser wants a tap before it plays.  cant: the relay whose picture this browser took and could not play)
-const v = { ws: null, ms: null, sb: null, queue: [], moved: 0, again: null, url: '', held: false, managed: false, cant: '' };
+// (url: the relay that is played.  held: the browser wants a tap before it plays.  cant: the relay whose picture this browser took and could not play.  got: when the last piece came)
+const v = { ws: null, ms: null, sb: null, queue: [], moved: 0, again: null, url: '', held: false, managed: false, cant: '', got: 0 };
 const video = () => document.querySelector('video[data-cam]');
 // What plays it here: the usual Media Source wherever it can, else the iPhone's own.  null: nothing does
 function player() {
@@ -62,14 +62,14 @@ const silent = () => (stills(now()) && !c.at ? CANT : SILENT);
 function play(w) {
   quit();
   const by = player(); if (!by) return;
-  const { can } = by, ms = v.ms = new by.of(); v.managed = by.managed; v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = 0;
+  const { can } = by, ms = v.ms = new by.of(); v.managed = by.managed; v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = v.got = Date.now(); v.moved = 0;
   ms.addEventListener('sourceopen', () => {
     if (v.ms !== ms) return;
     const ws = v.ws = new WebSocket(w.relay); ws.binaryType = 'arraybuffer';
     ws.onopen = () => ws.send(JSON.stringify({ type: 'mse', value: can.join() }));
     ws.onmessage = (e) => {
       if (v.ws !== ws) return;
-      if (typeof e.data !== 'string') { v.queue.push(e.data); return feed(); }
+      if (typeof e.data !== 'string') { v.got = Date.now(); v.queue.push(e.data); return feed(); }
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { v.cant = w.relay; quit(); Object.assign(c, { at: 0, asked: 0, since: Date.now() }); pace(); fetchNow(); } }
       else if (m.type === 'error') fail();   // (go2rtc says so and may leave the connection open)
@@ -116,7 +116,10 @@ function quit() {
 // Whether it moves: once a second while it is looked at.  Still for ten seconds is not answering.
 function watch() {
   const el = video(); if (!el || !v.ms) return;
-  if (v.held) { if (el.paused) return run(el); v.held = false; c.since = Date.now(); }   // (it waits for a tap, not for the camera.  Asked again each time: it may play by itself again by now)
+  // (it waits for a tap, and not for the camera, as long as that goes on sending.  Asked again each time, for it may play by
+  // itself again by now; and also when it does: Safari lets every video play for 5 s after a tap anywhere, and for good
+  // only one that is asked to in that time)
+  if (v.held) { if (Date.now() - v.got > LATE) return fail(); run(el); if (el.paused) return; v.held = false; c.at = 0; c.since = Date.now(); }
   // (moving is a picture that is there and whose time goes on: a connection that brings nothing is not Live)
   if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); c.err = ''; if (was) set({}); return; }   // (a picture that moves says that all is well, whatever was said before, of this camera or another)
   if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
@@ -187,16 +190,17 @@ export function camStage() {
   // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
   const quarter = Math.abs(w.rot || 0) % 180 === 90;
   // (the iPhone's own kind plays only in a picture that can't be sent to a television)
+  // (Play lies on the picture and not beside Pause: it goes away with the first tap, and a second one must not meet Pause in its place)
   const plays = !!w.relay && !stills(w), pic = plays ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture${v.managed ? ' disableremoteplayback' : ''} aria-label="Live video from ${esc(w.name)}" style="${turn}"></video>`
     : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? `live ${c.nth}` : `still ${c.nth}`}" src="${esc(c.src)}" alt="${c.live ? 'Video stream' : 'Snapshot'} from ${esc(w.name)}" draggable="false" style="${turn}">`;
-  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src && !other() ? pic : ''}${other() ? '<p class="camsay">Connecting to the camera</p>' : c.err || (!c.at && !c.live && !v.held && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : v.held ? '<p class="camsay">Tap Play to start the video</p>' : !c.at ? `<p class="camsay">${plays || c.live ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
+  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src && !other() ? pic : ''}${other() ? '<p class="camsay">Connecting to the camera</p>' : c.err || (!c.at && !c.live && !v.held && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : v.held ? `<div class="camplay" data-key="cam play"><p>Tap Play to start the video</p>${btn('Play', 'camplay', { ico: 'play' })}</div>` : !c.at ? `<p class="camsay">${plays || c.live ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
   const st = s.p.print_stats?.state, left = timeLeft(), mine = !other(), age = mine && c.at ? Math.round((Date.now() - c.at) / 1000) : null, plays = !!w.relay && !stills(w), old = !other() && !c.live && !plays && c.at && Date.now() - c.at > OLD;
   const what = !mine ? 'Connecting' : c.err ? 'No image' : v.held ? 'Video not started' : plays ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : w.relay ? 'Snapshots only' : 'Snapshot every 2 s';
   const job = printing() ? `${Math.floor((s.p.virtual_sdcard?.progress || 0) * 100)}%${st === 'paused' ? ', paused' : left ? `, ${leftText(left)} left` : ''}` : '';
-  return `<div class="obar"><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${mine && v.held ? btn('Play', 'camplay', { ico: 'play' }) : ''}${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
+  return `<div class="obar"><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
 }
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (place() + 1) % cams().length; c.of = ''; start(); };

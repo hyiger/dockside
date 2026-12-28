@@ -301,9 +301,10 @@ Placeholder:
   one can't play, and only there. An older iPhone, or any browser that can play neither, gets single
   pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has
   one) and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
-  is open. A phone that saves its battery may play nothing by itself: then the page says so and has
-  "Play". Tried with Safari's engine on a Mac, once with its usual Media Source taken away, and the
-  printer's camera; the button for the battery only with a browser that was made to refuse.
+  is open. A browser that plays nothing by itself, as a phone that saves its battery may, gets "Play" on
+  the picture; the page goes on asking about once a second, so it also starts when the browser lets it again.
+  Tried with Safari's engine on a Mac, with its usual Media Source and with that taken away: the printer's
+  camera, and a test camera while the engine refused to play before a tap. Not yet on an iPhone.
 - **Feed by hand** (**Extruder** in Control, or **Manual feed** of the tool in the head) pushes or pulls
   2 to 10 mm, to see whether the filament moves. A printer that says it can (`max_pull`) also pulls 30 or
   60 mm at a time, to get a piece out; that is held, and the printer may record the tool as empty then. An
