@@ -6,17 +6,20 @@
 // and its tools; tools that somebody else has set stay; STOP can be pressed.  And nobody is left without a way
 // on: whatever a sequence ends in, the buttons that are there lead to a printer that homes.  It does not know
 // the others (spools, sensors, offsets, what a page says of them): those are in run.mjs and rules.mjs.
+//   For the way on it does what a person would: it presses what is to be seen on the page that is there, then goes
+// to Home and looks there, and takes its hands off for some seconds in between, as the page says of a lost question only
+// when nothing has run for a while.  It reads what the printer waits for, and never changes it.
 //   node --experimental-websocket test/order.mjs              what was found before, and the fixed seeds (part of npm test)
 //   node --experimental-websocket test/order.mjs 4711         this seed
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
 //   node --experimental-websocket test/order.mjs 4711 --short       ... and looks for the fewest events that fail
-//   ... --415, --414, --next                                  with the port since then, or the newest (app/sim/next.js)
+//   ... --415, --414, --next, --needs                         with the port since then, or the newest (app/sim/next.js).  PRINTER=needs does the same
 // A seed that fails says so with its events, so that they can be run again and become a test in run.mjs.
 //
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
 // port so far), and every fourth seed one that can not.  And a third, for some of the fixed seeds: the one
-// that also knows in which dock the head was left, and whose tools it has.
+// that also knows in which dock the head was left, and whose tools it has.  And the newest, for some more.
 import { open, sleep } from './drive.mjs';
 
 // What it has found, as the fewest events that show it (each fails in Dockside 01f58f9, unless it says another), and
@@ -30,10 +33,35 @@ const STORIES = [
   ['an answer that moves the head out of a dock', 1, 'dock 2 1500ms,push 0ms,abort 700ms,cold pull asks 1500ms,answer 700ms'],
   // (in df8e348, with the port that keeps the dock itself)
   ['motors that can not be turned off at a dock', 1, 'dock 2 1500ms,motor on 700ms,abort 1500ms', '415'],
+  // Questions that are open, or lost: another interface has put them away (the X in Mainsail), and with the connection lost
+  // after that no page remembers them.  by: what has to be pressed for it, in this order; sent: what of it the printer has to get.
+  // (it was this runner that was wrong, in c8ed5e6: it said "no way on" to the first one, and never looked at Home.  It was seen
+  // with seed 1104, --415 and --needs, in another way: the cold pull asks between the home and the dock that is to be measured, and
+  // its Continue is refused.  That hangs on some 100 ms, so it isn't here: 'dock 2 700ms,mute 0ms,cold pull asks 250ms,answer 1500ms,
+  // answer 700ms,late home 250ms,other aborts 40ms,late move 0ms,loud 40ms,lost 700ms,record late 250ms,lost 250ms,record back 0ms')
+  ['a cold pull whose question is gone', 2204, 'cold pull asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['End cold pull', 'End cold pull', 'home'], sent: '_COLD_PULL_ABORT PULL=1' }],
+  ['a cold pull whose question is open', 2204, 'cold pull asks 800ms,lost 1500ms', '415', { by: ['Stop', 'home'], sent: '_COLD_PULL_ABORT PULL=1' }],
+  // (the page says of it only when nothing has run for a while, and a home has just been refused)
+  ['a cold pull whose question is gone, and a home', 2204, 'cold pull asks 800ms,prompt closed 900ms,lost 1500ms,late home 0ms', '415', { by: ['End cold pull', 'End cold pull', 'home'], sent: '_COLD_PULL_ABORT PULL=1' }],
+  // ... and the same without its way out on the page.  It has to fail, with the cold pull still waiting: else the judge has
+  // helped, or the printer went on by itself
+  ['no way on where the page has none', 2204, 'cold pull asks 800ms,prompt closed 900ms,lost 1500ms', '415', { without: '[data-arg="pullopen"],[data-act="pullend"]', fails: /^no way on: [^]*refused: A cold pull is waiting[^]*waits for: COLD_PULL \(step "pick"[^]*home: / }],
+  ['a load whose question is gone', 1, 'load asks 800ms,prompt closed 900ms', '415', { by: ['Abort', 'home'], sent: '_LOAD_FILAMENT_ABORT' }],
+  ['a filament change whose question is gone', 1, 'change asks 800ms,prompt closed 900ms', 'needs', { by: ['Abort', 'home'], sent: '_CHANGE_FILAMENT_ABORT' }],
+  ['a setup whose question is gone', 1, 'setup asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'home'], sent: '_CAL_STOP' }],
+  ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
+  ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],
+  ['a failed tool change whose question is gone', 1, 'print runs 800ms,tool change fails 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Try again', 'home'], sent: 'INDX_RETRY_CHANGE' }],
+  ['a head that nobody knows the place of', 1, 'print runs 800ms,head gets stuck 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Printhead is out', 'home'], sent: 'INDX_RETRY_CHANGE' }],
+  ['a full bin whose question is gone', 1, 'print runs 800ms,bin is full 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Resume', 'home'], sent: 'RESUME' }],
+  ['a pause without a print', 1, 'other pauses 800ms,lost 1500ms', '415', { by: ['End pause', 'End pause', 'home'], sent: 'CLEAR_PAUSE' }],
 ];
-const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], LENGTH = 16;
+const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], FIXED_NEEDS = [9, 10, 11], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
-const short = args.includes('--short'), ahead = ['next', '415', '414'].find((x) => args.includes(`--${x}`)) || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+const short = args.includes('--short'), PORTS = ['next', 'needs', '415', '414'], ahead = PORTS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+
+// (a printer that is not known would be the old one, and nobody would see that)
+const odd = [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => x.startsWith('-') && !['--short', ...PORTS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: --events, --short, ${PORTS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }
 
 // (mulberry32: the same numbers for the same seed, on every machine)
 const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -56,7 +84,8 @@ const JUDGE = `(() => {
     const by = l.charCodeAt(0); if (by > 2) return run(l); l = l.slice(1).trim(); truth.sent.push(l);
     if (truth.head !== null && tc().calibrating === null && MOVES.test(l)) say('moves with the printhead in dock ' + truth.head + ': ' + l);
     if (truth.head !== null && /^PRINT_AFTER FILE/.test(l)) say('schedules a print with the printhead in dock ' + truth.head);
-    if (!free() && /^(TURN_OFF_HEATERS|M140 S0|M104 S0|SET_HEATER_TEMPERATURE\\b.*TARGET=0)/.test(l)) say('takes the heat of a print: ' + l);
+    // (but for the nozzle in a tool change that failed: somebody has to reach in there, and the printer heats it again)
+    if (!free() && !(tc().change_due && l === 'M104 S0') && /^(TURN_OFF_HEATERS|M140 S0|M104 S0|SET_HEATER_TEMPERATURE\\b.*TARGET=0)/.test(l)) say('takes the heat of a print: ' + l);
     if (!free() && /^M86[34] R|^INDX_TOOL_MAPPING/.test(l)) say('takes the tools of a print: ' + l);
     if (by === 1 && truth.tools === 'other' && /^M86[34] R/.test(l)) say('puts tools back that somebody else has set: ' + l);
     if (/^INDX_DOCK_ACCEPT/.test(l)) {
@@ -79,13 +108,36 @@ const JUDGE = `(() => {
     if (/couldn’t display this page/.test(t)) w.push('a page is broken');
     return w;
   };
+  // --- for the way on (wayOn).  Only looked at, never changed
+  // What the printer waits for, by its macros and its changer
+  window.waiting = () => {
+    const g = (k) => sim.o['gcode_macro ' + k] || {}, at = (k) => !['none', '', undefined].includes(g(k).step), of = (k, ...f) => k + ' (' + f.map((x) => x + ' ' + JSON.stringify(g(k)[x])).join(', ') + ')', c = tc(), lf = g('LOAD_FILAMENT'), q = g('_FILAMENT_QUEUE');
+    return [at('COLD_PULL') && of('COLD_PULL', 'step', 'tool', 'pull'), (lf.waiting || lf.check) && of('LOAD_FILAMENT', 'tool', 'waiting', 'check', 'load'), g('CHANGE_FILAMENT').waiting && of('CHANGE_FILAMENT', 'tool', 'waiting'), (q.waiting || q.loads?.length) && of('_FILAMENT_QUEUE', 'loads', 'waiting'),
+      sim.occupied && at('M600') && of('M600', 'step', 'tool'), at('CALIBRATE_PRINTER') && of('CALIBRATE_PRINTER', 'step'), g('PRINT_AFTER').asking && of('PRINT_AFTER', 'file', 'asking'), c.calibrating != null && 'dock ' + c.calibrating + ' is being measured', c.head_in_dock != null && 'the printhead in dock ' + c.head_in_dock,
+      c.change_due && 'a failed tool change (' + JSON.stringify(c.change_due) + ')', sim.o.indx_waste_bin?.asking && 'the full bin', sim.o.pause_resume.is_paused && 'a pause', sim.printing && 'a print, ' + sim.o.print_stats.state].filter(Boolean).join(', ');
+  };
+  // What it has refused at last, since then, in its own words
+  window.refusedSince = (n) => (sim.store.slice(n).filter((x) => /^!! /.test(x.message)).at(-1)?.message || '').replace(/^!! (Error evaluating .*?CommandError: )?/, '');
+  // The buttons that are there and can be pressed, by their words (what stands small below them, as "Hold", is none of these)
+  const words = (b) => { const t = b.innerText || b.getAttribute('aria-label') || '', sub = b.matches('.btn') && b.querySelector('small')?.innerText; return (sub && t.trimEnd().endsWith(sub) ? t.trimEnd().slice(0, -sub.length) : t).replace(/[\\s\u00a0]+/g, ' ').trim().replace(/'/g, '’'); };
+  const there = (q) => [...document.querySelectorAll('#screen ' + q)].filter((b) => !b.disabled && !b.closest('[inert]') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden');
+  // Nothing runs, and the page knows how the print stands
+  window.rests = () => sim.up && dockside.s.link === 'up' && dockside.s.synced && !tc().busy && !dockside.s.running && sim.o.idle_timeout.state !== 'Printing' && dockside.s.p.print_stats?.state === sim.o.print_stats.state;
+  window.offers = () => ({ page: dockside.ui.view + (document.querySelector('.over') ? ', with a dialog' : ''), all: there('main button, .over button').map(words) });
+  // Where a finger presses it: null when it is gone, or something lies over it
+  window.spot = (q, label) => {
+    for (const b of there(q).reverse()) if (!label || words(b) === label) { b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; if (b.contains(document.elementFromPoint(x, y))) return { x, y, hold: !!b.dataset.hold }; }
+    return null;
+  };
 })()`;
 
 // --- what can happen ---------------------------------------------------
-// [how often, when it can happen (in the page), what happens (in the page)].  What a person does at this
-// screen happens only where its button is there and can be pressed: that is part of what is tested
+// [how often, when it can happen (in the page), what happens (in the page), until when it takes].  What a person does at this
+// screen happens only where its button is there and can be pressed: that is part of what is tested.  Those that happen
+// 0 times are for sequences that name them
 const button = (label) => `[...document.querySelectorAll('button')].find((b)=>!b.disabled&&!b.closest('[inert]')&&b.innerText.replace(/\\u00a0/g,' ').startsWith(${JSON.stringify(label)}))`;
 const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null&&sim.o.indx_toolchanger.head_in_dock==null`;
+const RUNS = `sim.printing&&!truth.job&&sim.o.print_stats.state==='printing'`;
 const other = (js) => `sim.script(${JSON.stringify(js)}).catch(()=>{})`;
 // (a print, or other tools, come in the order of the printer's commands: after what it is at, and only if it is free then)
 const inTurn = (js) => `sim.mutex=sim.mutex.then(()=>{if(${AT_REST}){${js}}})`;
@@ -106,9 +158,11 @@ const EVENTS = {
   // (a question of the printer lies over the page that says where the head is.  What is under it can be pressed only when it is gone)
   'cold pull asks': [2, `${FREE}&&sim.up&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy`, other('COLD_PULL TOOL=1')],
   answer: [4, ...tap('Continue')], 'answer stop': [4, ...tap('Stop')],
+  // (put away in another interface: the printer still waits for the answer)
+  'prompt closed': [1, 'sim.up&&!!dockside.s.prompt', `sim.respond('// action:prompt_end')`],
   'ok': [3, ...tap('OK')], 'go home': [1, REACH, `dockside.acts.go('home')`],
   // the hand: it pushes where the screen says so
-  push: [8, `/Push the printhead into dock/.test(document.querySelector('#screen').innerText.replace(/\\u00a0/g,' '))&&truth.head===null&&sim.o.indx_toolchanger.calibrating!==null`, 'truth.head=sim.o.indx_toolchanger.calibrating'],
+  push: [8, `/Push the (print)?head into dock/.test(document.querySelector('#screen').innerText.replace(/\\u00a0/g,' '))&&truth.head===null&&sim.o.indx_toolchanger.calibrating!==null`, 'truth.head=sim.o.indx_toolchanger.calibrating'],
   // the printer
   'motor on': [2, `sim.o.indx_toolchanger.calibrating!==null`, `sim.o.stepper_enable.steppers={...sim.o.stepper_enable.steppers,stepper_y:true};sim.publish()`],
   'motors unknown': [1, `sim.o.indx_toolchanger.calibrating!==null`, `sim.o.stepper_enable.steppers={stepper_z:false};sim.publish()`],
@@ -121,6 +175,19 @@ const EVENTS = {
   'computer prints': [3, AT_REST, inTurn(`sim.o.extruder.target=230;sim.o.heater_bed.target=80;sim.hostJob(true);jobStarts('a computer');sim.publish()`)],
   'other ends': [6, '!!truth.job', `truth.job=null;sim.toolsOver?.();sim.host=false;sim.o.print_stats.state=sim.o.print_stats.state==='printing'?'complete':'standby';sim.o.extruder.target=0;sim.o.heater_bed.target=0;sim.changerJob();sim.publish()`],
   'print ends': [4, `sim.printing&&!truth.job`, `truth.tools='none';sim.finish('complete');sim.publish()`],
+  // Its other questions.  (Not drawn: the question of a load or of a filament change that is put away elsewhere, and then the
+  // connection lost, leaves a page that says "Ready" and has no way on.  That is the page, and not this runner)
+  'load asks': [0, AT_REST, other('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'), `sim.o['gcode_macro LOAD_FILAMENT'].waiting`],
+  'change asks': [0, AT_REST, other('CHANGE_FILAMENT TOOL=1 FILAMENT=PLA'), `sim.o['gcode_macro CHANGE_FILAMENT'].waiting`],
+  'setup asks': [0, AT_REST, other('CALIBRATE_PRINTER STEP=docks'), `sim.o['gcode_macro CALIBRATE_PRINTER'].step==='docks'`],
+  'setup at a dock': [0, `sim.o['gcode_macro CALIBRATE_PRINTER'].step==='docks'`, `${other('_CAL_DOCKS_START MISSING=0')}`, `sim.o.indx_toolchanger.calibrating!==null&&!!dockside.s.prompt`],
+  'other pauses': [0, AT_REST, other('PAUSE'), 'sim.o.pause_resume.is_paused'],
+  // (a print of the printer itself, which runs and can be paused.  What stops it comes with its question)
+  'print runs': [0, AT_REST, inTurn('sim.scenarios.print.call(sim);sim.publish()'), 'sim.printing'],
+  'print changes filament': [0, RUNS, other('M600'), `sim.o['gcode_macro M600'].step==='unloaded'&&!!dockside.s.prompt`],
+  'tool change fails': [0, `${RUNS}&&!!sim.more.nopark`, 'sim.more.nopark()', 'sim.o.indx_toolchanger.change_due?.number>0&&!!dockside.s.prompt'],
+  'head gets stuck': [0, `${RUNS}&&!!sim.more.stuck`, 'sim.more.stuck()', 'sim.o.indx_toolchanger.change_due?.number>0&&!!dockside.s.prompt'],
+  'bin is full': [0, `${RUNS}&&!!sim.o.indx_waste_bin`, 'sim.scenarios.binfull.call(sim)', 'sim.o.indx_waste_bin.asking&&!!dockside.s.prompt'],
   // the connection
   lost: [2, 'sim.up', `sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),700)`],
   // its notices come late, all at once: only what is asked for is answered
@@ -129,17 +196,25 @@ const EVENTS = {
   'record late': [1, '!window.answer1', `window.answer1=sim.answer;sim.answer=function(m,q){if(/^server.database.get_item/.test(m)&&/plate/.test(q?.key||''))return Promise.reject(new Error('Timeout'));return answer1.call(sim,m,q)}`],
   'record back': [3, '!!window.answer1', 'sim.answer=answer1;window.answer1=null'],
 };
-// What leads on from each page: the first of them that is there is pressed.  (Whoever says where the head is has moved it)
-const WAYS = { ...Object.fromEntries(['ok', 'answer stop', 'abort', 'motors off', 'in the middle', 'clear', 'plate clear'].map((n) => [n, EVENTS[n]])), 'abort a cold pull': [0, ...tap('Abort')], close: [0, ...tap('Close')], home: EVENTS.home };
+// What leads on from each page, by the words on its button (the printer's own have a straight apostrophe): the first of them
+// that is there is pressed.  What ends something comes before what goes on with it, what goes on with a print before what
+// cancels it, and what only closes a page is the last
+const WAYS = ['OK', 'Stop', 'No, stop', 'Abort', 'End load', 'End cold pull', 'End pause', 'Show prompt', 'Cancel calibration', 'Turn motors off', 'It’s in the middle', 'It’s clear', 'Plate is clear', 'Printhead is out', 'Try again', 'Turn off nozzle heater', 'Finish tool change', 'Continue change', 'Resume print',
+  'All loosened', 'Yes', 'Continue', 'Emptied', 'Resume', 'Skip', 'Finish', 'Done', 'Close', 'Cancel print', 'Later', 'Back', 'Resume setup'];
+// Whoever says the first of these has moved the head.  The next put away what was read, and lead nowhere by themselves.  And
+// nobody goes on with a setup that is stopped, before the printer has refused something for it
+const HAND = ['It’s in the middle', 'It’s clear', 'Printhead is out'], AWAY = ['OK', 'Close', 'Done', 'Later', 'Back'], REFUSED = ['Resume setup'];
 const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 
 // --- one sequence --------------------------------------------------------
 // events: names with a pause behind each ("abort 250"), or null: drawn from the seed as they become possible
-async function play(seed, events, next = ahead) {
-  const roll = dice(seed), log = [], skipped = [], p = await open(`speed=8${next ? `&port=${next}` : ''}`), blind = !next && seed % 4 === 0; let wrong = '';
+async function play(seed, events, next = ahead, { without } = {}) {
+  const roll = dice(seed), log = [], skipped = [], p = await open(`speed=8${next ? `&port=${next}` : ''}`), blind = !next && seed % 4 === 0, did = []; let wrong = '';
   const js = (x) => p.js(`(async()=>{${x}})()`);
   try {
     await p.js(JUDGE); if (blind) await p.js(`sim._SCREEN_CHECK=undefined;dockside.s.cmds.delete('_SCREEN_CHECK')`);
+    // (taken off the page: for one that is to have no way on)
+    if (without) await p.js(`(()=>{const c=new CSSStyleSheet();c.replaceSync(${JSON.stringify(`${without}{display:none!important}`)});document.adoptedStyleSheets=[...document.adoptedStyleSheets,c]})()`);
     for (let i = 0; i < (events ? events.length : LENGTH) && !wrong; i++) {
       let name, pause;
       if (events) [, name, pause] = /^(.*?)(?: (\d+)ms)?$/.exec(events[i]);
@@ -149,15 +224,17 @@ async function play(seed, events, next = ahead) {
       }
       if (!EVENTS[name]) throw new Error(`No event "${name}".  There are: ${names.join(', ')}`);
       if (events && !(await p.js(`(()=>{try{return !!(${EVENTS[name][1]})}catch{return false}})()`))) { skipped.push(name); continue; }   // (not possible here: when events were left out)
-      log.push(`${name} ${pause || 0}ms`); await js(EVENTS[name][2]); await sleep(+pause || 0);
+      log.push(`${name} ${pause || 0}ms`); await js(EVENTS[name][2]);
+      if (EVENTS[name][3] && !(await until(p, EVENTS[name][3], 40000))) throw new Error(`"${name}" did not come to its end`);
+      await sleep(+pause || 0);
       wrong = (await said(p))[0] || await stays(p);
     }
     // and at the end everybody is heard again
     if (!wrong) { for (const n of ['loud', 'record back']) if (await p.js(EVENTS[n][1])) { log.push(`${n} 0ms`); await js(EVENTS[n][2]); } await sleep(2500); wrong = (await said(p))[0] || await stays(p); }
     if (!wrong && p.problems.length) wrong = p.problems[0];
-    if (!wrong) wrong = await wayOn(p, js);
+    if (!wrong) wrong = await wayOn(p, js, did);
     if (wrong) await p.shot(`order-${seed}`).catch(() => {});
-    return { wrong, log, skipped, sent: await p.js('JSON.stringify(truth.sent.slice(-12))').then(JSON.parse), blind, next };
+    return { wrong, log, skipped, did, sent: await p.js('JSON.stringify(truth.sent)').then(JSON.parse), blind, next };
   } finally { await p.close(); }
 }
 // What the screen shows wrong counts when it stays so for longer than a notice, a question or a cancel
@@ -168,36 +245,70 @@ async function stays(p) {
 }
 const seen = (p) => p.js(`(!sim.up||dockside.s.link!=='up'||!dockside.s.synced||window.notify1||window.answer1?'':look()[0]||'')`);
 
-// Is there a way on?  The print is over by then, and the connection is there
-async function wayOn(p, js) {
-  await js(`if(truth.job){${EVENTS['other ends'][2]}}else if(sim.printing){${EVENTS['print ends'][2]}}`); const before = await p.js('truth.homes'), did = [];
-  for (const end = Date.now() + 40000; Date.now() < end; await sleep(400)) {
+// Is there a way on?  A print that runs is over by then, and the connection is there.  One that is paused waits for somebody.
+//   It is pressed with the finger, on what can be seen.  When the printer has refused the home, and nothing of what is here
+// leads on, somebody goes to Home, looks there, and waits: the page says of a question that is lost only when nothing has
+// run for 3 seconds, and every command that is sent begins that anew.  So no command goes out for longer than that
+//   did: what was pressed.  It ends when the printer has homed, or has refused it three times and there was nothing else to press
+const QUIET = 7000;
+async function wayOn(p, js, did) {
+  const get = (x) => p.js(`JSON.stringify(${x})`).then((r) => (r ? JSON.parse(r) : null)), from = await p.js('sim.store.length'), before = await p.js('truth.homes'), there = {}, tried = {}; let vain = 0, quiet = 0, note = '';
+  const press = async (q, label = '') => { const at = await get(`spot(${JSON.stringify(q)},${JSON.stringify(label)})`); if (!at) return false; await p.touch(at.x, at.y, at.hold ? 760 : 60); return true; };
+  const home = async () => {   // (its button is on the page Control)
+    if (!(await press('nav button[data-arg="control"]'))) return false;
+    if (!(await until(p, `!!spot('[data-act="home"]')`, 1500)) && !(await press('[data-act="ctab"][data-arg="move"]'))) return false;
+    await until(p, `!!spot('[data-act="home"]')`, 5000); return press('[data-act="home"]');
+  };
+  for (const end = Date.now() + 180000; Date.now() < end && vain < 3; await sleep(150)) {
     if (await p.js('truth.homes') > before) return (await said(p))[0] || '';
-    if (!(await p.js(`sim.up&&dockside.s.link==='up'&&dockside.s.synced&&!sim.o.indx_toolchanger.busy`))) continue;
-    let n = ''; for (const x of Object.keys(WAYS)) if (await p.js(`(()=>{try{return !!(${WAYS[x][1]})}catch{return false}})()`)) { n = x; break; }
-    if (!n) continue; if (did.at(-1) !== n) did.push(n); await js(`if(${WAYS[n][1]}){${WAYS[n][2]}}`);
+    for (const [when, n] of [[RUNS, 'print ends'], ['!!truth.job', 'other ends']]) if (await p.js(when)) { await js(EVENTS[n][2]); await sleep(600); }
+    // (nobody presses anything while it works, and a question that has just come takes no answer for half a second)
+    if (!(await p.js('rests()&&!(dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520)'))) continue;
+    const { page, all } = await get('offers()'), was = await p.js('waiting()'), times = (x) => tried[`${x}, ${page}, ${was}`] || 0; there[page] = all;
+    // (first what was not tried yet.  And what was pressed three times and has changed nothing leads nowhere)
+    const n = WAYS.filter((x) => all.includes(x) && (AWAY.includes(x) || times(x) < 3) && (quiet || !REFUSED.includes(x))).sort((a, b) => times(a) - times(b))[0];
+    if (n) {
+      if (HAND.includes(n)) await js('truth.head=null'); if (!(await press('main button, #screen .over button', n))) continue;
+      did.push(n); tried[`${n}, ${page}, ${was}`] = times(n) + 1;
+      // (it has to be over at the printer before the next thing is done.  Then somebody homes, and does not wait any more)
+      await until(p, `waiting()!==${JSON.stringify(was)}`, AWAY.includes(n) ? 300 : 2500); await until(p, 'rests()', 40000);
+      if (await p.js('waiting()') !== was) quiet = vain = 0;
+      continue;
+    }
+    if (Date.now() < quiet) { if (!/^home/.test(page)) await press('nav button[data-arg="home"]'); continue; }
+    if (quiet) vain++; if (vain > 2) break;
+    if (await home()) { did.push('home'); await until(p, '!!dockside.s.running', 1000); await until(p, 'rests()', 40000); note = await p.js(`dockside.ui.toast?.text||''`); }   // (it can be the page that refuses: then it says why)
+    quiet = Date.now() + QUIET;
   }
-  return `no way on: ${did.length ? `pressed at last: ${did.slice(-6).join(', ')}` : 'nothing could be pressed'}, and the printer has not homed. The page: ${(await p.text()).replace(/\s+/g, ' ').slice(36, 200)}`;
+  return `no way on: ${did.length ? `pressed at last: ${did.slice(-8).join(', ')}` : 'nothing could be pressed'}, and the printer has not homed.\n it refused: ${await p.js(`refusedSince(${from})`) || 'nothing'}${note ? `\n the page said: ${note}` : ''}\n it waits for: ${await p.js('waiting()') || 'nothing'}\n${Object.entries(there).map(([page, all]) => ` ${page}: ${all.join(' | ') || 'no button'}`).join('\n')}`;
 }
+// (in the page.  Whether it has come to that)
+async function until(p, x, ms) { for (const end = Date.now() + ms; ; await sleep(80)) { if (await p.js(`!!(${x})`)) return true; if (Date.now() > end) return false; } }
 const said = (p) => p.js('JSON.stringify(truth.bad)').then(JSON.parse);
 
 // The fewest events that still fail: one after the other is left out
-async function shorten(seed, log) {
-  let l = log; for (let i = l.length - 1; i >= 0; i = Math.min(i, l.length) - 1) { const r = await play(seed, l.filter((_, k) => k !== i)); if (r.wrong) l = r.log; }   // (what was not possible any more goes, too)
+async function shorten(seed, log, next) {
+  let l = log; for (let i = l.length - 1; i >= 0; i = Math.min(i, l.length) - 1) { const r = await play(seed, l.filter((_, k) => k !== i), next); if (r.wrong) l = r.log; }   // (what was not possible any more goes, too)
   return l;
 }
 
 let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
-const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next]) => ({ name, seed, events: list(events), next })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' }))];
-for (const { seed, events = null, name = '', next = ahead } of run) {
-  const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
+const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next, want]) => ({ name, seed, events: list(events), next, want })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' })), ...FIXED_NEEDS.map((seed) => ({ seed, next: 'needs' }))];
+for (const { seed, events = null, name = '', next = ahead, want = {} } of run) {
+  const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next, want); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
   // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
   // in a recorded one every event counts)
   if (!r.wrong && events && (name ? r.skipped.length : !r.log.length)) r.wrong = `not possible when its turn came: ${r.skipped.join(', ')}`;
+  // (one that is to have no way on has to fail for that, and for nothing else)
+  if (want.fails && r.log.length && !r.skipped.length) { r.none = want.fails.test(r.wrong); r.wrong = r.none ? '' : r.wrong || `a way on where there is none: pressed ${r.did.join(', ')}`; }
+  // (and the others by the buttons that are meant for it, and with what the printer got from this page)
+  let k = 0; for (const x of r.did) if (x === want.by?.[k]) k++;
+  if (!r.wrong && k < (want.by?.length || 0)) r.wrong = `the way on was ${r.did.join(', ')}, and not ${want.by.join(', ')}`;
+  if (!r.wrong && want.sent && !r.sent.some((x) => x.startsWith(want.sent))) r.wrong = `this page has not sent ${want.sent}: ${r.did.join(', ')}`;
   const left = r.skipped.length ? `; not possible, left out: ${r.skipped.join(', ')}` : '';
-  if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}`); continue; }
-  bad++; const l = short && r.log.length ? await shorten(seed, r.log) : r.log;
-  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
+  if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${r.none ? ', and it says so' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}${given || want.by ? `; the way on: ${r.did.join(', ')}` : ''}`); continue; }
+  bad++; const l = short && r.log.length ? await shorten(seed, r.log, next) : r.log;
+  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.slice(-12).join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
 }
 if (!given) console.log(`${run.length} sequences, ${bad} failed`);
 process.exit(bad ? 1 : 0);
