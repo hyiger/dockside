@@ -1433,4 +1433,11 @@ await test('331: a second panel says what a scheduled print needs, until the too
   // a screen that is opened only now knows it, and so does one after a reload
   await q.reload(); await q.see(NEEDS331, 20000); eq(await amber331(q), false, 'seen by somebody at the other one');
 }));
+// --- 324, 329: a screen that only looks, at the camera ----------------------------
+for (const [more, where, size] of [['', '', null], ['&page', ' on a phone', [390, 844, true]]]) await test(`324: a screen that only looks goes on with the next print, and says what is wrong with it${where}`, more, async (p, { s }) => { const sent = sendsOf(s), { sim } = s;
+  if (size) await p.size(...size); await p.see('View only'); await p.see('Printing'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshot every 2 s', 10000); const is = () => p.js(`[document.querySelector('main h1').firstChild.data,!!document.querySelector('main h1 small'),document.querySelector('.obar .of b')?.innerText]`); eq(await is(), ['cable_clip_4x', false, 'cable_clip_4x'], 'as it is opened');
+  // from somewhere else: canceled, and another file
+  await sim.script('CANCEL_PRINT'); await p.see('Canceled'); await sim.script('SDCARD_RESET_FILE'); await sim.script('SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'); await p.see('New print, started', 10000); eq(await is(), ['m600_test', true, 'm600_test'], 'the next one'); eq(await p.js(`document.querySelector('.obar [data-act=pause]')?.dataset.look`), '1', 'Pause is only to be seen');
+  sim.o.indx_fan_watch = { ...sim.o.indx_fan_watch, stopped: ['print'] }; sim.publish(); await p.see('The print fan isn’t turning'); await p.shot(size ? 'narrow-cam-look-only' : 'cam-look-only'); await p.tap('Pause'); await p.see(LOOKS); await p.tap('The print fan isn’t turning'); await p.see('overhangs and small parts can sag'); eq([sent.n, sim.o.print_stats.state], [0, 'printing'], 'nothing was sent');
+}, { before: (sim) => { next(sim, true, true); sim.scenarios.camera(); sim.cams[0].snapshot_url = sim.cams[0].stream_url = PICTURE; sim.scenarios.print(); } });
 process.exit(bad);

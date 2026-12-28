@@ -155,6 +155,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`, `camera: listed by the home name` |
 | HOM-6 | Hold a card, tap others, **All loaded tools**, **All empty tools**, × | The right ones are ticked. Only what fits all of them is offered | S D P | `long press and sweep select several` |
 | HOM-7 | The camera (HOM-5) on an iPhone, in Safari, also with Low Power Mode on | The moving picture, "Live". In Low Power Mode maybe "Tap Play to start the video", and it plays after the tap. A second tap in a print pauses nothing. Before iOS 17.1: "Snapshots only", a new picture every few seconds | S D | `the camera on an iPhone`, `the camera in an older iPhone`, `the camera on a phone that saves its battery` |
+| HOM-8 | Stop go2rtc while its camera is open. After the second failure tap **Try snapshots**, start go2rtc, wait, tap **Live video**. Then close the page | It says that the camera isn't responding and how old the last picture is, and goes on trying. Snapshots or video, never both. Without go2rtc: "The camera isn't sending video or snapshots". Opened again, it begins with the video | S D | `325:` |
 
 ### Tools
 
@@ -261,6 +262,8 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | PRN-10 | **Print again** | The same file, with a new look at tools and filament | S R | `history: how it went, and again` |
 | PRN-11 | The next print, of a file with its own tools, after one with matched tools | It uses its own tools. Nothing of the last print is left | S R | `233:` |
 | PRN-12 | Enlarge the preview, two fingers, **Bed**, the camera | They follow the fingers. The print doesn't stutter | S D P | `pinch on the picture and the bed` |
+| PRN-21 | With the camera of a print open: cancel the print in Mainsail and start another file there, then the same file once more. **Pause** at the camera | Name, preview, percent and **Pause** are those of the print that runs. "New print" with its time, also for the same file. Pause pauses that one | S D R | `324:` |
+| PRN-22 | With the camera of a print open, stop the print fan (the simulator has a button). Tap the line, then let the fan turn again | One line says it, **Pause** and STOP stay where they are. The tap explains it. The line goes when the fan turns | S R | `329:` |
 | PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
 | PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses | S R | `print: Pause and Cancel` `print: a pause that waits` |
 | PRN-15 | A file with nozzles of two sizes, and another size in one of its tools | **Files** names that tool and the size it needs | S R | `nozzles:` |

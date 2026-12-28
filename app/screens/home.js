@@ -8,7 +8,7 @@ import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClea
 import { setupSays } from './setup.js';
 import { pullOpen, binBack, binAway } from './flow.js';
 import { cams } from './cam.js';
-import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
+import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -85,6 +85,13 @@ const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finishe
 export const troubled = () => (fault() ? faultText() : (binAsks() ? 'The waste bin is full' : '') || chamberText() || fanText() || fansText() || undone() || backupSays()?.what || '');
 // How a print stands that doesn't run: the title of its page
 const STANDS = { paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' };
+// ... and any print of now, beside the picture of the camera: its file (one of a computer has none here) and how far it is
+export function standing() {
+  const st = s.p.print_stats || {}, left = timeLeft(), waits = !!s.p.pause_resume?.is_paused;
+  if (printing()) return { file: st.filename, text: `${Math.floor((s.p.virtual_sdcard?.progress || 0) * 100)}%${st.state === 'paused' ? ', paused' : left ? `, ${leftText(left)} left` : ''}` };
+  if (hostJob()) return { file: '', text: s.p.indx_toolchanger?.host_print ? `A computer is sending this print${waits ? ', and it’s paused' : ''}` : 'Paused without a print' };
+  return over() ? { file: st.filename, text: STANDS[st.state] } : null;
+}
 // ... and one of a computer, or a pause that no print has
 const hostWaits = () => hostJob() && !!(s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print);
 // ... and has it come to that while somebody listens?  What was so when this page was opened is read with the page, and
@@ -108,15 +115,16 @@ const amiss = (aloud = false) => {
     chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && unwrap(st.message), queued].filter(Boolean);
 };
 // The page of the print is there: it runs, or it is over and nobody has closed it
-const printThere = () => printing() || (!hostJob() && over());
+export const printThere = () => printing() || (!hostJob() && over());
 // The amber lines of such a row, as text.  (one that begins with a name, as that of a file, is one sentence)
 const amber = (html) => [...Object.assign(document.createElement('div'), { innerHTML: html }).children].filter((e) => e.matches('.w') || e.querySelector('.w')).map((e) => (e.matches('.w') ? e.textContent : [...e.children].filter((x) => !x.matches('.still')).map((x) => x.textContent).join(e.firstElementChild?.matches('.w') ? '. ' : ' ')));
 // What comes up by itself and no dialog says, for who hears the screen (tell in app.js).  A dialog takes the focus to its
 // title, so that one is heard.  Whoever puts something new at the top of Home or of the print puts it in here, too
+// (a page that is open goes to the next print by itself, and only its heading says so: see watchViewer in bed.js)
 export const unheard = () => {
-  const b = backupSays(), news = turned();
-  if (!printThere()) return [news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true))), leftToDo()].filter(Boolean).map(toHear);
-  return [news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : []), leftToDo()].filter(Boolean).map(toHear);
+  const b = backupSays(), news = turned(), next = ui.viewer?.fresh && `${ui.viewer.fresh}${ui.viewer.file ? `: ${plainName(ui.viewer.file)}` : ''}`;
+  if (!printThere()) return [next, news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true))), leftToDo()].filter(Boolean).map(toHear);
+  return [next, news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : []), leftToDo()].filter(Boolean).map(toHear);
 };
 // A printhead that stopped on a heat fault keeps that over a restart, and the printer refuses to heat its nozzle until
 // somebody has cleared it.  (a printer that doesn't say: nothing)
@@ -188,6 +196,23 @@ const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round(
 let stale = '';
 export function watchWord() { const word = s.p.display_status?.message || ''; if (!printing()) stale = atWork() ? '' : word; else if (word !== stale) stale = ''; }
 
+// What stands at the top of the page of a print: the most urgent of what is wrong with it, or its name
+function printSays() {
+  const p = s.p, st = p.print_stats, over = !printing(), wrongs = esc(amiss()[0] || ''), backup = over ? '' : backupRow();
+  // (the fan is said beside all of them)
+  return repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename);
+}
+// The same in one line, for the page that lies over that one or over Home: somebody can look at the camera for a whole print.
+// Only what is wrong.  A tap opens what it opens there, and where that is nothing, that page: it has the buttons for it
+// (but: what the page says itself)
+export function warnLine(but = '') {
+  const html = printThere() ? printSays() : status(), text = amber(html).join(' · ').replace(/\.\. /g, '. '); if (!text || (but && text.startsWith(but))) return '';
+  const opens = Object.assign(document.createElement('div'), { innerHTML: html }).querySelector('[data-act]')?.dataset;
+  return `<button class="warnline" data-act="${fault() ? 'recover' : opens?.act || 'toprint'}" data-arg="${esc(fault() ? '' : opens?.arg || '')}">${icon('warn', 30)}<span class="w">${esc(text)}</span>${icon('right', 30)}</button>`;
+}
+// Pause is for the print that is shown with it: when another one has taken its place, a tap that was meant for the first does nothing (tag)
+export const pauseBtn = (cls = '') => btn('Pause', 'pause', { cls, ico: 'pause', tag: seen(job()), off: asked('pause') || asked('cancel') });
+
 function print() {
   const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
   const prog = reached(), left = timeLeft();
@@ -200,13 +225,11 @@ function print() {
   const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
   const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
   const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
-  const two = st.state !== 'paused' ? [btn('Pause', 'pause', { cls: 'primary', ico: 'pause', off: asked('pause') || asked('cancel') }), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
+  const two = st.state !== 'paused' ? [pauseBtn('primary'), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
     : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
       : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : [goes(), change()];
-  // (the fan is said beside all of them)
-  const wrongs = esc(amiss()[0] || ''), backup = over ? '' : backupRow();
-  return head(title, repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename), (st.state === 'paused' ? '' : recover()) + topRight()) +
-  `<div class="print"><div class="shot"><button class="thumb" data-act="view" data-arg="${esc(st.filename)}" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed" data-arg="${esc(st.filename)}">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam" data-arg="${esc(st.filename)}">${icon('eye', 28)}Camera</button>` : ''}</div>
+  return head(title, printSays(), (st.state === 'paused' ? '' : recover()) + topRight()) +
+  `<div class="print"><div class="shot"><button class="thumb" data-act="view" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row ${over ? '' : 'opens'}"><b class="pct">${prog === null ? '' : `${Math.floor(prog * 100)}<small>%</small>`}</b>
      <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${finishText(left) || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl>${over ? '' : `<button class="opener" data-act="sheet" data-arg="times" aria-label="Print time details" aria-haspopup="dialog">${icon('right', 34)}</button>`}</div>
      <div class="bar ${st.state}"><i style="width:${(prog || 0) * 100}%"></i></div>${temps('flat')}</div>

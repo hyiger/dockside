@@ -5811,6 +5811,161 @@ await test('331: at a screen that only looks, and with a camera beside it', 'spe
   await p.see('Ready'); await later331(p); await p.js('sim.scenarios.camera()'); await sleep(500); await noz314(p, 1, .6); await p.see('scheduled, but T1 needs a 0.4 mm nozzle · has 0.6 mm'); await reads(p, 'scheduled, but T1 needs a 0.4 mm nozzle · has 0.6 mm'); await p.look('331-camera-alarm'); await noz314(p, 1, .4); await p.see(NEEDS331); await reads(p, NEEDS331); await p.look('331-camera');
   await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await p.see(NEEDS331); await p.tap('cable_clip_petg'); await p.see('Needs PETG · PLA loaded'); await p.look('331-looks-only');
 });
+// --- 324, 325, 329: the large pictures of a print go with it: its name, its Pause, what is wrong with it, and a camera whose video fails ---
+// (what stands beside the camera: the headline, what is said under it, the print with how far it is, and whether there is a Pause and a STOP to press)
+const PHONE = [390, 844, true], CAMS = [['', ''], ['&page&narrow', ' on a phone']], NEXT324 = 'speed=5&port=needs', PRINT324 = `${NEXT324}&scene=print`;
+const cam324 = (p) => p.js(`(()=>{const q=(x)=>document.querySelector(x),h=q('main h1'),t=(e)=>e?e.innerText.replace(/\\s+/g,' ').trim():'';return {name:h.firstChild.data,note:t(h.querySelector('small')).replace(/\\d+:\\d\\d/,'<time>'),print:t(q('.obar .of')).replace(/\\d+%.*/,'<so far>'),pause:!!q('.obar [data-act=pause]:not([disabled])'),stop:!!q('.stop:not([disabled])')}})()`);
+const is324 = (name, note, print, pause = true) => ({ name, note, print, pause, stop: true }), NEW324 = 'New print, started <time>';
+const begins = (p, file) => p.js(`(async()=>{if(sim.occupied)await sim.script('CANCEL_PRINT');await sim.script('SDCARD_RESET_FILE');await sim.script('SDCARD_PRINT_FILE FILENAME="${file}.gcode"')})()`).then(() => sleep(600));
+const pic324 = (p) => p.js(`[dockside.ui.viewer.file,document.querySelector('.zoomer').innerHTML]`), chips324 = (p) => p.js(`[...document.querySelectorAll('header .chip:not(.sq)')].map(b=>b.innerText)`);
+const inWindow = (p, ...acts) => p.js(`${JSON.stringify(acts)}.map(a=>{const b=document.querySelector('#screen [data-act='+a+']');if(!b)return a+' is not there';const r=b.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&b.contains(e)?'':a+' is out of reach'}).filter(Boolean)`);
+const openCam = async (p, phone) => { if (phone) await p.size(...PHONE); await runsL(p); await p.sim('camera'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshot every 2 s', 9000); };
+for (const [more, where] of CAMS) await test(`324: the open camera goes on with the print that runs${where}`, `${PRINT324}${more}`, async (p) => {
+  await openCam(p, more); await listen314(p); eq(await cam324(p), is324('cable_clip_4x', '', 'cable_clip_4x <so far>'), 'as it is opened');
+  // another file, from somewhere else
+  await begins(p, 'm600_test'); await p.see('New print, started'); eq(await cam324(p), is324('m600_test', NEW324, 'm600_test <so far>'), 'another file'); await (more ? fine(p, 'cam-next') : p.look('cam-next')); eq((await news314(p)).filter((x) => /New print/.test(x)).map((x) => x.replace(/\d+:\d\d/, '<time>')), [`${NEW324}: m600_test`], 'read out once');
+  await sleep(1500); eq((await news314(p)).filter((x) => /New print/.test(x)), [], 'and not again'); const n = await jobL(p); await p.tap('Pause'); await p.see('paused', 9000); eq(await ran(p, '/^PAUSE/'), [`PAUSE JOB=${n}`], 'and that one is paused');
+  // its own preview, and not the one of the print before
+  await p.tap('Preview'); await sleep(300); const [file, pic] = await pic324(p); await p.js(`dockside.acts.view('m600_test.gcode')`); await sleep(300); eq([file, pic === (await pic324(p))[1]], ['m600_test.gcode', true], 'its preview'); await p.js(`dockside.acts.view('cable_clip_4x.gcode')`); await sleep(300); eq(pic === (await pic324(p))[1], false, 'not the other one');
+});
+for (const [more, where] of CAMS) await test(`324: the open camera says how the print has ended, and has no Pause then${where}`, `${PRINT324}${more}`, async (p) => {
+  await openCam(p, more); await p.js(`sim.finish('complete');0`); await p.see('Finished'); eq([await cam324(p), await chips324(p)], [is324('cable_clip_4x', '', 'cable_clip_4x Finished', false), ['Preview', 'Camera']], 'finished'); await (more ? fine(p, 'cam-finished') : p.look('cam-finished'));
+  await p.tap('Preview'); await sleep(300); eq((await pic324(p))[0], 'cable_clip_4x.gcode', 'its preview'); await p.tap('Camera');
+  // closed, at whatever screen: no print is left, and the camera is alone
+  await p.js(`sim.script('SDCARD_RESET_FILE');0`); await p.gone('cable_clip_4x'); eq([await cam324(p), await chips324(p)], [is324('Camera', '', '', false), []], 'closed'); await p.see('Snapshot every 2 s');
+  await begins(p, 'cable_clip_4x'); eq([await cam324(p), await chips324(p)], [is324('cable_clip_4x', NEW324, 'cable_clip_4x <so far>'), ['Preview', 'Bed', 'Camera']], 'the next one'); await p.js(`sim.script('CANCEL_PRINT').catch(()=>{});0`); await p.see('Canceled'); eq(await cam324(p), is324('cable_clip_4x', '', 'cable_clip_4x Canceled', false), 'canceled');
+});
+await test('324: the same file printed again is another print', PRINT324, async (p) => {
+  await openCam(p); await listen314(p); await p.js(`dockside.s.prefs.h24=true;(()=>{const D=Date.now.bind(Date);window.on=0;Date.now=()=>D()+on})();0`); const told = async () => (await news314(p)).filter((x) => /New print/.test(x)), at = () => p.js(`document.querySelector('main h1 small')?.innerText`);
+  // between two statuses: nobody has seen it end
+  const again324 = () => p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.o.print_stats.total_duration=0;sim.publish=pub;sim.publish()})()`); await again324(); await p.see('New print, started'); eq(await cam324(p), is324('cable_clip_4x', NEW324, 'cable_clip_4x <so far>'), 'said'); const a = await at(); eq((await told()).length, 1, 'read out');
+  await p.js('window.on=300000;0'); await again324(); await sleep(700); const b = await at(); eq([a === b, await told()], [false, [`${b}: cable_clip_4x`]], 'and the one after it has another time');
+  // seen late, as after a night with the screen dark: it began when it began
+  await p.js(`dockside.acts.dark();0`); await sleep(500); await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.o.print_stats.total_duration=7200;sim.publish=pub;sim.publish()})()`); await sleep(600); await p.js('dockside.acts.wake();0'); await sleep(600);
+  const want = await p.js(`(()=>{const f=(n)=>new Date(Date.now()-7200000-n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});return [f(0),f(60000)]})()`), is = (await at()).replace('New print, started ', ''); eq(want.includes(is), true, `two hours ago: ${is}, not ${want}`);
+  // left and opened again: nothing is new about it
+  await p.tap('Back'); await p.see('Cancel print'); await p.tap('Camera'); await sleep(400); eq((await cam324(p)).note, '', 'known by now');
+});
+for (const [more, where] of CAMS) await test(`324: the camera from Home, and then a print begins${where}`, `${NEXT324}${more}`, async (p) => {
+  if (more) await p.size(...PHONE); await p.see('Ready'); await p.sim('camera'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshot every 2 s', 9000); eq([await cam324(p), await chips324(p)], [is324('Camera', '', '', false), []], 'alone'); await (more ? fine(p, 'cam-alone') : p.look('cam-alone'));
+  await begins(p, 'm600_test'); eq([await cam324(p), await chips324(p)], [is324('m600_test', NEW324, 'm600_test <so far>'), ['Preview', 'Bed', 'Camera']], 'a print'); await p.tap('Preview'); await sleep(300); eq((await pic324(p))[0], 'm600_test.gcode', 'its preview'); await p.tap('Camera');
+  // a print that a computer sends has no file here, and is paused there.  The file before it is not what is printed
+  await p.js(`(async()=>{await sim.script('CANCEL_PRINT');sim.hostJob(true)})()`); await p.see('A computer is sending this print'); eq(await cam324(p), is324('Camera', NEW324, 'A computer is sending this print', false), 'a computer'); await (more ? fine(p, 'cam-computer') : p.look('cam-computer'));
+  await p.js(`sim.hostJob(false);0`); await p.gone('A computer is sending'); eq((await cam324(p)).note, '', 'over');
+});
+await test('324: what was opened for a file is about that file, whatever is printed', PRINT324, async (p) => {
+  await runsL(p); await p.sim('camera'); await p.tap('Files'); await p.tap('fan_duct'); await p.ready('Enlarge preview', 8000); await p.tap('Enlarge preview'); await sleep(300); const [file, pic] = await pic324(p), name = (await cam324(p)).name; eq([/fan_duct/.test(file), /fan_duct/.test(name)], [true, true], 'the file');
+  await begins(p, 'm600_test'); eq([(await pic324(p)), await p.js(`document.querySelector('main h1').innerText`)], [[file, pic], name], 'as it was');
+  // its camera is that of the printer, and names what is printed
+  await p.tap('Camera'); await sleep(400); eq(await cam324(p), is324('Camera', '', 'm600_test <so far>'), 'the camera'); await p.look('cam-of-file'); await begins(p, 'cable_clip_4x'); eq(await cam324(p), is324('Camera', '', 'cable_clip_4x <so far>'), 'and the next print'); await p.tap('Preview'); await sleep(300); eq(await pic324(p), [file, pic], 'back at the file');
+  await p.tap('Back'); await sleep(300); eq(await p.js('dockside.ui.view'), 'files', 'and at its page');
+});
+await test('324: Preview and Bed go on with the print too, and nothing that was chosen in the one before is chosen in it', PRINT324, async (p) => {
+  await runsL(p); await p.tap('4 objects'); await p.tap('2'); await p.see('Object 2'); await begins(p, 'm600_test'); await p.see('One object on the plate'); eq([await p.js(`[document.querySelector('main h1').firstChild.data,document.querySelectorAll('.bed .obj').length,dockside.ui.object]`), (await cam324(p)).note], [['m600_test', 1, null], NEW324], 'its bed'); await p.look('bed-next');
+  // the same file again: the objects have the same names
+  await begins(p, 'cable_clip_4x'); await p.tap('2'); await p.see('Object 2'); await begins(p, 'cable_clip_4x'); await p.see('Tap a loose object'); eq(await p.js('dockside.ui.object'), null, 'nothing is chosen');
+  await p.tap('Preview'); await p.js('dockside.acts.zoomb(1.7)'); await begins(p, 'm600_test'); eq([(await pic324(p))[0], await p.js('dockside.ui.zoom.k')], ['m600_test.gcode', 1], 'its preview, and all of it');
+});
+await test('324: a tap on Pause that was meant for the print before does nothing', PRINT324, async (p) => {
+  await openCam(p); const swap = `(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;sim.publish()})()`, stands = async (what) => { await p.see('This has just changed. Check it, then tap again.'); await sleep(500); eq([await ran(p, '/^PAUSE/'), await stateL(p)], [[], ['cable_clip_4x.gcode', 'printing']], what); await p.gone('This has just changed', 6000); };
+  // the finger is down, and the next print of the same file begins
+  const b = await p.find('Pause'); await p.hands([['Start', [[b.x, b.y]], 80]]); await p.js(swap); await sleep(500); await p.hands([['End', [], 100]]); await stands('on the camera');
+  // told, and not drawn yet
+  await p.js(`${swap};document.querySelector('[data-act=pause]').click()`); await stands('before it is drawn');
+  // the page of the print has the same button
+  await p.tap('Back'); await p.js(`${swap};document.querySelector('[data-act=pause]').click()`); await stands('on the page of the print');
+  await p.tap('Camera'); await p.tap('Pause'); await p.see('paused', 9000); eq(await ran(p, '/^PAUSE/'), [`PAUSE JOB=${await jobL(p)}`], 'and tapped again it is this one');
+});
+// (the camera of 325: video over go2rtc and a place for its single pictures)
+const both325 = (port) => `,snapshot_url:'http://127.0.0.1:${port}/api/frame.jpeg?src=testcam'`, TRY = 'Try snapshots', bar325 = (p) => p.js(`document.querySelector('.obar span span').innerText.replace(/\\s+/g,' ')`), quiet325 = async (p, r, what) => { await sleep(600); const n = [r.asked.length, r.stills]; await sleep(4500); eq([r.asked.length, r.stills, r.open()], [...n, 0], what); };
+for (const [more, where, port] of [['&page&narrow', ' on a phone', 7341], ['', '', 7342]]) await test(`325: a stream that fails again and again: snapshots are offered, and the way back${where}`, `${PRINT324}${more}`, async (p) => {
+  const r = relay(port); r.still = r.refuse = true;
+  try {
+    if (more) await p.size(...PHONE); await runsL(p); await listCam(p, r.url, both325(port)); await p.ready('Camera', 8000); await listen314(p); await p.tap('Camera'); await p.see('The camera isn’t responding', 8000); eq((await p.text()).includes(TRY), false, 'once is no reason'); await p.see(TRY, 8000); eq([r.asked.length, r.stills, await bar325(p)], [2, 0, 'Buddy3D No image'], 'after the second time, and nothing was asked for by itself'); await (more ? fine(p, 'cam-offer') : p.look('cam-offer'));
+    // the same button through every try
+    await p.js(`window.was=document.querySelector('[data-act=camstills]');0`); await sleep(4000); eq([await p.js(`was===document.querySelector('[data-act=camstills]')`), r.asked.length > 2], [true, true], 'it goes on trying behind it'); eq((await news314(p)).filter((x) => /isn’t responding/.test(x)).length, 1, 'and that is read out once'); eq(await inWindow(p, 'pause', 'estop', 'camstills'), [], 'all of it can be reached');
+    await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await p.see('Snapshots'); const n = r.asked.length, m = r.stills; eq([await clip(p), r.open(), (await p.text()).includes('isn’t')], [null, 0, false], 'one of them only, and nothing is wrong'); await (more ? fine(p, 'cam-chosen') : p.look('cam-chosen'));
+    await sleep(5000); if (!(r.stills >= m + 2 && r.stills <= m + 4)) throw new Error(`${r.stills - m} pictures in 5 s`); eq(r.asked.length, n, 'and no video is asked for');
+    // the camera sends again: nobody has asked for it
+    r.refuse = false; await sleep(2500); eq(r.asked.length, n, 'it stays as it was chosen'); await p.tap('Live video'); await p.see('Live', 15000); await sleep(400); const k = r.stills; eq([r.open(), await p.js(`!!document.querySelector('[data-act=camvideo],[data-act=camstills],img[data-cam]')`)], [1, false], 'the video'); await sleep(2500); eq(r.stills, k, 'and no more snapshots');
+    // it fails now: how old the last picture is, and it gets older
+    r.refuse = true; r.cut(); await p.see(/No image, last one \d+ s ago/, 5000); await p.see(TRY, 1000); const age = async () => +/(\d+) s ago/.exec(await bar325(p))[1], a = await age(); await sleep(3000); const b = await age(); if (!(b >= a + 2 && b <= a + 5)) throw new Error(`${a} s and three seconds later ${b} s`); await (more ? fine(p, 'cam-offer-age') : p.look('cam-offer-age'));
+    // (taken in the middle of a try, while the relay holds the connection: that one ends)
+    r.refuse = false; r.mute = true; for (let i = 0; i < 100 && !r.open(); i++) await sleep(100); eq([r.open(), (await p.text()).includes(TRY)], [1, true], 'it tries once more'); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(300); eq(r.open(), 0, 'one of them only'); await p.tap('Back'); await p.see('Cancel print'); await quiet325(p, r, 'left: nothing is asked for');
+    // another visit begins with the video
+    const q = [r.asked.length, r.stills]; await p.tap('Camera'); await sleep(1500); eq([r.asked.length > q[0], r.stills], [true, q[1]], 'asked for the video again');
+  } finally { r.stop(); }
+});
+await test('325: neither video nor snapshots: that is said, and the way back stays', PRINT324, async (p) => {
+  const r = relay(7343); r.refuse = true;
+  try {
+    await runsL(p); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await p.see('The camera isn’t sending video or snapshots', 8000); eq([(await p.text()).includes('can’t play'), await bar325(p)], [false, 'Buddy3D No image'], 'this browser can'); await p.find('Live video'); await p.look('cam-neither');
+    const n = r.asked.length; await sleep(2500); eq(r.asked.length, n, 'one of them at a time'); await p.tap('Live video'); await p.see('The camera isn’t responding', 8000); await p.see(TRY, 1000); eq(r.asked.length, n + 1, 'back at the video, and the snapshots are offered at once');
+    r.refuse = false; await p.see('Live', 15000); await p.gone(TRY);
+  } finally { r.stop(); }
+});
+await test('325: snapshots are chosen for one camera, for as long as it is open', NEXT324, async (p) => {
+  const a = relay(7344), b = relay(7345, { name: 'side' }); a.still = b.still = a.refuse = true; const both = `sim.cams=[['Front','${a.url}'],['Side','${b.url}']].map(([name,stream_url])=>({name,enabled:true,service:'webrtc-go2rtc',stream_url,snapshot_url:''}));sim.notify('notify_webcams_changed',{});0`;
+  try {
+    await p.see('Ready'); await p.js(both); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await p.see('Front Snapshots'.slice(6), 8000); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`);
+    await p.tap('Next camera'); await p.see('Live', 15000); eq([b.open(), b.stills], [1, 0], 'the other one plays'); const n = a.asked.length; await p.tap('Next camera'); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(500); eq([a.asked.length, b.open()], [n, 0], 'the first one as it was chosen');
+    // a look at the preview of a print, and a screen that was dark, are the same visit.  In the dark nothing is asked for
+    await begins(p, 'm600_test'); await p.tap('Preview'); await sleep(400); await p.tap('Camera'); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await p.js('dockside.acts.dark();0'); await quiet325(p, a, 'dark'); await p.js('dockside.acts.wake();0'); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); eq(a.asked.length, n, 'still the snapshots');
+    await p.tap('Back'); await p.see('Cancel print'); await p.tap('Camera'); await sleep(1500); eq(a.asked.length > n, true, 'the next visit begins with the video');
+  } finally { a.stop(); b.stop(); }
+});
+await test('325: a stream that waits for a tap has not failed, and one that breaks off again and again has', 'speed=4', async (p) => {
+  const r = relay(7346); r.endless = r.still = true;
+  try {
+    await p.js(SAVES); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TAPPLAY, 10000); await sleep(11000); eq([(await p.text()).includes(TRY), r.stills], [false, 0], 'it waits');
+    for (let i = 0; i < 2; i++) { r.cut(); await p.see('The camera isn’t responding', 5000); eq((await p.text()).includes(TRY), false, 'the first time since it was there'); await p.see(TAPPLAY, 10000); }
+    // it plays, and breaks off after some seconds, and once more
+    await p.js('window.may=true;0'); await p.see('Live', 8000); r.cut(); await p.see('The camera isn’t responding', 5000); eq((await p.text()).includes(TRY), false, 'once'); await p.see('Live', 15000); await p.gone('isn’t responding'); r.cut(); await p.see(TRY, 5000); await p.see('Live', 15000); await p.gone(TRY);
+    // it has run for a while: what was before does not count
+    await sleep(28000); r.cut(); await p.see('The camera isn’t responding', 5000); eq((await p.text()).includes(TRY), false, 'the first time again');
+  } finally { r.stop(); }
+});
+// (329: what is wrong with the print, in one line at its large pictures)
+const line329 = (p) => p.js(`document.querySelector('.warnline')?.innerText.trim()??''`), fanSaid = (l) => l.filter((x) => /print fan/.test(x)).length, spot = (p, act) => p.js(`(()=>{const r=document.querySelector('#screen [data-act=${act}]').getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)})()`);
+for (const [more, where] of CAMS) await test(`329: a warning of the print stands beside the camera${where}`, `${PRINT324}${more}`, async (p) => {
+  const shot = (n) => (more ? fine(p, n) : p.look(n)); await openCam(p, more); await listen314(p); eq(await line329(p), '', 'nothing is wrong'); const at = [await spot(p, 'pause'), await spot(p, 'estop')];
+  await p.sim('fans'); await p.see('The print fan isn’t turning'); await shot('cam-fan'); eq([await line329(p), await spot(p, 'pause'), await spot(p, 'estop'), await inWindow(p, 'pause', 'estop', 'sheet')], ['The print fan isn’t turning', ...at, []], 'said, and Pause and STOP are where they were'); await sleep(3000); eq(fanSaid(await news314(p)), 1, 'read out once');
+  // a tap: what it means
+  await p.tap('The print fan isn’t turning'); await p.see('overhangs and small parts can sag'); await p.tap('Close'); await p.see('Snapshot every 2 s', 9000);
+  // the camera goes away as well: both are said
+  await p.js(`sim.cams[0].snapshot_url='sim/none.svg';sim.notify('notify_webcams_changed',{});0`); await p.see('The camera isn’t responding', 12000); const l = await news314(p); eq([await line329(p), fanSaid(l), l.filter((x) => x === 'The camera isn’t responding').length], ['The print fan isn’t turning', 0, 1], 'beside each other, and read out: only what is new'); await shot('cam-fan-gone'); await sleep(3000); eq((await news314(p)).length, 0, 'nothing is read again');
+  await p.js(`sim.cams[0].snapshot_url='sim/camera.svg';sim.notify('notify_webcams_changed',{});0`); await p.gone('The camera isn’t responding', 12000); eq(await line329(p), 'The print fan isn’t turning', 'the camera is back, and the fan is not');
+  // it turns again
+  await p.js('sim.o.indx_fan_watch.stopped=[];sim.publish();0'); await p.gone('fan isn’t turning'); eq([await line329(p), await spot(p, 'pause')], ['', at[0]], 'gone');
+  // another print: what was wrong with the one before is not wrong with it, and what is wrong with it is said
+  await p.sim('fans'); await p.see('The print fan isn’t turning'); await begins(p, 'm600_test'); await p.gone('fan isn’t turning'); eq([await line329(p), (await cam324(p)).name], ['', 'm600_test'], 'the next print'); await p.js(`sim.o.indx_fan_watch.stopped=['dock'];sim.publish();0`); await p.see('The dock fan isn’t turning'); eq(await inWindow(p, 'pause', 'estop'), [], 'in reach');
+});
+for (const [more, where] of CAMS) await test(`329: long words push neither Pause nor STOP away${where}`, `${PRINT324}${more}`, async (p) => {
+  await openCam(p, more); const LONG = 'holder_for_the_long_cables_behind_the_desk_v12_final_with_hooks';
+  await p.js(`sim.o.print_stats.filename='${LONG}.gcode';sim.publish();0`); await p.see(LONG); await sleep(400); const at = [await spot(p, 'pause'), await spot(p, 'estop')];
+  // (two of them at once, as they stand at the top of the page of the print)
+  await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.o.chamber_protection={state:'hot',get temperature(){return 62},set temperature(v){}};sim.publish();0`); await p.see('The heat break fan stopped turning'); await p.see('fans at full speed'); await sleep(400);
+  await p.shot(more ? 'narrow-cam-long' : 'cam-long'); eq([await inWindow(p, 'pause', 'estop', 'sheet'), (await cam324(p)).print, await spot(p, 'pause'), await spot(p, 'estop')], [[], `${LONG} <so far>`, ...at], 'where they were');
+  const cut = await p.js(`(()=>{const i=document.querySelector('.obar .of i').getBoundingClientRect(),b=document.querySelector('.obar .of').getBoundingClientRect();return i.right<=b.right+1&&i.height<40})()`); eq(cut, true, 'the name gives way, and not how far it is');
+  await p.tap('The heat break fan stopped turning'); await p.see('keeps the filament above the nozzle cold');
+});
+await test('329: also at Preview and Bed of the print, and not at a file of the Files page', PRINT324, async (p) => {
+  await runsL(p); await p.sim('fans'); await p.see('The print fan isn’t turning'); await p.tap('Enlarge preview'); await p.see('The print fan isn’t turning'); await p.look('pic-fan'); await p.tap('Bed'); await p.see('Tap a loose object'); eq(await line329(p), 'The print fan isn’t turning', 'the bed'); await p.look('bed-fan'); await p.tap('The print fan isn’t turning'); await p.see('overhangs and small parts can sag'); await p.tap('Close');
+  // (the bed says that itself, with what to do)
+  await p.js(`(()=>{const e=sim.o.exclude_object;e.excluded_objects=e.objects.map(x=>x.name);sim.o.indx_fan_watch.stopped=[];sim.publish()})()`); await p.see('All objects are skipped'); await sleep(400); eq([await line329(p), (await p.text()).split('All objects are skipped').length], ['', 2], 'not twice'); await p.tap('Preview'); await p.see('All objects are skipped');
+  await p.js(`sim.o.indx_fan_watch.stopped=['print'];sim.o.exclude_object.excluded_objects=[];sim.publish();dockside.acts.go('files')`); await p.tap('fan_duct'); await p.ready('Enlarge preview', 8000); await p.tap('Enlarge preview'); await sleep(500); eq(await line329(p), '', 'about a file');
+});
+await test('329: a warning without a page of its own leads to the print, and the camera ends', 'speed=4&port=needs', async (p) => {
+  const r = relay(7347); r.endless = true;
+  const hot = (state, t) => p.js(`sim.o.chamber_protection={state:'${state}',get temperature(){return ${t}},set temperature(v){}};sim.publish();0`);
+  try {
+    // from Home, without a print
+    await p.see('Ready'); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); await hot('hot', 62); await p.see('Chamber at 62 °C: fans at full speed'); await p.look('cam-chamber'); await hot('ok', 40); await p.gone('fans at full speed');
+    // Pause that has to wait is said here too, and is off then
+    await p.sim('print'); await p.see('cable_clip_4x'); await p.js(`window.goes=sim.PAUSE;sim.PAUSE=()=>new Promise(r=>window.now=r);0`); await p.tap('Pause'); await p.see('Pause sent. The printer finishes the current step first.', 5000); eq(await p.js(`document.querySelector('.obar [data-act=pause]').disabled`), true, 'pressed'); await p.look('cam-pause-waits'); await p.js('sim.PAUSE=goes;now();0');
+    await p.gone('Pause sent'); await p.tap('Preview'); await p.tap('Camera'); await p.see('Live', 15000); await hot('hot', 63); await p.ready('Chamber at 63 °C'); await p.tap('Chamber at 63 °C'); await p.see('Cancel print'); await sleep(400); eq([await p.js('[dockside.ui.view,dockside.ui.viewer]'), r.open()], [['home', null], 0], 'the page of the print, and no connection');
+  } finally { r.stop(); }
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

@@ -283,15 +283,25 @@ Placeholder:
   on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
   (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
-  camera with how far the print is, "Pause" beside it and STOP where it always is. The picture is
+  camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
+  The page goes along with the printer: when the print ends it says so, and when another one begins, at
+  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05",
+  also for the same file once more. "Pause" is for the print that was shown when it was pressed. What is
+  wrong with the print stands there too, in one line, as with a fan that has stopped; a tap opens what
+  it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
+  opened from Files stays with its file. The picture is
   fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
   moving picture is there when it is asked for. The page says how old the picture is and when the
   camera does not answer, and never shows the picture of the model in its place. A printer without
   a camera has no such button. The simulated printer has "Toggle camera" under the screen.
   A camera behind go2rtc, as Mainsail sets it up (service `webrtc-go2rtc`, its address
-  `.../stream.html?src=<name>`), has no single pictures: its page shows the moving picture at once,
-  as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`, the only part of go2rtc it needs), and
-  says "Live" while it moves. Home has a camera button whenever the printer lists a camera, so it can
+  `.../stream.html?src=<name>`), is shown as its moving picture at once,
+  as MP4 pieces over go2rtc's websocket (`/api/ws?src=<name>`), and
+  says "Live" while it moves. If that fails twice, without running for 20 seconds in between, the page
+  offers "Try snapshots", says how old the last picture is, and goes on trying. The snapshots are single
+  pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has one),
+  instead of the video and never beside it; "Live video" goes back. The choice is for this camera, until
+  its page is closed. If neither comes, the page says that. Home has a camera button whenever the printer lists a camera, so it can
   be looked at without a print. If the camera is listed at the printer's own name (`klipper.local`), and
   the page has reached the printer by another one, from another network, the camera is asked by that one. Tried once with the printer's own Buddy3D camera through its go2rtc
   (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
@@ -299,9 +309,8 @@ Placeholder:
   decoded by its processor while the page is open.
   On an iPhone every browser is Safari underneath, and has no Media Source, which plays the picture
   everywhere else. Since iOS 17.1 there is Managed Media Source, and Dockside takes that where the usual
-  one can't play, and only there. An older iPhone, or any browser that can play neither, gets single
-  pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has
-  one) and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
+  one can't play, and only there. An older iPhone, or any browser that can play neither, gets the same
+  single pictures without being asked, and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
   is open. A browser that plays nothing by itself, as a phone that saves its battery may, gets "Play" on
   the picture; the page goes on asking about once a second, so it also starts when the browser lets it again.
   Tried with Safari's engine on a Mac, with its usual Media Source and with that taken away: the printer's
