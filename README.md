@@ -296,6 +296,15 @@ Placeholder:
   (1920 x 1080, live after about five seconds); the tests use a relay of their own with a test
   picture. Not measured on the Pi: the Pi 5 has no hardware for H.264, so the moving picture is
   decoded by its processor while the page is open.
+  On an iPhone every browser is Safari underneath, and has no Media Source, which plays the picture
+  everywhere else. Since iOS 17.1 there is Managed Media Source, and Dockside takes that where the usual
+  one can't play, and only there. An older iPhone, or any browser that can play neither, gets single
+  pictures from go2rtc (`/api/frame.jpeg?src=<name>`, or the camera's own snapshot address if it has
+  one) and says "Snapshots only". For each of them go2rtc runs `ffmpeg` once on the Pi, only while the page
+  is open. A browser that plays nothing by itself, as a phone that saves its battery may, gets "Play" on
+  the picture; the page goes on asking about once a second, so it also starts when the browser lets it again.
+  Tried with Safari's engine on a Mac, with its usual Media Source and with that taken away: the printer's
+  camera, and a test camera while the engine refused to play before a tap. Not yet on an iPhone.
 - **Feed by hand** (**Extruder** in Control, or **Manual feed** of the tool in the head) pushes or pulls
   2 to 10 mm, to see whether the filament moves. A printer that says it can (`max_pull`) also pulls 30 or
   60 mm at a time, to get a piece out; that is held, and the printer may record the tool as empty then. An

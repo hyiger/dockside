@@ -15,12 +15,17 @@
 // moving picture, H.264 in MP4 pieces over go2rtc's websocket, which the
 // browser plays (Media Source).  That is shown as soon as the page is, since
 // it is all there is; it is ended as the single pictures are.
+//
+// An iPhone has no Media Source.  Since iOS 17.1 it has a kind of its own, Managed Media Source,
+// which is taken only where the usual one can't play: a computer, an iPad and an Android phone play
+// as they always did.  Where neither can, go2rtc is asked for single pictures (/api/frame.jpeg).
 import { s } from '../store.js';
 import { ui, set, acts, btn, esc, icon, printing, timeLeft, leftText } from '../ui.js';
 
 const EVERY = 2000, OLD = 8000, LATE = 10000;
 // One for the page: which camera, the address that is shown, when the last
 // picture came, what went wrong
+const CANT = 'This browser can’t play the camera stream', SILENT = 'The camera isn’t responding';
 const c = { n: 0, src: '', at: 0, since: 0, asked: 0, err: '', live: false, timer: null, due: null, from: '', shows: '', nth: 0, of: '' };   // (of: which camera all of this is about.  asked: when the picture that is on its way was asked for.  from, shows: the stream that is played, and the address it was asked for with)
 export const cams = () => s.cams || [];
 // Which camera it is: its name and where its pictures come from, and not its place in the list.  The list can
@@ -38,22 +43,35 @@ const moving = (w) => /mjpe?g|ipstream/i.test(w?.service || '') && !!w?.stream;
 // --- the moving picture of go2rtc ----------------------------------------------
 // (the kinds that go2rtc is told this browser can play, as go2rtc's own page tells them)
 const CODECS = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
-const v = { ws: null, ms: null, sb: null, queue: [], moved: 0, again: null, url: '' };   // (url: the relay that is played)
+// (url: the relay that is played.  held: the browser wants a tap before it plays.  cant: the relay whose picture this browser took and could not play.  got: when the last piece came)
+const v = { ws: null, ms: null, sb: null, queue: [], moved: 0, again: null, url: '', held: false, managed: false, cant: '', got: 0 };
 const video = () => document.querySelector('video[data-cam]');
+// What plays it here: the usual Media Source wherever it can, else the iPhone's own.  null: nothing does
+function player() {
+  for (const [of, managed] of [[globalThis.MediaSource, false], [globalThis.ManagedMediaSource, true]]) {
+    const can = of ? CODECS.filter((x) => of.isTypeSupported(`video/mp4; codecs="${x}"`)) : [];
+    if (can.some((x) => /^(avc1|hvc1)/.test(x))) return { of, managed, can };
+  }
+  return null;
+}
+// A camera of go2rtc that is shown as single pictures, and where they are: beside its websocket, as go2rtc has them
+const stills = (w) => !!w?.relay && (v.cant === w.relay || !player());
+const snapOf = (w) => w.snap || (w.relay ? w.relay.replace(/^ws/, 'http').replace('/api/ws?', '/api/frame.jpeg?') : '');
+// (single pictures of a camera that never gave one: then it is the browser that can't show it)
+const silent = () => (stills(now()) && !c.at ? CANT : SILENT);
 function play(w) {
   quit();
-  const can = typeof MediaSource !== 'undefined' ? CODECS.filter((x) => MediaSource.isTypeSupported(`video/mp4; codecs="${x}"`)) : [];
-  if (!can.some((x) => /^(avc1|hvc1)/.test(x))) { c.err = 'This browser can’t play the camera stream'; return set({}); }
-  const ms = v.ms = new MediaSource(); v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = Date.now(); v.moved = 0;
+  const by = player(); if (!by) return;
+  const { can } = by, ms = v.ms = new by.of(); v.managed = by.managed; v.url = w.relay; c.src = URL.createObjectURL(ms); c.at = 0; c.since = v.got = Date.now(); v.moved = 0;
   ms.addEventListener('sourceopen', () => {
     if (v.ms !== ms) return;
     const ws = v.ws = new WebSocket(w.relay); ws.binaryType = 'arraybuffer';
     ws.onopen = () => ws.send(JSON.stringify({ type: 'mse', value: can.join() }));
     ws.onmessage = (e) => {
       if (v.ws !== ws) return;
-      if (typeof e.data !== 'string') { v.queue.push(e.data); return feed(); }
+      if (typeof e.data !== 'string') { v.got = Date.now(); v.queue.push(e.data); return feed(); }
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { c.err = 'This browser can’t play the camera stream'; quit(); set({}); } }
+      if (m.type === 'mse' && !v.sb) { try { v.sb = ms.addSourceBuffer(m.value); v.sb.mode = 'segments'; v.sb.addEventListener('updateend', feed); } catch { v.cant = w.relay; quit(); Object.assign(c, { at: 0, asked: 0, since: Date.now() }); pace(); fetchNow(); } }
       else if (m.type === 'error') fail();   // (go2rtc says so and may leave the connection open)
     };
     // (the relay or the camera went away: said, and asked for again while the page is looked at)
@@ -74,23 +92,34 @@ function feed() {
   const end = b.end(b.length - 1);
   if (el && end - el.currentTime > 3) el.currentTime = end - 0.3;
   if (end - b.start(0) > 15) { try { sb.remove(b.start(0), end - 5); } catch { /* busy: next time */ } }
-  if (el?.paused) el.play().catch(() => {});
+  if (el?.paused && !v.held) run(el);   // (not with every piece while it is held: watch asks then)
+}
+// The browser is asked to play.  An iPhone that saves its battery may refuse before there is a tap: that is said, and
+// not that the camera is silent.  (what an earlier connection was answered does not count for this one)
+function run(el) {
+  const ms = v.ms;
+  el.play().then(() => { if (v.ms === ms && v.held) { v.held = false; c.since = Date.now(); set({}); } },
+    (e) => { if (e?.name === 'NotAllowedError' && v.ms === ms && !v.held) { v.held = true; c.err = ''; set({}); } });
 }
 // It does not answer: said, the connection ended, and asked for again in 3 s while the page is looked at
 function fail() {
   quit(); if (!shown()) return;
-  c.err = 'The camera isn’t responding'; set({});
-  v.again = setTimeout(() => { const w = now(); if (shown() && !v.ms && w?.relay && document.visibilityState === 'visible') play(w); }, 3000);
+  c.err = SILENT; set({});
+  v.again = setTimeout(() => { const w = now(); if (shown() && !v.ms && w?.relay && !stills(w) && document.visibilityState === 'visible') play(w); }, 3000);
 }
 function quit() {
   const ws = v.ws; v.ws = null; clearTimeout(v.again); v.again = null;
   if (ws) { ws.onclose = null; ws.close(); }
   if (v.ms && c.src.startsWith('blob:')) URL.revokeObjectURL(c.src);
-  v.ms = null; v.sb = null; v.queue = []; v.url = ''; if (c.src.startsWith('blob:')) c.src = '';
+  v.ms = null; v.sb = null; v.queue = []; v.url = ''; v.held = false; if (c.src.startsWith('blob:')) c.src = '';
 }
 // Whether it moves: once a second while it is looked at.  Still for ten seconds is not answering.
 function watch() {
   const el = video(); if (!el || !v.ms) return;
+  // (it waits for a tap, and not for the camera, as long as that goes on sending.  Asked again each time, for it may play by
+  // itself again by now; and also when it does: Safari lets every video play for 5 s after a tap anywhere, and for good
+  // only one that is asked to in that time)
+  if (v.held) { if (Date.now() - v.got > LATE) return fail(); run(el); if (el.paused) return; v.held = false; c.at = 0; c.since = Date.now(); }
   // (moving is a picture that is there and whose time goes on: a connection that brings nothing is not Live)
   if (el.readyState >= 2 && el.videoWidth > 0 && el.currentTime > v.moved + .01) { v.moved = el.currentTime; const was = !c.at || c.err; c.at = Date.now(); c.err = ''; if (was) set({}); return; }   // (a picture that moves says that all is well, whatever was said before, of this camera or another)
   if (Date.now() - (c.at || c.since) > LATE) fail();   // (still for ten seconds, whatever was said before: begun anew)
@@ -106,7 +135,7 @@ const anew = (w) => { drop(); c.at = 0; c.asked = Date.now(); c.nth++; c.src = c
 function fetchNow() {
   const w = now(); if (!w || !shown() || document.visibilityState !== 'visible') return; if (other()) begin();
   // (another camera in its place, when the list changed: the one that is played is ended)
-  if (w.relay) { if (v.ms && v.url === w.relay) watch(); else if (!v.again || v.url) play(w); return; }
+  if (w.relay && !stills(w)) { if (v.ms && v.url === w.relay) watch(); else if (!v.again || v.url) play(w); return; }
   if (v.ms) quit();
   if (c.live && moving(w)) {
     // (a stream that answers and sends nothing is no picture: it runs when the first one is there.
@@ -122,17 +151,19 @@ function fetchNow() {
     c.err = 'The camera isn’t sending video'; return anew(w);
   }
   c.shows = '';
-  if (!w.snap) { c.err = moving(w) ? 'No snapshot URL is configured for this camera' : `Dockside doesn’t support ${w.service || 'this camera type'} yet`; return set({}); }
+  const snap = snapOf(w);
+  if (!snap) { c.err = moving(w) ? 'No snapshot URL is configured for this camera' : `Dockside doesn’t support ${w.service || 'this camera type'} yet`; return set({}); }
   // (a picture that is still on its way is waited for: over a slow line every new question would
   // throw the last one away, and none would ever come.  After ten seconds it is given up)
   if (c.asked && Date.now() - c.asked < LATE) return;
-  if (c.asked) c.err = 'The camera isn’t responding';
-  c.asked = Date.now(); c.src = w.snap + (/^data:/.test(w.snap) ? '' : (w.snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
+  if (c.asked) c.err = silent();
+  c.asked = Date.now(); c.src = snap + (/^data:/.test(snap) ? '' : (snap.includes('?') ? '&' : '?') + 'dockside=' + Date.now()); set({});
 }
 // (each tick: the page is still the camera's and is on the screen, or what fetches for it ends.  Something that
 // lies over the page, as the steps of a filament change, takes its place on the screen and ends it too)
 const drawn = () => !!document.querySelector('main .stage.cam');
-function start() { stop(); begin(); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), now()?.relay ? 1000 : EVERY); fetchNow(); }
+const pace = () => { clearInterval(c.timer); const w = now(); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), w?.relay && !stills(w) ? 1000 : EVERY); };
+function start() { stop(); v.cant = ''; begin(); pace(); fetchNow(); }
 // (what was seen before is not seen now: a page that comes back says Live only for a new picture)
 function stop() { clearInterval(c.timer); c.timer = null; quit(); drop(); c.src = ''; c.asked = 0; c.at = 0; c.live = false; }
 // (a picture that was asked for before, of another camera maybe, can come late: it is not this one)
@@ -141,7 +172,7 @@ const ours = (el) => !other() && el.getAttribute('src') === c.src;
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown() && ours(e.target)) { if (c.live && e.target.tagName === 'IMG') playing = e.target; c.at = Date.now(); c.asked = 0; c.err = ''; set({}); } }, true);
   // (the moving picture that can not be played any more is begun anew, as a relay that goes away)
-  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown() || !ours(e.target)) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = 'The camera isn’t responding'; set({}); }, true);
+  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown() || !ours(e.target)) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = silent(); set({}); }, true);
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
   document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); drop(); c.src = ''; c.asked = 0; set({}); } });
@@ -158,19 +189,23 @@ export function camStage() {
   else if (c.timer && !c.due && (other() || (v.ms && v.url !== w.relay))) c.due = setTimeout(() => { c.due = null; fetchNow(); }, 0);
   // (a camera that is turned by a quarter is fitted as it stands then: its width into the height of the page)
   const quarter = Math.abs(w.rot || 0) % 180 === 90;
-  const pic = w.relay ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture aria-label="Live video from ${esc(w.name)}" style="${turn}"></video>`
+  // (the iPhone's own kind plays only in a picture that can't be sent to a television)
+  // (Play lies on the picture and not beside Pause: it goes away with the first tap, and a second one must not meet Pause in its place)
+  const plays = !!w.relay && !stills(w), pic = plays ? `<video data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam video" src="${esc(c.src)}" muted autoplay playsinline disablepictureinpicture${v.managed ? ' disableremoteplayback' : ''} aria-label="Live video from ${esc(w.name)}" style="${turn}"></video>`
     : `<img data-cam="1" class="${quarter ? 'quarter' : ''}" data-key="cam ${c.live ? `live ${c.nth}` : `still ${c.nth}`}" src="${esc(c.src)}" alt="${c.live ? 'Video stream' : 'Snapshot'} from ${esc(w.name)}" draggable="false" style="${turn}">`;
-  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src && !other() ? pic : ''}${other() ? '<p class="camsay">Connecting to the camera</p>' : c.err || (!c.at && !c.live && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : !c.at ? `<p class="camsay">${w.relay || c.live ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
+  return `<div class="stage cam ${quarter ? 'upright' : ''}">${c.src && !other() ? pic : ''}${other() ? '<p class="camsay">Connecting to the camera</p>' : c.err || (!c.at && !c.live && !v.held && Date.now() - c.since > LATE) ? `<p class="camsay w">${icon('warn', 34)}${esc(c.err || 'Waiting for the first image')}</p>` : v.held ? `<div class="camplay" data-key="cam play"><p>Tap Play to start the video</p>${btn('Play', 'camplay', { ico: 'play' })}</div>` : !c.at ? `<p class="camsay">${plays || c.live ? 'Connecting to the camera' : 'Requesting snapshot'}</p>` : ''}</div>`;
 }
 export function camBar() {
   const w = now(); if (!w) return '';
-  const st = s.p.print_stats?.state, left = timeLeft(), mine = !other(), age = mine && c.at ? Math.round((Date.now() - c.at) / 1000) : null, old = !other() && !c.live && !w.relay && c.at && Date.now() - c.at > OLD;
-  const what = !mine ? 'Connecting' : c.err ? 'No image' : w.relay ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : 'Snapshot every 2 s';
+  const st = s.p.print_stats?.state, left = timeLeft(), mine = !other(), age = mine && c.at ? Math.round((Date.now() - c.at) / 1000) : null, plays = !!w.relay && !stills(w), old = !other() && !c.live && !plays && c.at && Date.now() - c.at > OLD;
+  const what = !mine ? 'Connecting' : c.err ? 'No image' : v.held ? 'Video not started' : plays ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : age == null ? 'No image yet' : old ? `Last image received ${age} s ago` : w.relay ? 'Snapshots only' : 'Snapshot every 2 s';
   const job = printing() ? `${Math.floor((s.p.virtual_sdcard?.progress || 0) * 100)}%${st === 'paused' ? ', paused' : left ? `, ${leftText(left)} left` : ''}` : '';
   return `<div class="obar"><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b>${what}${job ? ` · ${job}` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${st === 'printing' ? btn('Pause', 'pause', { ico: 'pause', off: s.running > 0 }) : ''}</div>`;
 }
 acts.viewcam = (file) => { set({ viewer: { file: file || s.p.print_stats?.filename || '', tab: 'cam' }, object: null }); start(); };
 acts.camnext = () => { c.n = (place() + 1) % cams().length; c.of = ''; start(); };
+// (within the tap: that is what the browser waits for.  From the newest picture, not from where it stood)
+acts.camplay = () => { const el = video(), b = v.sb?.buffered; if (!el || !v.held) return; if (b?.length) el.currentTime = Math.max(0, b.end(b.length - 1) - 0.3); run(el); };
 acts.camanew = () => { const w = now(); if (w && c.live && moving(w) && !w.relay) { c.err = ''; c.since = Date.now(); anew(w); } };
 acts.camlive = () => { drop(); c.live = !c.live; c.at = 0; c.asked = 0; c.since = Date.now(); c.err = ''; fetchNow(); };
 // (called when the page is on a camera, and when it is not any more)
