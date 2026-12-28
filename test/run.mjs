@@ -5542,6 +5542,63 @@ await test('488: its tools were dropped meanwhile: no print, and the screen says
 await test('488: its file is gone: said before anybody clears the plate', 'port=next&speed=4', async (p) => {
   await ear(p); await sched157(p); await p.js(`sim.o['gcode_macro PRINT_AFTER'].file='gone.gcode'`); await p.js(`sim.script('_PRINT_AFTER_START').catch(()=>{})`); await p.see("The printer can't open the file gone.gcode"); await p.gone('Is the plate clear?'); eq(await p.js(`sim.o['gcode_macro PRINT_AFTER'].asking`), false, 'no question');
 });
+// --- the camera on an iPhone ----------------------------------------------------
+// An iPhone has no MediaSource.  Since iOS 17.1 it has ManagedMediaSource, which opens only in a picture that can't
+// be sent elsewhere.  This browser has no such thing, so its own stands for it here (tried in Safari's engine by hand)
+const IPHONE = `(()=>{const M=window.MediaSource;window.kinds=[];delete window.MediaSource;window.ManagedMediaSource=class extends M{constructor(){super();window.kinds.push('managed')}}})()`;
+const OLDPHONE = `delete window.MediaSource;delete window.ManagedMediaSource`;
+await test('the camera on an iPhone: its own kind of player, live as everywhere, and nothing while nobody looks', 'speed=4', async (p) => {
+  const r = relay(7316); r.still = true;
+  try {
+    await p.js(IPHONE); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); await sleep(1200); const a = await clip(p);
+    if (!(a.w === 320 && a.t > .3 && a.src.startsWith('blob:'))) throw new Error('no moving picture: ' + JSON.stringify(a));
+    eq([await p.js('window.kinds'), await p.js(`document.querySelector('video[data-cam]').disableRemotePlayback`), r.asked.length, /avc1/.test(r.asked[0]), r.stills], [['managed'], true, 1, true, 0], 'played by its own kind, one connection, no single pictures');
+    r.cut(); await p.see('The camera isn’t responding', 5000); await p.see('Live', 15000); eq(r.open(), 1, 'connected again by itself');
+    await p.tap('Back'); await p.see('Ready'); await sleep(400); eq(r.open(), 0, 'gone with the page');
+  } finally { r.stop(); }
+});
+await test('the camera on a computer or an iPad: the usual player, also where the iPhone kind is there too', 'speed=4', async (p) => {
+  const r = relay(7317); r.still = true;
+  try {
+    await p.js(`(()=>{const M=window.MediaSource;window.kinds=[];window.MediaSource=class extends M{constructor(){super();window.kinds.push('usual')}};window.ManagedMediaSource=class extends M{constructor(){super();window.kinds.push('managed')}}})()`);
+    await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000);
+    eq([await p.js('window.kinds'), await p.js(`document.querySelector('video[data-cam]').hasAttribute('disableremoteplayback')`), r.stills], [['usual'], false, 0], 'as before');
+  } finally { r.stop(); }
+});
+for (const [who, size, port] of [['an older iPhone', [390, 844, true], 7318], ['a browser that can play nothing', null, 7323]]) await test(`the camera in ${who}: single pictures, one after the other, and only while it is looked at`, size ? 'speed=4&page&narrow' : 'speed=4', async (p) => {
+  const r = relay(port); r.still = true;
+  try {
+    if (size) await p.size(...size); await p.js(size ? OLDPHONE : `MediaSource.isTypeSupported=()=>false`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 8000);
+    const at = () => p.js(`(()=>{const i=document.querySelector('img[data-cam]');return i?[i.naturalWidth,i.getAttribute('src').split('&dockside=')[0]]:null})()`);
+    eq([await at(), await clip(p), r.asked.length], [[320, `http://127.0.0.1:${port}/api/frame.jpeg?src=testcam`], null, 0], 'a picture of go2rtc, no player, no websocket'); eq((await p.text()).includes('can’t play'), false, 'nothing is wrong'); await (size ? p.shot('cam-stills-phone') : p.look('cam-stills'));
+    const n = r.stills; await sleep(5000); if (!(r.stills >= n + 2 && r.stills <= n + 4)) throw new Error(`${r.stills - n} pictures in 5 s`);
+    // no picture any more: said, with the last one's age gone from the page, and shown again when there is one
+    r.still = false; await p.see('The camera isn’t responding', 8000); r.still = true; await p.see('Snapshots only', 8000); await p.gone('The camera isn’t responding');
+    await p.tap('Back'); await sleep(600); const m = r.stills; await sleep(2600); eq(r.stills, m, 'nothing asked for while nobody looks');
+  } finally { r.stop(); }
+});
+await test('the camera in a browser that can play nothing, from a go2rtc that gives no single pictures: said, as before', 'speed=4', async (p) => {
+  const r = relay(7319);
+  try { await p.js(OLDPHONE); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('This browser can’t play the camera stream', 8000); await p.look('cam-cant'); await sleep(2500); eq([(await p.text()).includes('isn’t responding'), r.open()], [false, 0], 'and it stays with that'); } finally { r.stop(); }
+});
+await test('the camera with a snapshot address of its own: that one is shown where the video can not be played', 'speed=4', async (p) => {
+  const r = relay(7320), own = new URL('sim/camera.svg', process.env.DOCKSIDE || 'http://localhost:8127/app/').href;
+  try { await p.js(OLDPHONE); await p.js(`sim.cams=[{name:'Buddy3D',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(r.url)},snapshot_url:${JSON.stringify(own)}}];sim.notify('notify_webcams_changed',{})`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 8000); eq([await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('?')[0]`), r.stills], [own, 0], 'its own'); } finally { r.stop(); }
+});
+await test('the camera whose picture the browser takes and can not play: single pictures instead', 'speed=4', async (p) => {
+  const r = relay(7321); r.still = true;
+  try { await p.js(`MediaSource.prototype.addSourceBuffer=()=>{throw new DOMException('no','NotSupportedError')}`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 10000); await sleep(2500); eq([r.asked.length, r.open(), await clip(p)], [1, 0, null], 'asked for the video once, and not again and again'); } finally { r.stop(); }
+});
+await test('the camera on a phone that saves its battery: it says that it waits for a tap, and Play starts it', 'speed=4&page&narrow', async (p) => {
+  const r = relay(7322);
+  try {
+    await p.size(390, 844, true); await p.js(`(()=>{const P=HTMLMediaElement.prototype;window.may=false;window.asks=0;const play=P.play;P.play=function(){window.asks++;return window.may?play.call(this):Promise.reject(new DOMException('no','NotAllowedError'))};document.addEventListener('play',(e)=>{if(!window.may)e.target.pause()},true)})()`);
+    await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Tap Play to start the video', 10000); await p.shot('cam-play'); const n = await p.js('window.asks');
+    // (longer than a camera is waited for: it is there, and nothing is wrong with it)
+    await sleep(11500); eq([await p.js('window.asks'), r.asked.length, r.open(), (await p.text()).includes('isn’t responding'), (await p.text()).includes('Live')], [n, 1, 1, false, false], 'it waits, on one connection');
+    await p.js('window.may=true'); await p.tap('Play'); await p.see('Live', 8000); await p.gone('Tap Play'); eq([await p.js(`!!document.querySelector('[data-act=camplay]')`), r.asked.length], [false, 1], 'it plays, and the button is gone');
+  } finally { r.stop(); }
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

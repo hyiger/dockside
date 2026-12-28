@@ -8,6 +8,8 @@
 //   refuse: true, and a connection is told an error and left open, as go2rtc
 //   does when it can not reach the camera
 //   mute: true, and a connection is answered and then given nothing
+//   still: true, and it gives single pictures too (/api/frame.jpeg?src=<name>), as go2rtc does when it
+//   is let; stills: how many were asked for
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -20,8 +22,12 @@ const pieces = []; for (let i = 0; i < boxes.length; i++) if (boxes[i][0] === 'm
 
 const frame = (op, body) => { const n = body.length, h = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127]), Buffer.from([0, 0, 0, 0, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255])]); return Buffer.concat([h, body]); };
 export function relay(port, { name = 'testcam', codecs = MIME } = {}) {
-  const sockets = new Set(), asked = [], me = { refuse: false, mute: false };
-  const server = http.createServer((q, r) => { r.writeHead(404); r.end(); });
+  const sockets = new Set(), asked = [], me = { refuse: false, mute: false, still: false, stills: 0 };
+  const server = http.createServer((q, r) => {
+    const u = new URL(q.url, 'http://x'); if (u.pathname !== '/api/frame.jpeg' || u.searchParams.get('src') !== name) { r.writeHead(404); return r.end(); }
+    me.stills++; if (!me.still) { r.writeHead(404); return r.end(); }
+    r.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }); r.end(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#345"/><circle cx="${40 + (me.stills % 9) * 30}" cy="90" r="24" fill="#fb4"/></svg>`);
+  });
   server.on('upgrade', (req, k) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname !== '/api/ws' || u.searchParams.get('src') !== name) { k.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
