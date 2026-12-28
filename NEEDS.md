@@ -356,10 +356,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 ## A backup that doesn't fit any more, in a print
 
-44. **`INDX_SPOOL_JOIN` looks at the nozzle and the offsets of the next tool, and not at what is in it.** With another
-   material in it, or with nothing at its inlet, the printer switches to it all the same: it prints on with the wrong
-   material, or picks the tool, purges nothing, and then finds the next runout. It is asked for as `join_material` in
-   `_SCREEN_CHECK.covers`: such a tool is declined as one with another nozzle is (`do_join`, right after `check_join`),
+44. *Done.* **`INDX_SPOOL_JOIN` looked at the nozzle and the offsets of the next tool, and not at what is in it.** In a port
+   from before 2026-12-28 that is still so. With another material in it, or with nothing at its inlet, the printer switches
+   to it all the same: it prints on with the wrong material, or picks the tool, purges nothing, and then finds the next
+   runout. A port that lists `join_material` in `_SCREEN_CHECK.covers` looks: such a tool is declined as one with another nozzle is (`do_join`, right after `check_join`),
    before anything moves or heats, and the runout goes to `no_join_gcode` or to a pause. Declined, with the reason:
    - `Tool 2 can't take over for tool 0: its sensor sees no filament`: `indx_filament_sensors.filament_detected` of the
      next tool is false. A sensor that is off or reads nothing declines no tool
@@ -376,12 +376,12 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    With two names of one material (TPU and FLEX) it reads the printer's temperatures first (`LIST_FILAMENTS`), and says
    **Check backup T2** until it has them.
 
-   Built in hyiger/coreone-indx-klipper#495, which isn't merged yet.
+   In the port since 2026-12-28, with hyiger/coreone-indx-klipper#495.
 
 ## What only the printer can check, the second part
 
-*Asked for on 2026-12-27. Built in hyiger/coreone-indx-klipper#493 (48) and #494 (45 to 47), which aren't merged yet. The
-simulator has 44 to 48 at `?port=needs`, by the rules of those two and of #495.*
+*Done. Asked for on 2026-12-27, and in the port since 2026-12-28, with hyiger/coreone-indx-klipper#493 (48) and #494 (45
+to 47). The simulator has 44 to 48 at `?port=needs`, by the rules of those two and of #495.*
 
 Dockside asks the printer right before it sends one of these, and sends nothing if the print, the height or the filament
 isn't what it was when somebody pressed the button. The command can still wait then, for its turn or in a connection that

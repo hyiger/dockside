@@ -4,7 +4,7 @@ import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
 const audits = {};
-// (PRINTER=415, 414 or next: all of them with that version of the printer, see app/sim/next.js, but for those
+// (PRINTER=415, 414, next or needs: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
 // do or refuse themselves, see the tests that begin with 232, 251 and 417.  keep=0: a printer from before that)
 const AS = process.env.PRINTER;

@@ -48,8 +48,8 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=old` | has a safety check that knows only prints of a file (the macros from before 2026-12-20) |
 | `/app/?port=414` | knows whose tool assignments it has |
 | `/app/?port=415` | also knows in which dock the head was left (#415) |
-| `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418). The newest |
-| `/app/?port=needs` | the newest, and what is asked for and not in the port yet (`NEEDS.md`, 44 to 48). No printer has this |
+| `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418) |
+| `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48). The newest |
 | `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
