@@ -80,7 +80,10 @@ somebody at the printer.
    `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
    into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
    (a slicer). Later the screen can read it from there instead of its own key. Not tried on the
-   printer.
+   printer. Once `fil_spool<n>` in `printer.save_variables.variables` is the spool that it was told, the
+   screen notes that in its own record: if the printer has none later, also after a restart, somebody has
+   said so there, and the record doesn't count any more. A spool that the printer could not save is not
+   noted, as a restart loses it.
 10. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
    them. A list (`FILAMENTS=PLA,PETG,...`) would let the screen choose for each tool.
 11. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and
@@ -396,7 +399,9 @@ Whatever is refused has to end in an error (`action_raise_error`), so that the r
 place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. The
 answers to one press, such as those below and those to an old button, are shown only at the screen that has asked. `TO_ONE`
 in `app/store.js` has them one by one, and `, so nothing was done` for all that end so: a new text of that kind has to end
-so, or to be added there. Sent without them, from a console or a file, every command does what
+so, or to be added there. A line of the printing file can be told `The print is already paused` as well. The print ends by it
+then, and every screen says why. Dockside knows that by `print_stats.state` (`error`), or by `failed` of `_AFTER_CANCEL`, as `on_error_gcode` in the
+port's `cancel.cfg` cancels such a print and leaves no message. Sent without them, from a console or a file, every command does what
 it does now.
 
 45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
@@ -433,7 +438,7 @@ it does now.
    It is a line of its own, and not a `JOB` for each of them, because files and hosts use most of these commands too.
 
    **Never in front of `CANCEL_PRINT`, `PAUSE` and `RESUME`.** The printer notes those when they come, before they have
-   their turn, and only where they are the whole script (`SENT_R` in `pause_resume.py`). That is what lets a cancel end a
+   their turn, and only where they are the whole script (`run_sent` in `pause_resume.py`). That is what lets a cancel end a
    wait for a temperature, and what tells every screen that one waits (`cancel_job`, `pause_job`). Behind another line they
    would be ordinary lines that wait. They have their own `JOB=<n>` (39), and Dockside sends them alone, as before.
 
@@ -481,14 +486,14 @@ it does now.
 
 ## What only the printer can check, the third part
 
-*Asked for on 2026-12-28 (hyiger/dockside#323, #327, #328 and #330). Not in the port yet. The simulator has them at
-`?port=asks`.*
+*Asked for on 2026-12-28 (hyiger/dockside#323, #327, #328 and #330), and in the port since
+hyiger/coreone-indx-klipper#509 (51), #510 (50) and #511 (49 and 52). The simulator has them at `?port=asks`.*
 
 The second part tells one print from the next. These four tell what has changed within one print, or while nothing prints:
 another pause, another plate, another file under the same name, another filament in the tool. The rules are those of the
 second part: a word of its own for each in `covers`, there only when the check is, every refusal an error, and a text that
-ends with `, so nothing was done` wherever `_PRINT_CHECK` says it. Without the new parameter every command does what it does
-now.
+ends with `, so nothing was done` wherever `_PRINT_CHECK` says it. Without the new parameter every command does what it did
+before, except `RESUME`: one without `PAUSE` is for the pause that there is when it comes, and is refused for a later one (50).
 
 49. **`_PRINT_CHECK JOB=none JOBS=<n>`** (`jobs`). `JOBS` is how many prints there have been since Klipper was started:
     `print_stats.job_count` and `indx_toolchanger.host_prints` together, as `PRINT_AFTER` counts them already
@@ -507,11 +512,14 @@ now.
     goes up by one each time a print pauses, whatever pauses it: `PAUSE`, `M25`, `M600`, a sensor, or the computer that sends
     it. A print that is paused already isn't paused again. `pause_resume.pause_count` counts `PAUSE` only. Any other number is
     refused: `The print went on and was paused again since, so it wasn't resumed. Try again if you mean this pause` for
-    `RESUME`, and `The print went on and was paused again since, so nothing was done` for the line.
+    `RESUME`, and `The print went on and was paused again since, so nothing was done` for the line. In a print that isn't
+    paused by then the line says how it stands instead: `The print isn't paused anymore, so nothing was done`. A `RESUME`
+    with a number does nothing in a print that runs, and that is no error: the printer only says `Print is not paused, resume
+    aborted`, as it always did. One without `PAUSE` is for the pause that there is when it comes. A file that is canceled while it runs takes a number as well.
 
     `JOB` and `STATE` are the same for the first pause of a print and for the second one. If somebody at another screen lets
     the print go on and pauses it again while a *Resume* waits, that *Resume* ends their pause. `RESUME` stays a script of its
-    own (39): `SENT_R` in `pause_resume.py` has to take the second parameter too. `M24` gets it in the line in front, as do
+    own (39), and the printer reads both numbers from it (`split_job` in `pause_resume.py`). `M24` gets it in the line in front, as do
     `INDX_PICK_TOOL`, `SCREEN_PICK` and `INDX_PARK_NOZZLE` in a pause. What only takes heat away gets none.
 
     Without the word Dockside compares `pause_count`, and for `M25` how far the file has been read
@@ -528,7 +536,9 @@ now.
 
     `PRINT_AFTER` keeps the three and looks once more when its time has come:
     `The delayed print of <name> wasn't started: the file has changed since it was scheduled. Check it, then start or
-    schedule it again.` A `SEEN` that is missing isn't looked at. Dockside leaves it out until Moonraker has told the time.
+    schedule it again.` It does that before it asks whether the plate is clear, and again right before the start. A `SEEN` that is
+    missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside leaves
+    `SEEN` out until Moonraker has told the time.
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
@@ -539,14 +549,16 @@ now.
 52. **`_PRINT_CHECK JOB=none TOOL=<n> [TYPE="<material>"] [CHANGES=<n>] [SENSOR=0|1]`** (`tool_record`), in front of
     `CLEAR_FILAMENT TOOL=<n>`, and behind `_SCREEN_CHECK` in front of `SET_FILAMENT TOOL=<n> TYPE=<material>`: when somebody says
     what is in a tool, and before `UNLOAD_FILAMENT` of one that is recorded as empty (`TYPE="---"`). `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
-    `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts spools, and not a
-    material that is set without one, so both are needed. Refused with:
+    `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
+    whatever is recorded for a tool, also the same material once more, and a filament that leaves the sensor. (A printer from before doesn't count a
+    material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
 
     | What is another one | Text |
     | --- | --- |
     | `TYPE` or `CHANGES` | `What is recorded for tool 1 has changed since (it's PETG now), so nothing was done` |
     | `SENSOR` | `The sensor of tool 1 sees filament, so nothing was done`, or `The sensor of tool 1 doesn't see filament any more, so nothing was done` |
     | a load of that tool waits, or its result is looked at | `Tool 1 is being loaded, so nothing was done` |
+    | `M600` has pulled its filament out | `The filament of tool 1 is being changed, so nothing was done` |
 
     `SENSOR=1` passes while the sensor still sees filament: somebody has read that on the page, and says that it is empty all
     the same. Dockside leaves `SENSOR` out where the sensor says nothing: it is off, or doesn't answer. `_SCREEN_CHECK` isn't used
