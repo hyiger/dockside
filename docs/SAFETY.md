@@ -310,6 +310,10 @@ The ones after that, from the review of `a36c782` (#318). *Before* is that versi
 | *STOP* doesn't take its second tap at its right edge, on a phone held sideways | `said: STOP takes` | fails |
 | A tap on the bar for speed or flow undoes what another screen has set | `318:` in `test/socket.mjs` | fails |
 | The page of the heat break fan sends a hand to a running print, and says nothing when the printer moves again | `said: the page of`, `heard: the page of` | fails |
+| A message is read twice, or never: a refusal comes up again after its page (*Later*, solved at another screen, Klipper restarted), and one that nobody has read goes with somebody else's answer, such as a scheduled print that didn't start | `once:` | fails |
+| *Cancel calibration* of a dock is refused, and the page says nothing | `once: a calibration of a dock` | fails |
+| The setup leaves out what the docks need while the X and Y motors are on (only between the fixes of this review) | `once: the setup says` | passes |
+| *STOP* and the bar lie under the camera of a phone held sideways | `once: nothing to tap` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

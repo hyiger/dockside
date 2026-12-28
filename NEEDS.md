@@ -456,7 +456,7 @@ it does now.
    (`change_due.motors_off`), when an X or Y motor is on again: nobody can move the head then. X and Y go off, their home is
    forgotten, and the question comes once more with the next `number`. **It never homes, moves or heats, and never goes on
    with the print**, also when the motors are off by the time it has its turn. `head_in_dock` stays as it is, and doesn't
-   have to be known. Refused as without `ASK`: `No tool change is waiting to be repeated`, and for another number
+   have to be known. `busy` stays false, as nothing is repeated: at that Dockside calls hands out of the printer. Refused as without `ASK`: `No tool change is waiting to be repeated`, and for another number
    `Nothing was done. That button belongs to an earlier question. Use the current prompt`.
 
    Without the word Dockside sends `INDX_DOCK_ASIDE DOCK=<n>`, **never `INDX_RETRY_CHANGE` alone**: if the motors have gone

@@ -249,8 +249,9 @@ export const lastMessage = () => show(s.errors.at(-1)), refused = () => show(s.e
 // (its heading where it has one: it can be about something else than the page.  That a command was not sent, its words say)
 export const headed = (e) => (e?.title && e.title !== NOT_SENT ? `${e.title}. ` : '');
 export const clearErrors = () => { s.errors = s.errors.filter(waits); };
-// ... and when that page goes, answered at another screen, so does what it has said (gone: what has been read there)
-export const pageGone = () => { s.errors = s.errors.filter((e) => !tried(e) || !shown(e)); };
+// ... and when that page goes, answered at another screen, so does what it has said (gone: what has been read there).  All
+// else has been under a page that nobody may have looked at: it counts as new for the next one
+export const pageGone = () => { s.errors = s.errors.filter((e) => !tried(e) || !shown(e)); for (const e of s.errors) delete e.seen; };
 // ... what the printer has refused as the reason for something that ended, and never what is about something else
 export const takeRefusal = () => { const e = refused(); clearErrors(); return e?.text || ''; };
 // ... and a page that says itself what went wrong takes that one, the last, with it: its words, '' there is none

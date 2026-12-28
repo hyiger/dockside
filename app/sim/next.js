@@ -353,7 +353,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     sim.INDX_RETRY_CHANGE = async (a = {}) => {
       if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
       if (needs && a.ASK === '1') { held(); return asks(due.off, true); }   // (it repeats nothing)
-      if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } put(null); }
+      if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true, true); } put(null); }
       // (somebody has turned the motors off since: is the head in a dock?)
       else if (!/x.*y/.test(sim.o.toolhead.homed_axes)) return asks(true);
       sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;

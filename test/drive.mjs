@@ -45,7 +45,7 @@ export async function firstPage(host, ms = 5000) {
   for (const end = Date.now() + ms; ;) {
     const page = await fetch(`http://${host}/json`, { signal: AbortSignal.timeout(Math.max(1, end - Date.now())) }).then((r) => r.json()).then((l) => l.find((x) => x.type === 'page' && x.webSocketDebuggerUrl), () => null);
     if (page) return page;
-    if (Date.now() >= end) throw new Error(`The browser started and opened no page within ${ms / 1000} s`);
+    if (Date.now() >= end) throw Object.assign(new Error(`The browser started and opened no page within ${ms / 1000} s`), { silent: true });
     await sleep(50);
   }
 }
