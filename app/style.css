@@ -344,10 +344,12 @@ html.narrow .spin{grid-template-columns:minmax(0,1fr)}
 html.narrow .prob{max-width:100%;padding:24px 4px;font-size:24px;gap:16px}html.narrow .prob h1{font-size:36px;white-space:normal;overflow:visible}html.narrow .prob .acts,html.narrow .prob .acts:has(.btn+.btn){width:100%}
 /* ... held sideways: low and wide.  The pages are at the left as on the display, and what is on
    a page stands side by side where it can */
-html.low #screen{display:grid;grid-template-columns:104px minmax(0,1fr)}
-html.low nav{order:0;position:sticky;top:0;bottom:auto;flex-direction:column;height:calc(100dvh/var(--kn,1));min-height:0;padding:6px;gap:2px}html.low nav button{min-height:0;font-size:19px;gap:2px}html.low nav .ico{width:28px;height:28px}
+/* (held sideways the camera of a phone is at one of its sides, and its corners are round) */
+html.low{--sl:calc(env(safe-area-inset-left,0px)/var(--kn,1));--sr:calc(env(safe-area-inset-right,0px)/var(--kn,1));--sb:calc(env(safe-area-inset-bottom,0px)/var(--kn,1))}
+html.low #screen{display:grid;grid-template-columns:calc(104px + var(--sl)) minmax(0,1fr);padding-right:var(--sr)}
+html.low nav{order:0;position:sticky;top:0;bottom:auto;flex-direction:column;height:calc(100dvh/var(--kn,1));min-height:0;padding:6px 6px calc(6px + var(--sb)) calc(6px + var(--sl));gap:2px}html.low nav button{min-height:0;font-size:19px;gap:2px}html.low nav .ico{width:28px;height:28px}
 html.low nav .stop{margin:4px 0 0;flex:1.2}html.low nav .stop.none{margin:4px 0 0;font-size:15px}
-html.low .over{inset:0 0 0 104px}html.low .arm,html.low .toast{left:116px;bottom:12px}
+html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
 html.low .one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}html.low .one .thumb{height:auto;min-height:200px}
 html.low .stage{height:calc((100dvh/var(--kn,1)) - 200px)}

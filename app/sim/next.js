@@ -343,7 +343,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     };
     sim._TOOL_CHANGE_CANCEL = async (a) => { num(a); if (a.SURE === '1') return sim.CANCEL_PRINT(); sim.prompt('Cancel the print?', ["You won't be able to continue it."], ['Keep print|_TOOL_CHANGE_ASK|primary', `Cancel print|_TOOL_CHANGE_CANCEL CHANGE=${due.number} SURE=1|error`]); };
     // (out of the docks and home, where that goes)
-    const asks = async (off) => { tc().busy = true; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { put(due.dock); was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
+    const asks = async (off, still) => { tc().busy = !still; await sim.wait(1.5); tc().busy = false; if (!due) return; due.off = off; if (off) { put(due.dock); was('xy', false); sim.o.toolhead.homed_axes = 'z'; } else sim.o.toolhead.homed_axes = 'xyz'; due.number = sim.question(); tell(); await sim._TOOL_CHANGE_ASK(); };
     const fails = async (kind, off) => {
       const j = sim.job, u = j?.used; if (!j || sim.o.print_stats.state !== 'printing' || u.length < 2) return; const at = tc().tool, to = u[(u.indexOf(at) + 1) % u.length];
       due = { to, dock: kind === 'park' ? at : to, kind, number: 0, off: true }; tell(); if (kind === 'pick') sim.hold(-1); await sim.PAUSE(); await asks(off);
@@ -352,7 +352,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
     sim.more = { ...sim.more, nopark: line('park', false), nopick: line('pick', false), stuck: line('park', true) };
     sim.INDX_RETRY_CHANGE = async (a = {}) => {
       if (!due) throw new Error('No tool change is waiting to be repeated'); if (a.CHANGE !== undefined && +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question. Use the current prompt");
-      if (needs && a.ASK === '1') { held(); return asks(due.off); }
+      if (needs && a.ASK === '1') { held(); return asks(due.off, true); }   // (it repeats nothing)
       if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true); } put(null); }
       // (somebody has turned the motors off since: is the head in a dock?)
       else if (!/x.*y/.test(sim.o.toolhead.homed_axes)) return asks(true);

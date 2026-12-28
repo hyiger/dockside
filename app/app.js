@@ -127,9 +127,18 @@ function tell() {
   // (the other calibrations change their title many times a second)
   say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
+// Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
+// was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top
+let toldIt = [], atPage = '', atDlg = '';
+function inSight() {
+  const over = root.querySelector('.over .dlg'), key = `${page}|${s.prompt?.at ?? ''}`, opens = over ? over.dataset.dlg !== atDlg : key !== atPage;
+  const all = [...root.querySelectorAll('p.came,.over .dlg p.why')], come = all.filter((e) => !toldIt.includes(e.textContent)), here = come.filter((e) => !over || over.contains(e));
+  atDlg = over?.dataset.dlg || ''; if (!over) atPage = key; toldIt = all.filter((e) => !come.includes(e) || here.includes(e)).map((e) => e.textContent);
+  if (!opens) here[0]?.scrollIntoView({ block: 'nearest' });
+}
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); tell(); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.

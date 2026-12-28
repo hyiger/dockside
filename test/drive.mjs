@@ -122,6 +122,7 @@ async function start(own, close, query, base, ms, silent) {
     },
     // another window, with a finger or with a mouse
     async mouse([x, y], [x2, y2], ms = 80) { const at = (type, x, y, o) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o }); await at('mousePressed', x, y, { buttons: 1 }); await sleep(ms); await at('mouseMoved', x2, y2, { buttons: 1 }); await at('mouseReleased', x2, y2); await sleep(120); },   // pressed here, let go there
+    safe: (insets) => send('Emulation.setSafeAreaInsetsOverride', { insets }),   // what the camera and the round corners of a phone take
     zone: (timezoneId) => send('Emulation.setTimezoneOverride', { timezoneId }),   // the time zone of the display
     // Another window.  In one of a phone's size the page has to have a phone's layout: else what is looked at then is the
     // left edge of the wide screen, and says nothing about a phone.  A real printer's page has it by itself, the simulated one

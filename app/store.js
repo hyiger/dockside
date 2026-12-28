@@ -208,9 +208,10 @@ function line(text) {
   if (single(text)) heard?.push(text);
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
-    // (a lost nozzle has a page of its own, from the status.  And that something has changed since is the answer to one
-    // screen, which says it itself: at the others, one of which has changed it, it would be false)
-    if (text.startsWith('!! ') && !/lost its nozzle|^!! (The nozzle height has changed|(A|Another) print has started) since\b|^!! That print is already over\b/.test(text)) heardError(text.slice(3));
+    // (a lost nozzle has a page of its own, from the status.  And that something has changed since, or that a button was an
+    // old one, is the answer to one screen, which says it itself: at the others, one of which has changed it, it would be
+    // false.  A scheduled print that didn't start is nobody's answer: it waits until somebody has read it)
+    if (text.startsWith('!! ') && !/lost its nozzle|, so nothing was done\b|^!! (The nozzle height has changed|(A|Another) print has started) since\b|^!! That print is already over\b/.test(text)) { if (/^!! The delayed print of [^]+ wasn't started\b/.test(text)) addError(text.slice(3), 'Scheduled print didn’t start'); else heardError(text.slice(3)); }
   }
   for (const fn of lineListeners) fn(spoken(text));
   changed('line');

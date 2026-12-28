@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, clearErrors, lastMessage, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, clearErrors, pageGone, lastMessage, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -247,12 +247,15 @@ export function trouble() {
     if (hot !== 0) return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p class="w err">${icon('warn', 30)}<span>${hot > 0 ? `The nozzle heater is on, set to ${Math.round(hot)} °C.` : 'The printer isn’t reporting whether the nozzle heater is off.'} Don’t touch the nozzle or the printhead.</span></p><p>${hot > 0 ? 'Turn the heater off before returning the nozzle to its dock.' : 'Recovery will continue once the printer reports that the heater is off.'}</p>`, btn('Later', 'hush', { arg: tc.notice }) + (hot > 0 ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for the heater status' })));
     return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.${left ? ' The filament change continues after that.' : ''}</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + again, { cls: n ? '' : 'wide' });
   }
+  // (what was read on one of the pages above, or on that of a filament change, went with it: it was put away with Later, or
+  // it is settled)
+  const free = (!s.prompt || asksChange(s.prompt)) && (!busy() || ui.cal?.state === 'aside'); if (free) pageGone();
   const e = s.errors.at(-1);
   // (a calibration says itself what went wrong.  Not where it waits for the head to be moved out of a dock:
   // a print that may start by itself, or motors that did not go off, matter there)
   // (all that nobody has read yet, the last one first: OK is for all of them)
   const rest = s.errors.slice(0, -1).filter((x, i, l) => x.text !== e.text && l.findIndex((y) => y.text === x.text) === i).reverse();
-  if (e && (!s.prompt || asksChange(s.prompt)) && (!busy() || ui.cal?.state === 'aside')) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(messageOf(e.text))}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(messageOf(x.text))}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
+  if (e && free) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(messageOf(e.text))}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(messageOf(x.text))}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
 }
 // The printer watches its chamber by itself.  When that gets too hot it turns the heaters off and ends the print, and

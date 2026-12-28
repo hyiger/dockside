@@ -5454,6 +5454,52 @@ await test('said: ... and each of several', 'port=next&speed=6', async (p) => {
 await test('said: a pull of a tap goes by what the filament is back at least, also where the rest is unknown', 'speed=6&port=needs', async (p) => {
   await p.see('Ready'); await openFeed(p); await hot(p, 230); await p.ready('Retract'); await p.js(`sim.o.indx_auto_retract={...sim.o.indx_auto_retract,retracted:Array(8).fill(null)};sim.publish();0`); await sleep(500); const n = (await ran(p, '/SCREEN_FEED/')).length; await p.tap('Retract'); await till(p, `ran.filter(l=>/SCREEN_FEED/.test(l)).length>${n}`); await sleep(1500); eq([/MAX_BACK=50/.test((await ran(p, '/SCREEN_FEED/')).at(-1)), await unread(p)], [true, []], 'it moves');
 });
+// What was read on its page is over with that page, and what nobody has read is kept
+const inView = (p, q) => p.js(`(()=>{const e=document.querySelector(${JSON.stringify(q)});if(!e)return null;const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.bottom-4)===e||e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-4))||[r.top,r.bottom,innerHeight].map(Math.round).join(' ')})()`);
+const parkNo = async (p) => { await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200); await till(p, `!document.querySelector('.dlg [data-act=guess][data-arg="3"]').disabled`, 9000); await p.js(`document.querySelector('.dlg [data-act=guess][data-arg="3"]').click();0`); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); await p.see('Dock 3 isn’t free'); await sleep(1500); };
+await test('once: what was read on the page of an unknown nozzle doesn’t come back with Later, nor when another screen has parked it', 'port=next&speed=8', async (p) => {
+  await p.see('Ready'); await parkNo(p); await p.tap('Later'); await sleep(1200); eq([await dlgName(p), await unread(p)], ['', []], 'later');
+  await p.sim('normal').catch(() => {}); await p.js(`dockside.set({hushed:null});sim.INDX_PARK_NOZZLE=parks;0`); await sleep(600); if (!(await dlgName(p))) await p.sim('unknown'); await parkNo(p); await p.js(`sim.INDX_PARK_NOZZLE=parks;void sim.script('INDX_PARK_NOZZLE DOCK=6').catch(()=>{});0`); await p.gone('Which nozzle is in the printhead', 15000); await sleep(1500); eq([await dlgName(p), await unread(p)], ['', []], 'parked at another screen');
+});
+await test('once: ... nor on that of a failed tool change with Later', LATE, async (p) => {
+  await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await refusing(p); await p.js('refuse=/M104 S0/;0'); await p.tap('Turn off nozzle heater'); await p.see(NOTNOW); await sleep(1300); await p.tap('Later'); await sleep(1200); eq([await dlgName(p), await unread(p)], ['', []], 'later');
+  // (and what comes while it is put away is not read yet)
+  await p.js(`sim.respond('!! ${NOTNOW} again');0`); await p.see(`${NOTNOW} again`); eq(await dlgName(p), 'Printer rejected the command', 'a new one');
+});
+await test('once: ... nor on that of a filament change, when Klipper restarts', M600S, async (p) => {
+  await leftBin(p); await p.js('noLook=true;0'); await cancelNow(p); await p.see('Print not canceled.', 9000); await sleep(1300); await p.js('noLook=false;void sim.restart();0'); await p.gone('Filament change', 20000); await till(p, `dockside.s.klippy==='ready'&&dockside.s.synced`, 20000); await sleep(1500); eq([await dlgName(p), await unread(p)], ['', []], 'there is no print any more');
+});
+const LATEFILE = "The delayed print of wall_hook.gcode wasn't started because a print is running or paused.";
+await test('once: a scheduled print that didn’t start waits until somebody has read it, whoever answers the question that is open', M600S, async (p) => {
+  await leftBin(p); await p.js(`sim.respond(${JSON.stringify(`!! ${LATEFILE}`)});0`); await sleep(1500); eq(await dlgName(p), '', 'not over the question'); await p.js(`void sim.script('CANCEL_PRINT').catch(()=>{});0`); await till(p, `dockside.s.p.print_stats.state==='cancelled'&&!dockside.s.prompt&&!dockside.ui.flow`, 20000);
+  await p.see('Scheduled print didn’t start'); await p.see('wasn\'t started because a print is running'); await p.tap('OK'); await sleep(500); eq(await unread(p), [], 'read');
+});
+await test('once: ... also when the next question comes at once, and any other message then stands on the page of that one', M600S, async (p) => {
+  await p.see('Printing', 30000); await sleep(1200); await changing(p); await p.tap('Continue'); await sleep(400); await p.js(`sim.respond(${JSON.stringify(`!! ${LATEFILE}`)});sim.respond('!! The filament of T1 is almost used up');0`); await p.see('Purge more', 30000); await p.see('The filament of T1 is almost used up'); eq([await times(p, 'almost used up'), await dlgName(p), await unread(p)], [1, '', ['Scheduled print didn’t start']], 'on the page, and the other one waits'); await p.look('once-next-question');
+});
+await test('once: what another screen was refused is said there, and here only what was refused here', 'port=needs&speed=4&scene=print', async (p) => {
+  await runsL(p); for (const t of ["The print isn't paused anymore", 'The print is paused with PAUSE now', 'The print is being canceled', 'This button belongs to an earlier load']) await p.js(`sim.respond(${JSON.stringify(`!! ${t}, so nothing was done`)});0`); await sleep(900); eq([await dlgName(p), await unread(p)], ['', []], 'another screen');
+  await p.js(`(()=>{const w=sim.script;sim.script=function(g){if(/M220/.test(g)){const e='The print is paused with PAUSE now, so nothing was done';sim.respond('!! '+e);return Promise.reject(new Error(e))}return w.call(this,g)}})()`); await p.tap('Adjust'); await p.see('Cooling'); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); await p.see('so nothing was done', 6000); eq(await dlgName(p) !== '', true, 'here');
+});
+await test('once: a calibration of a dock that isn’t canceled says why on its page', 'speed=4&port=next', async (p) => {
+  await dockHand(p); await refusing(p); await listen314(p); await p.js('refuse=/INDX_DOCK_ABORT/;0'); await p.tap('Cancel calibration'); await p.see(NOTNOW); await p.see('Push the printhead into dock'); await sleep(1300); eq([await times(p, NOTNOW), (await news314(p)).filter((x) => x.includes(NOTNOW)).length], [1, 1], 'seen and heard once'); await p.look('once-dock');
+  await p.js('sim.xy(true);sim.publish()'); await p.see('Don’t push the printhead'); await p.see(NOTNOW); await p.js('refuse=null;0'); await p.ready('Cancel calibration', 9000); await p.tap('Cancel calibration'); await p.see(AWAY, 9000); await sleep(1500); eq([await dlgName(p), await unread(p), await times(p, NOTNOW)], ['', [], 0], 'over');
+});
+for (const q of ['port=next', 'port=414']) await test(`once: the setup says what the docks need also while the motors are on (${q})`, `speed=6&${q}`, async (p) => {
+  await p.see('Ready'); await p.js('sim.xy(true);sim.publish()'); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=docks').catch(()=>{});0`); await p.see('2 of 9: Docks', 20000); await p.js('sim.xy(true);sim.publish()'); await sleep(700); await p.see('Tighten the silver screw'); await p.see('For each dock'); eq((await p.text()).includes('Keep your hands out'), false, 'no hand is asked for yet'); await p.look(`once-docks-${q.slice(5)}`);
+});
+await test('once: "Turn motors off" is no repeat, where the printer asks again for it', LATE.replace('next', 'needs'), async (p) => {
+  await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out', 9000); await p.js('sim.xy(true);sim.publish()'); await p.ready('Turn motors off', 9000); await listen314(p); await p.js(`window.rep=0;new MutationObserver(()=>{if(/Repeating the tool change/.test(document.getElementById('screen').textContent))rep++}).observe(document.getElementById('screen'),{childList:true,subtree:true,characterData:true});0`);
+  await p.tap('Turn motors off'); await p.ready('Printhead is out', 12000); await sleep(800); eq([await p.js('rep'), (await news314(p)).filter((x) => /Repeating/.test(x))], [0, []], 'nothing moves');
+});
+// On a phone held sideways
+await test('once: why a cancel didn’t go out is in sight beside its button, on a phone held sideways', `${M600S}&page&narrow`, async (p) => {
+  await p.size(844, 390); await leftBin(p); await p.js('noLook=true;0'); await cancelNow(p); await p.see('Print not canceled.', 9000); await sleep(500); eq(await inView(p, 'p.came'), true, 'in sight'); await fine(p, 'once-sideways'); await p.js(`scrollTo(0,0);0`); await sleep(1200); eq(await p.js('scrollY'), 0, 'and it doesn’t come back to it');
+});
+for (const [side, i] of [['left', { top: 0, left: 59, right: 0, bottom: 21 }], ['right', { top: 0, left: 0, right: 59, bottom: 21 }]]) await test(`once: nothing to tap lies under the camera of a phone held sideways, on its ${side}`, 'speed=2&scene=print&port=next&page&narrow', async (p) => {
+  await p.size(844, 390); await p.safe(i); await p.see('Printing'); await sleep(500); const out = () => p.js(`[...document.querySelectorAll('nav button,main button,.over button,.toast,.arm')].map(e=>[e,e.getBoundingClientRect()]).filter(([,r])=>r.width&&(r.left<${i.left}||r.right>844-${i.right})).map(([e])=>e.innerText)`);
+  eq(await out(), [], 'the page'); eq(await p.js(`document.querySelector('.stop').getBoundingClientRect().bottom<=${390 - i.bottom}`), true, 'STOP'); await p.tap('Adjust'); await p.see('Cooling'); await p.js(`import('./ui.js').then(m=>m.toast('Saved for later'));0`); await p.see('Saved for later'); eq(await out(), [], 'a page of its own'); await p.tap('Control'); await sleep(400); eq(await out(), [], 'Control'); await p.js(`import('./store.js').then(m=>m.addError('It is just a test'));0`); await p.see('It is just a test'); eq(await out(), [], 'a dialog'); await fine(p, `once-camera-${side}`);
+});
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);
