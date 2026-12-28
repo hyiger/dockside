@@ -513,12 +513,15 @@ export async function forPrint(script, still, { ask = true, state = '', turns = 
   if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
   return ok;
 }
-// What a tool is recorded with, and what its sensor sees, for a command that is about just that (CLEAR_FILAMENT): somebody
-// else can have put another filament in by the time that it runs.  (changes counts the spools of a tool, not its materials)
+// What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
+// SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (changes counts the spools of a
+// tool, not its materials.  A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
 export const sameTool = (n) => {
-  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, sees = s.p.indx_filament_sensors?.filament_detected?.[n]; if (!looksFor('tool_record') || !type) return '';
+  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
   return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
 };
+// ... as the line in front of it, without a print
+export const stillHas = (n) => { const more = looksFor('print_check') ? sameTool(n) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };
 // A start is for the plate that somebody has looked at: any print since, also one that is over by now, can have left something
 // on it.  jobs: printCount() of then.  '' where the printer doesn't look for that (_PRINT_CHECK JOBS=<n>)
 export const samePlate = (jobs) => (jobs !== null && looksFor('jobs') && looksFor('print_check') ? `_PRINT_CHECK JOB=none JOBS=${jobs}\n` : '');

@@ -5,7 +5,7 @@ import { s, gcode, job, jobSince, quote, asSeen, live, addError, thisJob } from 
 import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
-import { thumb, printThere, standing, warnLine, pauseBtn } from './home.js';
+import { thumb, printThere, standing, freshNote, warnLine, pauseBtn } from './home.js';
 
 const W = 250, D = 206;
 // Where the buttons may send the head: over the bed, away from the docks
@@ -45,8 +45,9 @@ export function placeOf(el, p) {
 const along = (tab) => ({ file: printThere() ? s.p.print_stats.filename : '', print: true, tab, turned: jobSince(), fresh: '' });
 // (looked at before every drawing, also while the screen is dark)
 export function watchViewer() {
-  const v = ui.viewer, st = s.p.print_stats || {}, host = hostJob() && !!s.p.indx_toolchanger?.host_print; if (!v?.print) return;
-  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${clock(new Date(Date.now() - (host ? 0 : st.total_duration || 0) * 1000))}` : ''; ui.zoom = flat(); }
+  const v = ui.viewer, st = s.p.print_stats || {}, host = hostJob() && !!s.p.indx_toolchanger?.host_print; if (!v) return;
+  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${clock(new Date(Date.now() - (host ? 0 : st.total_duration || 0) * 1000))}` : ''; if (v.print) ui.zoom = flat(); }
+  if (!v.print) return;
   // (closed since, or one of a computer, which has no file here: then the camera is alone.  A picture that is looked at stays)
   if (printThere()) v.file = st.filename; else if (v.tab === 'cam') v.file = '';
 }
@@ -59,7 +60,7 @@ export function viewer() {
   // (opened for a file that isn't printed: the camera is not about that one, and says itself what is printed)
   const stand = standing(), name = tab === 'cam' && v.file !== stand?.file ? '' : v.file;
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
-  return `<header>${back('unview')}<h1>${name ? titled(name) : 'Camera'}${v.fresh ? `<small>${v.fresh}</small>` : ''}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
+  return `<header>${back('unview')}<h1>${name ? titled(name) : 'Camera'}${freshNote() ? `<small>${freshNote()}</small>` : ''}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
    ${tab === 'cam' ? camStage() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
    <div class="warns">${v.print || tab !== 'pic' ? warnLine(tab === 'bed' ? 'All objects are skipped' : '') : ''}</div>
    ${tab === 'cam' ? camBar(stand, s.p.print_stats?.state === 'printing' ? pauseBtn() : '') : ''}
@@ -74,7 +75,7 @@ function nowhere(objs, ex) {
 }
 const flat = () => ({ k: 1, x: 0, y: 0 });
 // (with a file: from Files)
-acts.view = (file) => set({ viewer: file ? { file, tab: 'pic' } : along('pic'), zoom: flat(), object: null });
+acts.view = (file) => set({ viewer: file ? { file, tab: 'pic', turned: jobSince(), fresh: '' } : along('pic'), zoom: flat(), object: null });
 acts.viewbed = () => set({ viewer: along('bed'), zoom: flat(), object: null });
 acts.viewcam = () => { camShown(false); set({ viewer: along('cam'), zoom: flat(), object: null }); camShown(true); };
 // (what a warning has no page of its own for: the page of the print, or Home, whichever page is behind this one)

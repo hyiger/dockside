@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -282,12 +282,12 @@ acts.nozoff = () => { clearErrors(); return forPrint('M104 S0', () => !runsOn() 
 const question = () => `${session()} ${fault() || ''} ${ui.sheet?.k === 'pick' ? job() : ''}`;
 acts.guess = (n) => set({ guess: +n, guessOf: question() });
 export const freshGuess = () => { if (ui.guess != null && ui.guessOf !== question()) ui.guess = null; };
-// (in the pause of a print it is for that pause only: the next print can have another nozzle in its head by then, and that
-// one would go into the dock that was tapped here)
+// (in the pause of a print it is for that pause only: the next print, or this one after it went on, can have another nozzle in
+// its head by then, and that one would go into the dock that was tapped here)
 acts.parkin = () => {
-  const n = ui.guess, now = fault(), of = job(), script = `INDX_PARK_NOZZLE DOCK=${n}`; if (failedChange()) return set({}); if (!occupied() && heldUp()) return; if (now && !still(now)) return set({});
+  const n = ui.guess, now = fault(), of = job(), more = thisPause(), its = samePause(), script = `INDX_PARK_NOZZLE DOCK=${n}`; if (failedChange()) return set({}); if (!occupied() && heldUp()) return; if (now && !still(now)) return set({});
   clearErrors(); set({ guess: null }); if (!occupied()) return gcode(script);
-  return forPrint(script, () => job() === of && !failedChange() && fault() === now && (!now || still(now)), { state: 'PAUSE,M25', title: 'Check the tool', other: `Another print started just as the printer was told to park the nozzle in dock ${n}. Check that the right tool is in the printhead.` });
+  return forPrint(script, (p) => job() === of && its(p) && !failedChange() && fault() === now && (!now || still(now)), { state: 'PAUSE,M25', more, title: 'Check the tool', other: `Another print started just as the printer was told to park the nozzle in dock ${n}. Check that the right tool is in the printhead.` });
 };
 // (from the question about a lost nozzle, or from the one about a paused print without a tool)
 acts.repick = (n) => {

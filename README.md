@@ -48,7 +48,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
 | `/app/?port=next` | the port before that one, up to #474: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the newest port, of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
-| `/app/?port=asks` | what the port doesn't have yet (`NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty* for that filament |
+| `/app/?port=asks` | what the port doesn't have yet (`NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |

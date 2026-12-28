@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, sameTool, forPrint, unread } from '../store.js';
+import { s, gcode, job, jobNow, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -11,7 +11,7 @@ import { far, feedSheet } from './feed.js';
 import { startFlow, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
-import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, stands, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
 import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
@@ -79,7 +79,7 @@ const SHEETS = {
       <button class="trow" data-act="forget" data-arg="${n}" ${off ? 'disabled' : ''}><span class="${sensed(n) === false ? 'w' : ''}">${sensed(n) === false ? 'No filament at sensor' : 'Nothing in this tool?'}</span><b>Mark as empty</b>${icon('right', 30)}</button>`}
       <button class="trow" data-act="nzone" data-arg="${n}" ${off ? 'disabled' : ''}><span>Nozzle</span><b>${esc(t.nozzle)}${t.hard ? ', hardened' : ''}</b>${icon('right', 30)}</button>
       <button class="trow" data-act="feed" data-arg="${n}" ${feed ? '' : 'disabled'}><span>Manual feed</span><b>${t.active ? (({ push, pull }) => (push === pull ? `Extrude or retract up to ${push} mm` : `Extrude up to ${push} mm, retract up to ${pull} mm`))(far()) : 'Pick up this tool first'}</b>${icon('right', 30)}</button>
-      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow long"><span>If filament runs out</span>${((l) => { const stop = l.find((x) => x.why && x.hard), on = l.filter((x) => x !== stop && x.off === null), odd = on.filter((x) => x.why), text = [on.map((x, k) => `${k ? ', then' : 'Switch to'} T${x.n}`).join(''), ...odd.map((x) => `Check T${x.n}: ${x.why}`), stop && `T${stop.n} can’t take over${on.length ? ' after that' : ''}: ${stop.why}`].filter(Boolean).join('. '); return `<b class="${stop || odd.length ? 'w' : ''}">${l.length ? esc(text) : 'Prompt for filament'}</b>`; })(nextNow(n))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${esc(stands(x))}</b></div>`).join('')}` : ''}</div></div>${printing() ? `<p>Print in progress. ${esc(inTime(n))} To change filament in the active tool, open the Print page.</p>` : ''}`,
+      <button class="trow" data-act="cal" data-arg="offsets" ${off ? 'disabled' : ''}><span>Offsets</span><b class="${t.stale ? 'w' : ''}">${t.stale ? 'Not measured' : 'Measured'}</b>${icon('right', 30)}</button>${printing() ? `<div class="trow long"><span>If filament runs out</span>${((l) => { const stop = l.find((x) => x.why && x.hard), on = l.filter((x) => x !== stop && x.off === null), odd = on.filter((x) => x.why), text = [on.map((x, k) => `${k ? ', then' : 'Switch to'} T${x.n}`).join(''), ...odd.map((x) => `Check T${x.n}: ${lackText(x)}`), stop && `T${stop.n} can’t take over${on.length ? ' after that' : ''}: ${lackText(stop)}`].filter(Boolean).join('. '); return `<b class="${stop || odd.length ? 'w' : ''}">${l.length ? esc(text) : 'Prompt for filament'}</b>`; })(nextNow(n))}</div>${t.active ? '' : backs(n).map((x) => `<div class="trow"><span>Backup for T${x.n}</span><b class="${x.why ? 'w' : ''}">${esc(stands(x))}</b></div>`).join('')}` : ''}</div></div>${printing() ? `<p>Print in progress. ${esc(inTime(n))} To change filament in the active tool, open the Print page.</p>` : ''}`,
       occupied() ? '' : t.empty ? fil('Load', 'load', { cls: 'primary' }) + (stuckIn(n) ? btn('Unload', 'takeout', { arg: n, off }) : '') + move : fil('Change', 'change', { cls: 'primary' }) + fil('Unload', 'unload') + fil('Purge', 'purge') + move);
   },
   // Filament in a tool that has none by the printer's record (see stuckIn)
@@ -229,7 +229,7 @@ acts.takeoutof = (type) => { if (ui.sheet?.k === 'takeout') set({ sheet: { ...ui
 acts.takeoutgo = () => {
   const o = ui.sheet, lf = macro('LOAD_FILAMENT'); if (o?.k !== 'takeout' || !o.type || changed(o) || atWork()) return set({});
   const n = o.tool, t = tool(n); if (!stuckIn(n) || lf.waiting || lf.check) { set({ sheet: null }); return toast('This tool changed meanwhile. Nothing was sent.'); }
-  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`));   // (a print would only refuse the second line)
+  set({ sheet: null }); startFlow({ kind: 'unload', tool: n, tools: [n], to: null, from: [{ ...t, type: o.type, empty: false }] }, atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${o.type}\nUNLOAD_FILAMENT TOOL=${n}`));   // (a print would only refuse the second line)
 };
 // (a print that waits for the plate is another question: it stays waiting, and is not set again by this)
 acts.platego = () => { const o = ui.sheet; if (o?.k !== 'plate' || changed(o) || atWork()) return set({}); set({ sheet: null }); if (!waiting()) acts.plateok(); o.go(); };

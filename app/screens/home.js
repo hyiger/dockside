@@ -92,6 +92,9 @@ export function standing() {
   if (hostJob()) return { file: '', text: s.p.indx_toolchanger?.host_print ? `A computer is sending this print${waits ? ', and it’s paused' : ''}` : 'Paused without a print' };
   return over() ? { file: st.filename, text: STANDS[st.state] } : null;
 }
+// ... and that it is a new one, for the heading of a page that was open before (watchViewer in bed.js): only where that page is
+// about this print, and not on the picture of a file from Files
+export const freshNote = () => { const v = ui.viewer; return v?.fresh && (v.print || v.tab !== 'pic') && v.file === (standing()?.file ?? '') ? v.fresh : ''; };
 // ... and one of a computer, or a pause that no print has
 const hostWaits = () => hostJob() && !!(s.p.pause_resume?.is_paused || !s.p.indx_toolchanger?.host_print);
 // ... and has it come to that while somebody listens?  What was so when this page was opened is read with the page, and
@@ -114,15 +117,16 @@ const amiss = (aloud = false) => {
   return [(asked('cancel') || asked('pause')) && queued, repeats() && REPEATS, changeLeft()?.waits && !(aloud && (ui.flow || atWork())) && 'The filament change isn’t finished', ['sure', 'likely'].includes(wrongTool()) && `Paused with T${pausedWith()}, but T${held()} is in the printhead`,
     chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && unwrap(st.message), queued].filter(Boolean);
 };
-// The page of the print is there: it runs, or it is over and nobody has closed it
-export const printThere = () => printing() || (!hostJob() && over());
+// The page of the print is there: it runs, or it is over and nobody has closed it.  (while the printer waits for an answer that
+// no page asks for, it refuses to close that one too: then Home is there, with the way out, and the summary comes back after it)
+export const printThere = () => printing() || (!hostJob() && over() && !pullOpen() && !askOpen() && setupSays().k !== 'waits');
 // The amber lines of such a row, as text.  (one that begins with a name, as that of a file, is one sentence)
 const amber = (html) => [...Object.assign(document.createElement('div'), { innerHTML: html }).children].filter((e) => e.matches('.w') || e.querySelector('.w')).map((e) => (e.matches('.w') ? e.textContent : [...e.children].filter((x) => !x.matches('.still')).map((x) => x.textContent).join(e.firstElementChild?.matches('.w') ? '. ' : ' ')));
 // What comes up by itself and no dialog says, for who hears the screen (tell in app.js).  A dialog takes the focus to its
 // title, so that one is heard.  Whoever puts something new at the top of Home or of the print puts it in here, too
 // (a page that is open goes to the next print by itself, and only its heading says so: see watchViewer in bed.js)
 export const unheard = () => {
-  const b = backupSays(), news = turned(), next = ui.viewer?.fresh && `${ui.viewer.fresh}${ui.viewer.file ? `: ${plainName(ui.viewer.file)}` : ''}`;
+  const b = backupSays(), news = turned(), next = (ui.viewer?.print || freshNote()) && ui.viewer.fresh && `${ui.viewer.fresh}${standing()?.file ? `: ${plainName(standing().file)}` : ''}`;
   if (!printThere()) return [next, news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true))), leftToDo()].filter(Boolean).map(toHear);
   return [next, news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : []), leftToDo()].filter(Boolean).map(toHear);
 };

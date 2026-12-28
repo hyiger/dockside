@@ -52,6 +52,10 @@ const STORIES = [
   ['a filament change whose question is gone', 1, 'change asks 800ms,prompt closed 900ms', 'needs', { by: ['Abort', 'home'], sent: '_CHANGE_FILAMENT_ABORT' }],
   ['a filament change whose question is gone, and the page that knew it', 1, 'change asks 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Show prompt', 'Abort', 'home'], sent: '_CHANGE_FILAMENT_ABORT' }],
   ['a filament change of several tools whose question is gone', 1, 'change of several asks 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Show prompt', 'Abort', 'home'], sent: '_CHANGE_ALL_ABORT' }],
+  // ... and with the summary of a print on Home that nobody has closed.  (its Close is refused while a question waits, and it had
+  // the only other button: found by a review of what these had found)
+  ...[['a load', 'load asks', ['Show prompt', 'Abort'], '_LOAD_FILAMENT_ABORT'], ['a filament change', 'change asks', ['Show prompt', 'Abort'], '_CHANGE_FILAMENT_ABORT'], ['a cold pull', 'cold pull asks', ['End cold pull', 'End cold pull'], '_COLD_PULL_ABORT PULL=1'], ['a setup', 'setup asks', ['Show prompt', 'Stop'], '_CAL_STOP']]
+    .map(([what, asks, by, sent]) => [`${what} whose question is gone, after a print that is still on Home`, 1, `other prints 800ms,other ends 1200ms,${asks} 900ms,prompt closed 900ms,lost 1500ms`, 'needs', { by: [...by, 'Close', 'home'], sent }]),
   ['a setup whose question is gone', 1, 'setup asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'home'], sent: '_CAL_STOP' }],
   ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
   ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],

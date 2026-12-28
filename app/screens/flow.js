@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, promptLine, sameTool, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -303,7 +303,13 @@ export async function assign(n, to, other) {
   const was = begins[n], noted = () => { const x = s.spools[n]; return x ? JSON.stringify([x.type, x.name, x.vendor, x.color, x.id, x.db]) : ''; }, slot = () => s.p.filaments?.slots?.[n]?.spool_id || '';
   const had = noted(), id = slot(), type = tool(n).type, is = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase() || sameAs(a, b);
   const still = () => !tool(n).empty && ['', had].includes(noted()) && ['', id].includes(slot()) && [type, to.type].some((x) => is(x, tool(n).type));
-  if (other && !(await gcode(atRest(`SET_FILAMENT TOOL=${n} TYPE=${to.type}`)))) return null;
+  if (other) {
+    // (a printer that can't look at that writes it over whatever the tool is recorded with by then.  What that was is seen
+    // only until then, and it was newer: so it is watched)
+    const line = stillHas(n); let newer = ''; const look = setInterval(() => { const x = tool(n).type; if (x && ![type, to.type].some((y) => is(y, x))) newer = x; }, 50);
+    let ok; try { ok = await gcode(atRest(`${line}SET_FILAMENT TOOL=${n} TYPE=${to.type}`)); } finally { clearInterval(look); } if (!ok) return null;
+    if (newer) addError(`Somebody recorded ${newer} for T${n} while ${to.type} was being saved, and that was overwritten. Check what is in the tool.`, 'Check the tool');
+  }
   if (begins[n] !== was) return null;   // (a load of it has begun: that says what is in it)
   return nameIn(n, { to, still });
 }

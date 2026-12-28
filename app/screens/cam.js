@@ -40,7 +40,8 @@ const now = () => cams()[place()] || null;
 // chosen its single pictures.  last: when the last good picture came, of either kind.  fails: how often its stream has failed,
 // until it has run for a while
 const mem = () => { const all = ui.viewer ? (ui.viewer.cams ||= {}) : {}; return (all[which(now())] ||= { still: false, last: 0, fails: 0 }); };
-const came = () => { c.at = mem().last = Date.now(); };
+// (of a stream of single pictures the browser tells only the first one, so nobody knows when its last one came)
+const came = () => { c.at = Date.now(); mem().last = c.live ? 0 : c.at; };
 const other = () => c.of !== which(now());
 function begin() { if (v.ms) quit(); clearTimeout(v.again); v.again = null; drop(); c.nth++; Object.assign(c, { n: Math.max(0, place()), of: which(now()), at: 0, since: Date.now(), asked: 0, err: '', src: '', from: '', shows: '', live: false }); }
 // (not while the screen is dark: its page is not drawn then.  When it wakes the page is drawn and begins anew)
@@ -217,7 +218,7 @@ export function camBar(stand, pause) {
   const w = now(); if (!w) return '';
   const mine = !other(), plays = !!w.relay && !stills(w), old = mine && !c.live && !plays && c.at && Date.now() - c.at > OLD, last = mine && mem().last;
   const what = !mine ? 'Connecting' : c.err ? `No image${last ? `, last one ${ago(last)}` : ''}` : v.held ? 'Video not started' : plays ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : !c.at ? `No image yet${last ? `, last one ${ago(last)}` : ''}` : old ? `Last image received ${ago(c.at)}` : mem().still ? 'Snapshots' : w.relay ? 'Snapshots only' : 'Snapshot every 2 s';
-  return `<div class="obar cam"><span><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b> ${what}</span>${stand ? `<span class="of">${stand.file ? `<b>${titled(stand.file)}</b>` : ''}<i>${stand.text}</i></span>` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${pause}</div>`;
+  return `<div class="obar cam"><span><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b> <i>${what}</i></span>${stand ? `<span class="of">${stand.file ? `<b>${titled(stand.file)}</b>` : ''}<i>${stand.text}</i></span>` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${pause}</div>`;
 }
 acts.camnext = () => { c.n = (place() + 1) % cams().length; c.of = ''; start(); };
 // (within the tap: that is what the browser waits for.  From the newest picture, not from where it stood)

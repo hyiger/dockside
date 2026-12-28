@@ -512,7 +512,7 @@ now.
     `JOB` and `STATE` are the same for the first pause of a print and for the second one. If somebody at another screen lets
     the print go on and pauses it again while a *Resume* waits, that *Resume* ends their pause. `RESUME` stays a script of its
     own (39): `SENT_R` in `pause_resume.py` has to take the second parameter too. `M24` gets it in the line in front, as do
-    `INDX_PICK_TOOL` and `SCREEN_PICK` in a pause. What only takes heat away gets none.
+    `INDX_PICK_TOOL`, `SCREEN_PICK` and `INDX_PARK_NOZZLE` in a pause. What only takes heat away gets none.
 
     Without the word Dockside compares `pause_count`, and for `M25` how far the file has been read
     (`virtual_sdcard.file_position`), each time the printer answers. What is on its way ends the newer pause.
@@ -537,7 +537,8 @@ now.
     printer may be printing a version that nobody has reviewed.
 
 52. **`_PRINT_CHECK JOB=none TOOL=<n> [TYPE="<material>"] [CHANGES=<n>] [SENSOR=0|1]`** (`tool_record`), in front of
-    `CLEAR_FILAMENT TOOL=<n>`. `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
+    `CLEAR_FILAMENT TOOL=<n>`, and behind `_SCREEN_CHECK` in front of `SET_FILAMENT TOOL=<n> TYPE=<material>`: when somebody says
+    what is in a tool, and before `UNLOAD_FILAMENT` of one that is recorded as empty (`TYPE="---"`). `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts spools, and not a
     material that is set without one, so both are needed. Refused with:
 
@@ -548,11 +549,11 @@ now.
     | a load of that tool waits, or its result is looked at | `Tool 1 is being loaded, so nothing was done` |
 
     `SENSOR=1` passes while the sensor still sees filament: somebody has read that on the page, and says that it is empty all
-    the same. Dockside leaves `SENSOR` out where the sensor says nothing. `_SCREEN_CHECK` isn't used here, as it refuses
-    during a dock calibration and a cold pull too, where the tool may be cleared.
+    the same. Dockside leaves `SENSOR` out where the sensor says nothing: it is off, or doesn't answer. `_SCREEN_CHECK` isn't used
+    for `CLEAR_FILAMENT`, as it refuses during a dock calibration and a cold pull too, where the tool may be cleared.
 
-    Without the word Dockside compares all of this right before it sends. What is on its way clears whatever the tool has by
-    then, and the card shows it as empty.
+    Without the word Dockside compares all of this right before it sends. What is on its way writes over whatever the tool has by
+    then. The card shows what is recorded after that, and for `SET_FILAMENT` Dockside says that a newer record was overwritten.
 
 ## For the Pi, when the display is there
 
