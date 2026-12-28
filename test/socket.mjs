@@ -1391,4 +1391,27 @@ await test('327, 328: a start and a schedule of what was looked at, with tools o
 await test('327: a scheduled print is for the plate that somebody has looked at', 'control=1', async (p, { s }) => {
   await page327(p); const got = sentTo(s); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); onWay310(s, /PRINT_AFTER FILE/, () => more327(s, 'canceled')); await p.tap('1 h'); await p.see('Another print has run since'); await sleep(900); eq([got(/PRINT_AFTER FILE/).length, s.sim.o['gcode_macro PRINT_AFTER'].file, (await errs(p)).length], [1, '', 1], 'nothing is scheduled'); await p.js('dockside.s.errors=[];dockside.set({});0'); await p.see('Is the plate clear?');
 }, ASKS333);
+// (tools of its own are left for nobody when it is refused, and the page has them again if it is still that file)
+const own328 = async (p) => { await page327(p); await sleep(1300); await p.js(`dockside.acts.maptool(1);0`); await sleep(400); await p.js(`dockside.acts.mapto('1,5');dockside.set({sheet:null});0`); await sleep(500); eq(await p.js('dockside.ui.map.to[1]'), 5, 'its own'); await p.ready('Start print').catch(() => p.ready('Print anyway')); await sleep(400); }, go328 = async (p) => p.tap(/Print anyway/.test(await p.text()) ? 'Print anyway' : 'Start print');
+const free328 = (s) => { const m = s.sim.o.indx_tool_mapping; return [m.enabled, m.gcode_to_tool.every((x, i) => x === i), m.joins.length]; };
+await test('328: a start with tools of its own that is refused leaves none of them', 'control=1', async (p, { s }) => {
+  await own328(p); const got = sentTo(s); onWay310(s, START327, () => swap328(s)); await go328(p); await p.see('has changed since it was checked'); await sleep(1500); eq([/\nM863 M P5 L1\n/.test(got(START327)[0]), s.sim.o.print_stats.state, free328(s), await p.js('dockside.ui.map')], [true, 'standby', [false, true, 0], null], 'as sliced, here and there');
+}, ASKS333);
+await test('327: ... nor one that finds another print, and its page has them again', 'control=1', async (p, { s }) => {
+  await own328(p); const got = sentTo(s); onWay310(s, START327, () => more327(s, 'canceled')); await go328(p); await p.see('Another print has run since'); await sleep(1500); eq([got(START327).length, s.sim.o.print_stats.state, free328(s), await p.js('[dockside.ui.file,dockside.ui.map.to[1]]')], [1, 'cancelled', [false, true, 0], ['cable_clip_4x.gcode', 5]], 'to be looked at again');
+}, ASKS333);
+for (const [what, printer] of all333.slice(1)) await test(`328: a file that is deleted by then${what}`, 'control=1', async (p, { s }) => {
+  await page327(p); await sleep(1300); onWay310(s, START327, async () => { await s.sim.call('server.files.delete_file', { path: 'gcodes/cable_clip_4x.gcode' }); }); await p.tap('Start print'); await p.see('Unable to open file'); await sleep(1200); eq([s.sim.o.print_stats.state, (await errs(p)).length, s.sim.o.indx_tool_mapping.enabled], ['standby', 1, false], 'no start');
+}, { ...printer, files: true });
+// a printer without the assignment of tools
+for (const [name, then, says] of [['another print', (s) => more327(s, 'canceled'), 'Another print has run since'], ['another file', (s) => swap328(s), 'has changed since it was checked'], ['nothing new', () => {}, '']]) await test(`327, 328: the same without tool assignments: ${name}`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js(`dockside.s.have.delete('indx_tool_mapping');delete dockside.s.p.indx_tool_mapping;dockside.set({});0`); await page327(p); await sleep(1300); const got = sentTo(s); onWay310(s, START327, () => then(s)); await p.tap('Start print');
+  if (says) { await p.see(says); await sleep(1000); eq([got(/print\.start|SDCARD_PRINT/).length, sd327(s)[0] === 'cable_clip_4x.gcode', (await errs(p)).length], [1, false, 1], 'no start'); } else { await p.see('Printing'); await sleep(700); eq([/^_SCREEN_CHECK\n_PRINT_CHECK JOB=none JOBS=0\nSDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode" SIZE=\d+ MODIFIED=[\d.]+ SEEN=[\d.]+$/.test(got(/SDCARD_PRINT/)[0]), sd327(s), await errs(p)], [true, ['cable_clip_4x.gcode', 1], []], 'started'); }
+}, ASKS333);
+// "Plate is clear" sets a scheduled print again: for that plate, and for that version of its file
+for (const [name, then, says] of [['another print', (s) => more327(s, 'canceled'), 'Another print'], ['another file', (s) => swap328(s, true), 'has changed since it was checked'], ['nothing new', () => {}, '']]) await test(`327, 328: a scheduled print that is set again: ${name}`, 'control=1', async (p, { s }) => {
+  await page327(p); await sleep(1300); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(900); await more327(s, 'canceled'); await p.see('needs a clear plate'); await sleep(1500);
+  const got = sentTo(s), timer$ = () => s.sim.o['gcode_macro PRINT_AFTER'].file; onWay310(s, /PRINT_AFTER FILE/, () => then(s)); await p.js(`dockside.acts.go('home');0`); await p.tap('Plate is clear'); if (says) await p.see(says); else await p.see('Scheduled for'); await sleep(1300);
+  eq([/^_PRINT_CHECK JOB=none JOBS=1\nPRINT_AFTER FILE="cable_clip_4x.gcode" SIZE=\d+ MODIFIED=[\d.]+ SEEN=[\d.]+ /.test(got(/PRINT_AFTER FILE/)[0]), timer$(), await p.js('dockside.s.plate.wait?.file??null')], [true, says ? '' : 'cable_clip_4x.gcode', says ? 'cable_clip_4x.gcode' : null], says ? 'it waits on' : 'set');
+}, ASKS333);
 process.exit(bad);

@@ -567,7 +567,7 @@ async function begin(p, { tag } = {}) {
   // (refused: its page is there again, with the file and the plate as they are now, for another look and another press)
   const again = async () => {
     if (!(first || which) || s.era !== e || !live() || occupied()) return; await fileNow(p);
-    if (s.era === e && ui.view === 'home' && !ui.file && !ui.sheet && !occupied()) set({ view: 'files', file: p, map: seen });
+    if (s.era === e && ui.view === 'home' && !ui.file && !ui.sheet && !occupied()) set({ view: 'files', file: p, map: verOf(fileOf(p)) === ver ? seen : null });
   };
   if (!canMap()) {
     if (first || which) { if (!(await gcode(atRest(`${first}${closeFirst()}${`${restPace()}\n${go}`.trim()}`)))) return stopped(e, true) || again(); return check(); }
