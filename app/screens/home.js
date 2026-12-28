@@ -4,11 +4,11 @@ import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
 import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
+import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen, binBack, binAway } from './flow.js';
 import { cams } from './cam.js';
-import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks } from '../ui.js';
+import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -110,13 +110,13 @@ const amiss = (aloud = false) => {
 // The page of the print is there: it runs, or it is over and nobody has closed it
 const printThere = () => printing() || (!hostJob() && over());
 // The amber lines of such a row, as text.  (one that begins with a name, as that of a file, is one sentence)
-const amber = (html) => [...Object.assign(document.createElement('div'), { innerHTML: html }).children].filter((e) => e.matches('.w') || e.querySelector('.w')).map((e) => (e.matches('.w') ? e.textContent : [...e.children].map((x) => x.textContent).join(e.firstElementChild?.matches('.w') ? '. ' : ' ')));
+const amber = (html) => [...Object.assign(document.createElement('div'), { innerHTML: html }).children].filter((e) => e.matches('.w') || e.querySelector('.w')).map((e) => (e.matches('.w') ? e.textContent : [...e.children].filter((x) => !x.matches('.still')).map((x) => x.textContent).join(e.firstElementChild?.matches('.w') ? '. ' : ' ')));
 // What comes up by itself and no dialog says, for who hears the screen (tell in app.js).  A dialog takes the focus to its
 // title, so that one is heard.  Whoever puts something new at the top of Home or of the print puts it in here, too
 export const unheard = () => {
   const b = backupSays(), news = turned();
-  if (!printThere()) return [news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true)))].filter(Boolean);
-  return [news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : [])].filter(Boolean);
+  if (!printThere()) return [news && hostWaits() && STANDS.paused, ...(fault() ? [chamberText(true)] : amber(status(true))), leftToDo()].filter(Boolean).map(toHear);
+  return [news && STANDS[s.p.print_stats.state], ...amiss(true), fanText(), fansText(), allSkipped() && 'All objects are skipped', b && `${b.what}${b.what.endsWith('.') ? '' : '.'} ${b.then}`, ...(over() ? amber(waitText() || lateText()) : []), leftToDo()].filter(Boolean).map(toHear);
 };
 // A printhead that stopped on a heat fault keeps that over a restart, and the printer refuses to heat its nozzle until
 // somebody has cleared it.  (a printer that doesn't say: nothing)

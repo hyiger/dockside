@@ -1146,7 +1146,7 @@ await elsewhere('a file that was deleted', async (p, q, s) => { await bothShow(p
 await elsewhere('its tools do not match any more', async (p, q, s) => {
   // (a minute before its time at the one screen, and for the other one there is still time to put it right)
   await bothShow(p, q); for (const [w, sec] of [[p, 3540], [q, 3480]]) await w.js(`(()=>{const now=Date.now.bind(Date);Date.now=()=>now()+${sec}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
-  s.sim.o.filaments.loaded[1] = 'ASA'; s.sim.publish(); await allSay([p, q], wasGone('no longer matches the tools (T1: ASA loaded)', ' Check the tools, then schedule it again.'));
+  s.sim.o.filaments.loaded[1] = 'ASA'; s.sim.publish(); await allSay([p, q], wasGone('no longer matches the tools (T1 needs PLA · ASA loaded)', ' Check the tools, then schedule it again.'));
 });
 await elsewhere('the printhead was left in a dock', async (p, q, s) => {
   await bothShow(p, q); await hand280(p); await p.js('dockside.acts.dockabort();0'); await allSay([p, q], wasGone('can’t start while the printhead may be in dock 2', ' Move the printhead away from the dock, then schedule it again.'), 20000); eq(timer(s).file, '', 'canceled');
@@ -1297,4 +1297,17 @@ await test('answer: a scheduled print that another screen has set again is told 
   await p.see('Ready'); const no = await p.js(`(async()=>{const m=Object.keys(performance.getEntriesByType('resource').reduce((o,e)=>(/\\/app\\/store\\.js/.test(e.name)&&(o[e.name]=1),o),{}))[0];const x=await import(m);return [await x.quietly('PRINT_AFTER FILE="benchy4_224.gcode" MINUTES=5 AFTER=77'),await x.refusal('SCREEN_LIVE_Z Z=9')]})()`);
   eq([/^PRINT_AFTER\b/.test(no[0]), /^SCREEN_LIVE_Z needs/.test(no[1]), no.some((x) => FORM.test(x) || x !== x.trim())], [true, true, false], 'the start of its words'); await sleep(900); eq((await texts(p)).filter((x) => /PRINT_AFTER/.test(x)), [], 'and nothing else says it');
 }, LOOKS310);
+// --- 331: what a scheduled print still needs, at every screen --------------
+const NEEDS331 = 'T0 needs PETG · PLA loaded', still331 = (w) => w.js(`document.querySelector('.still')?.innerText||''`), amber331 = async (w) => (await w.text()).includes('scheduled, but');
+await test('331: a second panel says what a scheduled print needs, until the tool has it', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const has = (t) => { s.sim.o.filaments.loaded[0] = t; s.sim.publish(); }, both = async (f) => { for (const w of [p, q]) await f(w); };
+  await p.see('Ready'); await p.js(`dockside.setSpool(0,{type:'PLA',name:'Galaxy Black',vendor:'Prusament',color:'#3d3e3d',left:800});0`); await sleep(500); await p.js(`dockside.acts.go('files');dockside.acts.fopen('cable_clip_petg.gcode')`); await p.see('Start later'); await p.tap('Start later'); await p.see(NEEDS331); await p.tap('1 h'); await p.see('is scheduled'); await p.js(`dockside.set({view:'home',sheet:null})`);
+  await both(async (w) => { await w.see(NEEDS331, 20000); eq(await amber331(w), false, 'no alarm at either'); }); eq(s.sim.db.plate.due.seen, ['T0: PLA loaded'], 'kept in the words that every version knows');
+  await q.tap('cable_clip_petg'); await q.see('Needs PETG · PLA loaded'); eq(await q.audit(), [], 'its details'); await q.shot('331-second-panel');
+  // the filament is changed: that is seen in the open details too
+  has('PETG'); await q.gone('Needs PETG'); await q.see('Starts at'); await p.gone(NEEDS331); await q.tap('Back'); await both(async (w) => eq([await still331(w), await amber331(w)], ['', false], 'nothing is left to do'));
+  has('PLA'); await both((w) => w.see(NEEDS331)); has('ASA'); await both(async (w) => { await w.see('scheduled, but T0 needs PETG · ASA loaded'); eq(await still331(w), '', 'what is new comes first'); }); has('PLA'); await both((w) => w.see(NEEDS331));
+  // a screen that is opened only now knows it, and so does one after a reload
+  await q.reload(); await q.see(NEEDS331, 20000); eq(await amber331(q), false, 'seen by somebody at the other one');
+}));
 process.exit(bad);

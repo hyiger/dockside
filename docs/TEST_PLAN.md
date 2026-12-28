@@ -238,6 +238,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | LATE-5 | Schedule while the plate isn't clear | It asks for **Plate is clear** before it starts, and doesn't start without | S R | `the plate: a delayed print waits for it` |
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
+| LATE-8 | Hold a file that needs PETG in the list while its tool has PLA, tap **Start later** and schedule it. Then look at Home, at its details and at a second screen. Then load PETG, and PLA again. Once more with another tool chosen for it, and with a nozzle of another size | It says what the tool needs and what it has (“T0 needs PETG · PLA loaded”), and with another tool which file tool that is for. Home keeps that in a quiet line on every screen, without an alarm, until the tool is right, and says it again when it isn't | S R | `331:` |
 
 ### Printing
 

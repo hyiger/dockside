@@ -28,7 +28,7 @@
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
-import { notAgain, unlike, unsure, unfitNow, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
 
 const st = () => s.p.print_stats || {};
@@ -540,8 +540,13 @@ const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was rep
 // (after a lost connection the file list is not there for a moment, and then nothing is known against it: the warning stays,
 // or it would be read out again)
 let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = outdated(d, f, id, true); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
-export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span></button>`; };
-export const waitText = () => { const w = waiting(); return !w ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(w.file, 24))}</span> <span class="w">${due(w) ? `due ${timeText(w.at)}, needs a clear plate` : 'needs a clear plate'}</span></button>`; };
+// (what is left to do for it, below its time.  What is new and nobody has seen comes in place of that, and in amber)
+const still = (d, file) => { const x = toDo(d, fileOf(file)); return x ? ` <span class="still">${esc(x)}</span>` : ''; };
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(d.at)}` : ''}`}`}</span>${lateNow(d, f, id) ? '' : still(d, f)}</button>`; };
+export const waitText = () => { const w = waiting(); return !w ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(w.file, 24))}</span> <span class="w">${due(w) ? `due ${timeText(w.at)}, needs a clear plate` : 'needs a clear plate'}</span>${still(w, w.file)}</button>`; };
+// ... the same for who hears the screen, with the name of the file.  It is a line of its own there: so nothing else is
+// read again when it goes, and it isn't when Home has something else to say for a while
+export const leftToDo = () => { const w = waiting(), { file, id } = macro('PRINT_AFTER'), d = w || itsDue(file, id), x = !d || occupied() || (!w && lateNow(d, file, id)) ? '' : toDo(d, fileOf(d.file)); return x && `${plainName(d.file, 24)}: ${x}`; };
 
 // The delayed print that there is, for the dialog about it: { file, d: what is noted of it, id, text, plate: does it wait for that }
 export function pending() {
