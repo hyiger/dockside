@@ -280,7 +280,8 @@ export function promptLine(text) {
   // work. The console shows what went wrong".  This screen has no console beside the question,
   // so the question takes the reason with it.  What was said before that has nothing to do with it, and
   // nobody may have read it yet: it comes after the question)
-  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), of: thisJob(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); }   // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
+  else if (what === 'show') { const now = Date.now(), near = s.errors.filter((e) => !e.title && now - e.at < 10000), why = near.map((e) => e.text).join('\n'); s.prompt = { ...building, at: Date.now(), of: thisJob(), turned: jobSince(), moved: toldSince('indx_toolchanger tool', 'indx_head nozzle_present'), ...(why ? { why } : {}) }; s.errors = s.errors.filter((e) => !near.includes(e)); for (const e of s.errors) delete e.seen; }   // (what is left stood on the page before this one: as in pageGone)
+    // (turned: has a print begun or ended since it was asked?  moved: has the head got another nozzle?)
   return true;
 }
 

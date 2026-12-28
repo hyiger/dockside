@@ -349,6 +349,7 @@ html.low{--sl:calc(env(safe-area-inset-left,0px)/var(--kn,1));--sr:calc(env(safe
 html.low #screen{display:grid;grid-template-columns:calc(104px + var(--sl)) minmax(0,1fr);padding-right:var(--sr)}
 html.low nav{order:0;position:sticky;top:0;bottom:auto;flex-direction:column;height:calc(100dvh/var(--kn,1));min-height:0;padding:6px 6px calc(6px + var(--sb)) calc(6px + var(--sl));gap:2px}html.low nav button{min-height:0;font-size:19px;gap:2px}html.low nav .ico{width:28px;height:28px}
 html.low nav .stop{margin:4px 0 0;flex:1.2}html.low nav .stop.none{margin:4px 0 0;font-size:15px}
+html.low main{padding-bottom:calc(18px + var(--sb))}html.low .veil{padding-bottom:calc(10px + var(--sb))}
 html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
 html.low .one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}html.low .one .thumb{height:auto;min-height:200px}

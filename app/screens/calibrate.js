@@ -250,6 +250,7 @@ acts.dockabort = async () => {
   const ok = await gcode(`INDX_DOCK_ABORT DOCK=${n}`); if (ok) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead', 'indx_toolchanger']);
   // (it wasn't: the same dock waits still, and its page says why)
   if (!ok && live() && session() === of && ui.cal?.k === 'docks' && ui.cal.at === n && s.p.indx_toolchanger?.calibrating === n) return up({ state: 'hand', note: takeError() || 'The calibration wasn’t canceled. Try again.', told: false });
+  if (ok === false && live() && session() === of && s.p.indx_toolchanger?.calibrating !== n) takeError();   // (another screen has canceled it just before: that is what was wanted)
   if (ui.cal) set({ cal: aside({ ...ui.cal, seen: false, state: Object.keys(ui.cal.results || {}).length ? 'result' : 'intro', note: '' }) });
 };
 acts.docknext = () => dock(ui.cal.queue[0], ui.cal.queue.slice(1));

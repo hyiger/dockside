@@ -192,7 +192,7 @@ export function listen(root, fresh) {
       // a touch that does not slide: one step towards the finger
       if (!q.moved) { const r = q.el.getBoundingClientRect(), { min, max, step } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()); q.now = slideTo(q.el, q.v + (x > (q.v - min) / (max - min) ? 1 : -1) * step); ui.slide = null; }
       // (nor does one that slips a little and ends where it began)
-      send({ el: q.el, id: q.id, v: q.now, seen: q.seen, step: !q.moved || q.now === q.v });
+      send({ el: q.el, id: q.id, v: q.now, seen: q.seen, step: !q.moved || Math.abs(q.now - q.v) <= +q.el.dataset.step });
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };

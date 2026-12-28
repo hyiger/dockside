@@ -367,7 +367,7 @@ export function next(sim, docks = true, loads = false, needs = false) {
       if (needs && a.ASK === '1') { held(); return asks(due.off, true); }   // (it repeats nothing)
       if (due.off) { if (held()) { sim.respond(say("The X and Y motors were on, so the head couldn't be pushed. They're off now.")); return asks(true, true); } put(null); }
       // (somebody has turned the motors off since: is the head in a dock?)
-      else if (!/x.*y/.test(sim.o.toolhead.homed_axes)) return asks(true);
+      else if (!/x.*y/.test(sim.o.toolhead.homed_axes)) return asks(true, true);
       sim.end(); sim.respond(say('Repeating the tool change')); const t = due.to; tc().busy = true; sim.xy(true); await sim.wait(3); tc().busy = false; if (!due) return;
       if (sim.failsAgain) { const off = sim.failsAgain === 'in'; sim.failsAgain = false; sim.respond(say(`Tool ${due.dock} wasn't ${due.kind === 'park' ? 'parked' : 'picked up'}`)); return asks(off); }
       sim.o.toolhead.homed_axes = 'xyz'; sim.hold(t); due = null; tell(); if (t >= 0) sim.o.extruder.target = sim.fil(t)[0]; await sim.wait(.8); sim.o.pause_resume.is_paused = false; sim.o.print_stats.state = 'printing';
