@@ -15,7 +15,7 @@ import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
 import { fatal, trouble, unstopped, freshGuess, watchChamber, watchFan } from './screens/problem.js';
 import { settings, nap, touch, shade, asleep } from './screens/settings.js';
-import { viewer } from './screens/bed.js';
+import { viewer, watchViewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
 import { listen, settle } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
@@ -33,7 +33,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway]) safely(w);
+  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway, watchViewer]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
@@ -92,7 +92,7 @@ const shape = () => {
   document.documentElement.classList.toggle('low', on && document.documentElement.dataset.low === '1');
   // (a narrow page is scrolled as a whole: another page begins at its top, also one that opens from
   // a page, as a calibration from its list, the editor of a filament, its colors or the keyboard)
-  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.dir, ui.lib, ui.find, !!ui.picker, ui.picker?.at, !!(ui.picker?.done || ui.picker?.to), printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
+  const now = [ui.view, ui.file, ui.viewer?.file, ui.viewer?.tab, ui.viewer?.fresh, ui.dir, ui.lib, ui.find, !!ui.picker, ui.picker?.at, !!(ui.picker?.done || ui.picker?.to), printing(), ui.care, ui.control, ui.cal?.k, !!ui.readings, ui.readings?.tab, !!ui.fils, ui.fil ? ui.fil.id || 'new' : '', !!ui.hue, ui.keys?.title, !!ui.flow].join('|');
   if (now !== page) { page = now; if (on) scrollTo(0, 0); }
 };
 addEventListener('dockside-fit', shape);
@@ -125,7 +125,7 @@ function tell() {
   // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
   const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
   // (the other calibrations change their title many times a second)
-  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
 // Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
 // was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top
