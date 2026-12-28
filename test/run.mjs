@@ -5724,7 +5724,7 @@ const pic331 = (p, on, name) => (on ? fine(p, name) : p.look(name)), full331 = (
 const later331 = async (p, file = CLIP331, says = 'Clear the plate') => { await openFile(p, file, 'Start later'); await p.tap('Start later'); await p.see(says); await p.tap('1 h'); await p.see('is scheduled for'); await p.js(`dockside.set({view:'home',sheet:null})`); await sleep(400); };
 // (nothing of it is cut off, and what is below the edge can be scrolled to)
 const all331 = async (p, sel) => eq(await p.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e)=>{e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),o=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e.scrollWidth>e.clientWidth+1||r.left<0||r.right>innerWidth||!(e.contains(o)||o?.contains(e))}).map((e)=>e.innerText)`), [], `all of ${sel} can be read`);
-for (const [Q, on] of PHONE331) await test(`331: a long press and Start later say what the tool needs, and Home until it has it${on}`, `speed=4&port=needs${Q}`, async (p) => {
+for (const [Q, on] of PHONE331) await test(`331: a long press and Start later say what the tool needs, and Home until it has it${on}`, `speed=4${Q}`, async (p) => {
   await big331(p, on); await listen314(p); await only331(p); await p.js(`dockside.acts.go('files')`); await p.see('1 on printer'); await p.press('cable_clip_petg'); await p.tap('Start later'); await p.see('Resolve these tool mismatches (1 of 2) before the print starts.'); await p.see(`${NEEDS331}.`); await reads(p, `${NEEDS331}.`); await pic331(p, on, '331-later');
   await p.tap('Set time'); await p.see('starts by itself'); await reads(p, `${NEEDS331}.`); await pic331(p, on, '331-later-time'); await p.tap('Back');
   // it can be scheduled all the same: the filament is changed after that
@@ -5739,7 +5739,7 @@ for (const [Q, on] of PHONE331) await test(`331: a long press and Start later sa
   await fil314(p, { 0: 'ASA' }); await p.see('scheduled, but T0 needs PETG · ASA loaded'); eq(await still331(p), '', 'one of the two'); await reads(p, 'scheduled, but T0 needs PETG · ASA loaded'); await pic331(p, on, '331-alarm'); await p.tap('cable_clip_petg'); await p.see('It’s scheduled, but T0 needs PETG · ASA loaded.'); await pic331(p, on, '331-pending-alarm'); await p.tap('Back');
   await fil314(p, { 0: 'PLA' }); await p.gone('scheduled, but'); await p.see(NEEDS331);
 });
-await test('331: the page of a file says it for a screen reader too, and which nozzle the file needs', 'speed=4&port=needs', async (p) => {
+await test('331: the page of a file says it for a screen reader too, and which nozzle the file needs', 'speed=4', async (p) => {
   const row = (n) => p.js(`(()=>{const b=document.querySelector('.mrow[data-arg="${n}"]'),d=b.getAttribute('aria-describedby');return [b.innerText.replace(/\\s+/g,' ').trim(),d&&document.getElementById(d).textContent]})()`);
   await big331(p); await p.js(`sim.edit('${CLIP331}',{nozzle_diameter:[.4,.4]})`); await noz314(p, 1, .6); await openFile(p, CLIP331, 'Tool mismatches (2 of 2)'); await p.see('0.4 mm nozzle');
   const [a, b] = [await row(0), await row(1)]; eq([a[1], b[1]], ['T0 needs PETG, PLA loaded', 'T1 needs a 0.4 mm nozzle, has 0.6 mm'], 'described'); if (!/0\.4 mm nozzle.*0\.6 mm nozzle/.test(b[0])) throw new Error(`The row says ${b[0]}`); if (/0\.4/.test(a[0])) throw new Error('a nozzle that fits is no news'); await p.look('331-file');
@@ -5749,7 +5749,7 @@ await test('331: the page of a file says it for a screen reader too, and which n
   // two that fit have no description, and no size
   await openFile(p, CLIP331, 'Start later'); eq([(await row(0))[1], (await row(1))[1], (await p.text()).includes('mm nozzle')], [null, null, false], 'nothing to say');
 });
-for (const [Q, on] of PHONE331) await test(`331: a tool that prints for another one of the file is told from it${on}`, `speed=4&port=needs${Q}`, async (p) => {
+for (const [Q, on] of PHONE331) await test(`331: a tool that prints for another one of the file is told from it${on}`, `speed=4${Q}`, async (p) => {
   await big331(p, on); await openFile(p, CLIP331, 'Tool mismatches (1 of 2)'); await p.js(`dockside.acts.maptool('0')`); await sleep(200); await p.js(`dockside.acts.mapto('0,5')`); await sleep(100); await p.js(`dockside.acts.sheet('')`); await sleep(200);
   eq(await p.js(`document.getElementById('needs-0').textContent`), 'T5 needs PETG for file tool 0, TPU loaded', 'the file'); await p.tap('Start later'); await p.see('T5 needs PETG for file tool 0 · TPU loaded'); await reads(p, 'T5 needs PETG for file tool 0 · TPU loaded.'); await pic331(p, on, '331-later-mapped'); await p.tap('1 h'); await p.see('is scheduled for'); eq(await seen331(p), ['T5: TPU loaded'], 'noted as before');
   await p.js(`dockside.set({view:'home',sheet:null})`); await p.see('T5 needs PETG · TPU loaded'); await pic331(p, on, '331-home-mapped'); await p.tap('cable_clip_petg'); await p.see('Needs PETG · TPU loaded'); eq(await p.js(`[...document.querySelector('.plan li').querySelectorAll('.num')].map((x)=>x.textContent)`), ['0', '5'], 'whose, and which'); await pic331(p, on, '331-pending-mapped'); await p.tap('Back');
@@ -5757,20 +5757,20 @@ for (const [Q, on] of PHONE331) await test(`331: a tool that prints for another 
   // shortly before its time it is canceled with both, too
   await dueIn(p, 60000); await p.see('no longer matches the tools (T5 needs PETG for file tool 0 · ASA loaded), so the scheduled print was canceled', 20000); await pic331(p, on, '331-canceled'); eq(await armed157(p), '', 'canceled');
 });
-for (const [Q, on] of PHONE331) await test(`331: many tools at once, and none of them is cut off${on}`, `speed=4&port=needs${Q}`, async (p) => {
+for (const [Q, on] of PHONE331) await test(`331: many tools at once, and none of them is cut off${on}`, `speed=4${Q}`, async (p) => {
   await big331(p, on); await noz314(p, 3, .4); await p.js(`sim.o.indx_nozzles.stale_offsets=sim.o.indx_nozzles.stale_offsets.map(()=>false);sim.edit('${CLIP331}',{referenced_tools:[0,1,2,3,4,5,6,7],filament_type:'PETG;PETG;ASA;PLA;PLA;PLA;PLA;PLA',filament_weights:[1,1,1,1,1,1,1,1]})`); await openFile(p, CLIP331, 'Tool mismatches (8 of 8)');
   await p.tap('Start later'); await p.see('(8 of 8) before the print starts.'); const all = ['T0 needs PETG · PLA loaded', 'T1 needs PETG · PLA loaded', 'T2 needs ASA · PLA loaded', 'T3 needs PLA · PETG loaded', 'T4 needs PLA · PETG loaded', 'T5 needs PLA · TPU loaded', 'T6 needs PLA · empty', 'T7 needs PLA · ASA loaded'];
   eq(await p.js(`[...document.querySelectorAll('.odds li')].map((x)=>x.innerText)`), all, 'each on its own'); await pic331(p, on, '331-later-many'); await all331(p, '.odds li'); await all331(p, '.group button'); await p.tap('1 h'); await p.see('is scheduled for');
   await p.js(`dockside.set({view:'home',sheet:null})`); await p.see('Still to do: 8 tools'); await pic331(p, on, '331-home-many'); await p.tap('cable_clip_petg'); await p.see('Needs ASA · PLA loaded'); eq(await p.js(`[...document.querySelectorAll('.plan li')].map((x)=>x.innerText.match(/Needs.*/)?.[0])`), all.map((x) => x.replace(/^T\d n/, 'N')), 'and in its details'); eq(await p.js(`(()=>{const l=document.querySelector('.plan');return l.scrollHeight<=l.clientHeight+1})()`), true, 'no list that hides some of them'); await pic331(p, on, '331-pending-many'); await all331(p, '.plan li'); await p.tap('Back');
   await fil314(p, { 0: 'PETG', 1: 'PETG', 2: 'ASA', 3: 'PLA', 4: 'PLA' }); await p.see('Still to do: T5, T6 and T7'); await fil314(p, { 5: 'PLA', 7: 'PLA' }); await p.see('T6 needs PLA · empty');
 });
-await test('331: a file whose name says no material, and one that says none at all', 'speed=4&port=needs', async (p) => {
+await test('331: a file whose name says no material, and one that says none at all', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`sim.edit('m600_test.gcode',{filament_type:'PETG'})`); await later331(p, 'm600_test.gcode', NEEDS331); await p.see(NEEDS331); await p.look('331-home-noname'); await p.tap('m600_test'); await p.see('Needs PETG · PLA loaded'); await p.tap('Cancel print'); await p.gone('is scheduled for');
   // no material known: whatever is loaded is right, and nothing is made up.  An empty tool needs some
   await p.js(`sim.edit('m600_test.gcode',{filament_type:''})`); await later331(p, 'm600_test.gcode'); eq([await still331(p), (await seen331(p)) || []], ['', []], 'nothing to say'); await p.tap('m600_test'); await p.see('Starts at'); eq(/needs/i.test(await p.text()), false, 'there neither'); await p.tap('Cancel print'); await p.gone('is scheduled for');
   await p.js(`sim.o.filaments.loaded[0]='---';sim.o.indx_filament_sensors.filament_detected[0]=false;sim.o.indx_filament_sensors.sensors[0]='no_filament';sim.publish()`); await sleep(300); await later331(p, 'm600_test.gcode', 'T0 needs filament · empty'); await p.see('T0 needs filament · empty'); eq(await seen331(p), ['T0: Empty'], 'noted as before'); await p.look('331-home-empty');
 });
-await test('331: a print that was scheduled by the version before', 'speed=4&port=needs', async (p) => {
+await test('331: a print that was scheduled by the version before', 'speed=4', async (p) => {
   // (what that one has written, word for word: with what was in the tools, and from before that was noted)
   const old = (more) => p.js(`(async()=>{const m=sim.o['gcode_macro PRINT_AFTER'],{rev,id,at}=dockside.s.plate.due;sim.db.plate={...sim.db.plate,due:{file:'${CLIP331}',at,rev,...(id==null?{}:{id}),seen:['T0: PLA loaded']${more}}};sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),200)})()`);
   await p.see('Ready'); await later331(p); const has = await p.js('dockside.s.plate.due.has');
@@ -5781,19 +5781,19 @@ await test('331: a print that was scheduled by the version before', 'speed=4&por
   // nor is it canceled for that before its time: it starts, as somebody wanted it
   await dueIn(p, 60000); await sleep(6500); eq(await armed157(p), CLIP331, 'it stays'); await dueIn(p, 0); await afterOther(p); await p.see(NEEDS331); eq(await p.js('dockside.s.plate.wait.seen'), ['T0: PLA loaded'], 'noted with the one that waits');
 });
-for (const [Q, on] of PHONE331) await test(`331: one that waits for the plate has it left to do as well${on}`, `speed=4&port=needs${Q}`, async (p) => {
+for (const [Q, on] of PHONE331) await test(`331: one that waits for the plate has it left to do as well${on}`, `speed=4${Q}`, async (p) => {
   await big331(p, on); await later331(p); await listen314(p); await afterOther(p); await p.see(NEEDS331); await p.js(`sim.o.print_stats.total_duration=3720;sim.publish()`); await sleep(400); await pic331(p, on, '331-waits-over'); await reads(p, NEEDS331, 'needs a clear plate'); const n = (await news314(p)).filter((x) => x.includes('cable_clip')); eq([n.filter((x) => x === 'cable_clip_petg: T0 needs PETG, PLA loaded').length, n.filter((x) => x.includes('clear plate') && x.includes('PETG')).length], [1, 0], 'two things, each heard by itself');
   await p.tap('Close'); await p.see('Preheat'); await p.see(NEEDS331); await reads(p, NEEDS331, 'needs a clear plate'); await pic331(p, on, '331-waits-home'); await p.tap('cable_clip_petg'); await p.see('Needs PETG · PLA loaded'); await p.see('needs a clear plate'); await p.tap('Back');
   // what is new when the plate is clear stops it, with both sides
   await fil314(p, { 1: 'ASA' }); await p.tap('Plate is clear'); await p.see('T1 needs PLA · ASA loaded', 15000); await pic331(p, on, '331-notset'); eq(await armed157(p), '', 'not set again');
 });
-await test('331: ... and it is set again with what was seen', 'speed=4&port=needs', async (p) => {
+await test('331: ... and it is set again with what was seen', 'speed=4', async (p) => {
   await big331(p); await later331(p); await afterOther(p); await p.tap('Close'); await p.see(NEEDS331); await sleep(1500); await p.tap('Plate is clear'); await p.see('is scheduled for', 15000); await p.see(NEEDS331); eq([await armed157(p), await seen331(p)], [CLIP331, ['T0: PLA loaded']], 'nobody is asked again'); await fil314(p, { 0: 'PETG' }); await p.gone(NEEDS331);
 });
-await test('331: the backup of a tool says what it is to have', 'speed=4&port=needs', async (p) => {
+await test('331: the backup of a tool says what it is to have', 'speed=4', async (p) => {
   await p.see('Ready'); await planned(p); await p.js(`dockside.set({view:'home',sheet:null})`); await p.see('is scheduled for'); eq(await still331(p), '', 'all is right'); await fil314(p, { 1: 'PETG' }); await p.see('scheduled, but T1 needs PLA as a backup · PETG loaded'); await reads(p, 'scheduled, but T1 needs PLA as a backup · PETG loaded'); await p.look('331-backup'); await fil314(p, { 1: 'PLA' }); await p.gone('scheduled, but');
 });
-await test('331: at a screen that only looks, and with a camera beside it', 'speed=4&port=needs', async (p) => {
+await test('331: at a screen that only looks, and with a camera beside it', 'speed=4', async (p) => {
   await p.see('Ready'); await later331(p); await p.js('sim.scenarios.camera()'); await sleep(500); await noz314(p, 1, .6); await p.see('scheduled, but T1 needs a 0.4 mm nozzle · has 0.6 mm'); await reads(p, 'scheduled, but T1 needs a 0.4 mm nozzle · has 0.6 mm'); await p.look('331-camera-alarm'); await noz314(p, 1, .4); await p.see(NEEDS331); await reads(p, NEEDS331); await p.look('331-camera');
   await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await p.see(NEEDS331); await p.tap('cable_clip_petg'); await p.see('Needs PETG · PLA loaded'); await p.look('331-looks-only');
 });
