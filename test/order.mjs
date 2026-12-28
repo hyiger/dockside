@@ -233,8 +233,9 @@ async function play(seed, events, next = ahead, { without } = {}) {
       }
       if (!EVENTS[name]) throw new Error(`No event "${name}".  There are: ${names.join(', ')}`);
       if (events && !(await p.js(`(()=>{try{return !!(${EVENTS[name][1]})}catch{return false}})()`))) { skipped.push(name); continue; }   // (not possible here: when events were left out)
-      log.push(`${name} ${pause || 0}ms`); await js(EVENTS[name][2]);
-      if (EVENTS[name][3] && !(await until(p, EVENTS[name][3], 40000))) throw new Error(`"${name}" did not come to its end`);
+      const [, , does, ends] = EVENTS[name], from = ends ? await p.js('sim.store.length') : 0; log.push(`${name} ${pause || 0}ms`); await js(does);
+      // (one that was drawn can be refused by now: what this screen has begun a moment before was not there yet when it was drawn)
+      if (ends && !(await until(p, events ? ends : `(${ends})||refusedSince(${from})`, 40000))) throw new Error(`"${name}" did not come to its end\n events: ${log.join(', ')}`);
       await sleep(+pause || 0);
       wrong = (await said(p))[0] || await stays(p);
     }
