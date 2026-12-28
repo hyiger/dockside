@@ -206,8 +206,10 @@ let marks = ['//', 'echo:'];
 export const spoken = (text) => text.split('\n').map((l) => { const m = marks.find((x) => l.startsWith(x)); return m ? l.slice(m.length).trimStart() : l; }).join('\n');
 // What was refused because something has changed since, because a button was an old one, or because it would have done more
 // than was looked at, is the answer to one screen, which says it itself: at the others, one of which has changed it, it
-// would be false
-const TO_ONE = /\bnothing was (?:done|changed|moved)\b|^The nozzle height has changed since\b|^(?:A|Another) print has started since\b|^That print is (?:already )?over\b|^M600: the (?:print|filament change) that this was for is over\b|^(?:That filament change belonged to an earlier|The print that this filament change belongs to is over)\b|\banother tag has been scanned since\b/i;
+// would be false.  They are named one by one: a home that ends in "Nothing was moved" can be nobody's answer, as in the start
+// of a print or when somebody pushes filament in, and then every screen has to say it
+const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock)\\b', '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
+  '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '\\banother tag has been scanned since\\b'].join('|'));
 function line(text) {
   const no = text.startsWith('!! ') ? unwrap(text.slice(3)) : null;   // (the list of messages keeps it as it came)
   if (single(text)) heard?.push(text);

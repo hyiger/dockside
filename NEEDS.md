@@ -392,9 +392,9 @@ Each of them has its own word in `printer["gcode_macro _SCREEN_CHECK"].covers`, 
 lists the word, and to no other one: Klipper answers a line that it doesn't know, or ignores a parameter, and goes on.
 Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Klipper puts
 `Error evaluating 'gcode_macro <name>:gcode': gcode.CommandError: ` in front of such a text. Dockside takes that off, in one
-place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. Those
-that say *nothing was done*, *changed* or *moved*, or that something has changed since, are shown only at the screen that
-has asked (`TO_ONE` in `app/store.js`), so a new text of that kind needs one of these words. Sent without them, from a console or a file, every command does what
+place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. The
+answers to one press, such as those below, are shown only at the screen that has asked. `TO_ONE` in `app/store.js` has them
+one by one, and `, so nothing was done` for all that end so: a new text of that kind has to end so, or to be added there. Sent without them, from a console or a file, every command does what
 it does now.
 
 45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
