@@ -291,8 +291,6 @@ html.narrow .prog>.row{gap:12px}html.narrow .prog>.row .pct{font-size:88px}html.
 @media (max-width:760px),(orientation:landscape) and (max-height:499px){html.narrow .prog>.row,html.narrow .prog>.row dl div{gap:8px}html.narrow .prog>.row .pct{font-size:72px}html.narrow .prog>.row .pct small{font-size:34px}html.narrow .prog>.row dd{font-size:24px}html.narrow .prog>.row dd i{font-size:21px}}
 @media (max-width:600px){html.low .prog>.row{flex-direction:column;align-items:stretch}}
 @media (max-width:384px){html.narrow .prog>.row{flex-direction:column;align-items:stretch}html.narrow .print .shot{height:240px}html.narrow:not(.low) header:has(.late)+.print .shot{height:172px}}
-/* (on the narrowest the file's name would take a line of its own, that a warning then doesn't: so it is cut) */
-@media (max-width:339px){html.narrow header:not(:has(.late)):has(+.print [data-act=pause]) .sub{flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* (the temperature and the one that is wanted are beside each other, or on small phones always below) */
 html.narrow .temps .temp i{white-space:nowrap}
 @media (max-width:640px){html.narrow:not(.low) .temps .temp{padding-inline:10px}html.narrow:not(.low) .temps .temp b{font-size:38px}html.narrow:not(.low) .temps.flat .temp b{font-size:32px}html.narrow:not(.low) .temps .temp i{font-size:18.5px}}
@@ -300,7 +298,7 @@ html.narrow .temps .temp i{white-space:nowrap}
 @media (max-width:374px){html.narrow .temps .temp .ico{display:none}}
 html.low .temps.flat .temp{padding-inline:10px}html.low .temps.flat .temp b{font-size:30px}html.low .temps.flat .temp i{font-size:18.5px}
 @media (max-width:600px){html.low .temps.flat .temp{grid-template:auto auto auto/1fr}html.low .temps.flat .temp span{grid-column:1}html.low .temps.flat .temp i{min-height:1.4em}html.low .temps.flat .temp .ico{display:none}}
-html.narrow .strip{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .cell{min-height:96px}
+html.narrow .strip{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .cell{min-height:96px;grid-template:minmax(0,1fr) minmax(38px,auto)/minmax(0,1fr)}html.narrow .cell:has(small){grid-template-rows:minmax(0,1fr) minmax(60px,auto)}html.narrow .cell span{overflow-wrap:anywhere}
 html.narrow .print .acts{display:grid;grid-template-columns:1fr 1fr}
 /* files */
 html.narrow .files,html.narrow .files[class*=" n"]{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));grid-auto-rows:252px;flex:none}
@@ -323,7 +321,7 @@ html.narrow header .chip{padding:0 16px}html.narrow header .chip.sq{width:64px;p
 html.narrow .where{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}html.narrow .where div{height:auto;min-height:68px;padding:6px 12px;gap:8px;flex-wrap:wrap;align-content:center}html.narrow .where strong{font-size:28px}html.narrow .where span{margin-left:0;font-size:19px}
 html.narrow .move,html.narrow .move{grid-template-columns:minmax(0,1fr) 140px;gap:12px;flex:none}html.narrow .move .map{grid-column:1/-1;aspect-ratio:1.15}
 html.narrow .move .side{grid-area:2/1;padding:0;background:none}html.narrow .zpad{grid-area:2/2}html.narrow .move .pad{min-height:330px}html.narrow .zpad{padding:12px}html.narrow .move .stepr{grid-template-columns:1fr}
-html.narrow header .tabs.three{flex:1 1 100%}html.narrow header .tabs.three button{padding:0 8px}
+html.narrow header .tabs.three{flex:1 1 100%}html.narrow header .tabs.three button{padding:0 8px}@media (max-width:339px){html.narrow header .tabs{flex:1 1 100%;width:auto}}
 html.narrow .feed{grid-template-columns:minmax(0,1fr)}html.narrow .feed .ft{min-height:110px}html.low .feed{grid-template-columns:200px minmax(0,1fr)}
 html.narrow .feedp{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .feedp .ft{min-height:120px}html.narrow .feedp .fs .pair .btn{min-height:120px;font-size:28px}html.narrow .nofeed .picks{grid-template-columns:1fr 1fr}
 html.narrow .air{flex:none}html.narrow .air .slider{flex:none;min-height:112px}
@@ -360,7 +358,7 @@ html.narrow .rev,html.narrow .flow,html.narrow .fil,html.narrow .pick{grid-templ
 html.narrow .flow .say{order:-1}html.narrow .flow .art svg{max-height:240px}html.narrow .flow .steps{order:1}html.narrow .rev ol{font-size:24px}
 html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.narrow .facts.ver{grid-template-columns:1fr}
 /* the docks to pick from, the materials and heaters to heat: four in a row */
-html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .goal div{flex-wrap:wrap;column-gap:12px;padding:10px 16px}html.narrow .dlg h2{overflow-wrap:break-word}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
+html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .goal div{flex-wrap:wrap;column-gap:12px;padding:10px 16px}html.narrow .dlg h2 em{flex:1 1 40%;min-width:40%}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
 /* the spools to choose from in a filament change of a print: one below the other */
 html.narrow .spin{grid-template-columns:minmax(0,1fr)}
 /* a lost connection, a shutdown, a page that could not be drawn */
@@ -376,8 +374,8 @@ html.low main{padding-bottom:calc(18px + var(--sb))}html.low .veil{padding-botto
 html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
 /* (a small phone: the picture is narrower, and its two buttons are at two corners.  A backup takes two lines) */
-@media (max-width:760px){html.low .print{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}html.low .objb+.camb{bottom:auto;top:10px}}
-@media (max-width:374px),(orientation:landscape) and (max-height:499px){html.narrow .cell:has(small){grid-template-rows:1fr 68px;min-height:114px}html.narrow .cell small{white-space:normal;font-size:18.5px;line-height:1}}
+@media (max-width:760px){html.low .print{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}html.low .objb+.camb{bottom:auto;top:10px}html.low .shot:has(.objb+.camb) .thumb{padding-top:82px}}
+@media (max-width:374px),(orientation:landscape) and (max-height:499px){html.narrow .cell:has(small){grid-template-rows:minmax(0,1fr) minmax(68px,auto);min-height:114px}html.narrow .cell small{white-space:normal;font-size:18.5px;line-height:1}}
 @media (max-width:600px){html.low .strip{gap:4px}html.low .cell small{letter-spacing:-.03em}}
 html.low .one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}html.low .one .thumb{height:auto;min-height:200px}
 html.low .stage{height:calc((100dvh/var(--kn,1)) - 200px)}

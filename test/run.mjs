@@ -2132,7 +2132,8 @@ await test('55: one answer for each question', 'speed=4', async (p) => {
   // a question that covers it meanwhile does not open it again
   await twice('Yes', '_LOAD_FILAMENT_DONE'); await p.js(`(()=>{for(const x of ['begin Something else','text Look','footer_button OK|SHUT','show'])sim.respond('// action:prompt_'+x)})()`); await p.see('Something else'); await p.js(`sim.respond('// action:prompt_end')`); await sleep(400); await dead(p, 'Yes'); await release(p); await p.see('Tool 6 is loaded', 30000); await p.tap('Done');
   // refused: the same answer again
-  await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=false;sim.hand=()=>{}`); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true'); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out', 30000);
+  // (nobody puts it in: that has to be so before the load begins, or on a slow computer the filament is there when Continue is tapped)
+  await p.js(`sim.hand=()=>{};sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=false`); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true'); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out', 30000);
   // the command is done, and that the question is closed comes a second later
   await p.js(`(()=>{const n=sim.notify.bind(sim),e=sim.end.bind(sim);sim.late=[];sim.notify=(m,...a)=>m==='notify_gcode_response'?void setTimeout(()=>n(m,...a),1500):n(m,...a)})()`); await sleep(600); await p.js('calls.length=0'); await p.tap('Yes'); await sleep(900); await dead(p, 'Yes'); await p.see('Tool 1 is loaded', 20000); eq(await calls(p, '/_LOAD_FILAMENT/'), [`_LOAD_FILAMENT_DONE LOAD=${await loadNr(p)}`], 'late'); await p.js('delete sim.notify'); await p.tap('Done');
 });
@@ -2501,7 +2502,8 @@ await test('sizes: the times of a print are clear of the arrow however long they
   for (const z of SIZES) {
     const [w, h] = z; await fan(false); await sizeOf(p, z); const pause = []; for (const [what, ...j] of [['short', 3600, 1200, .3, 8, 90], ['long', 3600, 72000, .58, 1288, 1290], ['at its end', 72000, 71990, 1, 1290, 1290]]) { await job(...j); await sized(p, `narrow-times-${w}`); eq(await p.js(out), [], `${w}, ${what}: beside the arrow`); pause.push(...await mids(p, '[data-act=pause]')); }
     eq(new Set(pause).size, 1, `${w}: Pause at ${pause}`);
-    await fan(true); await p.see('fan stopped turning'); await sized(p, `narrow-times-fan-${w}`); if (h > w) { const [at] = await mids(p, '[data-act=pause]'); if (Math.abs(at - pause[0]) > 2) throw new Error(`${w}: Pause goes from ${pause[0]} to ${at} with a warning`); }
+    // (at 320 px the name of the file has a line of its own, and a long name has one everywhere: the warning takes its place, and Pause is higher then)
+    await fan(true); await p.see('fan stopped turning'); await sized(p, `narrow-times-fan-${w}`); if (h > w && w > 320) { const [at] = await mids(p, '[data-act=pause]'); if (Math.abs(at - pause[0]) > 2) throw new Error(`${w}: Pause goes from ${pause[0]} to ${at} with a warning`); }
   }
 });
 await test('sizes: the times of a print that is over are in their box', 'page&narrow&speed=4&scene=print', async (p) => {
@@ -2525,10 +2527,16 @@ await test('sizes: whatever a phone is headed with, the clock and the buttons ar
       all.forEach(([t,x],i)=>all.forEach(([u,y],j)=>{if(j>i&&Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)out.push(t+' is over '+u)}));return out})()`);
     eq(out, [], `${z[0]}, ${what}${lamps === lamp ? '' : ', camera'}`); } }
 });
+await test('sizes: a long name in a title, and the tabs of Care, on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Care'); await p.see('Calibration'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-care-${z[0]}`); }
+  await p.size(390, 844); await p.js(`dockside.set({sheet:{k:'confirm',title:'Delete Panorama_PLA_Matte_Blue_bracket_left_v12_final.gcode?',text:'This can’t be undone.',yes:'Delete'}})`); await p.see('Panorama'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-title-${z[0]}`); }
+});
 await test('sizes: Preheat, on every phone', 'page&narrow&speed=4', async (p) => { await p.see('Ready'); await p.size(390, 844); await p.tap('Preheat'); await p.see('Hold to start'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-preheat-${z[0]}`); eq(await p.js(`(()=>{const g=document.createRange();g.selectNodeContents(document.querySelector('#dlg-title').firstChild);return [new Set([...g.getClientRects()].map((r)=>Math.round(r.top))).size,[...document.querySelectorAll('.goal div')].some((d)=>{const a=d.querySelector('span').getBoundingClientRect(),b=d.querySelector('b').getBoundingClientRect(),i=d.querySelector('svg').getBoundingClientRect();return i.width<i.height-1||(b.left<a.right+3&&b.top<a.bottom-6)})]})()`), [1, false], `${z[0]}: the title on one line, and nothing squeezed`); } });
 await test('sizes: a backup is in its tile, and the camera and the objects are beside each other on the picture', 'page&narrow&speed=1&scene=print', async (p) => {
-  await p.see('Printing'); await p.sim('camera'); await p.js(`sim.o.indx_tool_mapping={...sim.o.indx_tool_mapping,joins:[[1,2],[2,3],[3,0],[4,7]]};sim.publish()`); await p.see('Backup T'); await p.ready('Camera'); await p.see('objects'); await p.size(390, 844); await stills(p);
-  for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); }
+  await p.see('Printing'); await p.sim('camera'); await p.js(`sim.o.indx_tool_mapping={...sim.o.indx_tool_mapping,joins:[[1,2],[2,3],[3,0],[4,7]]};sim.o.filaments={...sim.o.filaments,loaded:sim.o.filaments.loaded.map((x,i)=>i===7?'PVA+EVOH':x)};sim.publish()`); await p.see('PVA+EVOH'); await p.see('Backup T'); await p.ready('Camera'); await p.see('objects'); await p.size(390, 844); await stills(p);
+  const over = `(()=>{const i=document.querySelector('.shot .thumb img,.shot .thumb svg').getBoundingClientRect();return [...document.querySelectorAll('.objb')].filter((e)=>{const r=e.getBoundingClientRect();return Math.min(r.right,i.right)-Math.max(r.left,i.left)>1&&Math.min(r.bottom,i.bottom)-Math.max(r.top,i.top)>1}).map((e)=>e.innerText)})()`;
+  const inks = `[...document.querySelectorAll('.cell')].filter((c)=>{const g=document.createRange();g.selectNodeContents(c.querySelector('span'));const r=g.getBoundingClientRect(),s=c.querySelector('.sw').getBoundingClientRect(),q=c.getBoundingClientRect();return r.top<s.bottom-1||r.bottom>q.bottom+1||s.height<24}).map((c)=>c.innerText)`;
+  for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); eq(await p.js(over), [], `${z[0]}: over the picture`); eq(await p.js(inks), [], `${z[0]}: on the color of the tile`); }
 });
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
