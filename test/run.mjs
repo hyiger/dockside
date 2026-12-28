@@ -4287,9 +4287,9 @@ await test('extruder: a length is of the tool it was chosen for', 'speed=1.5&por
 });
 await test('extruder: too cold for the material that was named, and choices while it stays cold', FED60, async (p) => {
   await p.js(`sim.script('CLEAR_FILAMENT TOOL=3')`); await openFeed(p); await p.see('recorded as empty'); await p.tap('PETG'); await p.see('Heat it for PETG'); await hot(p, 182, 0); await p.see('182°'); await dead(p, 'Retract'); await hot(p, 205, 0); await p.ready('Retract');
-  await hot(p, 150); await p.see('target 150°'); await p.see('select another material'); await p.tap('ASA'); await p.see('Heat it for ASA'); await p.find('Heat to 260 °C'); await p.look('ext-150');
+  await hot(p, 150); await p.see('target 150°'); await p.see('select another material'); await p.tap('ASA'); await p.see('Heat it for ASA'); await p.ready('Heat to 260 °C'); await p.look('ext-150');
   // the temperatures are read again when they are gone (a new connection forgets them)
-  await p.js(`dockside.s.profiles=null;dockside.s.profilesNote=''`); await till(p, `!!dockside.s.profiles`, 9000); await p.find('Heat to 260 °C');
+  await p.js(`dockside.s.profiles=null;dockside.s.profilesNote=''`); await till(p, `!!dockside.s.profiles`, 9000); await p.ready('Heat to 260 °C');
 });
 await test('extruder: short pulls that add up are held before they unload', FED60, async (p) => {
   await openFeed(p); await hot(p, 230); await p.ready('Retract'); await p.tap('10 mm'); for (const n of [10, 20, 30, 40, 50]) { await p.ready('Retract'); eq(await p.js(`!!document.querySelector('[data-act="feedgo"][data-arg="-1,3"]').dataset.hold`), false, 'a tap up to 50'); await p.tap('Retract'); await p.see(`${n} mm retracted so far`, 9000); }

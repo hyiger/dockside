@@ -12,7 +12,7 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // own leaves the Chrome alone that somebody works with: while a test runs with that one, its icon
 // in the Dock brings up the copy without a window.
 const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
-const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each test has a browser and a profile of its own.  Both go with it, also
@@ -25,12 +25,18 @@ const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5,
 process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
 for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
-export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/', ms = 15000) {
+// A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
+// an hour (2026-12-27, twice).  That has nothing to do with the test, so another one gets a try.  start: how long it has
+export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/', ms = 15000, start = 30000) {
+  for (let tries = 2; ; tries--) try { return await openOne(query, base, ms, start); }
+  catch (e) { if (!e.silent || !tries) throw e; console.warn(`${e.message}. Trying another one`); }
+}
+async function openOne(query, base, ms, silent) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);
   const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); };
-  try { return await start(own, close, query, base, ms); }
+  try { return await start(own, close, query, base, ms, silent); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
 // The browser tells its address before its first page is there: that is waited for.  (The whole of an
@@ -43,13 +49,15 @@ export async function firstPage(host, ms = 5000) {
     await sleep(50);
   }
 }
-async function start(own, close, query, base, ms) {
+// (what a browser that starts has to do within that time)
+const within = (ms, what, f) => new Promise((r, no) => { const t = setTimeout(() => no(Object.assign(new Error(`The browser started and ${what} within ${ms / 1000} s`), { silent: true })), ms); f((x) => { clearTimeout(t); r(x); }, (e) => { clearTimeout(t); no(e); }); });
+async function start(own, close, query, base, ms, silent) {
   const { chrome } = own;
-  const browser = await new Promise((r, no) => { let t = ''; chrome.once('error', no); chrome.once('exit', (c) => no(new Error(`The browser ended by itself (${c})\n${t}`))); chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
+  const browser = await within(silent, 'didn’t say where it is', (r, no) => { let t = ''; chrome.once('error', no); chrome.once('exit', (c) => no(new Error(`The browser ended by itself (${c})\n${t}`))); chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
   const host = new URL(browser).host;
   const page = await firstPage(host);
   const ws = own.ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => { ws.onopen = r; });
+  await within(silent, 'didn’t answer', (r, no) => { ws.onopen = r; ws.onerror = () => no(new Error('The browser closed the connection')); });
   let id = 0; const wait = new Map(), problems = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
