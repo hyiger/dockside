@@ -1,6 +1,6 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
-import { LOOK_ONLY } from './api/moonraker.js';
+import { LOOK_ONLY, unwrap } from './api/moonraker.js';
 import { spoolKey, spoolNote, spoolBy } from './rules.js';
 
 export const VERSION = '0.2';
@@ -109,7 +109,8 @@ async function printerState(old) {
   s.klippy = info.klippy_state;
   if (s.klippy !== 'ready') {
     const p = await soon(api.call('printer.info'), 10000).catch(() => null); if (old()) return;
-    s.klippyMessage = p?.state_message || '';
+    s.klippyMessage = p?.state_message || ''; cut = [];
+    for (const l of [unsaid, s.errors]) for (let i = l.length; i--;) if (itsStop(l[i].text)) l.splice(i, 1);   // (what came before this)
     changed('klippy');
     if (s.klippy === 'startup' || s.klippy === 'disconnected') setTimeout(() => !old() && begin(), 2000);
     if (s.klippy !== 'shutdown') return;
@@ -172,7 +173,7 @@ function notify(method, params) {
   } else if (method === 'notify_klippy_ready') {
     begin();
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
-    s.prompt = null; building = null; s.era++;
+    s.prompt = null; building = null; s.era++; cut = []; s.klippyMessage = '';
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
     // (what the console has until now is of that Klipper.  A service that was restarted leaves no line of it there)
     if (method === 'notify_klippy_disconnected') { const c = conn; soon(api.call('server.gcode_store', { count: 1 }), 5000).then((r) => { const t = r?.gcode_store?.at(-1)?.time; if (c === conn && t) before = t; }, () => {}); }
@@ -204,16 +205,35 @@ export function blocks(text) {
 // instead, what a module says with "//".  Here it is without.
 let marks = ['//', 'echo:'];
 export const spoken = (text) => text.split('\n').map((l) => { const m = marks.find((x) => l.startsWith(x)); return m ? l.slice(m.length).trimStart() : l; }).join('\n');
+// What was refused because something has changed since, because a button was an old one, or because it would have done more
+// than was looked at, is the answer to one screen, which says it itself: at the others, one of which has changed it, it
+// would be false.  They are named one by one: a home that ends in "Nothing was moved" can be nobody's answer, as in the start
+// of a print or when somebody pushes filament in, and then every screen has to say it
+const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$',
+  '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
+  '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '^That prompt to load tool \\d+ has expired\\b', '^Tool \\d+ wasn\'t loaded because (?:another tag has been scanned since|that spool is)\\b'].join('|'));
+// (where the connection was lost with a command on its way, its answer can only come on the console.  So one such line is
+// said here for each of those, for some minutes: a command can wait behind a long one)
+// (one that comes several times is one.  A Klipper that was started anew owes nothing)
+let cut = [], paid = null;
+const cutOff = (e) => { if (e.sent) cut.push(Date.now()); };
+const owed = (no) => {
+  if (paid?.text === no && Date.now() - paid.at < 1000) return true;
+  cut = cut.filter((at) => Date.now() - at < 300000); if (!cut.length) return false;
+  cut.shift(); paid = { text: no, at: Date.now() }; return true;
+};
+// A Klipper that has stopped says so for every command that was running or waiting, too.  It has a page of its own for that
+const itsStop = (no) => ['shutdown', 'error'].includes(s.klippy) && (/^(?:Printer is|(?:Homing|Probing) failed due to printer) shutdown$/.test(no) || (!!s.klippyMessage && oneError(s.klippyMessage.trim(), no)));
 function line(text) {
+  const no = text.startsWith('!! ') ? unwrap(text.slice(3)) : null;   // (the list of messages keeps it as it came)
   if (single(text)) heard?.push(text);
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
-    // (a lost nozzle has a page of its own, from the status.  And that something has changed since, or that a button was an
-    // old one, is the answer to one screen, which says it itself: at the others, one of which has changed it, it would be
-    // false.  A scheduled print that didn't start is nobody's answer: it waits until somebody has read it)
-    if (text.startsWith('!! ') && !/lost its nozzle|, so nothing was done\b|^!! (The nozzle height has changed|(A|Another) print has started) since\b|^!! That print is already over\b/.test(text)) { if (/^!! The delayed print of [^]+ wasn't started\b/.test(text)) addError(text.slice(3), 'Scheduled print didn’t start'); else heardError(text.slice(3)); }
+    // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
+    // lost nozzle has a page of its own, from the status)
+    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); }
   }
-  for (const fn of lineListeners) fn(spoken(text));
+  for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
 }
 
@@ -221,22 +241,25 @@ function line(text) {
 // is sent from here asks whether it may, and a no is nobody's trouble: see quietly.  So as long as one of
 // those is out an error waits for a moment, to see whether it is that no
 let mayFail = 0; const unsaid = [], knownNo = [];
+// (is it the same one?  The console has only the first line of an error as an error, and the answer has all of them)
+export const oneError = (a, b) => a === b || (!(a.includes('\n') && b.includes('\n')) && a.split('\n', 1)[0] === b.split('\n', 1)[0]);
 function heardError(text) {
-  const at = knownNo.findIndex((x) => x.text === text && Date.now() - x.at < 1000); if (at >= 0) return void knownNo.splice(at, 1);
-  if (!mayFail) return addError(text);
-  const x = { text }; unsaid.push(x); setTimeout(() => { const i = unsaid.indexOf(x); if (i >= 0) { unsaid.splice(i, 1); addError(text); } }, 500);
+  while (knownNo.length && Date.now() - knownNo[0].at >= 1000) knownNo.shift();
+  if (knownNo.some((x) => oneError(x.text, text))) return;
+  if (!mayFail) return addError(text, undefined, true);
+  const x = { text }; unsaid.push(x); setTimeout(() => { const i = unsaid.indexOf(x); if (i >= 0) { unsaid.splice(i, 1); addError(text, undefined, true); } }, 500);
 }
 // Klipper says an error on the console and again as the answer to the
-// command: once is enough
-export function addError(text, title) {
+// command: once is enough.  (heard: nobody here has had it as an answer yet)
+export function addError(text, title, heard = false) {
   // (that this screen only looks is its own word, not the printer's)
   if (text === LOOK_ONLY) [text, title] = ['No command was sent.', 'View-only mode'];
   // (nor is it one of the printer's when a command never went out)
   else if (!title && text.includes(UNSENT)) title = NOT_SENT;
   const last = s.errors.at(-1);
-  if (last && last.text === text && Date.now() - last.at < 3000) return;
+  if (last && oneError(last.text, text) && Date.now() - last.at < 3000) { if (!heard) last.heard = false; if (text.length > last.text.length) { last.text = text; changed('error'); } return; }
   if (last && !shown(last)) delete last.seen;   // (this one takes its place on the page)
-  s.errors.push({ text, title, at: Date.now() });
+  s.errors.push({ text, title, heard, at: Date.now() });
   changed('error');
 }
 // A message with a heading of its own (the chamber got too hot, that fan stopped, a print may still start by itself) comes up by
@@ -290,7 +313,10 @@ export function promptLine(text) {
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
 let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
+let began = 0;   // the time at the printer of the last line that says how Klipper stands: a newer one is that of another start
 function replay(store, now) {
+  const start = store.findLast((l) => l.type === 'response' && /^\/\/ Klipper state: /m.test(l.message))?.time || 0;
+  if (start > began) { began = start; cut = []; }
   if (now.some((x) => /action:prompt_(begin|end)\b/.test(x))) return;
   // (Moonraker keeps the console over a restart of Klipper, with a line for each start and stop: a question
   // from before that has nobody left who asks it)
@@ -316,14 +342,16 @@ export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
   const seen = asSeen(still), own = ownLook(script); s.running++; open++; changed('run');
   try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
-  catch (e) { return e.message; }
+  catch (e) { cutOff(e); return e.message; }
   finally { s.running--; open--; changed('run'); }
 }
-// ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
+// ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does.  (A macro
+// that another one runs is refused once for each of them, so the console can have the same line several times)
 export async function quietly(script, still, how) {
   mayFail++; const from = Date.now(), no = await refusal(script, still, how); mayFail--; if (no === null) return null;
-  const i = unsaid.findIndex((x) => x.text === no), k = i < 0 ? s.errors.findIndex((x) => x.text === no && x.at >= from) : -1;
-  if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
+  for (let i = unsaid.length; i--;) if (oneError(unsaid[i].text, no)) unsaid.splice(i, 1);
+  for (let i = s.errors.length; i--;) if (s.errors[i].heard && oneError(s.errors[i].text, no) && s.errors[i].at >= from) { s.errors.splice(i, 1); changed('error'); }
+  knownNo.push({ text: no, at: Date.now() });
   return no;
 }
 // Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an
@@ -346,7 +374,7 @@ export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
   s.running++; open++; changed('run');
   try { return await api.call(method, params, asSeen(still)) ?? true; }
-  catch (e) { if (live() && !ended(e.message)) addError(e.message); return null; }
+  catch (e) { cutOff(e); if (live() && !ended(e.message)) addError(e.message); return null; }
   finally { s.running--; open--; changed('run'); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through
@@ -457,9 +485,11 @@ export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[wha
 //   (never for PAUSE, RESUME and CANCEL_PRINT: the printer notes those when they come, and only as a script of their own.
 // And not together with atRest)
 export async function forPrint(script, still, { ask = true, state = '', turns = false, other = '', title = 'Check the print' } = {}) {
-  const mine = job(), { job: n, pause_without_print: loose } = s.p.indx_toolchanger || {};
-  const of = !looksFor('print_check') ? null : !mine ? 'none' : Number.isInteger(n) && !loose ? n : null;
-  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${mine && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
+  // (a computer can have handed its print to the printer as a file, and not have said yet that it is done, when that file is:
+  // for the printer that print is over.  job_state)
+  const mine = job(), { job: n, pause_without_print: loose, job_state: stands } = s.p.indx_toolchanger || {};
+  const of = !looksFor('print_check') ? null : !mine || stands === 'none' ? 'none' : Number.isInteger(n) && !loose ? n : null;
+  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${of !== 'none' && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
   const ok = await gcode(line + script, still, { ask });
   if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
   return ok;
@@ -734,7 +764,7 @@ let profilesAsked = null;   // (whoever asks while they are being read waits for
 export const readProfiles = () => (s.profilesNote === 'reading' && profilesAsked ? profilesAsked : profilesAsked = askProfiles());
 async function askProfiles() {
   s.profilesNote = 'reading'; changed('profiles');
-  const t = turn, before = listed, no = !s.synced ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'the printer doesn’t support LIST_FILAMENTS' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
+  const t = turn, before = listed, no = !live() ? UNKNOWN : s.cmds && !s.cmds.has('LIST_FILAMENTS') ? 'the printer doesn’t support LIST_FILAMENTS' : await api.call('printer.gcode.script', { script: 'LIST_FILAMENTS' }).then(() => null, (e) => e.message);   // (not counted as work: nothing waits for it but this)
   if (t !== turn) return;
   for (const end = Date.now() + 1500; no === null && listed === before && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   if (t !== turn) return;

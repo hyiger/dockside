@@ -31,7 +31,7 @@ export function serve(port, options) {
         const { id, method, params } = JSON.parse(body.toString());
         // (who somebody is, one connection says once: Moonraker refuses it a second time)
         const again = method === 'server.connection.identify' && k.known; if (method === 'server.connection.identify') k.known = true;
-        (again ? Promise.reject(Object.assign(new Error('Connection already identified: {}'), { code: 400 })) : sim.call(method, params)).then((result) => say(k, { jsonrpc: '2.0', result, id }), (e) => say(k, { jsonrpc: '2.0', error: e.code ? { code: e.code, message: e.message } : { code: 400, message: `{'error': 'WebRequestError', 'message': '${e.message.replace(/'/g, "\\'")}'}` }, id }));
+        (again ? Promise.reject(Object.assign(new Error('Connection already identified: {}'), { code: 400 })) : sim.call(method, params)).then((result) => say(k, { jsonrpc: '2.0', result, id }), (e) => say(k, { jsonrpc: '2.0', error: e.code ? { code: e.code, message: e.message } : { code: 400, message: `{'error': 'WebRequestError', 'message': '${(e.said || e.message).replace(/'/g, "\\'").replace(/\n/g, '\\n')}'}` }, id }));
       }
     };
     k.on('data', (d) => (net.quiet ? k.in.push(d) : take(d)));

@@ -46,7 +46,8 @@ export class Moonraker {
   lost(ws) {
     if (ws !== this.ws) return;
     this.ws = null; this.sure = null;
-    for (const { reject } of this.pending.values()) reject(new Error('Lost connection to the printer'));
+    // (sent: this command is with the printer, and what comes of it can only be heard on the console)
+    for (const { reject, sent } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent }));
     this.pending.clear();
     this.emit('close');
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
@@ -102,7 +103,7 @@ export class Moonraker {
   send(method, params) {
     const id = ++this.id;
     return Object.assign(new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, sent: /^printer\.(gcode\.script|print\.)/.test(method) });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
     }), { drop: () => this.pending.delete(id) });
   }
@@ -130,5 +131,10 @@ const readsAgent = (method, p) => (method === 'server.extensions.list') || (meth
 // Moonraker passes on Klipper's error as a printed dictionary
 export function cleanError(text) {
   const m = /'message': ['"](.*)['"]\}?$/s.exec(text || '');
-  return (m ? m[1] : text || 'Unknown error').replace(/\\n/g, '\n').replace(/\\'/g, "'");
+  return unwrap((m ? m[1] : text || 'Unknown error').replace(/\\n/g, '\n').replace(/\\'/g, "'"));
 }
+// What a macro of the printer refuses (action_raise_error) comes from Klipper as "Error evaluating 'gcode_macro NAME:gcode':
+// gcode.CommandError: <what the macro says>", on the console, in the answer to the command, where a line feed ends it, and
+// inside another message ("The delayed print of ... wasn't started. <that>").  What the macro says is all that is for
+// somebody at a screen, and all that is compared here.  An error in the macro itself has another name there, and stays whole
+export const unwrap = (text) => String(text ?? '').replace(/Error evaluating '[^'\n]*': (?:\w+\.)*CommandError: /g, '').trimEnd();

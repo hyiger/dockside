@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, clearErrors, pageGone, lastMessage, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, printDo, onLine, looksFor } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -254,7 +254,7 @@ export function trouble() {
   // (a calibration says itself what went wrong.  Not where it waits for the head to be moved out of a dock:
   // a print that may start by itself, or motors that did not go off, matter there)
   // (all that nobody has read yet, the last one first: OK is for all of them)
-  const rest = s.errors.slice(0, -1).filter((x, i, l) => x.text !== e.text && l.findIndex((y) => y.text === x.text) === i).reverse();
+  const rest = s.errors.slice(0, -1).filter((x, i, l) => !oneError(x.text, e.text) && l.findIndex((y) => oneError(y.text, x.text)) === i).reverse();
   if (e && free) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(messageOf(e.text))}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(messageOf(x.text))}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
   return '';
 }

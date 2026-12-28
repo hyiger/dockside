@@ -356,10 +356,10 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
 ## A backup that doesn't fit any more, in a print
 
-44. **`INDX_SPOOL_JOIN` looks at the nozzle and the offsets of the next tool, and not at what is in it.** With another
-   material in it, or with nothing at its inlet, the printer switches to it all the same: it prints on with the wrong
-   material, or picks the tool, purges nothing, and then finds the next runout. It is asked for as `join_material` in
-   `_SCREEN_CHECK.covers`: such a tool is declined as one with another nozzle is (`do_join`, right after `check_join`),
+44. *Done.* **`INDX_SPOOL_JOIN` looked at the nozzle and the offsets of the next tool, and not at what is in it.** In a port
+   from before 2026-12-28 that is still so. With another material in it, or with nothing at its inlet, the printer switches
+   to it all the same: it prints on with the wrong material, or picks the tool, purges nothing, and then finds the next
+   runout. A port that lists `join_material` in `_SCREEN_CHECK.covers` looks: such a tool is declined as one with another nozzle is (`do_join`, right after `check_join`),
    before anything moves or heats, and the runout goes to `no_join_gcode` or to a pause. Declined, with the reason:
    - `Tool 2 can't take over for tool 0: its sensor sees no filament`: `indx_filament_sensors.filament_detected` of the
      next tool is false. A sensor that is off or reads nothing declines no tool
@@ -373,10 +373,15 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
    Without the word, Dockside refuses such a backup before the start of a print. In one that runs, the top of its
    page says **Check backup T2**, and that the printer may still switch to it. With the word it says that the print will pause.
+   With two names of one material (TPU and FLEX) it reads the printer's temperatures first (`LIST_FILAMENTS`), and says
+   **Check backup T2** until it has them.
+
+   In the port since 2026-12-28, with hyiger/coreone-indx-klipper#495.
 
 ## What only the printer can check, the second part
 
-*Asked for on 2026-12-27, and not in the port. The simulator has 44 to 48 at `?port=needs`.*
+*Done. Asked for on 2026-12-27, and in the port since 2026-12-28, with hyiger/coreone-indx-klipper#493 (48) and #494 (45
+to 47). The simulator has 44 to 48 at `?port=needs`, by the rules of those two and of #495.*
 
 Dockside asks the printer right before it sends one of these, and sends nothing if the print, the height or the filament
 isn't what it was when somebody pressed the button. The command can still wait then, for its turn or in a connection that
@@ -385,8 +390,12 @@ has gone silent, and be carried out for something else. Only the printer can loo
 Each of them has its own word in `printer["gcode_macro _SCREEN_CHECK"].covers`, so each can be built alone, in any order.
 **The word has to be there only when the check is.** Dockside sends the new line and the new parameters to a printer that
 lists the word, and to no other one: Klipper answers a line that it doesn't know, or ignores a parameter, and goes on.
-Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Dockside
-shows the text as it is, and reads nothing from it. Sent without them, from a console or a file, every command does what
+Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Klipper puts
+`Error evaluating 'gcode_macro <name>:gcode': gcode.CommandError: ` in front of such a text. Dockside takes that off, in one
+place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. The
+answers to one press, such as those below and those to an old button, are shown only at the screen that has asked. `TO_ONE`
+in `app/store.js` has them one by one, and `, so nothing was done` for all that end so: a new text of that kind has to end
+so, or to be added there. Sent without them, from a console or a file, every command does what
 it does now.
 
 45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
@@ -403,11 +412,13 @@ it does now.
    | --- | --- | --- |
    | `JOB=<n>` | `indx_toolchanger.job` is that number, a print of a file or of a host is there (`job_state` isn't `none`), and no cancel of it waits (`pause_resume.cancel_job`) | `That print is already over, so nothing was done` without a print. `Another print has started since, so nothing was done` in one with another number. `The print is being canceled, so nothing was done` |
    | `JOB=none` | there is no print, neither running nor paused, of a file or of a host | `A print has started since, so nothing was done` |
-   | `STATE=` | the print stands as one of those named. `PRINTING`: it runs. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `No print is running or paused, so nothing was done` |
-   | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first` |
+   | `STATE=` | the print stands as one of those named. `PRINTING`: neither `PAUSE` nor `M25` has stopped it, also when the computer that sends it has paused it itself. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `The print is paused by the computer that sends it, so nothing was done`, `No print is running or paused, so nothing was done` |
+   | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first`. Any other value than 0: `_PRINT_CHECK: FAN has to be 0. Nothing was done.` |
 
-   `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. Dockside puts the
-   line in front of these:
+   `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. A computer can hand
+   its print to the printer as a file, and say only later that it is done: from the end of that file on `job_state` is `none`,
+   and Dockside sends `JOB=none` without a `STATE`, though it still says that a computer is sending a print. Dockside puts
+   the line in front of these:
 
    | Command | Line |
    | --- | --- |
@@ -433,7 +444,7 @@ it does now.
    `gcode_move.homing_origin.z`. A tap is a step from the height that is shown, and goes out as a whole height. Refused
    when the printer's height is more than 0.001 mm from `FROM`, or when `FROM` is no number:
    `The nozzle height has changed since. It's 0.400 mm now, so nothing was changed`. It is looked at after `JOB`, the pause
-   and the limits, and **before `SET_GCODE_OFFSET`**: an offset stays set even when its move is refused.
+   and the limits, and before `SET_GCODE_OFFSET`. A step that is refused leaves the height as it was.
 
    Without the word there is no `FROM`. Dockside compares the height itself, right before it sends. A step that is on its
    way when another screen sets a height overwrites that one. Dockside says that it was changed somewhere else, if it has
@@ -444,8 +455,8 @@ it does now.
    the length of this pull):
    `SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.`
    It goes by `back_at_least` alone, also where `retracted` is null: it then says how far the filament was pulled back
-   since the distance became unknown. Refused as well only when `back_at_least` of the tool is no number
-   (`an unknown length back`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
+   since the distance became unknown. Refused as well when `back_at_least` of the tool is no number (`an unknown length
+   back`), and when `MAX_BACK` is no length from 0 to 9999 mm (`SCREEN_FEED: MAX_BACK needs a length in mm. Nothing was moved.`). For a tool that is recorded as empty (`---`), and with a length to push, it isn't looked at.
 
    Dockside sends `MAX_BACK=50` with a pull that was a tap, and only where a tool has a filament that such a pull doesn't
    unload. It sends none with a pull that was held, as that is allowed to unload the tool, none to push, and none for an
