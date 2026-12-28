@@ -1,6 +1,6 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
-import { LOOK_ONLY } from './api/moonraker.js';
+import { LOOK_ONLY, unwrap } from './api/moonraker.js';
 import { spoolKey, spoolNote, spoolBy } from './rules.js';
 
 export const VERSION = '0.2';
@@ -204,16 +204,20 @@ export function blocks(text) {
 // instead, what a module says with "//".  Here it is without.
 let marks = ['//', 'echo:'];
 export const spoken = (text) => text.split('\n').map((l) => { const m = marks.find((x) => l.startsWith(x)); return m ? l.slice(m.length).trimStart() : l; }).join('\n');
+// What was refused because something has changed since, because a button was an old one, or because it would have done more
+// than was looked at, is the answer to one screen, which says it itself: at the others, one of which has changed it, it
+// would be false
+const TO_ONE = /\bnothing was (?:done|changed|moved)\b|^The nozzle height has changed since\b|^(?:A|Another) print has started since\b|^That print is (?:already )?over\b|^M600: the (?:print|filament change) that this was for is over\b|^(?:That filament change belonged to an earlier|The print that this filament change belongs to is over)\b|\banother tag has been scanned since\b/i;
 function line(text) {
+  const no = text.startsWith('!! ') ? unwrap(text.slice(3)) : null;   // (the list of messages keeps it as it came)
   if (single(text)) heard?.push(text);
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
-    // (a lost nozzle has a page of its own, from the status.  And that something has changed since, or that a button was an
-    // old one, is the answer to one screen, which says it itself: at the others, one of which has changed it, it would be
-    // false.  A scheduled print that didn't start is nobody's answer: it waits until somebody has read it)
-    if (text.startsWith('!! ') && !/lost its nozzle|, so nothing was done\b|^!! (The nozzle height has changed|(A|Another) print has started) since\b|^!! That print is already over\b/.test(text)) { if (/^!! The delayed print of [^]+ wasn't started\b/.test(text)) addError(text.slice(3), 'Scheduled print didn’t start'); else heardError(text.slice(3)); }
+    // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
+    // lost nozzle has a page of its own, from the status)
+    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !TO_ONE.test(no)) heardError(no); }
   }
-  for (const fn of lineListeners) fn(spoken(text));
+  for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
 }
 
@@ -221,8 +225,10 @@ function line(text) {
 // is sent from here asks whether it may, and a no is nobody's trouble: see quietly.  So as long as one of
 // those is out an error waits for a moment, to see whether it is that no
 let mayFail = 0; const unsaid = [], knownNo = [];
+// (is it the same one?  The console has only the first line of an error as an error, and the answer has all of them)
+export const oneError = (a, b) => a === b || (!(a.includes('\n') && b.includes('\n')) && a.split('\n', 1)[0] === b.split('\n', 1)[0]);
 function heardError(text) {
-  const at = knownNo.findIndex((x) => x.text === text && Date.now() - x.at < 1000); if (at >= 0) return void knownNo.splice(at, 1);
+  const at = knownNo.findIndex((x) => oneError(x.text, text) && Date.now() - x.at < 1000); if (at >= 0) return void knownNo.splice(at, 1);
   if (!mayFail) return addError(text);
   const x = { text }; unsaid.push(x); setTimeout(() => { const i = unsaid.indexOf(x); if (i >= 0) { unsaid.splice(i, 1); addError(text); } }, 500);
 }
@@ -234,7 +240,7 @@ export function addError(text, title) {
   // (nor is it one of the printer's when a command never went out)
   else if (!title && text.includes(UNSENT)) title = NOT_SENT;
   const last = s.errors.at(-1);
-  if (last && last.text === text && Date.now() - last.at < 3000) return;
+  if (last && oneError(last.text, text) && Date.now() - last.at < 3000) { if (text.length > last.text.length) { last.text = text; changed('error'); } return; }
   if (last && !shown(last)) delete last.seen;   // (this one takes its place on the page)
   s.errors.push({ text, title, at: Date.now() });
   changed('error');
@@ -322,7 +328,7 @@ export async function refusal(script, still, { ask = false } = {}) {
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does
 export async function quietly(script, still, how) {
   mayFail++; const from = Date.now(), no = await refusal(script, still, how); mayFail--; if (no === null) return null;
-  const i = unsaid.findIndex((x) => x.text === no), k = i < 0 ? s.errors.findIndex((x) => x.text === no && x.at >= from) : -1;
+  const i = unsaid.findIndex((x) => oneError(x.text, no)), k = i < 0 ? s.errors.findIndex((x) => oneError(x.text, no) && x.at >= from) : -1;
   if (i >= 0) unsaid.splice(i, 1); else if (k >= 0) { s.errors.splice(k, 1); changed('error'); } else knownNo.push({ text: no, at: Date.now() });
   return no;
 }
@@ -457,9 +463,11 @@ export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[wha
 //   (never for PAUSE, RESUME and CANCEL_PRINT: the printer notes those when they come, and only as a script of their own.
 // And not together with atRest)
 export async function forPrint(script, still, { ask = true, state = '', turns = false, other = '', title = 'Check the print' } = {}) {
-  const mine = job(), { job: n, pause_without_print: loose } = s.p.indx_toolchanger || {};
-  const of = !looksFor('print_check') ? null : !mine ? 'none' : Number.isInteger(n) && !loose ? n : null;
-  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${mine && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
+  // (a computer can have handed its print to the printer as a file, and not have said yet that it is done, when that file is:
+  // for the printer that print is over.  job_state)
+  const mine = job(), { job: n, pause_without_print: loose, job_state: stands } = s.p.indx_toolchanger || {};
+  const of = !looksFor('print_check') ? null : !mine || stands === 'none' ? 'none' : Number.isInteger(n) && !loose ? n : null;
+  const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${of !== 'none' && state ? ` STATE=${state}` : ''}${turns ? ' FAN=0' : ''}\n`;
   const ok = await gcode(line + script, still, { ask });
   if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
   return ok;

@@ -1250,4 +1250,21 @@ await test('318: a tap on the bar for speed or flow undoes nobody else’s, and 
   // (the file sets the cooling all the time: a tap there is no less meant)
   s.quiet(); await sleep(1200); await tap('fan', .97); await sleep(150); await s.sim.script('M106 S102'); s.sim.publish(); s.back(); await sleep(1500); eq([got(/M106/).length, await errs(p)], [1, []], 'the cooling fan');
 }, NEW310);
+// --- what a macro of the printer refuses, in the form in which it comes over the connection: "Error evaluating 'gcode_macro
+// ...': gcode.CommandError: ...", and a line feed behind it in the answer -------------------------------------------------
+const FORM = /Error evaluating|CommandError|gcode_macro/, texts = async (p) => (await errs(p)).map((e) => e[1]);
+await test('answer: what a macro refuses is said in its own words, once, and only where it was asked', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await feed305(p, s, 40); onWay310(s, /FEED/, () => { s.sim.o.indx_auto_retract.back_at_least[3] = 50; }); await p.tap('Retract'); await p.see('would pull the filament 60.0 mm back'); await sleep(900);
+  eq([await texts(p), await texts(q)], [['SCREEN_FEED: this would pull the filament 60.0 mm back from the nozzle, and more than 50 mm can unload the tool. Nothing was moved.'], []], 'here, and not at the other screen'); const t = await p.text(); eq([FORM.test(t), t.includes('Before that')], [false, false], 'nothing of Klipper, and nothing twice'); await p.shot('answer-feed'); await p.tap('OK');
+  // (what is nobody's answer, both have.  The list of messages keeps it as it came)
+  await s.sim.script('SCREEN_LIVE_Z Z=.01').catch(() => {}); for (const w of [p, q]) await w.see('The nozzle height can only be changed during a print'); eq([await texts(p), await texts(q)], [['The nozzle height can only be changed during a print'], ['The nozzle height can only be changed during a print']], 'both'); eq(await p.js(`dockside.s.log.at(-1)`), "!! Error evaluating 'gcode_macro SCREEN_LIVE_Z:gcode': gcode.CommandError: The nozzle height can only be changed during a print", 'as it came');
+}), LOOKS310);
+await test('answer: an error with two lines is one error, with both of them where it was asked', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await p.see('Ready'); for (const k of ['SET_LED', 'SET_PIN']) if (s.sim[k]) s.sim[k] = async () => { throw new Error("Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details"); };
+  await p.tap('Chamber light'); await p.see('See the '); await sleep(900); eq([await texts(p), await texts(q)], [["Extrude below minimum temp\nSee the 'min_extrude_temp' config option for details"], ['Extrude below minimum temp']], 'one each'); eq((await p.text()).includes('Before that'), false, 'not twice');
+}), NEW310);
+await test('answer: a scheduled print that another screen has set again is told from a refusal by the printer', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const no = await p.js(`(async()=>{const m=Object.keys(performance.getEntriesByType('resource').reduce((o,e)=>(/\\/app\\/store\\.js/.test(e.name)&&(o[e.name]=1),o),{}))[0];const x=await import(m);return [await x.quietly('PRINT_AFTER FILE="benchy4_224.gcode" MINUTES=5 AFTER=77'),await x.refusal('SCREEN_LIVE_Z Z=9')]})()`);
+  eq([/^PRINT_AFTER\b/.test(no[0]), /^SCREEN_LIVE_Z needs/.test(no[1]), no.some((x) => FORM.test(x) || x !== x.trim())], [true, true, false], 'the start of its words'); await sleep(900); eq((await texts(p)).filter((x) => /PRINT_AFTER/.test(x)), [], 'and nothing else says it');
+}, LOOKS310);
 process.exit(bad);

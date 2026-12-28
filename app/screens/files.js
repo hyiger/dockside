@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -219,8 +219,21 @@ const usedNow = () => { const tm = s.p.indx_tool_mapping, f = s.files?.find((x) 
 const headOf = (by, n) => { const used = (usedNow() || []).map((u) => u.n); let at = null; for (let i = 0; i <= by.length; i++) { if (used.includes(n)) at = n; const up = whose(by, n); if (up === undefined) break; n = up; } return at ?? n; };
 export const nextNow = (n) => {
   const by = joinsItself() ? joinsNow() : [], l = chainOf(Object.fromEntries(by), n), first = headOf(by, n), want = usedNow()?.find((u) => u.n === first)?.type; let off = null;
-  return l.map((b, i) => { const x = { n: b, ...handover(i ? l[i - 1] : n, b, first, want), off }; if (x.why && x.hard) off ??= b; return x; });
+  // (two names of one material, and the printer's temperatures for them aren't read yet: whether it takes the one for the
+  // other is not known, so it is no "Ready")
+  const names = (a, b) => looksFor('join_material') && !s.profiles && !a.empty && !b.empty && aliased([a.type, b.type]) ? { why: `${b.type} loaded`, not: a.type } : {};
+  return l.map((b, i) => { const ran = i ? l[i - 1] : n, x = { n: b, ...handover(ran, b, first, want), off }; if (!x.why) Object.assign(x, names(tool(ran), tool(b))); if (x.why && x.hard) off ??= b; return x; });
 };
+// Are two of these names the same material?  (TPU is FLEX.)  Only the temperatures that the printer has for each say whether
+// it takes one for the other
+const aliased = (types) => { const l = [...new Set(types.filter(Boolean).map((x) => String(x).toUpperCase()))]; return l.some((a, i) => l.slice(i + 1).some((b) => sameAs(a, b))); };
+// So they are read, once with each connection, where a tool is about to do the work of another one: on the page of a file,
+// and while a print has backups
+onChange(() => {
+  if (s.profiles || s.profilesNote || !s.synced || !can('LIST_FILAMENTS')) return;
+  const f = ui.file ? fileOf(ui.file) : null, runs = !f && occupied() && joinsItself() && joinsNow().length; if (!f && !runs) return;
+  if (aliased([...tools().filter((t) => !t.empty).map((t) => t.type), ...(f ? f.meta?.uses || [] : usedNow() || []).map((u) => u.type)])) readProfiles();
+});
 // The tool that tool b waits for, as a list: { n: whose, and why, hard and off as above }
 export const backs = (b) => {
   const by = joinsItself() ? joinsNow() : [], n = whose(by, b); if (n === undefined) return [];
@@ -341,9 +354,9 @@ export function notLater(f) {
 // the file, the spools and the plate, and last what it says of its tools and its print.  An answer that
 // does not come, or only half, is no "all is well".  why: what could not be known, and nothing is sent
 // then.  now: the file as it is there.  plate: could its record be read?
-// (and the temperatures of two names of one material, where the file and a tool have different ones of them:
+// (and the temperatures of two names of one material, where the file, a tool and its backups have different ones of them:
 // without those the two pass for the same)
-const namesDiffer = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t && !u.t.empty && u.type && u.type.toUpperCase() !== u.t.type.toUpperCase() && sameAs(u.type, u.t.type));
+const namesDiffer = (f, m) => (f?.meta ? check(f, m) : []).some((u) => u.t && aliased([u.type, ...[u.t, ...u.chain.map(tool)].filter((t) => !t.empty).map((t) => t.type)]));
 // (the spools of Filament DB are part of it: what is on them is asked for anew when one of them has a part in
 // the print, and once more when the bridge has told of a change meanwhile.  Without an answer they show what
 // was read last as that, and the page says so before anything is printed by it)

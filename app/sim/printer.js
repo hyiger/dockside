@@ -32,6 +32,9 @@ class Stopped extends Error {}
 const FAST = 4;
 
 const NOT_THAT = 'That answer was for a delayed print that is no longer waiting. Check the prompt again.';
+// The commands that are macros on the printer and refuse things themselves (action_raise_error).  Klipper puts their name in
+// front of what they say: see refuse
+const RAISES = new Set(('AUTOLOAD CALIBRATE_PRINTER CHANGE_ALL CHANGE_FILAMENT COLD_PULL LOAD_ALL LOAD_FILAMENT M600 PRINT_AFTER PURGE_FILAMENT SCREEN_FEED SCREEN_HOME SCREEN_LIVE_Z SCREEN_MOVE SCREEN_PARK SCREEN_PICK SELFTEST_PRINTER SETUP_PRINTER UNLOAD_ALL UNLOAD_FILAMENT WASTEBIN _AUTOLOAD_LOAD _AUTOLOAD_SPOOL _CAL_CHECK _CAL_CLOSE _CAL_DOCKS_DONE _CAL_DOCKS_START _CAL_DOCK_ASIDE _CAL_DOCK_ASK _CAL_DOCK_SKIP _CAL_FREE _CAL_GO _CAL_OFFSETS_RUN _CAL_SENSORS_RUN _CAL_SKIP _CAL_STOP _CHANGE_ALL_ABORT _CHANGE_ALL_LOAD _CHANGE_FILAMENT_ABORT _CHANGE_FILAMENT_LOAD _COLD_PULL_ABORT _COLD_PULL_FINISH _LOAD_FILAMENT_ABORT _LOAD_FILAMENT_RUN _PRINT_AFTER_CLEAR _PRINT_CHANGE_CHECK _PRINT_CHANGE_LOAD _PRINT_CHECK _RELEASE_NOZZLE_RUN _SCREEN_CHECK _SETUP_START _ST_FREE _ST_HEAT_RUN _ST_RUN _TOOL_CHANGE_CANCEL _WASTEBIN_EMPTIED _WASTEBIN_EXTENDED _WASTEBIN_GO_ON').split(' '));
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
@@ -76,7 +79,7 @@ export class SimPrinter {
     this.mutex = Promise.resolve();
     this.store ||= [];   // (Moonraker keeps the console over a restart of Klipper)
     this.sent = {};
-    this.job = null;
+    this.job = this.lastJob = this.handed = null;
     const loaded = this.o?.filaments.loaded || each((i) => SPOOLS[i]?.type || '---');
     const nozzles = this.o?.indx_nozzles || { nozzles: each((i) => ({ diameter: i === 3 ? .25 : .4, high_flow: i !== 3 && i !== 4, hardened: false })),
       told: each((i) => i === 3 || i === 4), stale_offsets: each((i) => i === (n > 4 ? 4 : 2)), kept: true };
@@ -243,12 +246,18 @@ export class SimPrinter {
       if (epoch !== this.epoch) throw new Stopped('Klippy Disconnected');
       // (idle_timeout says "Printing" while commands run, whatever they are)
       const o = this.o; o.idle_timeout.state = 'Printing';
-      try { for (const l of text.split('\n')) await this.run(l); }
-      catch (e) { if (!(e instanceof Stopped) && !e.asked) this.respond('!! ' + e.message); throw e; }
+      let l; try { for (l of text.split('\n')) await this.run(l); }
+      catch (e) { if (!(e instanceof Stopped) && !e.asked) this.refuse(e, l); throw e; }
       finally { o.idle_timeout.state = 'Ready'; }
     });
     this.mutex = run.catch(() => {});
     return run;
+  }
+  // An error, as Klipper says it on the console: with several lines all of it as text, and the first one as the error.  said:
+  // what the command gets as its answer, before Dockside takes that apart (test/fake-moonraker.mjs)
+  refuse(e, line) {
+    const name = line.trim().split(/\s/, 1)[0].toUpperCase(); e.said = RAISES.has(name) ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
+    const l = e.said.trim().split('\n'); if (l.length > 1) this.respond(l.map(say).join('\n')); this.respond(`!! ${l[0].trim()}`);
   }
   async run(line) {
     line = line.trim(); if (!line) return;
@@ -287,9 +296,14 @@ export class SimPrinter {
   async G92(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = m[i] - +a[k]; this.o.gcode_move.gcode_position[i] = +a[k]; } }); this.o.gcode_move.position = this.machine(); }
   async SET_GCODE_OFFSET(a) { const m = this.machine(); ['X', 'Y', 'Z'].forEach((k, i) => { if (a[k] !== undefined) { this.shift[i] = +a[k]; this.o.gcode_move.gcode_position[i] = m[i] - this.shift[i]; } }); this.o.gcode_move.homing_origin = this.o.gcode_move.homing_origin.map((v, i) => { const k = 'XYZ'[i]; return k && a[k] !== undefined ? +a[k] : v; }); this.o.gcode_move.position = this.machine(); }
   // (marked: the host has said that it begins, HOST_PRINT.  Without that a print is seen by its moves only)
-  hostJob(on, marked = true) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.changerJob(); }
+  hostJob(on, marked = true) { if (on && !this.host) this.o.indx_toolchanger.host_prints++; this.host = !!on; this.rests = false; this.changerJob(); }
+  // (rests: the host has paused its print itself.  handed: it has given that print to the printer as a file, and when the file
+  // is done nothing is left of it, though the host has not said so yet)
   changerJob() {
-    this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger, pr = this.o.pause_resume, runs = this.job || (this.host && `host ${tc.host_prints}`);
+    this.o.gcode_move.position = this.machine(); const tc = this.o.indx_toolchanger, pr = this.o.pause_resume, host = this.host ? `host ${tc.host_prints}` : null;
+    if (this.job && host && this.lastJob === host) this.handed = host;
+    const runs = this.job || (host !== this.handed && host) || null; this.lastJob = runs;
+    tc.job_state = !runs ? 'none' : pr.is_paused || (this.job ? this.o.print_stats.state === 'paused' : this.rests) ? 'paused' : 'printing';
     // (each print and each pause has its number)
     if (runs && runs !== this.numbered) { this.numbered = runs; tc.job = (tc.job ?? 0) + 1; } if (pr.is_paused && !this.pausing) pr.pause_count++; this.pausing = pr.is_paused;
     tc.host_print = !!this.host; tc.print_active = this.occupied; tc.pause_without_print = !!this.o.pause_resume.is_paused && !this.printing && !this.host; }
@@ -357,6 +371,7 @@ export class SimPrinter {
     if (held < 0) throw new Error('SCREEN_FEED: there is no tool in the head');
     if (+a.TOOL !== held) throw new Error(`SCREEN_FEED: tool ${a.TOOL} is not in the head, tool ${held} is`);
     if (t < need) throw new Error(`SCREEN_FEED: the nozzle is at ${Math.floor(t)} C. Heat it to at least ${need} C before feeding filament.`);
+    this.feedCheck?.(a);
     this.msg(mm < 0 ? 'Pulling back' : 'Pushing'); await this.wait(Math.abs(mm) / 5); this.msg();
   }
   async INDX_RELEASE_NOZZLE() {
@@ -635,6 +650,7 @@ export class SimPrinter {
     const m = this.o.indx_tool_mapping, to = m.joins.find((j) => j[0] === t)[1], old = this.job.used, nz = this.o.indx_nozzles.nozzles, need = nz[t].diameter;
     // (a nozzle that is not the one that the file asked for: it is declined, and the runout is for the filament change)
     if (Math.abs(nz[to].diameter - need) > .01) { this.respond(say(`Tool ${to} nozzle mismatch: the file needs ${need} mm, but ${nz[to].diameter} mm is installed. It can't take over for tool ${t}. If you changed the nozzle, set it with SET_NOZZLE.`)); this.respond(say(`Tool ${to} can't take over for tool ${t}`)); return this.script('M600'); }
+    const no = this.wrongFilament?.(t, to); if (no) { this.respond(say(`Tool ${to} can't take over for tool ${t}: ${no}`)); return this.script('M600'); }
     this.respond(say(`Joining spools: tool ${to} is taking over for tool ${t}`));
     m.enabled = true; m.gcode_to_tool = m.gcode_to_tool.map((x) => (x === t ? to : x === to ? -1 : x)); m.join_count++; this.msg(`T${to} goes on for T${t}`); this.o.pause_resume.is_paused = true; await this.pick(to, true); this.o.extruder.target = this.fil(to)[0]; await this.wait(4); this.bin(8.6); this.o.pause_resume.is_paused = false; this.msg();
     this.job.used = old.map((x) => (x === t ? to : x)); this.o.indx_filament_sensors.runout_tool = null; this.respond(say(`Spools joined: now printing with tool ${to}`));

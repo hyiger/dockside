@@ -222,7 +222,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | FILE-5 | Press a file long: **Open**, **Start later**, **Delete** | As named. Deleting asks first, and it isn't there in Mainsail either | S R D | `136:` |
 | FILE-6 ◆ | Open a file that fits, one with the wrong material, and one with more tools than there are | **Ready to print**, or exactly what is wrong. *Hold* **Print anyway** only where that is possible | S L | `tools of a file` |
 | FILE-7 ◆ | **Match tools**, change a row by hand, swap two rows, **Reset to sliced settings** | Each file tool has the printer tool that is shown. The reset is what the slicer said | S L | `tools of a file: match, swap` |
-| FILE-8 | Choose a backup tool. Then one with another nozzle, and one that is empty | The first is taken. The others are refused, or said before the start | S L | `238:` `239:` |
+| FILE-8 | Choose a backup tool. Then one with another nozzle, and one that is empty | The first is taken. The others are refused, or said before the start | S L | `238:` `239:` `answer: on the page of a file` |
 | FILE-9 | Load and change a tool from the page of a file | Back on the file, with what was chosen | S R | `73:` |
 | FILE-10 | Send the file again with other settings while its page is open | The page shows the new one, or says that it was replaced. It never starts the old look at it | S L | `35:` `137:` |
 | FILE-11 | Choose two backups, one after the other, for a tool with too little filament. Then load another material into the second one. Then give the first one to another part of the file | The row names both in their order, and the dialog says on which spool the print should finish. Each time the order ends before the tool that doesn't fit, and the row says why. It doesn't come back by itself | S L | `order:` |
@@ -334,7 +334,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free | S | `home: an unknown nozzle stays in sight` |
 | FLT-9 | **Connection lost**, on each page | It says so and shows no old number as live. It comes back by itself | S | `56:` `162:` |
 | FLT-10 | Idle: restart Moonraker. Then take the network off for a minute | The same, and nothing is sent twice after it | R D | `test/socket.mjs` |
-| FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` |
+| FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` `answer: what a macro refuses` `answer: what another screen` |
 | FLT-12 ◆ | **Simulate a dock measurement error** | Hands are asked for only when it is safe. No home and no print until the head is clear | S | `232:` `242:` |
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
 | FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Tool** n**'s filament is stuck** names it. After **Close** the print is still paused. It goes on where it was | S R | `420:` |

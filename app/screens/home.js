@@ -1,6 +1,7 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
+import { unwrap } from '../api/moonraker.js';
 import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, printDo, forPrint } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
@@ -104,7 +105,7 @@ export const repeats = () => { const n = failedChange()?.number || null; again =
 const amiss = (aloud = false) => {
   const st = s.p.print_stats || {}, queued = waits();
   return [(asked('cancel') || asked('pause')) && queued, repeats() && REPEATS, changeLeft()?.waits && !(aloud && (ui.flow || atWork())) && 'The filament change isn’t finished', ['sure', 'likely'].includes(wrongTool()) && `Paused with T${pausedWith()}, but T${held()} is in the printhead`,
-    chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && st.message, queued].filter(Boolean);
+    chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && unwrap(st.message), queued].filter(Boolean);
 };
 // The page of the print is there: it runs, or it is over and nobody has closed it
 const printThere = () => printing() || (!hostJob() && over());

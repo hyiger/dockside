@@ -130,5 +130,10 @@ const readsAgent = (method, p) => (method === 'server.extensions.list') || (meth
 // Moonraker passes on Klipper's error as a printed dictionary
 export function cleanError(text) {
   const m = /'message': ['"](.*)['"]\}?$/s.exec(text || '');
-  return (m ? m[1] : text || 'Unknown error').replace(/\\n/g, '\n').replace(/\\'/g, "'");
+  return unwrap((m ? m[1] : text || 'Unknown error').replace(/\\n/g, '\n').replace(/\\'/g, "'"));
 }
+// What a macro of the printer refuses (action_raise_error) comes from Klipper as "Error evaluating 'gcode_macro NAME:gcode':
+// gcode.CommandError: <what the macro says>", on the console, in the answer to the command, where a line feed ends it, and
+// inside another message ("The delayed print of ... wasn't started. <that>").  What the macro says is all that is for
+// somebody at a screen, and all that is compared here.  An error in the macro itself has another name there, and stays whole
+export const unwrap = (text) => String(text ?? '').replace(/Error evaluating '[^'\n]*': (?:\w+\.)*CommandError: /g, '').trimEnd();

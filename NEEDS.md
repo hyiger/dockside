@@ -373,10 +373,15 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 
    Without the word, Dockside refuses such a backup before the start of a print. In one that runs, the top of its
    page says **Check backup T2**, and that the printer may still switch to it. With the word it says that the print will pause.
+   With two names of one material (TPU and FLEX) it reads the printer's temperatures first (`LIST_FILAMENTS`), and says
+   **Check backup T2** until it has them.
+
+   Built in hyiger/coreone-indx-klipper#495, which isn't merged yet.
 
 ## What only the printer can check, the second part
 
-*Asked for on 2026-12-27, and not in the port. The simulator has 44 to 48 at `?port=needs`.*
+*Asked for on 2026-12-27. Built in hyiger/coreone-indx-klipper#493 (48) and #494 (45 to 47), which aren't merged yet. The
+simulator has 44 to 48 at `?port=needs`, by the rules of those two and of #495.*
 
 Dockside asks the printer right before it sends one of these, and sends nothing if the print, the height or the filament
 isn't what it was when somebody pressed the button. The command can still wait then, for its turn or in a connection that
@@ -385,8 +390,11 @@ has gone silent, and be carried out for something else. Only the printer can loo
 Each of them has its own word in `printer["gcode_macro _SCREEN_CHECK"].covers`, so each can be built alone, in any order.
 **The word has to be there only when the check is.** Dockside sends the new line and the new parameters to a printer that
 lists the word, and to no other one: Klipper answers a line that it doesn't know, or ignores a parameter, and goes on.
-Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Dockside
-shows the text as it is, and reads nothing from it. Sent without them, from a console or a file, every command does what
+Whatever is refused has to end in an error (`action_raise_error`), so that the rest of the script doesn't run. Klipper puts
+`Error evaluating 'gcode_macro <name>:gcode': gcode.CommandError: ` in front of such a text. Dockside takes that off, in one
+place (`unwrap` in `app/api/moonraker.js`), and shows the rest as it is. Every screen hears a refusal on the console. Those
+that say *nothing was done*, *changed* or *moved*, or that something has changed since, are shown only at the screen that
+has asked (`TO_ONE` in `app/store.js`), so a new text of that kind needs one of these words. Sent without them, from a console or a file, every command does what
 it does now.
 
 45. **`_PRINT_CHECK JOB=<n>|none [STATE=<state>[,<state>...]] [FAN=0]`** (`print_check`). The first line of a script, with
@@ -403,11 +411,13 @@ it does now.
    | --- | --- | --- |
    | `JOB=<n>` | `indx_toolchanger.job` is that number, a print of a file or of a host is there (`job_state` isn't `none`), and no cancel of it waits (`pause_resume.cancel_job`) | `That print is already over, so nothing was done` without a print. `Another print has started since, so nothing was done` in one with another number. `The print is being canceled, so nothing was done` |
    | `JOB=none` | there is no print, neither running nor paused, of a file or of a host | `A print has started since, so nothing was done` |
-   | `STATE=` | the print stands as one of those named. `PRINTING`: it runs. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `No print is running or paused, so nothing was done` |
-   | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first` |
+   | `STATE=` | the print stands as one of those named. `PRINTING`: it runs. `PAUSE`: `pause_resume.is_paused`. `M25`: its file stands still (`print_stats.state` is `paused`) without that. Not given: any of them | `The print is paused with PAUSE now, so nothing was done`, `The print is paused with M25 now, so nothing was done`, `The print isn't paused anymore, so nothing was done`, `The print is paused by the computer that sends it, so nothing was done`, `No print is running or paused, so nothing was done` |
+   | `FAN=0` | `indx_heatbreak_fan.stalled` isn't true. Not given: it isn't looked at | `The heat break fan isn't turning, so nothing was done. Check the fan first`. Any other value than 0: `_PRINT_CHECK: FAN has to be 0. Nothing was done.` |
 
-   `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. Dockside puts the
-   line in front of these:
+   `JOB=none` is for what somebody has decided while there was no print. It is not the same as no `JOB`. A computer can hand
+   its print to the printer as a file, and say only later that it is done: from the end of that file on `job_state` is `none`,
+   and Dockside sends `JOB=none` without a `STATE`, though it still says that a computer is sending a print. Dockside puts
+   the line in front of these:
 
    | Command | Line |
    | --- | --- |
@@ -433,7 +443,7 @@ it does now.
    `gcode_move.homing_origin.z`. A tap is a step from the height that is shown, and goes out as a whole height. Refused
    when the printer's height is more than 0.001 mm from `FROM`, or when `FROM` is no number:
    `The nozzle height has changed since. It's 0.400 mm now, so nothing was changed`. It is looked at after `JOB`, the pause
-   and the limits, and **before `SET_GCODE_OFFSET`**: an offset stays set even when its move is refused.
+   and the limits, and before `SET_GCODE_OFFSET`. A step that is refused leaves the height as it was.
 
    Without the word there is no `FROM`. Dockside compares the height itself, right before it sends. A step that is on its
    way when another screen sets a height overwrites that one. Dockside says that it was changed somewhere else, if it has
