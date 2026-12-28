@@ -559,19 +559,19 @@ async function begin(p, { tag } = {}) {
   // (that plate and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
   // the file.  With one that doesn't, what has come in between is said afterwards)
   const ver = verOf(fileOf(p)), first = samePlate(jobs), which = sameVersion(fileOf(p), at), go = `SDCARD_PRINT_FILE FILENAME=${quote(p)}${which}`;
-  const check = async () => {
+  const afterwards = async () => {
     if (!(await renew(['print_stats', 'indx_toolchanger'])) || s.era !== e) return; const n = printCount();
     if (!first && jobs !== null && n !== null && n > jobs + 1) addError('Another print ran just before this one started, so the plate may not be clear. Check it right away, and cancel the print if something is on the plate.', 'Check the plate');
     if (!which && fileOf(p) && verOf(fileOf(p)) !== ver) addError('The file was replaced just as the print started. The printer may be printing a version that you haven’t reviewed. Check the print, or cancel it.', 'Check the print');
   };
   // (refused: its page is there again, with the file and the plate as they are now, for another look and another press)
-  const again = async () => {
+  const review = async () => {
     if (!(first || which) || s.era !== e || !live() || occupied()) return; await fileNow(p);
     if (s.era === e && ui.view === 'home' && !ui.file && !ui.sheet && !occupied()) set({ view: 'files', file: p, map: verOf(fileOf(p)) === ver ? seen : null });
   };
   if (!canMap()) {
-    if (first || which) { if (!(await gcode(atRest(`${first}${closeFirst()}${`${restPace()}\n${go}`.trim()}`)))) return stopped(e, true) || again(); return check(); }
-    if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) return void stopped(e, true); return check();
+    if (first || which) { if (!(await gcode(atRest(`${first}${closeFirst()}${`${restPace()}\n${go}`.trim()}`)))) return stopped(e, true) || review(); return afterwards(); }
+    if (restPace() && !(await gcode(atRest(restPace().trim())))) return; if (!(await rpc('printer.print.start', { filename: p }))) return void stopped(e, true); return afterwards();
   }
   // The tools and the start go out as one script: the printer runs nothing of anybody else before that
   // is done.  In two steps, what another screen sets in between would be what is printed with
@@ -580,15 +580,15 @@ async function begin(p, { tag } = {}) {
     const st = await renew(['indx_tool_mapping']);
     // (a tool that has taken over for another one since is no other screen)
     if (st && s.era === e && !asMapped(m) && !tookOn(m, joined)) addError('The tool assignments were changed on another screen while the print was starting. Check which tools it uses, or cancel it.', 'Check the print');
-    return check();
+    return afterwards();
   }
-  if (stopped(e, true)) return; if (!mine) return again();
+  if (stopped(e, true)) return; if (!mine) return review();
   // When it does not start, its tools must not stay for the next one.  (What somebody else has set since does)
   const read = await renew(['indx_tool_mapping']); if (s.era !== e || !live() || occupied()) return;
   // (one message is shown at a time: this one says why it did not start, too)
   if (!read) { const why = s.errors.at(-1)?.text; return addError(`The print didn’t start${why ? ` (${why})` : ''}, and Dockside couldn’t check which tools are assigned now. Start the next print from this screen, or restart Klipper to clear them.`, 'Check the tool assignments'); }
   if (asMapped(m, true)) await gcode(atRest(AS_SLICED));
-  return again();
+  return review();
 }
 // Is it set at the printer as it was sent?  (part: or some of the tools that go on for others)
 export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
