@@ -15,6 +15,14 @@ const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testin
 export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
+// beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)
+export const BESIDE = `(()=>{const out=[],box=(a,c)=>/^(BUTTON|LI)$/.test(a.tagName)||c.backgroundColor!=='rgba(0, 0, 0, 0)'||parseFloat(c.borderLeftWidth)>0||/hidden|clip|auto|scroll/.test(c.overflowX);
+  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;for(const n of e.childNodes){if(n.nodeType!==3||!n.data.trim())continue;const g=document.createRange();g.selectNodeContents(n);
+    for(const t of g.getClientRects())if(t.width&&t.height)for(let a=e;a&&a.id!=='screen';a=a.parentElement){const c=getComputedStyle(a);if(/hidden|clip/.test(c.overflowX)&&c.textOverflow==='ellipsis')break;if(!box(a,c))continue;
+      const q=a.getBoundingClientRect(),by=Math.max(t.right-q.right,q.left-t.left);if(by>1){out.push('beside its box by '+Math.round(by)+': '+n.data.trim().slice(0,40));break}}}}
+  return out})()`;
+
 // Each test has a browser and a profile of its own.  Both go with it, also
 // when the page does not come, and when the tests end in the middle.
 const left = new Set();
@@ -148,7 +156,7 @@ async function start(own, close, query, base, ms, silent) {
     audit: () => js(`(()=>{const out=[];for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(r.width&&(r.width<64||r.height<64))out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+b.innerText.slice(0,30))}
       for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;const own=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());if(!own)continue;if(parseFloat(getComputedStyle(e).fontSize)<20)out.push('tiny text: '+e.innerText.slice(0,30));const r=e.getBoundingClientRect();if(e.scrollWidth>e.clientWidth+1&&!e.querySelector('.x')&&getComputedStyle(e).display!=='inline'&&e.clientWidth)out.push('cut: '+e.innerText.slice(0,40));if(!e.closest('.scroll,.dlg .body')&&r.width&&(r.right>1281||r.bottom>721))out.push('off screen: '+e.innerText.slice(0,40));
         for(const n of e.childNodes){if(n.nodeType!==3||!n.data.trim())continue;const g=document.createRange();g.selectNodeContents(n);for(const t of g.getClientRects())if(t.width&&t.height)for(let a=e;a&&a.id!=='screen';a=a.parentElement){const c=getComputedStyle(a);if(c.webkitLineClamp!=='none'||/auto|scroll/.test(c.overflowY))break;if(!/hidden|clip/.test(c.overflowY)&&!/^(BUTTON|LI)$/.test(a.tagName))continue;const q=a.getBoundingClientRect();if(t.bottom>q.bottom+3||t.top<q.top-3){out.push('out of its row by '+Math.round(Math.max(t.bottom-q.bottom,q.top-t.top))+': '+n.data.trim().slice(0,40));break}}}}
-      return [...new Set(out)]})()`),
+      return [...new Set([...out,...${BESIDE}])]})()`),
     close,
   };
   // (STOP, and what Home is headed with when the printer is there)

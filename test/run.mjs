@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { open, sleep } from './drive.mjs';
+import { open, sleep, BESIDE } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
@@ -2132,7 +2132,8 @@ await test('55: one answer for each question', 'speed=4', async (p) => {
   // a question that covers it meanwhile does not open it again
   await twice('Yes', '_LOAD_FILAMENT_DONE'); await p.js(`(()=>{for(const x of ['begin Something else','text Look','footer_button OK|SHUT','show'])sim.respond('// action:prompt_'+x)})()`); await p.see('Something else'); await p.js(`sim.respond('// action:prompt_end')`); await sleep(400); await dead(p, 'Yes'); await release(p); await p.see('Tool 6 is loaded', 30000); await p.tap('Done');
   // refused: the same answer again
-  await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=false;sim.hand=()=>{}`); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true'); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out', 30000);
+  // (nobody puts it in: that has to be so before the load begins, or on a slow computer the filament is there when Continue is tapped)
+  await p.js(`sim.hand=()=>{};sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[1]=false`); await sleep(550); await p.tap('Continue'); await p.see('sees no filament'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true'); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out', 30000);
   // the command is done, and that the question is closed comes a second later
   await p.js(`(()=>{const n=sim.notify.bind(sim),e=sim.end.bind(sim);sim.late=[];sim.notify=(m,...a)=>m==='notify_gcode_response'?void setTimeout(()=>n(m,...a),1500):n(m,...a)})()`); await sleep(600); await p.js('calls.length=0'); await p.tap('Yes'); await sleep(900); await dead(p, 'Yes'); await p.see('Tool 1 is loaded', 20000); eq(await calls(p, '/_LOAD_FILAMENT/'), [`_LOAD_FILAMENT_DONE LOAD=${await loadNr(p)}`], 'late'); await p.js('delete sim.notify'); await p.tap('Done');
 });
@@ -2364,7 +2365,7 @@ if (!/^https:/.test(process.env.DOCKSIDE || '')) await test('78: a camera that i
 // nothing beside the window, and the page no wider than it
 const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText||b.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim().slice(0,30);if(document.documentElement.scrollWidth>W+1)out.push('the page is wider than the window');
   for(const b of document.querySelectorAll('#screen button')){const r=b.getBoundingClientRect();if(!r.width)continue;if((r.width<(b.matches('.keys:not(.pad) .key')?30:43.5))||r.height<43.5)out.push('small '+Math.round(r.width)+'x'+Math.round(r.height)+': '+say(b));if(r.left<-1||r.right>W+1)out.push('beside the window: '+say(b))}
-  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set(out)]})()`);
+  for(const e of document.querySelectorAll('#screen *')){if(e.closest('svg'))continue;if(![...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim()))continue;const c=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width)continue;if(parseFloat(c.fontSize)*(e.currentCSSZoom||1)<12.5)out.push('tiny text: '+say(e));if(r.right>W+1||r.left<-1)out.push('text beside the window: '+say(e));if(e.scrollWidth>e.clientWidth+1&&c.display!=='inline'&&e.clientWidth&&c.textOverflow!=='ellipsis'&&!e.querySelector('.x'))out.push('cut: '+say(e))}return [...new Set([...out,...${BESIDE}])]})()`);
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
 // fits: that holds for what is shown now, in whatever window.  fine: on a phone (the picture is refused on any other page)
 const fits = async (p, what) => { await sleep(350); await p.shot(what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); }, fine = (p, what) => fits(p, 'narrow-' + what);
@@ -2468,6 +2469,79 @@ await test('66: on a phone the results of vibrations and pressure advance fit', 
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
+});
+// --- Words that stick out of their box, on the smallest phones and with the longest words -----------
+// (the last three: iPhones held sideways, whose camera takes that much at both sides)
+const SIZES = [[320, 568], [360, 640], [375, 667], [390, 844], [430, 932], [600, 960], [620, 960], [768, 1024], [844, 390], [740, 360], [667, 375], [568, 320], [812, 375, 50], [852, 393, 59], [956, 440, 62]];
+const sizeOf = async (p, [w, h, side = 0]) => { await p.size(w, h); await p.safe({ top: 0, bottom: side && 21, left: side, right: side }); await sleep(150); }, stills = (p) => p.js('sim.publish=()=>{};sim.tick=()=>{}');
+// (as fits, but the words under the icons at the edge may be a little smaller: below 390 px they are 12.4 px, and "STOP disabled" is 11.7)
+const sized = async (p, what) => { await sleep(250); await p.shot(what); const nav = await p.js(`[...document.querySelectorAll('nav *')].filter((e)=>!e.closest('svg')&&[...e.childNodes].some((n)=>n.nodeType===3&&n.data.trim())&&e.getBoundingClientRect().width).map((e)=>['tiny text: '+e.innerText.replace(/\\s+/g,' ').trim().slice(0,30),parseFloat(getComputedStyle(e).fontSize)*(e.currentCSSZoom||1)])`), small = nav.filter(([, px]) => px < 11.6);
+  const a = (await thin(p)).filter((x) => !nav.some(([words]) => words === x)); if (small.length) a.push(`too small at the edge: ${JSON.stringify(small)}`);
+  if (await p.js(`(()=>{const b=[...document.querySelectorAll('.objb')].map((e)=>e.getBoundingClientRect());return b.some((x,i)=>b.some((y,j)=>j>i&&Math.min(x.right,y.right)>Math.max(x.left,y.left)&&Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top)))})()`)) a.push('the buttons on the picture are over each other'); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); };
+// (where the middle of each is, from the top of the page)
+const mids = (p, ...q) => p.js(`${JSON.stringify(q)}.map((x)=>{const r=document.querySelector(x).getBoundingClientRect();return Math.round(r.top+r.height/2+scrollY)})`);
+await test('sizes: "STOP disabled" is in its box on the display', 'speed=4', async (p) => {
+  const box = async (what) => { await sleep(300); eq(await p.js(`(()=>{const b=document.querySelector('.stop.none').getBoundingClientRect(),g=document.createRange();g.selectNodeContents(document.querySelector('.stop.none'));return [...g.getClientRects()].every((r)=>r.left>=b.left+2&&r.right<=b.right-2&&r.top>=b.top+2&&r.bottom<=b.bottom-2)})()`), true, what); };
+  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); await box('on the display'); await p.look('look-only-box'); eq((await p.audit()).filter((x) => x.startsWith('beside')), [], 'and nothing else is out of its own');
+});
+await test('sizes: ... and on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.js('sim.control=false;dockside.set({})'); await p.see('View only'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-look-only-${z[0]}`); }
+});
+await test('sizes: a scheduled print and a camera leave the clock in the window, on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.sim('camera'); await p.size(390, 844); await sched157(p); await p.js(`dockside.acts.go('home')`); await p.ready('Camera'); await p.gone('Scheduled to start', 9000);
+  for (const h24 of [true, false]) for (const z of SIZES) { const [w, h] = z; await p.js(`dockside.s.prefs.h24=${h24};dockside.set({})`); await sizeOf(p, z); await p.js('scrollTo(0,0)'); await sized(p, `narrow-scheduled-camera-${w}`); const b = await p.js(`[...document.querySelectorAll('header h1,header .sub,header .r>*')].map((e)=>e.getBoundingClientRect()).map((r)=>[r.left,r.top,r.right,r.bottom])`);
+    eq(b.some((x, i) => b.some((y, j) => j > i && Math.min(x[2], y[2]) - Math.max(x[0], y[0]) > 1 && Math.min(x[3], y[3]) - Math.max(x[1], y[1]) > 1)), false, `${w}: nothing in the header is over something else`);
+    // (held upright the clock is beside the title, and the buttons are below both)
+    if (h > w) { const [title, clock, cancel, select] = await mids(p, 'header h1', 'header .r>b', 'header [data-act=unwait],header [data-act=unlater]', 'header [data-act=select]'); if (Math.abs(title - clock) > 6 || cancel < clock + 30 || cancel !== select) throw new Error(`${w}: title ${title}, clock ${clock}, buttons ${cancel} and ${select}`); } }
+});
+await test('sizes: the times of a print are clear of the arrow however long they are, and Pause stays where it is', 'page&narrow&speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.size(390, 844); await stills(p); await p.js('dockside.s.prefs.h24=false');
+  const job = (est, run, at, now, all) => p.js(`(()=>{const s=dockside.s,t=s.p.print_stats,f=s.files.find((x)=>x.path===t.filename);f.meta.estimated_time=${est};t.print_duration=${run};t.total_duration=${run}+300;t.info={current_layer:${now},total_layer:${all}};s.p.virtual_sdcard.progress=${at};dockside.set({})})()`);
+  const out = `(()=>{const end=document.querySelector('.opener svg').getBoundingClientRect().left,g=document.createRange();return [...document.querySelectorAll('.prog>.row dt,.prog>.row dd')].filter((e)=>{g.selectNodeContents(e);return g.getBoundingClientRect().right>end-1}).map((e)=>e.innerText)})()`;
+  const fan = (on) => p.js(`(()=>{const q=dockside.s.p;q.indx_heatbreak_fan={...q.indx_heatbreak_fan,stalled:${on}};dockside.set({})})()`);
+  for (const z of SIZES) {
+    const [w, h] = z; await fan(false); await sizeOf(p, z); const pause = []; for (const [what, ...j] of [['short', 3600, 1200, .3, 8, 90], ['long', 3600, 72000, .58, 1288, 1290], ['at its end', 72000, 71990, 1, 1290, 1290]]) { await job(...j); await sized(p, `narrow-times-${w}`); eq(await p.js(out), [], `${w}, ${what}: beside the arrow`); pause.push(...await mids(p, '[data-act=pause]')); }
+    eq(new Set(pause).size, 1, `${w}: Pause at ${pause}`);
+    // (at 320 px the name of the file has a line of its own, and a long name has one everywhere: the warning takes its place, and Pause is higher then)
+    await fan(true); await p.see('fan stopped turning'); await sized(p, `narrow-times-fan-${w}`); if (h > w && w > 320) { const [at] = await mids(p, '[data-act=pause]'); if (Math.abs(at - pause[0]) > 2) throw new Error(`${w}: Pause goes from ${pause[0]} to ${at} with a warning`); }
+  }
+});
+await test('sizes: the times of a print that is over are in their box', 'page&narrow&speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.size(390, 844); await p.js(`sim.o.print_stats.state='complete';sim.publish()`); await p.see('Total time', 9000); await stills(p);
+  for (const z of SIZES) { const [w] = z; await sizeOf(p, z); for (const secs of [20, 363599]) { await p.js(`(()=>{const t=dockside.s.p.print_stats;t.total_duration=${secs};t.info={current_layer:1290,total_layer:1290};dockside.set({})})()`); await p.see(secs === 20 ? 'Less than 1 min' : '101 h 0 min'); await sized(p, `narrow-over-${w}`); } }
+});
+for (const [scene, where] of [['', 'on Home'], ['&scene=print', 'in a print']]) await test(`sizes: a temperature and the one that is wanted are on a line each at most, ${where}`, `page&narrow&speed=1${scene}`, async (p) => {
+  await p.see(scene ? 'Printing' : 'Ready'); await p.size(390, 844); await stills(p);
+  const heat = (on) => p.js(`(()=>{const q=dockside.s.p;Object.assign(q.extruder,{temperature:288,target:${on ? 288 : 0}});Object.assign(q.heater_bed,{temperature:108,target:${on ? 108 : 0}});dockside.set({})})()`);
+  const says = `[...document.querySelectorAll('.temps .temp')].map((t)=>{const g=document.createRange(),r=(q)=>{g.selectNodeContents(t.querySelector(q));return g.getBoundingClientRect()},b=r('b'),i=r('i'),lines=new Set([...g.getClientRects()].map((x)=>Math.round(x.top))).size;return lines>1?'in '+lines+' lines':i.width&&b.right>i.left&&b.bottom>i.top+5&&b.top<i.bottom-5?'over each other':''}).filter(Boolean)`;
+  for (const z of SIZES) { const [w] = z; await sizeOf(p, z); const high = []; for (const on of [true, false]) { await heat(on); await sized(p, `narrow-hot-${w}`); eq(await p.js(says), [], `${w}, ${on ? 'on' : 'off'}`); high.push(await p.js(`document.querySelector('.temps').offsetHeight`)); } eq(high[0], high[1], `${w}: as high with the heaters on`); }
+});
+await test('sizes: whatever a phone is headed with, the clock and the buttons are in the window', 'page&narrow&speed=1', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await stills(p); const say = (a, b, w) => `<button class="late"><span class="${w ? 'w' : ''}">${a}</span>${b ? ` <span>${b}</span>` : ''}</button>`, chip = (x, a = '') => `<button class="chip ${a}">${x}</button>`, ico = '<svg class="ico" width="30" height="30"></svg>', lamp = '<button class="lamp" aria-label="light"><svg class="ico" width="36" height="36"></svg></button>';
+  // (some of these need a printer that is hard to bring there: so the header is put into the page as it is drawn then)
+  const heads = { 'a warning, one button': ['Ready', say('The heat break fan stopped turning', '', 1), chip(`${ico}Select tools`)], 'a long name': ['Ready', say('Panorama_PLA_Matte_Blue_bracket_left_v12_final.gcode', 'is scheduled for 12:57 AM'), chip('Cancel') + chip(`${ico}Select tools`)], 'a cold pull': ['Working', say('The cold pull of T3 isn’t finished', 'cable_clip_4x is scheduled for 12:57 AM', 1), chip('End cold pull', 'alarm') + chip('Cancel') + chip(`${ico}Select tools`)],
+    'a setup': ['Setup needs your input', say('Chamber temperature unavailable: fans at full speed', 'cable_clip_4x is scheduled for 12:57 AM', 1), chip('Resume setup', 'alarm') + chip('Cancel')], 'a fault': ['Paused', say('The heat break fan stopped turning', 'A computer is sending this print, and it’s paused', 1), chip(`${ico}What to do`, 'alarm') + chip('End pause', 'alarm') + chip('Continue print', 'alarm')] };
+  for (const z of SIZES) { await sizeOf(p, z); for (const [what, [title, sub, chips]] of Object.entries(heads)) for (const lamps of [lamp, lamp + lamp]) {
+    const out = await p.js(`(()=>{const h=document.querySelector('header'),out=[];h.innerHTML=${JSON.stringify(`<h1>${title}</h1><span class="sub">${sub}</span><div class="r">${chips}${lamps}<b>12:57 PM</b></div>`)};const all=[...h.querySelectorAll('h1,.sub,.r>button,.r>b')].map((e)=>[e.innerText||'light',e.getBoundingClientRect()]);
+      if(document.documentElement.scrollWidth>innerWidth)out.push('the page is '+document.documentElement.scrollWidth+' wide');for(const [t,r] of all)if(r.right>innerWidth-8||r.left<8)out.push('beside the window: '+t);
+      all.forEach(([t,x],i)=>all.forEach(([u,y],j)=>{if(j>i&&Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)out.push(t+' is over '+u)}));return out})()`);
+    eq(out, [], `${z[0]}, ${what}${lamps === lamp ? '' : ', camera'}`); } }
+});
+await test('sizes: the tools of a file, and the choice of one, on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.js(`sim.o.filaments={...sim.o.filaments,loaded:sim.o.filaments.loaded.map((x,i)=>i===7?'PVA+EVOH':x)};dockside.acts.go('files');dockside.acts.fopen('cable_clip_petg.gcode')`); await p.see('Tool mismatches'); await p.see('Lipstick Red'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-file-${z[0]}`); }
+  await p.size(390, 844); await p.js(`dockside.acts.maptool(document.querySelector('.mrow').dataset.arg)`); await p.see('in the file'); await p.see('PVA+EVOH'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-choice-${z[0]}`); }
+});
+await test('sizes: a long name in a title, and the tabs of Care, on every phone', 'page&narrow&speed=4', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Care'); await p.see('Calibration'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-care-${z[0]}`);
+    eq(await p.js(`(()=>{const b=[...document.querySelectorAll('header .tabs button')].at(-1);b.insertAdjacentHTML('beforeend','<i class="dot"></i>');const d=b.querySelector('.dot').getBoundingClientRect(),g=document.createRange();g.selectNodeContents(b.firstChild);const r=g.getBoundingClientRect();b.querySelector('.dot').remove();return d.left<r.right&&d.bottom>r.top+3})()`), false, `${z[0]}: the dot is clear of the word`); }
+  await p.size(390, 844); await p.js(`dockside.set({sheet:{k:'confirm',title:'Delete Panorama_PLA_Matte_Blue_bracket_left_v12_final.gcode?',text:'This can’t be undone.',yes:'Delete'}})`); await p.see('Panorama'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-title-${z[0]}`); }
+});
+await test('sizes: Preheat, on every phone', 'page&narrow&speed=4', async (p) => { await p.see('Ready'); await p.size(390, 844); await p.tap('Preheat'); await p.see('Hold to start'); for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-preheat-${z[0]}`); eq(await p.js(`(()=>{const g=document.createRange();g.selectNodeContents(document.querySelector('#dlg-title').firstChild);return [new Set([...g.getClientRects()].map((r)=>Math.round(r.top))).size,[...document.querySelectorAll('.goal div')].some((d)=>{const a=d.querySelector('span').getBoundingClientRect(),b=d.querySelector('b').getBoundingClientRect(),i=d.querySelector('svg').getBoundingClientRect();return i.width<i.height-1||(b.left<a.right+3&&b.top<a.bottom-6)})]})()`), [1, false], `${z[0]}: the title on one line, and nothing squeezed`); } });
+await test('sizes: a backup is in its tile, and the camera and the objects are beside each other on the picture', 'page&narrow&speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('camera'); await p.js(`sim.o.indx_tool_mapping={...sim.o.indx_tool_mapping,joins:[[1,2],[2,3],[3,0],[4,7]]};sim.o.filaments={...sim.o.filaments,loaded:sim.o.filaments.loaded.map((x,i)=>i===7?'PVA+EVOH':x)};sim.publish()`); await p.see('PVA+EVOH'); await p.see('Backup T'); await p.ready('Camera'); await p.see('objects'); await p.size(390, 844); await stills(p);
+  const over = `(()=>{const i=document.querySelector('.shot .thumb img,.shot .thumb svg').getBoundingClientRect();return [...document.querySelectorAll('.objb')].filter((e)=>{const r=e.getBoundingClientRect();return Math.min(r.right,i.right)-Math.max(r.left,i.left)>1&&Math.min(r.bottom,i.bottom)-Math.max(r.top,i.top)>1}).map((e)=>e.innerText)})()`;
+  const inks = `[...document.querySelectorAll('.cell')].filter((c)=>{const g=document.createRange();g.selectNodeContents(c.querySelector('span'));const r=g.getBoundingClientRect(),s=c.querySelector('.sw').getBoundingClientRect(),q=c.getBoundingClientRect();return r.top<s.bottom-1||r.bottom>q.bottom+1||s.height<24}).map((c)=>c.innerText)`;
+  for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); eq(await p.js(over), [], `${z[0]}: over the picture`); eq(await p.js(inks), [], `${z[0]}: on the color of the tile`); }
 });
 await test('66: the display itself is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
@@ -2888,7 +2962,8 @@ await test('again: a delayed print that is refused changes nobody’s tools', 's
   await ear(p); await sched157(p); await p.js(`sim._PRINT_AFTER_START()`); await p.see('Is the plate clear?'); await p.js(`delete sim.o.indx_tool_mapping.kept;delete dockside.s.p.indx_tool_mapping.kept;sim.o.indx_tool_mapping.enabled=true;sim.publish();sim.o['gcode_macro PRINT_AFTER'].id+=5`); await sleep(300); await p.js('ran.length=0'); await p.tap('Start print'); await sleep(600); eq([await ran(p, '/M86/'), await p.js('sim.o.indx_tool_mapping.enabled')], [[], true], 'nothing before the answer is taken');
 });
 await test('again: a dock that was tapped is no answer to the next question', 'speed=4', async (p) => {
-  await p.sim('unknown'); await p.see('Dock 1').catch(() => {}); await p.js(`dockside.acts.guess('1')`); await sleep(200); eq(await p.js('dockside.ui.guess'), 1, 'chosen'); await p.js(`sim.o.indx_toolchanger.state='ready';sim.hold(3);sim.publish()`); await p.see('Ready'); await p.sim('unknown'); await sleep(600); eq(await p.js('dockside.ui.guess'), null, 'asked anew');
+  // ("Ready" is on the page all the time: what comes and goes is the question)
+  await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await p.js(`dockside.acts.guess('1')`); await sleep(200); eq(await p.js('dockside.ui.guess'), 1, 'chosen'); await p.js(`sim.o.indx_toolchanger.state='ready';sim.hold(3);sim.publish()`); await p.gone('Which nozzle is in the printhead'); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(300); eq(await p.js('dockside.ui.guess'), null, 'asked anew');
 });
 await test('again: the map sends no distance while the printhead is on its way', 'speed=1', async (p) => {
   await ear(p); await p.js(`sim.o.toolhead.homed_axes='xyz';sim.publish();dockside.acts.go('control')`); await sleep(300); await p.js(`sim.o.idle_timeout.state='Printing';sim.publish()`); await sleep(300); await p.js(`dockside.acts.sendto('',{x:50,y:50})`); await p.see('The printer is still moving'); eq(await ran(p, '/SCREEN_MOVE|G1/'), [], 'nothing');

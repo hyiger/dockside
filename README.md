@@ -154,6 +154,7 @@ Placeholder:
   the window. Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
+  Down to 320 px wide the words stay in their boxes, however long a print takes.
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
