@@ -6430,7 +6430,7 @@ await test('343: the bed that is enlarged stays under the finger when an object 
 });
 // --- 344 and its like: what goes into a tool, comes out of it or heats it is for what the tool had when it was pressed, and what goes on in a
 // print is not sent past a fan that stands still.  The printer looks itself, right before (NEEDS.md, 45, 52 and 53)
-const has346 = (p, n) => p.js(`(()=>{const f=sim.o.filaments;return '_PRINT_CHECK JOB=none TOOL=${n} TYPE="'+f.loaded[${n}]+'" CHANGES='+f.slots[${n}].changes})()`), first346 = async (p, re) => { await till(p, `calls.some((c)=>${re}.test(c))`, 15000); return p.js(`calls.find((c)=>${re}.test(c)).split('\\n')`); };
+const has346 = (p, n) => p.js(`(()=>{const f=sim.o.filaments;return '_PRINT_CHECK JOB=none TOOL=${n} TYPE="'+f.loaded[${n}]+'" CHANGES='+f.slots[${n}].changes+' NOZZLE='+sim.o.indx_nozzles.nozzles[${n}].diameter})()`), first346 = async (p, re) => { await till(p, `calls.some((c)=>${re}.test(c))`, 15000); return p.js(`calls.find((c)=>${re}.test(c)).split('\\n')`); };
 await test('346: at rest a command names what the tool had, and is refused when that has changed', 'speed=6&port=fan', async (p) => {
   await p.see('T3 in printhead'); await spy(p); await sleep(400); const other = "sim.SET_FILAMENT({TOOL:'3',TYPE:'PETG'});";
   // somebody else records another filament while it is on its way: nothing moves
@@ -6439,9 +6439,14 @@ await test('346: at rest a command names what the tool had, and is refused when 
   }
   await p.js('calls.length=0'); await p.tap('Preheat'); await p.ready('Heat', 9000); const was = await has346(p, 3); await p.tap('Heat'); const l = await first346(p, '/M140/'); eq([l.includes(was), l.findIndex((x) => x === was) < l.findIndex((x) => /^M140/.test(x))], [true, true], 'preheat');
 });
+await test('346: a print that waits for its turn doesn’t start with a nozzle that was changed since', 'speed=6&port=fan', async (p) => {
+  await p.see('Ready'); await spy(p); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.ready('Start print', 9000); const n = await p.js(`dockside.s.files.find((f)=>f.path==='m600_test.gcode').meta.uses[0].tool`);
+  await p.js(`(()=>{const c=sim.call;sim.call=(m,q)=>{if(/SDCARD_PRINT_FILE/.test(q?.script||'')){sim.call=c;sim.SET_NOZZLE({TOOL:'${n}',DIAMETER:'0.6'})}return c(m,q)}})();0`); await p.tap('Start print');
+  await p.see(`Tool ${n} has another nozzle now (0.6 mm), so nothing was done`, 15000); await sleep(500); eq([await p.js('sim.o.print_stats.state'), (await first346(p, '/SDCARD_PRINT_FILE/')).some((l) => / TOOL=\d+ TYPE=.* NOZZLE=0.4$/.test(l))], ['standby', true], 'nothing is printed');
+});
 await test('346: in a print a filament change looks at the fan at each step', 'speed=6&port=fan&scene=print', async (p) => {
   await runsL(p); await spy(p); const FAN = `_PRINT_CHECK JOB=${await jobL(p)} FAN=0`, sent = async (re) => { const l = await first346(p, re); await p.js('calls.length=0'); return l; };
-  await p.tap('Change filament on T1'); await p.tap('Change filament'); await p.see('55 mm back', 20000); eq((await sent('/M600/'))[0], `${FAN} TOOL=1 TYPE="PLA" CHANGES=0`, 'the change, and what the tool had when it was asked'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true;sim.publish();0'); await sleep(600);
+  await p.tap('Change filament on T1'); await p.tap('Change filament'); await p.see('55 mm back', 20000); eq((await sent('/M600/'))[0], `${FAN} TOOL=1 TYPE="PLA" CHANGES=0 NOZZLE=0.4`, 'the change, and what the tool had when it was asked'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true;sim.publish();0'); await sleep(600);
   // it stops while the answer is on its way
   await p.js(`(()=>{const c=sim.call;sim.call=(m,q)=>{if(/_PRINT_CHANGE_LOAD/.test(q?.script||'')){sim.call=c;sim.o.indx_heatbreak_fan.stalled=true}return c(m,q)}})();0`); await p.tap('Continue'); eq(await sent('/_PRINT_CHANGE_LOAD/'), [FAN, '_PRINT_CHANGE_LOAD'], 'the load'); await sleep(900); eq(await p.js(`sim.o['gcode_macro M600'].step`), 'unloaded', 'it was refused');
   await p.js(`sim.o.indx_heatbreak_fan.stalled=false;sim.publish();0`); await sleep(500); await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.js('calls.length=0'); await p.tap('Purge more'); eq((await sent('/_PRINT_CHANGE_PURGE/'))[0], FAN, 'more of it'); await p.see('Purge more', 20000); await sleep(1500); await p.ready('Resume print', 9000); await p.tap('Resume print'); eq((await sent('/_PRINT_CHANGE_RESUME/'))[0], FAN, 'and on'); await p.see('Printing', 20000);

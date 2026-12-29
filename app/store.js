@@ -544,12 +544,12 @@ export async function forPrint(script, still, { ask = true, state = '', turns = 
 // knows that the heat break fan stands still.  said: somebody has just said that it is fixed, and it turns only when the nozzle is hot
 //   (more: what else it has to look at)
 export const fanLine = (said, more = '') => { const of = printNow(), looks = `${said ? '' : ' FAN=0'}${more}`; return of === null || !looks ? '' : `_PRINT_CHECK JOB=${of}${looks}\n`; };
-// What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
+// What a tool is recorded with, what its sensor sees and the size of its nozzle, for a command that writes over just that (CLEAR_FILAMENT,
 // SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
 // sensor: false for a load or an unload, as a hand can be at the filament already
 export const sameTool = (n, sensor = true) => {
-  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = sensor && fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
-  return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
+  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = sensor && fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null, bore = looksFor('tool_nozzle') && s.p.indx_nozzles?.nozzles?.[n]?.diameter; if (!looksFor('tool_record') || !type) return '';
+  return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}${bore > 0 ? ` NOZZLE=${bore}` : ''}`;
 };
 // ... as the line in front of it, without a print.  (Also in front of a start, one for each tool that it uses)
 export const stillHas = (n, sensor) => { const more = looksFor('print_check') ? sameTool(n, sensor) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };

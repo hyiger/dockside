@@ -342,7 +342,8 @@ Placeholder:
 - **What was agreed to is what is done.** Every button that is held says in its `data-tag` what somebody
   agrees to and does not read on the button itself (`seen()` in `ui.js`): the tool in the head, what is
   loaded, the temperatures, the print, the dock. When that changes under the finger the hold ends and the
-  screen says so. A test looks for held buttons without one. A tap counts for what the button was when
+  screen says so. The print, the pause, the filament change and the dock that the head was left in are
+  compared for all of them in one place (`standsOn()` in `store.js`), also for taps, bars and open questions. A test looks for held buttons without one. A tap counts for what the button was when
   the finger came down, and a switch sends the state that it showed as the other one. A hold on Start
   print ends when the file, a
   tool, its spool or a warning changes. Dialogs for heat, a filament change, the adjustments, Delete and

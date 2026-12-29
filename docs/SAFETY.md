@@ -173,9 +173,11 @@ moment or open a file that was replaced in it, and *Mark as empty*, *Save* and *
 write over a filament that was recorded in it. Dockside checks all four right before it sends. It can say afterwards that a start
 was one of those.
 
-**What a hold says yes to** is the pause that stands there when the finger comes down (hyiger/dockside#338). *Resume*, *Pick up*,
-*Continue change*, *Try again*, *Pause fully* and *Park in dock* are let go of when another pause takes its place during the hold,
-also when all they say stays the same. A start waits for the printer's clock, so that the printer can tell a file that was replaced
+**What is pressed is for what the page stood on** when the finger came down (hyiger/dockside#338), also when all it says stays the
+same. A hold ends when there is another print, another pause, another filament change or another dock in it by then. A tap that
+sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A question
+that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
+aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
 more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
 

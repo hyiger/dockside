@@ -64,9 +64,9 @@ const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
 // In the port since later that day (#509 to #511; NEEDS.md, items 49 to 52), on top of those: only with ?port=asks
 const ASKS = ['jobs', 'pause', 'tool_record', 'file'];
-// The newest, only with ?port=fan, on top of those (NEEDS.md, item 53): a RESUME that is refused while the heat break fan is
-// known to stand still
-const FAN0 = ['resume_fan'];
+// The newest, only with ?port=fan, on top of those (NEEDS.md, items 53 and 54): a RESUME that is refused while the heat break fan is
+// known to stand still, and what is for a tool with the nozzle that somebody saw
+const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
@@ -555,12 +555,13 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim._PRINT_CHECK = (a) => {
       check(a); if (a.JOBS !== undefined && a.JOBS !== `${jobs()}`) no('Another print has run since');
       if (a.PAUSE !== undefined) { const { state, says } = sim.stands(); if (state !== 'paused') no(says); if (a.PAUSE !== `${tc().pause}`) no('The print went on and was paused again since'); }
-      if ([a.TOOL, a.TYPE, a.CHANGES, a.SENSOR].every((x) => x === undefined)) return;
+      if ([a.TOOL, a.TYPE, a.CHANGES, a.SENSOR, fans ? a.NOZZLE : undefined].every((x) => x === undefined)) return;
       if (!/^\d+$/.test(a.TOOL ?? '') || +a.TOOL >= sim.tools) throw new Error(`_PRINT_CHECK needs a tool number from 0 to ${sim.tools - 1} (TOOL=<n>). Nothing was done.`);
       if (a.SENSOR !== undefined && !/^[01]$/.test(a.SENSOR)) throw new Error('_PRINT_CHECK: SENSOR has to be 0 or 1. Nothing was done.');
       sim.slots(); const n = +a.TOOL, f = sim.o.filaments, l = lf(), sees = sim.o.indx_filament_sensors.filament_detected[n];
       if ((a.TYPE !== undefined && a.TYPE !== f.loaded[n]) || (a.CHANGES !== undefined && a.CHANGES !== `${f.slots?.[n]?.changes}`)) no(`What is recorded for tool ${n} has changed since (it's ${f.loaded[n] === '---' ? 'empty' : f.loaded[n]} now)`);
       if (a.SENSOR !== undefined && a.SENSOR !== (sees ? '1' : '0')) no(`The sensor of tool ${n} ${sees ? 'sees filament' : "doesn't see filament any more"}`);
+      const bore = sim.o.indx_nozzles?.nozzles[n]?.diameter ?? 0; if (fans && a.NOZZLE !== undefined && !(Math.abs(+a.NOZZLE - bore) < .001)) no(`Tool ${n} has another nozzle now (${bore} mm)`);
       if (l.tool === n && (l.waiting || l.check)) no(`Tool ${n} is being loaded`);
       if (out(n)) no(`The filament of tool ${n} is being changed`);
     };

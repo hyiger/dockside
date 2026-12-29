@@ -572,7 +572,8 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
 
 ## What only the printer can check, the fourth part
 
-*Asked for on 2026-12-28 (hyiger/dockside#344). The simulator has it at `?port=fan`. The port doesn't have it yet.*
+*Asked for on 2026-12-28 (hyiger/dockside#340 and #344). The simulator has both at `?port=fan`. They're in
+hyiger/coreone-indx-klipper#523, which isn't merged yet.*
 
 53. **`RESUME JOB=<n> PAUSE=<m> FAN=0`** (`resume_fan`). Refused while `indx_heatbreak_fan` says that the fan is stalled at the moment in
     which it runs, as `_PRINT_CHECK … FAN=0` (45) is in front of `M24`. `RESUME` stays a script of its own (39), so it can't have that line
@@ -581,6 +582,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     Dockside sends it only where `resume_fan` is listed: an older printer ignores `FAN` without a word. It leaves it out when
     somebody has just said that the fan is fixed, as it turns again only when the nozzle is hot. In front of what heats the nozzle in a
     print (`M600`, `_PRINT_CHANGE_LOAD`, `_PRINT_CHANGE_PURGE`, `_PRINT_CHANGE_RESUME`, `INDX_RETRY_CHANGE`) it sends the line of 45.
+54. **`_PRINT_CHECK … TOOL=<n> NOZZLE=<diameter>`** (`tool_nozzle`). Refused when `indx_nozzles.nozzles[<n>].diameter` is another one by
+    then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
+    lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.
 
 ## For the Pi, when the display is there
 
