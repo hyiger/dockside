@@ -149,13 +149,16 @@ export const rollIs = ({ read, others }) => (read !== true ? 'unknown' : others.
 // told by a screen that sent none.  One that only the printer has is)
 const SPOOL_NAMES = ['vendor', 'name', 'color'], SPOOL_IDS = ['filament_id', 'spool_id'];
 export const spoolKey = (x) => (x && [...SPOOL_NAMES, ...SPOOL_IDS].some((k) => x[k]) ? JSON.stringify([...SPOOL_NAMES, ...SPOOL_IDS].map((k) => x[k] || null)) : '');
-// (the printer counts how often a tool's spool was set or forgotten, from 0 when Klipper starts: another number,
-// and not 0, is something that was said since.  An older printer does not count)
+// (the printer counts how often a tool's spool was set or forgotten, and that filament has left its sensor, from 0 when
+// Klipper starts: another number, and not 0, is something that was said since.  A newer one counts every material as well,
+// also the same once more.  An older printer does not count, and there the record counts.
+// took: the printer has taken the spool of the record and saved it.  It keeps that over a restart, so if it has none now, or the one of
+// before once more, it was told so since then, whatever its count is)
 export const spoolNote = (x) => (x ? { spool: spoolKey(x), ...(x.changes >= 0 ? { changes: x.changes } : {}) } : null);
 export const spoolBy = ({ record, there, before = null, ours = false }) => {
   if (!there || ours) return 'record';
-  const is = spoolKey(there), since = there.changes > 0 && before?.changes >= 0 && there.changes !== before.changes, old = is === before?.spool && !since;
-  if (!is) return record && since ? 'printer' : 'record';
+  const is = spoolKey(there), since = there.changes > 0 && before?.changes >= 0 && there.changes !== before.changes, took = there.changes >= 0 && !!before?.took, old = is === before?.spool && !since && !took;
+  if (!is) return record && (since || took) ? 'printer' : 'record';
   if (!record) return old ? 'record' : 'printer';
   const agree = SPOOL_NAMES.every((k) => (record[k] || '') === (there[k] || '')) && SPOOL_IDS.every((k) => (there[k] || '') === (record[k] || '') || (!there[k] && !since));
   return agree || old ? 'record' : 'printer';

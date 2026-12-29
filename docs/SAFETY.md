@@ -88,7 +88,7 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | Tool assignments put back after a print | the end of that print was seen, its assignments are unchanged, nothing works. Tried again when the printer is at rest | `_SCREEN_CHECK` in a print | not sent. Every start sets its own |
 | Tool assignments put back right before a scheduled print | same, 45 seconds before | `_SCREEN_CHECK` in a print | the scheduled print is canceled, with the reason |
 | *Cancel print*, *Skip object*, *Continue change* | asked anew right before whether it is still that print, with those objects, or that change. If not, nothing is sent and the page says so. The last object that is left can't be skipped: a print without any goes on with nothing to print | since #468 and #472, where the printer says so (`_SCREEN_CHECK.covers`): with `JOB=<n>` a cancel or a skip of another print, the last object, and with `CHANGE=<n>` a change that is over | asked anew only. *Continue change* also with `_PRINT_CHANGE_CHECK` for that pause and that change, where the printer has it and the nozzle is in the bin |
-| *Start print* and *Start later* | file, tools, spools, sensors, offsets, plate, hands: read right before, and still what was shown when it was pressed | *Start print*: a print, a pause, a dock that waits. *Start later*: a print. Both, where it lists `jobs` and `file` (`NEEDS.md`, 49 and 51): any print since, also one that is over, and another version of the file. No tool is assigned then, and the page is there for another look | the page looks after the start whether another print ran in between, or the file was replaced, and says so. A schedule waits for a clear plate again |
+| *Start print* and *Start later* | file, tools, spools, sensors, offsets, plate, hands: read right before, and still what was shown when it was pressed | *Start print*: a print, a pause, a dock that waits. *Start later*: a print. Both, where it lists `jobs` and `file` (`NEEDS.md`, 49 and 51): any print since, also one that is over, and another version of the file. No tool is assigned then, except where *Start print* is refused for another version of the file: its tools are set by then, and Dockside takes them back. The page is there for another look | the page looks after the start whether another print ran in between, or the file was replaced, and says so. A schedule waits for a clear plate again |
 | *Pause*, *Resume*, *Change filament* in a print | *Resume* and *Change filament*: whether it is still that print. *Resume* also: still that pause of it. *Pause* goes out at once, and only one that had to wait is checked. On the page of the print and at the camera it belongs to the print that was shown when it was pressed: if another one has begun by then, also of the same file, nothing is sent and the page says so | the same, with `JOB=<n>` (#468, #470, #472): in another print, or in none. *Resume* also for another pause of the same print, where it lists `pause` (`NEEDS.md`, 50) | goes to the print that is on then. A pause does it no harm. A *Resume* on its way ends a pause that somebody else has made since |
 | *Try again* and *Printhead is out*, after a tool change that failed (`INDX_RETRY_CHANGE`, #473) | it is still that question (`CHANGE=<n>`), nothing works, held, and all of it is read right before. *Printhead is out* only with the nozzle heater and the X and Y motors known to be off, and *Try again* warns while the heater is on. Motors that are on are turned off with `INDX_DOCK_ASIDE`, or with `ASK=1` where the printer lists `change_ask` (asked for: `NEEDS.md`, 48). Neither moves or heats anything, also when the motors have gone off by themselves by then. When the print is canceled with the head still in that dock, the page that asks to push it out waits for the heater too. With the heat break fan standing still it is asked for first, since the nozzle heats up again | another question than the one that is sent along, motors that are on while a hand has to push the head, no change that waits. `RESUME`, `M600`, a home and every other tool are refused until it is over | not offered. A nozzle that isn't where it should be is asked for by hand, as before |
 | *Resume* of a print that was paused by its file (`M24`), and *Pick up T*n and *Park in dock* n in a pause | asked anew right before whether it is still that print, that pause and that nozzle | where it lists `print_check` (`NEEDS.md`, 45): another print, another kind of pause, and a heat break fan that stands still, unless somebody has just said that it is fixed. Where it lists `pause` (50), another pause of the same print. Within one pause nothing looks whether the nozzle in the head is still unknown when *Park in dock* arrives | the print that is on when it arrives takes it. The page looks afterwards, and says so |
@@ -166,11 +166,12 @@ tool with a tap. A backup with another filament takes over. And where an X or Y 
 push the printhead, Dockside sends `INDX_DOCK_ASIDE` to turn it off, never `INDX_RETRY_CHANGE`, which could home. *Cancel
 print*, *Pause* and *Resume* need none of this: they have had their own number since #468 and #470.
 
-**Not in the port yet**: `jobs`, `pause`, `file` and `tool_record` (`NEEDS.md`, 49 to 52). Until then a gap stays for what changes
-within one print or while nothing prints: a *Resume* can end a newer pause, a start can follow a print that was canceled in that
+**What changes within one print, or while nothing prints**, the printer looks for as well since hyiger/coreone-indx-klipper#509,
+#510 and #511: `jobs`, `pause`, `file` and `tool_record` (`NEEDS.md`, 49 to 52; the simulator has them at `?port=asks`). With a
+printer from before that a gap stays: a *Resume* can end a newer pause, a start can follow a print that was canceled in that
 moment or open a file that was replaced in it, and *Mark as empty*, *Save* and *Unload* of a tool that is recorded as empty can
-write over a filament that was recorded in it. Dockside checks all four
-right before it sends. It can say afterwards that a start was one of those. The simulator has the four at `?port=asks`.
+write over a filament that was recorded in it. Dockside checks all four right before it sends. It can say afterwards that a start
+was one of those.
 
 This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
 #473 and #474 of the table above. The simulator has them at `?port=next`, and those of 2026-12-28 at `?port=needs`. On those days none of them had been tried on a
@@ -199,12 +200,12 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28. A test that is about one version names it in its own
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, and at `?port=asks` the four that came after them. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next` or `needs`):
+the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs` or `asks`):
 
 ```bash
-PRINTER=needs node --experimental-websocket test/run.mjs
+PRINTER=asks node --experimental-websocket test/run.mjs
 ```
 
 A check that is added to the printer can also close a way out that Dockside had. So when the port changes, all of them
@@ -343,8 +344,8 @@ that is there and then on *Home*, with some seconds without a command in between
 only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
 has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
-`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--415` and `--414`
-choose the printer, as `PRINTER=` does.
+`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--415` and
+`--414` choose the printer, as `PRINTER=` does.
 
 ```bash
 node --experimental-websocket test/run.mjs 233:

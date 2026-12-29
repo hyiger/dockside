@@ -48,7 +48,7 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
   'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
-  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK'];
+  'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK', 'gcode_macro _AFTER_CANCEL'];
 // ... and of these only a part.  (all of configfile is a lot: only whether something waits to be saved.  The whole
 // inventory is in [filament_stock]: only what is held to its reader.  And the rest of indx_auto_retract changes with every
 // retraction of a print.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
@@ -123,7 +123,7 @@ async function printerState(old) {
   // printer has none": no sensors, no docks and no nozzles would all be fine)
   const lacks = Object.keys(want).filter((o) => !now?.[o]);
   if (lacks.length) throw new Error(now && lacks.length < Object.keys(want).length ? `The printer didn’t report all of its status (${lacks[0]})` : 'The printer didn’t report its status');
-  s.have = have; s.p = now; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
+  s.have = have; s.p = now; kept = ''; s.at = Date.now(); s.synced = true; s.syncError = ''; noteJob(); changed('status');
   // The rest is asked for all at once, and each part waits for its own answer only: one that does not
   // come holds up nothing else, and is asked for again.  (null: the printer refused to say.  has: what
   // the answer must have in it.  Then a refusal is none either: it can be over in a moment)
@@ -171,8 +171,12 @@ export const printerTime = () => (clock ? clock.t + (performance.now() - clock.a
 function notify(method, params) {
   if (method === 'notify_status_update') {
     if (!s.synced) return;   // a part of something that is not known yet
+    const ran = s.p.print_stats?.state, failed = () => s.p['gcode_macro _AFTER_CANCEL']?.failed === true, had = failed();
     for (const [k, v] of Object.entries(params[0])) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
     tick++; noteJob(); s.at = Date.now(); changed('status');
+    // (a print that ends with an error by a text of TO_ONE: that is for whoever sent it, and here it was the file.  With the
+    // port's cancel.cfg such a print is canceled, and print_stats has no error: failed says it, and the console has said why)
+    const { state, message } = s.p.print_stats || {}, no = failed() && !had ? kept : state === 'error' && ran && ran !== 'error' ? unwrap(message || '') : ''; if (no && no === kept || state !== 'printing') kept = ''; if (TO_ONE.test(no)) addError(no, undefined, true);
   } else if (method === 'notify_gcode_response') {
     for (const t of blocks(params[0])) line(t);
   } else if (method === 'notify_klippy_ready') {
@@ -216,14 +220,19 @@ export const spoken = (text) => text.split('\n').map((l) => { const m = marks.fi
 // than was looked at, is the answer to one screen, which says it itself: at the others, one of which has changed it, it
 // would be false.  They are named one by one: a home that ends in "Nothing was moved" can be nobody's answer, as in the start
 // of a print or when somebody pushes filament in, and then every screen has to say it
-const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$',
+const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:(?:That|This) button|That was for dock|The head isn\'t waiting in dock)\\b', '^That (?:button belongs to|answer was for) a (?:different|delayed)\\b', '^No (?:load|filament change|filament change of several tools|tool change|calibration|dock|delayed print) is waiting\\b', '^This isn\'t the current (?:calibration step|step of the cold pull)\\b', '^The print is no longer paused$', '^The print is already paused$',
   '^(?:A|Another) print has started since\\b', '^That print is (?:already )?over\\b', '^The nozzle height has changed since\\b', '^SCREEN_FEED: this would pull the filament\\b', '^PRINT_AFTER\\b[^]*, so nothing was changed\\b',
   '^The print went on and was paused again since\\b', '^The file [^]+ has changed since it was checked, so it wasn\'t printed\\b',
   '^M600: the (?:print|filament change) that this was for is over\\b', '^That filament change belonged to an earlier\\b', '^The print that this filament change belongs to is over\\b', '^That prompt to load tool \\d+ has expired\\b', '^Tool \\d+ wasn\'t loaded because (?:another tag has been scanned since|that spool is)\\b'].join('|'));
 // (where the connection was lost with a command on its way, its answer can only come on the console.  So one such line is
 // said here for each of those, for some minutes: a command can wait behind a long one)
 // (one that comes several times is one.  A Klipper that was started anew owes nothing)
-let cut = [], paid = null;
+// (kept: this has just been answered.  Of TO_ONE it is what a line of the file gets as well.  Nothing else takes its place:
+// what waited behind that line runs before failed is set, and can be refused too.  It is over with the next status that has
+// no print running: the status that says a print goes on can come late, or never.  A line that has paused the print before
+// it failed, with a pause of a screen waiting behind it, has both said: one too many is better than no reason)
+const PAUSED = 'The print is already paused';
+let cut = [], paid = null, kept = '';
 const cutOff = (e) => { if (e.sent) cut.push(Date.now()); };
 const owed = (no) => {
   if (paid?.text === no && Date.now() - paid.at < 1000) return true;
@@ -239,7 +248,7 @@ function line(text) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
     // lost nozzle has a page of its own, from the status)
-    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); }
+    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); if (no === PAUSED) kept = no; }
   }
   for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
@@ -363,12 +372,13 @@ export async function quietly(script, still, how) {
   return no;
 }
 // Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an
-// answer to that command, and it is no fault
-const ended = (no) => /^Print (canceled|paused) during /.test(no);
+// answer to that command, and it is no fault.  Nor is a pause that somebody else was a moment faster with (a pause of its own:
+// a macro that is stopped by it has not done what was asked)
+const ended = (no, pause = true) => /^Print (canceled|paused) during /.test(no) || (pause && no === 'The print is already paused');
 // ... the same, and what was refused is shown: true or false, or null where a cancel or a pause has ended it
 export async function gcode(script, still, how) {
   const no = await refusal(script, still, how); if (no === null) return true;
-  if (ended(no)) return null;
+  if (ended(no, /^PAUSE\b[^\n]*$/.test(script))) return null;
   if (live()) addError(no);
   return false;
 }
@@ -514,8 +524,7 @@ export async function forPrint(script, still, { ask = true, state = '', turns = 
   return ok;
 }
 // What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
-// SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (changes counts the spools of a
-// tool, not its materials.  A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
+// SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
 export const sameTool = (n) => {
   const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
   return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
@@ -810,7 +819,7 @@ async function askProfiles() {
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
 // Which spool is in which tool.  Every naming has a key of its own ("tool_spools.<tool>_<when>":
-// { at, spool, there }: there is what the printer had for the tool then, see spoolNow), and what is forgotten is deleted by the keys that were known when that was decided.
+// { at, spool, there, took }: there is what the printer had for the tool then, and took that it has taken this one and saved it, see spoolNow), and what is forgotten is deleted by the keys that were known when that was decided.
 // Moonraker sets or deletes one field of a record in one step, so whatever comes late to it, and from
 // whichever screen: a forgetting can not take away what was named since, and nothing that is said of
 // one tool touches another.  Of two that are there the later one counts.
@@ -819,14 +828,15 @@ async function askProfiles() {
 // not count for that tool.
 async function storedSpools() {
   const [each, all] = await Promise.all([stored('tool_spools'), stored('spools')]); if (!each.read || !all.read) return { read: false };
-  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [], before = [];
+  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [], before = [], rest = [];
   const list = Object.entries(each.value && typeof each.value === 'object' ? each.value : {});
   for (const [k] of list) if (/^\d+$/.test(k)) { value[+k] = null; keys[+k] = []; }
   for (const [k, x] of list) {
-    const n = +(/^(\d+)_/.exec(k)?.[1] ?? NaN); if (!(n >= 0) || !x?.spool) continue;
-    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; before[n] = x.there || null; }
+    const n = +(/^(\d+)_/.exec(k)?.[1] ?? NaN); if (!(n >= 0)) continue;
+    if (!x?.spool) { (rest[n] ||= []).push(k); continue; }   // (what is left of one that was deleted just as the printer took it)
+    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; before[n] = x.took ? { ...x.there, took: true } : x.there || null; }
   }
-  return { read: true, value, keys, at, before };
+  return { read: true, value, keys, at, before, rest };
 }
 // The keys that a tool has as far as this screen knows, and the time of the last one
 const toolKeys = [], know = (n) => (toolKeys[n] ||= { keys: new Set(), at: 0 });
@@ -907,7 +917,7 @@ export function setSpool(tool, spool, still) {
     // the printer must not forget that)
     if (unkept.get(tool) !== x) return;
     if (!holds(x) || ok === OVER) { drop(tool, x); return readSpools(); }
-    if (spool || !still?.there) toPrinter(tool, spool);
+    if (spool || !still?.there) toPrinter(tool, spool, x);
     if (!ok) return unsaved();
     drop(tool, x); if (!unkept.size) saved();
     if (!spool && know(tool).keys.size) return readSpools();   // (named since, and not shown until now)
@@ -929,7 +939,7 @@ async function write(n, x) {
     const r = await storedSpools(), since = r.read && x.spool ? (r.keys[n] || []).filter((key) => key !== x.key && !x.before.has(key)) : [];
     if (since.length && (x.settled || (Date.now() - x.made > 2000 && r.at[n] > x.made && r.at[n] !== x.at))) return OVER;
     if (x.spool && x.settled) { if (r.read) learn(r); }
-    else if (r.read && early()) { learn(r); for (const key of r.keys[n] || []) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); x.settled = true; if (x.early) x.early = () => false; }   // (a forgetting knows now what is older than itself)
+    else if (r.read && early()) { learn(r); for (const key of [...(r.keys[n] || []), ...(r.rest[n] || [])]) if (key !== x.key) x.before.add(key); x.at = Math.max(x.at, know(n).at + 1); x.settled = true; if (x.early) x.early = () => false; }   // (a forgetting knows now what is older than itself)
     else if (x.early && early()) return false;   // (what is to be forgotten is not known yet)
   }
   const k = know(n);
@@ -954,7 +964,7 @@ function saveSpools() {
       const ok = await write(n, x); if (t !== turn) return;
       if (unkept.get(n) !== x) continue;
       if (!holds(x) || ok === OVER) { drop(n, x); continue; }
-      if (x.untold) { x.untold = false; if (x.spool || !x.still?.there) toPrinter(n, x.spool); }
+      if (x.untold) { x.untold = false; if (x.spool || !x.still?.there) toPrinter(n, x.spool, x); }
       if (!ok) return unsaved();
       drop(n, x);
     }
@@ -970,7 +980,8 @@ function saveSpools() {
 // nothing but the tool), if the printer has one for a tool that has a material:
 // a material that changes forgets it by itself.  (still.there: it was the printer
 // that noted what is in the tool now, and what it has for it is the new one)
-function toPrinter(tool, spool) {
+// x: the choice that this is of.  Its record says from then on that the printer has it as well
+function toPrinter(tool, spool, x) {
   if (!s.cmds?.has('SET_FILAMENT_SPOOL')) return;
   if (!spool) {
     const has = s.p.filaments?.loaded?.[tool];
@@ -980,14 +991,24 @@ function toPrinter(tool, spool) {
   const { filament_id: filament, spool_id: roll } = asKept(spool), c = hex6(spool.color);
   const script = `SET_FILAMENT_SPOOL TOOL=${tool}${spool.vendor ? ` VENDOR=${quote(spool.vendor)}` : ''}${spool.name ? ` NAME=${quote(spool.name)}` : ''}${c ? ` COLOR=${c}` : ''}`
     + `${filament ? ` FILAMENT_ID=${filament}` : ''}${roll ? ` SPOOL_ID=${roll}` : ''}`;
-  tell(tool, script, 'take', spoolKey(asKept(spool)));
+  tell(tool, script, 'take', spoolKey(asKept(spool)), () => noteTook(tool, spoolKey(asKept(spool)), x));
+}
+// It has taken the spool: is it in what it has saved, too?  (it says so as well of one that it has already and could not save
+// before: that one is gone when Klipper starts again, and nobody has said so)
+async function noteTook(tool, is, x) {
+  const saved = await statusNow({ save_variables: ['variables'] }).then((p) => p.save_variables?.variables?.[`fil_spool${tool}`], () => null); if (spoolKey(saved) !== is) return;
+  x.there = { ...x.there, took: true }; if (!know(tool).keys.has(x.key)) return;
+  hadThen[tool] = x.there; if (!(await put(`${x.key}.took`, true))) return;
+  // (another screen can have deleted that record in the meantime, and this would leave a part of it: away with it again.  No
+  // key is used twice)
+  const r = await storedSpools(); if (r.read && r.rest[tool]?.includes(x.key)) await away(x.key);
 }
 // (until its status says something else than before, or than what it was told before, what it has is nothing new: was)
 const telling = new Map(), isTold = (n) => telling.has(n) && (!nameThere(n) || telling.get(n).was.includes(nameThere(n)));
-function tell(tool, script, what, is = '') {
+function tell(tool, script, what, is = '', took = null) {
   const last = telling.get(tool), x = { is, was: [nameThere(tool), ...(last ? [...last.was, last.is] : [])] }; telling.set(tool, x);
   refusal(script).then((no) => {
-    if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no);
+    if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no); else took?.();
     setTimeout(() => { if (telling.get(tool) === x) { telling.delete(tool); changed('spools'); } }, no ? 0 : 1500);
   });
 }
@@ -1025,14 +1046,22 @@ export function renameSpools(one) {
   const pending = []; for (const [n, x] of [...unkept]) if (edit(x.spool)) { unkept.set(n, { ...x, spool: as(x.spool), untold: true }); pending.push(n); }
   // (a save of its own: the one that is under way, if any, was of the choice before the edit)
   if (pending.length) { s.spools = spoolList(s.spools); changed('spools'); clearTimeout(retry); retry = setTimeout(saveSpools, 1000); }
-  return (spoolLine = spoolLine.then(async () => {
-    const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r);
+  // (due: what had another name when this began.  A name that came since is newer than this one)
+  let old = null; const names = (sp) => JSON.stringify([sp.name, sp.vendor, sp.color]), due = (sp) => edit(sp) && old.has(names(sp));
+  const round = async (more) => {
+    const r = await storedSpools(); if (t !== turn || !r.read) return; learn(r); old ||= new Set(r.value.filter(edit).map(names)); let over = false;
     // (the printer keeps the name and the colour of what a tool has as well: those tools, and no others)
-    // (nor one that has another spool by now, as the printer says)
-    for (const [n, sp] of r.value.entries()) if (edit(sp) && !unkept.has(n) && counts(n, sp, r.before[n], isTold(n))) { const x = choice(n, as(sp)); r.value[n] = x.spool; if (await write(n, x) === true) toPrinter(n, x.spool); if (t !== turn) return; }
+    // (nor one that has another spool by now, as the printer says.  That is asked anew: the record can say that the printer has
+    // taken its spool before the status here does)
+    if (s.p.filaments && r.value.some((sp, n) => due(sp) && !unkept.has(n))) { await renew(['filaments'], true); if (t !== turn) return; }
+    // (settled, and by the keys of that list: what another screen has named since is newer, and this one is over then.  It can
+    // be the same filament with its old name: so once more, by a new list)
+    for (const [n, sp] of r.value.entries()) if (due(sp) && !unkept.has(n) && counts(n, sp, r.before[n], isTold(n))) { const x = Object.assign(choice(n, as(sp)), { before: new Set(r.keys[n]), settled: true }); const ok = await write(n, x); if (ok === OVER) over = true; else r.value[n] = x.spool; if (ok === true) toPrinter(n, x.spool, x); if (t !== turn) return; }
+    if (over && more) { s.spools = spoolList(r.value); changed('spools'); return round(more - 1); }
     // (another screen can have said something else since that list was read)
     if (!(await readSpools()) && t === turn) { s.spools = spoolList(r.value); changed('spools'); }
-  }));
+  };
+  return (spoolLine = spoolLine.then(() => round(2)));
 }
 // What another screen has said in the meantime.  An answer that did not come
 // changes nothing here.
