@@ -1446,8 +1446,17 @@ await test('342: Delete never takes a file that nobody has looked at', 'speed=4'
   }
   // one that never can be read is deleted by somebody who has been told so, and not when it can be read by then
   await p.js(`fail.push(['files.metadata','Metadata not available for <cable_clip_4x.gcode>']);sim.sentFile({path:'${F}',modified:1,size:1})`); await till(p, `dockside.s.files.find(f=>f.path==='${F}').failed`); await open(); await p.see('so it can’t tell if the file is replaced before it’s deleted'); await p.look('delete-unread');
-  await p.js('fail.length=0;calls.length=0'); await yes(); await not('Couldn’t check whether the file has changed', 'it can be read by now'); await till(p, `!!dockside.s.files.find(f=>f.path==='${F}').meta`); await p.js(`fail.push(['files.metadata','Metadata not available']);sim.sentFile({path:'${F}',modified:1,size:1})`); await till(p, `dockside.s.files.find(f=>f.path==='${F}').failed`);
+  await p.js('fail.length=0;calls.length=0'); await yes(); await not('Dockside can read the file’s details now. Review them first.', 'it can be read by now'); await till(p, `!!dockside.s.files.find(f=>f.path==='${F}').meta`); await p.js(`fail.push(['files.metadata','Metadata not available']);sim.sentFile({path:'${F}',modified:1,size:1})`); await till(p, `dockside.s.files.find(f=>f.path==='${F}').failed`);
   await open(); await p.see('so it can’t tell'); await p.js('calls.length=0'); await yes(); await p.see('File deleted'); eq([(await sent()).length, await there()], [1, false], 'told, and deleted');
+});
+// one read that fails doesn't make it forget what was looked at: the next try is compared with that
+for (const [what, other] of [['another file', true], ['the same file', false]]) for (const menu of [false, true]) await test(`342: tried again after a read that failed, ${what}, ${menu ? 'from the menu' : 'from its page'}`, 'speed=4', async (p) => {
+  await spy(p); const F = 'cable_clip_4x.gcode', sent = () => calls(p, '/delete_file/'), there = () => p.js(`dockside.s.files.some(f=>f.path==='${F}')`);
+  await p.js(`dockside.acts.go('files')`); await (menu ? p.press('cable_clip_4x') : p.tap('cable_clip_4x')); await p.tap('Delete'); await p.see('permanently deletes'); await sleep(400);
+  if (other) await p.js(`sim.edit('${F}',${JSON.stringify(OTHER342)},false);0`); await p.js(`fail.push(['files.metadata','Timeout']);calls.length=0`); await p.js('dockside.acts.yes()'); await p.see('Couldn’t check whether the file has changed'); await p.tap('OK'); await p.js(`fail.length=0;dockside.set({sheet:null})`); await sleep(500); eq([await sent(), await there()], [[], true], 'not known');
+  if (menu) { await p.js(`dockside.acts.fmenu('${F}')`); await sleep(400); } await p.tap('Delete'); await p.see('so it can’t tell if the file is replaced'); await sleep(400); await p.js('dockside.acts.yes()');
+  if (!other) { await p.see('File deleted'); eq([(await sent()).length, await there()], [1, false], 'the one that was looked at'); return; }
+  await p.see('The file was replaced. Review the new one first.'); eq([await sent(), await there()], [[], true], 'not that one'); await p.tap('OK'); await p.js('dockside.set({sheet:null})'); await sleep(300); await p.js(`dockside.acts.file('${F}')`); await p.see('Ready to print'); await p.tap('Delete'); await p.see('permanently deletes'); await sleep(400); await p.js('dockside.acts.yes()'); await p.see('File deleted'); eq((await sent()).length, 1, 'once it was seen');
 });
 await test('342: ... and one that is gone, or as it was, is said so or deleted', 'speed=4', async (p) => {
   await spy(p); const F = 'cable_clip_4x.gcode'; await p.js(`dockside.acts.go('files')`); await p.tap('cable_clip_4x'); await p.tap('Delete'); await p.see('permanently deletes'); eq((await p.text()).includes('so it can’t tell'), false, 'nothing about its details');
@@ -6366,6 +6375,16 @@ for (const [more, where] of CAMS) await test(`341: back at the camera, a picture
 });
 await test('341: the same with ordinary snapshots', `${PRINT324}&page&narrow`, async (p) => {
   await openCam(p, true); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth>0`); await look341(p, 'hidden'); await sleep(500); await p.js(`sim.cams[0].snapshot_url='sim/none.svg';0`); await look341(p, 'visible'); await sleep(300); eq(await pic341(p) || /Requesting snapshot/.test(await says341(p)), true, 'a picture, or asked for'); await till(p, `(()=>{const i=document.querySelector('img[data-cam]');return !!i&&i.complete&&i.naturalWidth>0})()`, 9000); eq(await says341(p), '', 'and nothing over it');
+});
+// a picture that stays on the glass while the camera says nothing is called what it is
+await test('341: a camera that stops answering keeps its last picture, with its age', `${PRINT324}`, async (p) => {
+  const r = relay(7353); r.still = r.refuse = true;
+  try {
+    await runsL(p); await listCam(p, r.url, both325(7353)); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(2600);
+    r.hold = true; await p.see('The camera isn’t responding', 20000); await p.see(/Last image received 1\d s ago/); eq(/No image/.test(await bar325(p)), false, 'it is there'); await p.shot('cam-kept');
+    // one that answers with nothing takes the picture away
+    r.still = false; r.hold = false; await p.see(/No image, last one \d+ s ago/, 20000); r.still = true; await p.gone('No image', 20000); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`, 20000);
+  } finally { r.stop(); }
 });
 // --- 343: the page of a large picture on small phones: the picture gives way, and all else is in sight -----------------------
 const SHORT343 = [[320, 480], [375, 500], [360, 522], [320, 568], [390, 664], [390, 844], [568, 320], [667, 375], [844, 390]], NAME343 = 'holder_for_the_long_cables_behind_the_desk_v12_final_with_hooks';

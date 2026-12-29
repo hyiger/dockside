@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -559,13 +559,14 @@ acts.cols = () => set({ cols: { 4: 5, 5: 6, 6: 2, 2: 3, 3: 4 }[ui.cols] });
 // is asked for anew before anything is done with it.
 const about = (p) => ({ file: p, rev: ui.sheet?.file === p && ui.sheet.rev !== undefined ? ui.sheet.rev : verOf(fileOf(p)) });
 export const replaced = (o) => { if (!['fmenu', 'later', 'confirm'].includes(o.k) || !o.file || o.rev == null || !s.listed) return false; if (verOf(fileOf(o.file)) !== o.rev) o.gone = true; return !!o.gone; };
-const NOT = { gone: 'The file was already deleted.', other: 'The file was replaced. Review the new one first.', unknown: 'Couldn’t check whether the file has changed. Try again.' };
+const NOT = { gone: 'The file was already deleted.', other: 'The file was replaced. Review the new one first.', unknown: 'Couldn’t check whether the file has changed. Try again.', read: 'Dockside can read the file’s details now. Review them first.' };
 const same = (now, rev) => (now === null ? 'unknown' : !now ? 'gone' : verOf(now) !== rev ? 'other' : '');
 acts.fmenu = (p) => set({ sheet: { k: 'fmenu', ...about(p) } });
 acts.fopen = (p) => { ui.sheet = null; acts.file(p); };
-// (what can't be read can't be told from another file either.  It can be deleted all the same, by somebody who has been told so)
-acts.del = (p) => { const { rev } = about(p), f = fileOf(p), blind = !!f?.failed && !f.meta; set({ sheet: { k: 'confirm', file: p, rev, title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: `This permanently deletes the file from the printer.${[macro('PRINT_AFTER').file, waiting()?.file].includes(p) ? ' It’s scheduled to print, and that print won’t start without it.' : ''}${blind ? ' Dockside can’t read this file’s details, so it can’t tell if the file is replaced before it’s deleted.' : ''}`, yes: 'Delete', no: 'Keep file', run: async () => {
-  const now = await fileNow(p), why = same(now, rev) || (!!now.meta === blind ? 'unknown' : ''); if (why) return addError(NOT[why], 'File wasn’t deleted');
+// (what can't be read can't be told from another file either.  It can be deleted all the same, by somebody who has been told so.
+// With an answer by then it is compared with what was read before, and without that somebody looks at it first)
+acts.del = (p) => { const { rev } = about(p), f = fileOf(p), blind = !!f?.failed && !f.meta, seen = knownOf(f); set({ sheet: { k: 'confirm', file: p, rev, title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: `This permanently deletes the file from the printer.${[macro('PRINT_AFTER').file, waiting()?.file].includes(p) ? ' It’s scheduled to print, and that print won’t start without it.' : ''}${blind ? ' Dockside can’t read this file’s details, so it can’t tell if the file is replaced before it’s deleted.' : ''}`, yes: 'Delete', no: 'Keep file', run: async () => {
+  const now = await fileNow(p), why = same(now, rev) || (!now.meta && !blind ? 'unknown' : now.meta && blind && !seen ? 'read' : ''); if (why) return addError(NOT[why], 'File wasn’t deleted');
   if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('File deleted'); }
 } } }); };
 // (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)

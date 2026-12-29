@@ -1332,6 +1332,10 @@ await test('344: ... with a fan that turns, and one that turns again', 'control=
   await paused333(p, s, 'PAUSE'); const got = sentTo(s), RE = /^RESUME/; await p.tap('Resume'); await p.see('Printing'); await s.sim.script('PAUSE'); s.sim.publish(); await p.see('Paused'); fan344(s, true); await p.see('The heat break fan stopped turning'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('Not yet');
   fan344(s, false); await p.gone('The heat break fan stopped turning'); await p.ready('Resume'); await sleep(500); await p.tap('Resume'); await p.see('Printing'); await sleep(2500); eq([got(RE), hot333(s), await errs(p)], [['RESUME JOB=1 PAUSE=1 FAN=0', 'RESUME JOB=1 PAUSE=2 FAN=0'], ['printing', 'printing'], []], 'nobody is asked');
 }, FAN344);
+await test('344: the same for a pause of M25', 'control=1', async (p, { s }) => {
+  await paused333(p, s, 'M25'); const got = sentTo(s), RE = /M24$/; fan344(s, true); await p.see('The heat break fan stopped turning'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('Not yet');
+  fan344(s, false); await p.gone('The heat break fan stopped turning'); await p.ready('Resume'); await sleep(500); await p.tap('Resume'); await p.see('Printing'); await sleep(2500); eq([got(RE), hot333(s), await errs(p)], [['_PRINT_CHECK JOB=1 STATE=M25 PAUSE=1 FAN=0\nM24'], ['printing', 'printing'], []], 'nobody is asked');
+}, FAN344);
 await test('344: a printer that can’t look for it resumes, and pauses for the fan by itself', 'control=1', async (p, { s }) => {
   await paused333(p, s, 'PAUSE'); const got = sentTo(s), RE = /^RESUME/; onWay310(s, RE, () => fan344(s, true)); await p.tap('Resume'); await p.see('Close', 20000); await sleep(600); eq([got(RE), hot333(s), s.sim.o.indx_toolchanger.pause, s.sim.o.extruder.target], [['RESUME JOB=1 PAUSE=1'], ['paused', 'paused'], 2, 0], 'FAN isn’t sent there');
 }, ASKS333);

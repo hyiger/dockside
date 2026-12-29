@@ -722,6 +722,9 @@ async function readAll() {
 // for one file the one to the last question counts, however late the others come.  'look': the same,
 // but without an answer what was read before stays.)  Resolves to whether there was an answer
 const asked = new Map(), last = new Map(), anewOf = new Map(), odd = new Set();
+// What was read last of each file, also when it couldn't be read since: the next answer is compared with that
+const lastSeen = new Map(), keep = (f, meta) => lastSeen.set(f.path, { k: key(f), meta });
+export const knownOf = (f) => (f && lastSeen.get(f.path)?.k === key(f) ? lastSeen.get(f.path).meta : null);
 export function readFile(f, anew = false) {
   const k = key(f); if (!anew && asked.has(k)) return asked.get(k);
   const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
@@ -738,9 +741,10 @@ export function readFile(f, anew = false) {
     if (older(meta)) { again(); return false; }
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
-    const now = (s.files || []).filter((x) => key(x) === k);
-    if (now.length && f.meta && saysOf(f.meta) !== saysOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
-    put({ meta, failed: false, late: 0 }); return true;
+    const now = (s.files || []).filter((x) => key(x) === k), was = now.length && (f.meta || knownOf(now[0]));
+    if (last.get(f.path) !== turnOf) return true;
+    if (was && saysOf(was) !== saysOf(meta)) { renewed(f.path); for (const x of now) Object.assign(x, { meta, failed: false, late: 0 }); keep(now[0], meta); changed('files'); return true; }
+    if (now.length) keep(now[0], meta); put({ meta, failed: false, late: 0 }); return true;
   }, () => { if (anew !== 'look') put(anew ? { meta: null, failed: true } : { failed: !f.meta }); return false; }).finally(() => { if (asked.get(k) === p) asked.delete(k); });
   if (!anew) asked.set(k, p);
   else { anewOf.set(k, p); p.finally(() => { if (anewOf.get(k) === p) { anewOf.delete(k); readAll(); } }); }
