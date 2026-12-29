@@ -2,13 +2,13 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, standsNow, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen, askOpen, askGone, binBack, binAway } from './flow.js';
 import { cams } from './cam.js';
-import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
+import { reached, printFile, printName, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -178,7 +178,9 @@ export function home() {
 export const thumb = (f) => {
   // (the printer names it from the folder that the file is in)
   const t = f?.meta?.thumbnails?.at(-1)?.relative_path;
-  if (t) return `<img src="${esc(fileUrl(t.startsWith('data:') ? t : f.path.slice(0, f.path.lastIndexOf('/') + 1) + t))}" alt="" draggable="false">`;
+  // (a file that is sent again has its new picture under the same name: the version in the address keeps the browser from
+  // showing the one that it has)
+  if (t) return `<img src="${esc(t.startsWith('data:') ? fileUrl(t) : `${fileUrl(f.path.slice(0, f.path.lastIndexOf('/') + 1) + t)}?v=${f.modified}-${sentAgain(f.path)}`)}" alt="" draggable="false">`;
   const u = f?.meta?.uses || [];
   return `<div class="nothumb">${icon('files', 56)}<span>No preview</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
@@ -205,7 +207,7 @@ export function watchWord() { const word = s.p.display_status?.message || ''; if
 function printSays() {
   const p = s.p, st = p.print_stats, over = !printing(), wrongs = esc(amiss()[0] || ''), backup = over ? '' : backupRow();
   // (the fan is said beside all of them)
-  return repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename);
+  return repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : printName(st.filename);
 }
 // The same in one line, for the page that lies over that one or over Home: somebody can look at the camera for a whole print.
 // Only what is wrong.  A tap opens what it opens there, and where that is nothing, that page: it has the buttons for it
@@ -219,7 +221,7 @@ export function warnLine(but = '') {
 export const pauseBtn = (cls = '') => btn('Pause', 'pause', { cls, ico: 'pause', tag: seen(job()), off: asked('pause') || asked('cancel') });
 
 function print() {
-  const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
+  const p = s.p, st = p.print_stats, f = printFile(), over = !printing(), n = held();
   const prog = reached(), left = timeLeft();
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh && f.meta.object_height ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
@@ -227,8 +229,8 @@ function print() {
   const title = STANDS[st.state] || (p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print');
   // (what the buttons of a pause are for: a filament change that has stopped goes on, or the print does, with its tool)
   const due = failedChange(), open = changeLeft(), wrong = wrongTool(), idle = s.running > 0 || p.indx_toolchanger?.busy;
-  const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
-  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
+  const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(standsNow(), n), off: idle, sub: 'Hold' });
+  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(standsNow(), n), off: s.running > 0 });
   const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
   const two = st.state !== 'paused' ? [pauseBtn('primary'), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
     : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
@@ -236,7 +238,7 @@ function print() {
   return head(title, printSays(), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row ${over ? '' : 'opens'}"><b class="pct">${prog === null ? '' : `${Math.floor(prog * 100)}<small>%</small>`}</b>
-     <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${finishText(left) || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl>${over ? '' : `<button class="opener" data-act="sheet" data-arg="times" aria-label="Print time details" aria-haspopup="dialog">${icon('right', 34)}</button>`}</div>
+     <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${finishText(left) || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl>${over ? '' : `<button class="opener" data-act="sheet" data-arg="times" aria-label="Print details" aria-haspopup="dialog">${icon('right', 34)}</button>`}</div>
      <div class="bar ${st.state}"><i style="width:${(prog || 0) * 100}%"></i></div>${temps('flat')}</div>
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => { const bk = t.active ? [] : backs(t.n), no = bk.find((x) => x.why), idle = used.size && !used.has(t.n) && !bk.length;
     return `<button class="cell ${t.active ? 'head' : ''} ${idle ? 'idle' : ''}" data-act="tool" data-arg="${t.n}" ${t.active ? 'aria-current="true"' : ''} ${no ? `aria-label="${t.n} ${esc(t.empty ? 'Empty' : t.type)} Backup T${bk.map((x) => x.n).join(', T')}. ${esc(stands(no))}"` : ''}><div ${swatch(t, idle && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}${bk.length ? `<small class="${no ? 'w' : ''}">${no ? icon('warn', 18) : ''}Backup T${bk.map((x) => x.n).join(', T')}</small>` : ''}</span></button>`; }).join('')}</div>`}

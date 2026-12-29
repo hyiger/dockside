@@ -502,7 +502,11 @@ export const thisPause = () => { const { pause, job_state: is } = s.p.indx_toolc
 // ... and is it still that one, as far as this screen can tell?  PAUSE is counted by every printer.  M25 is not, but a file
 // that has gone on since is further on by now
 // (p: an answer that was asked for since)
-export const samePause = () => { const is = (p) => { const at = (k, f) => p?.[k]?.[f] ?? s.p[k]?.[f] ?? null; return JSON.stringify([job(), at('indx_toolchanger', 'pause'), at('pause_resume', 'pause_count'), at('virtual_sdcard', 'file_position')]); }, was = is(); return (p) => is(p) === was; };
+const pauseIs = (p) => { const at = (k, f) => p?.[k]?.[f] ?? s.p[k]?.[f] ?? null; return JSON.stringify([job(), at('indx_toolchanger', 'pause'), at('pause_resume', 'pause_count'), at('virtual_sdcard', 'file_position')]); };
+export const samePause = () => { const was = pauseIs(); return (p) => pauseIs(p) === was; };
+// The print, and in a pause also which one: for a button that is held (data-tag).  What a finger came down on in one pause says
+// nothing about the next one of the same print, which looks just the same
+export const standsNow = () => (s.p.print_stats?.state === 'paused' || s.p.pause_resume?.is_paused ? pauseIs() : job());
 // How many prints there have been since Klipper was started, of files and of hosts: each one more can have left something on
 // the plate.  null: the printer doesn't count both
 export const printCount = () => { const files = s.p.print_stats?.job_count, hosts = s.p.indx_toolchanger?.host_prints; return Number.isInteger(files) && Number.isInteger(hosts) ? files + hosts : null; };
@@ -510,6 +514,8 @@ export const printCount = () => { const files = s.p.print_stats?.job_count, host
 // print when it comes, before it waits for its turn, and in a longer script it would be an ordinary line
 const PRINT = { pause: 'PAUSE', resume: 'RESUME', cancel: 'CANCEL_PRINT' };
 export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[what]}${of}`, still) || null : rpc(`printer.print.${what}`, {}, still));
+// The number of that print for _PRINT_CHECK, 'none' without one.  null: the printer doesn't look for it, or can't tell which it is
+const printNow = () => { const { job: n, pause_without_print: loose, job_state: stands } = s.p.indx_toolchanger || {}; return !looksFor('print_check') ? null : !job() || stands === 'none' ? 'none' : Number.isInteger(n) && !loose ? n : null; };
 // What is for the print that runs and names none (its speed, its flow, a fan, heat, M24), or is for the time without one:
 // Klipper takes it for whatever there is by then.  So the printer is asked right before each of these goes out, also when
 // nothing has held it back.  A newer one looks once more itself, in the first line of the same script ('print_check'):
@@ -524,28 +530,31 @@ export const printDo = async (what, of, still) => (of ? await gcode(`${PRINT[wha
 export async function forPrint(script, still, { ask = true, state = '', turns = false, more = '', other = '', title = 'Check the print' } = {}) {
   // (a computer can have handed its print to the printer as a file, and not have said yet that it is done, when that file is:
   // for the printer that print is over.  job_state)
-  const mine = job(), { job: n, pause_without_print: loose, job_state: stands } = s.p.indx_toolchanger || {};
-  const of = !looksFor('print_check') ? null : !mine || stands === 'none' ? 'none' : Number.isInteger(n) && !loose ? n : null;
+  const mine = job(), of = printNow();
   const line = of === null ? '' : `_PRINT_CHECK JOB=${of}${of !== 'none' && state ? ` STATE=${state}` : ''}${more}${turns ? ' FAN=0' : ''}\n`;
   const ok = await gcode(line + script, still, { ask });
   if (ok && !line && other && await renew(['print_stats', 'indx_toolchanger'], true) && job() && job() !== mine) addError(other, title);
   return ok;
 }
+// In front of what goes on with a print, or heats in it, and is no RESUME (that looks itself: FAN=0): the printer refuses it while it
+// knows that the heat break fan stands still.  said: somebody has just said that it is fixed, and it turns only when the nozzle is hot
+export const fanLine = (said) => { const of = said ? null : printNow(); return of === null ? '' : `_PRINT_CHECK JOB=${of} FAN=0\n`; };
 // What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
 // SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
-export const sameTool = (n) => {
-  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
+// sensor: false for a load or an unload, as a hand can be at the filament already
+export const sameTool = (n, sensor = true) => {
+  const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = sensor && fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
   return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
 };
 // ... as the line in front of it, without a print.  (Also in front of a start, one for each tool that it uses)
-export const stillHas = (n) => { const more = looksFor('print_check') ? sameTool(n) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };
+export const stillHas = (n, sensor) => { const more = looksFor('print_check') ? sameTool(n, sensor) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };
 // A start is for the plate that somebody has looked at: any print since, also one that is over by now, can have left something
 // on it.  jobs: printCount() of then.  '' where the printer doesn't look for that (_PRINT_CHECK JOBS=<n>)
 export const samePlate = (jobs) => (jobs !== null && looksFor('jobs') && looksFor('print_check') ? `_PRINT_CHECK JOB=none JOBS=${jobs}\n` : '');
 // ... and for that version of its file.  at: askTime() of before it was read, and nothing is started without it.  What was written later is another file, also
 // with the same size and time
 export const sameVersion = (f, at) => (f && looksFor('file') ? ` SIZE=${f.size} MODIFIED=${f.modified}${at ? ` SEEN=${at.toFixed(3)}` : ''}` : '');
-const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
+const LOOKS = /^(_PRINT_CHECK .*\n)*(_SCREEN_CHECK|SCREEN_\w+)\b/;
 const bare = new Set();   // (what goes to a printer at rest that has no such macro)
 const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };
 export const atRest = (script) => { if (can('_SCREEN_CHECK')) return `_SCREEN_CHECK\n${script}`; bare.add(script); return script; };
@@ -697,7 +706,7 @@ async function readList() {
 let reading = false;
 async function readAll() {
   if (reading) return; reading = true;
-  for (let f; (f = s.files.find((x) => !x.meta && !x.failed));) await readFile(f);
+  for (let f; (f = s.files.find((x) => !x.meta && !x.failed && !x.late));) await readFile(f);
   reading = false;
 }
 // Without an answer there is no meta: nothing is known of the file then,
@@ -712,13 +721,18 @@ export function readFile(f, anew = false) {
   const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
   const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
   if (!anew) put({ failed: false });
+  // (of a file that was just sent Moonraker tells what it knew of the one before, until it has read the new one: some seconds for a big
+  // one.  Its size and time say so.  Asked again then, and until it is told nothing is known of this one)
+  const older = (meta) => meta.size !== undefined && meta.modified !== undefined && (meta.size !== f.size || Math.abs(meta.modified - f.modified) > .001);
+  const again = () => { const late = (f.late || 0) + 1; put({ meta: null, late, failed: late > 20 }); if (late <= 20) setTimeout(() => { const x = s.files?.find((y) => key(y) === k); if (x?.late === late && !x.meta) readFile(x); }, 3000); };
   // (a question that gets no answer ends too: the next file has its turn, and this one can be asked again)
   const p = soon(api.call('server.files.metadata', { filename: f.path }), 15000).then(tidy).then((meta) => {
+    if (older(meta)) { again(); return false; }
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
     const now = (s.files || []).filter((x) => key(x) === k);
     if (now.length && f.meta && saysOf(f.meta) !== saysOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
-    put({ meta, failed: false }); return true;
+    put({ meta, failed: false, late: 0 }); return true;
   }, () => { if (anew !== 'look') put(anew ? { meta: null, failed: true } : { failed: !f.meta }); return false; }).finally(() => { if (asked.get(k) === p) asked.delete(k); });
   if (!anew) asked.set(k, p); return p;
 }
@@ -1016,9 +1030,12 @@ async function noteTook(tool, is, x) {
 }
 // (until its status says something else than before, or than what it was told before, what it has is nothing new: was)
 const telling = new Map(), isTold = (n) => telling.has(n) && (!nameThere(n) || telling.get(n).was.includes(nameThere(n)));
+//   (it is meant for what the tool has now: a load of somebody else can be before this in the printer's queue.  Not while the tool is
+// being loaded or changed: the printer's check refuses all of that, and there the spool goes with what is fed)
+const nowIn = (tool) => { const { tool: t, waiting, check } = s.p['gcode_macro LOAD_FILAMENT'] || {}, more = (t === tool && (waiting || check)) || s.p.filaments?.out?.[tool] || !looksFor('print_check') ? '' : sameTool(tool, false); return more && `_PRINT_CHECK${more}\n`; };
 function tell(tool, script, what, is = '', took = null) {
   const last = telling.get(tool), x = { is, was: [nameThere(tool), ...(last ? [...last.was, last.is] : [])] }; telling.set(tool, x);
-  refusal(script).then((no) => {
+  refusal(nowIn(tool) + script).then((no) => {
     if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no); else took?.();
     setTimeout(() => { if (telling.get(tool) === x) { telling.delete(tool); changed('spools'); } }, no ? 0 : 1500);
   });

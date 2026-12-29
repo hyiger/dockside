@@ -96,7 +96,7 @@ export class SimPrinter {
       chamber_protection: { state: 'ok', temperature: 26.3, overheating_temp: 60, critical_temp: 65 },
       'temperature_sensor chamber': { temperature: 26.3 },
       print_stats: { filename: '', total_duration: 0, print_duration: 0, filament_used: 0, state: 'standby', job_count: 0, message: '', info: { total_layer: null, current_layer: null } },
-      virtual_sdcard: { progress: 0, is_active: false, file_position: 0 },
+      virtual_sdcard: { progress: 0, is_active: false, file_position: 0, file_size: 0 },
       display_status: { progress: 0, message: null },
       pause_resume: { is_paused: false, pause_count: 0 },
       extruder: { temperature: this.o?.extruder.temperature ?? 26.9, target: 0, power: 0, can_extrude: false },
@@ -139,7 +139,7 @@ export class SimPrinter {
       case 'printer.objects.subscribe': this.sent = structuredClone(o); if (o.filament_stock && p.objects.filament_stock) { const { spools, ...rest } = o.filament_stock; return { eventtime: 0, status: { ...o, filament_stock: rest } }; } return { eventtime: 0, status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
-      case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
+      case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, size: f.size, modified: f.modified, uuid: f.uuid ?? `${f.path} ${f.size} ${f.modified}`, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
       case 'server.files.delete_file': { const i = FILES.findIndex((x) => 'gcodes/' + x.path === p.path); if (i < 0) throw new Error('File not found'); FILES.splice(i, 1); this.notify('notify_filelist_changed', { action: 'delete_file' }); return {}; }
       // (a key with dots is a field of a record: "filaments.<id>".  Its parents are made, and a record that is empty is gone)
       case 'server.database.get_item': { const v = String(p.key).split('.').reduce((o, k) => (o == null ? undefined : o[k]), this.db); if (v == null) throw Object.assign(new Error(`Key '${p.key}' in namespace '${p.namespace}' not found`), { code: 404 }); return { value: v }; }
@@ -644,7 +644,7 @@ export class SimPrinter {
     Object.assign(this.o.print_stats, { filename: f.path, state: 'printing', message: '', print_duration: this.job.at, total_duration: at ? this.job.at + 95 : 0, info: { total_layer: this.job.layers, current_layer: at ? Math.ceil(at * this.job.layers) : 0 } });
     const sq = (n, x, y, r) => ({ name: n, center: [x, y], polygon: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] });
     this.o.exclude_object = { objects: f.path.startsWith('cable') ? [sq('CABLE_CLIP_ID_0_COPY_0', 85, 130, 18), sq('CABLE_CLIP_ID_0_COPY_1', 155, 130, 18), sq('CABLE_CLIP_ID_0_COPY_2', 85, 65, 18), sq('CABLE_CLIP_ID_0_COPY_3', 155, 65, 18)] : [sq('BOX_1', 125, 102, 24)], excluded_objects: [], current_object: null };
-    this.o.virtual_sdcard.is_active = true; this.o.virtual_sdcard.progress = at; this.o.heater_bed.target = f.meta.first_layer_bed_temp; this.o.toolhead.homed_axes = 'xyz';
+    Object.assign(this.o.virtual_sdcard, { is_active: true, progress: at, file_size: f.size }); this.o.heater_bed.target = f.meta.first_layer_bed_temp; this.o.toolhead.homed_axes = 'xyz';
     this.o['led chamber_light'].color_data = [[0, 0, 0, .5]]; this.jobs.unshift({ job_id: String(Date.now()), filename: f.path, status: 'in_progress', exists: true, start_time: Date.now() / 1000 - this.o.print_stats.total_duration, end_time: null, total_duration: 0, print_duration: 0, filament_used: 0, metadata: { size: f.size, modified: f.modified, ...f.meta } }); this.notify('notify_history_changed', { action: 'added' });
     this.hold(used[0]); this.o.extruder.target = this.fil(used[0])[0];
     if (at) { this.o.heater_bed.temperature = f.meta.first_layer_bed_temp - .2; this.o.extruder.temperature = this.o.extruder.target - 1; this.o['temperature_sensor chamber'].temperature = 33; this.o.fan.speed = .6; } else this.msg('Heating');
@@ -688,7 +688,7 @@ export class SimPrinter {
   // (of a pause that no print has.  Away from a print's own pause it is refused)
   async CLEAR_PAUSE() { if (this.job || this.ofHost) throw new Error('CLEAR_PAUSE: a print is paused: RESUME or CANCEL_PRINT ends that'); this.o.pause_resume.is_paused = false; this.changerJob(); }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; const { state } = this.o.print_stats, host = this.ofHost && !this.job; this.finish('cancelled'); if (host) { this.o.print_stats.state = state; this.hostJob(false); } await this.wait(.5); }
-  async SDCARD_RESET_FILE() { Object.assign(this.o.print_stats, { filename: '', state: 'standby', print_duration: 0, total_duration: 0, info: { total_layer: null, current_layer: null } }); this.o.virtual_sdcard.progress = 0; }
+  async SDCARD_RESET_FILE() { Object.assign(this.o.print_stats, { filename: '', state: 'standby', print_duration: 0, total_duration: 0, info: { total_layer: null, current_layer: null } }); this.o.virtual_sdcard.progress = this.o.virtual_sdcard.file_size = 0; }
   // Moonraker writes down how a print ended
   ended(status) {
     const j = this.jobs[0], st = this.o.print_stats; if (j?.status !== 'in_progress') return;

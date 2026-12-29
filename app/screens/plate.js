@@ -183,6 +183,8 @@ function restarted(id) {
   if (g) setPlate({ dropped: g }); forget(d.file, d.id, d); if (g) tell(g);
 }
 // (said before a restart that somebody asks for)
+// (for the answer that starts it now: its spools, as they are recorded when somebody gives that answer)
+export const dueSpools = () => { const { file, id } = macro('PRINT_AFTER'), f = fileOf(file); return f ? sameSpools(f, planMap(f, itsDue(file, id))) : ''; };
 export const lateToo = () => { const { file, id } = macro('PRINT_AFTER'), d = itsDue(file, id); return file ? ` This also cancels the scheduled print of ${plainName(file)}${d ? ` (${timeText(d.at)})` : ''}.` : ''; };
 // The printer has no delayed print any more, and this screen did not do that: it began, or was canceled, or
 // another screen took it back, as the plate is not clear.  Nobody tells which, and what the other one notes

@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsNow } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -135,9 +135,17 @@ export const watchPace = () => { if (s.p.print_stats?.state === 'printing') pace
 let got = null;   // { of, v }
 const printOf = () => { const st = s.p.print_stats || {}; return `${session()} ${st.filename || ''} ${st.job_count ?? ''} ${s.p.indx_toolchanger?.extruded_id ?? ''}`; };
 export const reached = () => { const { state } = s.p.print_stats || {}, now = s.p.virtual_sdcard?.progress || 0; return state === 'complete' ? 1 : now || !['cancelled', 'error'].includes(state) ? now : got?.of === printOf() ? got.v : null; };
+// The file of this print, as it was when it was started.  It can be sent again meanwhile, under the same name, and what the list
+// says then is of the new one: its size tells the two apart.  What this page has read of the one that is printed is kept
+let mine = null;   // { of, f }
+export function printFile() {
+  const name = s.p.print_stats?.filename, size = s.p.virtual_sdcard?.file_size, f = s.files?.find((x) => x.path === name);
+  if (!f || !(size > 0) || f.size === size) { if (f?.meta) mine = { of: printOf(), f: { ...f } }; return f; }
+  return mine?.of === printOf() ? mine.f : { path: name, size, meta: null, failed: true };
+}
 export function estimate() {
   const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
-  const meta = s.files?.find((f) => f.path === st.filename)?.meta, est = meta?.estimated_time || 0, now = job();
+  const meta = printFile()?.meta, est = meta?.estimated_time || 0, now = job();
   watchPace();
   const seen = pace?.job === now, speed = seen && Math.abs(pace.v - 1) > .001 ? pace.v : 1;
   const all = new Set((s.p.exclude_object?.objects || []).map((o) => o.name)).size, left = all ? objectsLeft().length : 0, part = all ? left / all : 1;
@@ -174,7 +182,7 @@ export function folder(p, max = Infinity, more = []) {
 }
 // Too long for its place: what is left of it has to be what the others do not have, so it is shown from
 // shortly before the first letter that differs, and where the most similar one differs only later, there too
-function cutAt(t, others, max) {
+export function cutAt(t, others, max) {
   if (t.length <= max) return t;
   const at = others.map((o) => { let i = 0; while (i < t.length && t[i] === o[i]) i++; return Math.min(i, t.length - 1); }), a = Math.max(0, Math.min(...at) - 5), b = Math.max(...at);
   const part = (from, n) => { const x = Math.max(0, Math.min(from, t.length - n)); return `${x ? '…' : ''}${t.slice(x, x + n)}${x + n < t.length ? '…' : ''}`; };
@@ -184,6 +192,10 @@ const TOP = 'top folder';
 // The name in a line or a sentence, and the whole folder, where somebody asks for it
 export const plainName = (p, max) => { const w = folder(p, max); return w === TOP ? `${bare(p)} (${TOP})` : w ? `${w.replace(/\/$/, '')}/${bare(p)}` : bare(p); };
 export const titled = (p) => esc(plainName(p));
+// All of its name, folder and all, where it has the room to stand whole
+export const wholeName = (p) => `<p class="path"><span>File</span> ${esc((p || '').replace(/\.gcode$/i, '')).replace(/[_./-]/g, '$&<wbr>')}</p>`;
+// ... and the name of the print of now where there is little room: a tap leads to all of it (times.js)
+export const printName = (p) => `<button class="nmb" data-act="sheet" data-arg="times" aria-haspopup="dialog" aria-label="${titled(p)}, print details">${titled(p)}</button>`;
 export const allOf = (p) => dirs(p).join('/') || (folder(p) ? TOP : '');
 
 // One tool, from the five objects that know something about it
@@ -419,7 +431,7 @@ export function changeLeft() {
   return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }
 // (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
-export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
+export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(standsNow(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

@@ -92,7 +92,7 @@ await test('a file that can not be read', 'control=1', async (p) => {
 await test('pictures of files in folders', '', async (p) => {
   const src = (f) => p.js(`(async()=>{dockside.set({view:'files',file:${JSON.stringify(f)}});await new Promise(r=>setTimeout(r,200));return document.querySelector('.thumb img')?.getAttribute('src')})()`), at = `http://localhost:${PORT}/server/files/gcodes/`;
   await p.js(`dockside.s.files=['root','parts/review','my parts/in here/a b'].map(n=>({path:n+'.gcode',modified:1,meta:{uses:[],thumbnails:[{relative_path:'.thumbs/'+n.split('/').pop()+'.png'}]}}))`);
-  eq([await src('root.gcode'), await src('parts/review.gcode'), await src('my parts/in here/a b.gcode')], [`${at}.thumbs/root.png`, `${at}parts/.thumbs/review.png`, `${at}my%20parts/in%20here/.thumbs/a%20b.png`], 'where they are');
+  eq([await src('root.gcode'), await src('parts/review.gcode'), await src('my parts/in here/a b.gcode')], [`${at}.thumbs/root.png?v=1-0`, `${at}parts/.thumbs/review.png?v=1-0`, `${at}my%20parts/in%20here/.thumbs/a%20b.png?v=1-0`], 'where they are, and of which version of the file');
 });
 // --- 63: whether the plate is clear, when the printer does not say or keep it
 const db = {}, dbx = (sim) => { const call = sim.call.bind(sim); db.get = db.post = false; sim.call = async (m, a) => { if (/^plate(\.|$)/.test(a?.key) && ((m === 'server.database.get_item' && db.get) || (m === 'server.database.post_item' && db.post))) throw new Error('Timeout waiting for the database'); return call(m, a); }; };

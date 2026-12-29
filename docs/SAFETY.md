@@ -173,6 +173,19 @@ moment or open a file that was replaced in it, and *Mark as empty*, *Save* and *
 write over a filament that was recorded in it. Dockside checks all four right before it sends. It can say afterwards that a start
 was one of those.
 
+**What a hold says yes to** is the pause that stands there when the finger comes down (hyiger/dockside#338). *Resume*, *Pick up*,
+*Continue change*, *Try again*, *Pause fully* and *Park in dock* are let go of when another pause takes its place during the hold,
+also when all they say stays the same. A start waits for the printer's clock, so that the printer can tell a file that was replaced
+by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
+more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
+
+**The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
+`_PRINT_CHECK JOB=<n> FAN=0`, and `RESUME … FAN=0` where the printer lists `resume_fan` (#344, `NEEDS.md`, 53). When somebody has just
+said that it is fixed, that isn't sent, as the fan only turns when the nozzle is hot.
+
+**Deleting a file** is for the version that was shown (#342). Moonraker has no condition for that, so a file that is replaced in the
+moment between the last look and the deletion is deleted. A file that can't be read is deleted only after a question that says so.
+
 This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
 #473 and #474 of the table above. The simulator has them at `?port=next`, and those of 2026-12-28 at `?port=needs`. On those days none of them had been tried on a
 real printer.
@@ -200,12 +213,12 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, and at `?port=asks` the four that came after them. A test that is about one version names it in its own
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan` the one of `NEEDS.md`, 53. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs` or `asks`):
+the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs`, `asks` or `fan`):
 
 ```bash
-PRINTER=asks node --experimental-websocket test/run.mjs
+PRINTER=fan node --experimental-websocket test/run.mjs
 ```
 
 A check that is added to the printer can also close a way out that Dockside had. So when the port changes, all of them
@@ -344,7 +357,7 @@ that is there and then on *Home*, with some seconds without a command in between
 only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
 has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
-`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--415` and
+`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.
 
 ```bash

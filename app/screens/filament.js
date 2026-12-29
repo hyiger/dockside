@@ -5,7 +5,7 @@ import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, macro, ink } from '../ui.js';
-import { startFlow, offerOf, offerIs, answerTo, notTaken, assign, rollOf } from './flow.js';
+import { startFlow, asTheyAre, offerOf, offerIs, answerTo, notTaken, assign, rollOf } from './flow.js';
 
 export const filling = () => (ui.picker.done ? eachReview() : ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
 
@@ -202,7 +202,7 @@ function loadThese(ids) {
   if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
     if (offerIs(s.prompt) !== ui.picker.asked || s.prompt.sent) return set({ picker: null });
     const shown = s.prompt; shown.sent = Date.now();
-    startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `_AUTOLOAD_LOAD ${answerTo(shown)} FILAMENT=${ui.picker.to.type}`).then(() => notTaken(shown));
+    startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `${asTheyAre([offer])}_AUTOLOAD_LOAD ${answerTo(shown)} FILAMENT=${ui.picker.to.type}`).then(() => notTaken(shown));
     return set({ picker: null, selecting: false, sel: new Set() });
   }
   const { kind, tools: ts, to, nozzle } = ui.picker, one = ts.length === 1, list = ts.join(','), nz = nozzle ? ` NOZZLE=${nozzle}` : '', ty = to ? ` FILAMENT=${to.type}` : '';
@@ -234,7 +234,7 @@ function launch({ kind, tools: ts }, to, script, more = {}) {
   // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
   const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;
   if (answer) shown.sent = Date.now();
-  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool), ...more }, answer ? `_AUTOLOAD_DISMISS ${answerTo(shown)}\n${script}` : script);
+  const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool), ...more }, `${asTheyAre(ts)}${answer ? `_AUTOLOAD_DISMISS ${answerTo(shown)}\n` : ''}${script}`);
   if (answer) run.then(() => notTaken(shown));
   set({ picker: null, selecting: false, sel: new Set() });
 }
