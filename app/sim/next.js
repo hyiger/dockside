@@ -532,7 +532,11 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   if (needs) {
     const m6 = () => sim.o['gcode_macro M600'], out = (n) => sim.pulled?.tool === n, unloads = sim.M600.bind(sim), sets = sim.SET_FILAMENT.bind(sim), clears = sim.CLEAR_FILAMENT.bind(sim), job = sim.changerJob.bind(sim);
     eachBoot(() => { if (sim.pulled) { sim.o.filaments.loaded[sim.pulled.tool] = '---'; if (sim.o.filaments.slots) sim.o.filaments.slots[sim.pulled.tool] = null; } sim.pulled = null; });
-    sim.M600 = async (a) => { const no = m6().change; await unloads(a); if (m6().change !== no && m6().step === 'unloaded' && sim.o.filaments.loaded[m6().tool] !== '---') sim.pulled = { tool: m6().tool, job: m6().job }; };
+    // (it is out before the question comes, and the status says so: filaments.out)
+    let had = null; const question = sim.ask600.bind(sim), list = sim.slots.bind(sim);
+    sim.M600 = (a) => { had = m6().change; return unloads(a); };
+    sim.ask600 = () => { if (had !== null && m6().change !== had && m6().step === 'unloaded' && sim.o.filaments.loaded[m6().tool] !== '---') sim.pulled = { tool: m6().tool, job: m6().job }; had = null; return question(); };
+    sim.slots = () => { list(); sim.o.filaments.out = sim.o.filaments.loaded.map((_, i) => out(i)); };
     sim.SET_FILAMENT = (a) => { sets(a); sim.gone.delete(+a.TOOL); if (out(+a.TOOL)) sim.pulled = null; };
     sim.CLEAR_FILAMENT = (a) => { clears(a); sim.slots(); if (out(a.TOOL === undefined ? tc().tool : +a.TOOL)) sim.pulled = null; };
     sim.fed600 = (n) => { if (sim.hasSlots) sim.SET_FILAMENT_SPOOL({ TOOL: `${n}` }); if (out(n)) { sim.gone.delete(n); if (asks && sim.hasSlots) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; } sim.pulled = null; };

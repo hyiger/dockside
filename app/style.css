@@ -407,7 +407,7 @@ html:not(.narrow) .plate .late:has(.still){grid-template-columns:minmax(0,max-co
 .blob .roll{font-size:24px;color:var(--ink);overflow-wrap:anywhere}
 /* The times of a print: the whole row is the button that opens the details, laid over it */
 .row.opens{position:relative;margin:-10px -14px;padding:10px 40px 10px 14px;border-radius:14px}.row.opens:has(.opener:active){background:var(--up)}.opener{position:absolute;inset:0;width:100%;background:none;color:var(--dim);border-radius:14px;display:grid;justify-items:end;align-items:center;padding-right:6px}html.narrow .row.opens{padding-right:44px}html.narrow .row.opens dt{white-space:nowrap}
-.dlg:has(.spent) .body{gap:14px}.dlg:has(.spent) .need{gap:8px}.spent dt{font-size:22px}.spent .dimt{font-weight:500}.dlg h3{font-size:25px;font-weight:600}
+.dlg:has(.spent) .body{gap:14px}.dlg:has(.spent) .need{gap:8px}html:not(.narrow) .facts.spent{grid-template-columns:repeat(5,auto);justify-content:space-between}.dlg:has(.spent) .path{padding:0 18px;margin-bottom:-4px}.spent dt{font-size:22px}.spent .dimt{font-weight:500}.dlg h3{font-size:25px;font-weight:600}
 .trow.long span{flex:1 0 42%}.trow.long b{text-align:right}.mrow em small.then,html.narrow .mrow em small{white-space:normal}
 /* The camera: how the print stands stands beside Pause, with its name.  Pause keeps its place whatever else is there, so that a
    second tap on a button that goes away does not meet it.  With more buttons the words have a line of their own */
@@ -437,7 +437,7 @@ html.narrow main:has(>.stage)>header h1{flex:1 1 300px;min-width:0}html.low main
 @media (max-height:600px) and (max-width:400px){html.narrow main:has(>.stage.cam)>header h1{visibility:hidden}html.narrow main:has(>.stage.cam)>header:has(h1 small){flex-wrap:wrap}html.narrow main:has(>.stage.cam)>header h1:has(small){visibility:visible;flex:1 1 100%;order:1}html.narrow main:has(>.stage.cam)>header h1:has(small)>:not(small){display:none}html.narrow main:has(>.stage.cam)>header .r{margin-left:auto}}
 html.narrow:not(.low) .obar.cam:has(.btn:nth-of-type(4))>span b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The name of the print of now, where it can be cut short: a tap leads to all of it */
-.nmb{display:block;max-width:100%;padding:19px 0;margin:-19px 0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h1 .nmb,.of .nmb{font:inherit;color:inherit}.of .nmb{padding-bottom:10px;margin-bottom:-10px}h1:has(>.nmb),header .sub:has(>.nmb),.obar.cam .of b:has(>.nmb){overflow:visible;min-width:0}html.narrow header .sub>.nmb{white-space:normal}
+.nmb{display:block;max-width:100%;padding:19px 0;margin:-19px 0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h1 .nmb,.of .nmb{font:inherit;color:inherit}.of .nmb{padding:28px 0 10px;margin:-28px 0 -10px}h1:has(>.nmb),header .sub:has(>.nmb),.obar.cam .of b:has(>.nmb){overflow:visible;min-width:0}html.narrow header .sub>.nmb{white-space:normal}
 .dlg .path,html.narrow .path{max-height:none}
 /* A name in the history has two lines, and the name of a folder over its files as many as it takes on a phone: its end can be what
    tells it from the next one */

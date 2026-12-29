@@ -47,7 +47,7 @@ const gone = (o) => box(o.k === 'pick' ? 'No tool needs to be picked up' : o.gon
 // which they were opened.  The number keys come back to the same question)
 const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm600', 'adjust', 'pick', 'clean', 'plate', 'takeout'].includes(o.k)) return false; o.job ??= job(); const now = standsOn(), was = o.stands || now;
   if (o.job !== job()) o.other = o.job ? 'That print has ended' : 'A new print has started';
-  else if (was.print !== now.print || (o.k === 'pick' && was.pause !== now.pause) || (o.k === 'm600' && was.change !== now.change)) o.other ||= 'This has changed';
+  else if (was.print !== now.print || (o.k === 'pick' && was.pause !== now.pause && pickable()) || (o.k === 'm600' && was.change !== now.change)) o.other ||= 'This has changed';
   return !!o.other;
 };
 const other = (o) => box(o.other, '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
