@@ -1044,10 +1044,12 @@ const telling = new Map(), isTold = (n) => telling.has(n) && (!nameThere(n) || t
 // being loaded or changed: the printer's check refuses all of that, and there the spool goes with what is fed)
 export const recordOf = (tool) => { const { tool: t, waiting, check } = s.p['gcode_macro LOAD_FILAMENT'] || {}; return (t === tool && (waiting || check)) || s.p.filaments?.out?.[tool] || !looksFor('print_check') ? '' : sameTool(tool, false); };
 const nowIn = (tool) => { const more = recordOf(tool); return more && `_PRINT_CHECK${more}\n`; };
+// (one after the other: each of them counts as a change of the tool, and the status with that comes later than the answer)
+const tells = [];
 function tell(tool, script, what, is = '', took = null) {
   const last = telling.get(tool), x = { is, was: [nameThere(tool), ...(last ? [...last.was, last.is] : [])] }; telling.set(tool, x);
-  refusal(nowIn(tool) + script).then((no) => {
-    if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no); else took?.();
+  tells[tool] = Promise.resolve(tells[tool]).then(() => refusal(nowIn(tool) + script)).then(async (no) => {
+    if (no) console.warn(`the printer did not ${what} the spool of tool ${tool}:`, no); else { took?.(); await renew(['filaments'], true); }
     setTimeout(() => { if (telling.get(tool) === x) { telling.delete(tool); changed('spools'); } }, no ? 0 : 1500);
   });
 }

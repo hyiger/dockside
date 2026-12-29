@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -312,7 +312,7 @@ export async function assign(n, to, other) {
   const had = noted(), id = slot(), type = tool(n).type, is = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase() || sameAs(a, b);
   const still = () => !tool(n).empty && ['', had].includes(noted()) && ['', id].includes(slot()) && [type, to.type].some((x) => is(x, tool(n).type));
   let told = false;
-  if (other) { const x = await overwrites(n, to.type, `while ${to.type} was being saved, and that was overwritten`, () => gcode(atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${to.type}`))); if (!x.ok) return null; told = x.said; }
+  if (other) { const x = await overwrites(n, to.type, `while ${to.type} was being saved, and that was overwritten`, () => gcode(atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${to.type}`))); if (!x.ok) return null; told = x.said; await renew(['filaments'], true); }   // (its status comes later than its answer, and the spool goes with what is recorded now)
   if (begins[n] !== was) return null;   // (a load of it has begun: that says what is in it)
   const done = await nameIn(n, { to, still }); return told ? null : done;   // (told: that is the word on it)
 }
