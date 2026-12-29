@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -292,7 +292,7 @@ acts.pause = () => { clearErrors(); letHeight(); return unsure('pause', () => s.
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 // (and for the pause that was there when it was pressed, also while the question about the fan was open)
-acts.resume = () => { const its = { more: thisPause(), same: samePause() }; return failedChange() ? acts.recover() : binBack() ? null : fanFirst((fine) => goOn(fine, its), { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }); };
+acts.resume = () => { const its = { more: thisPause(), same: samePause() }; return failedChange() ? acts.recover() : binBack() ? null : fanFirst((fine) => goOn(fine, its), { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer may not pause this print for the fan again. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }); };
 const goOn = async (fine, its) => {
   const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused', 'pause_count'], virtual_sdcard: ['file_position'], ...(s.p.indx_toolchanger ? { indx_toolchanger: ['pause'] } : {}), ...FAN_ASK() }).catch(() => null);
@@ -306,8 +306,8 @@ const goOn = async (fine, its) => {
   // (the fan stopped while that was asked: the print stays paused, and somebody says first that it was seen to)
   if (!fine(p)) return fine.ask();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
-  // (RESUME names its print.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
-  const same = alike(), still = () => (fine() ? same() && its.same() : fine.no), sent = await (kept ? printDo('resume', of && of + its.more, still) : forPrint('M24', still, { ask: false, state: 'M25', more: its.more, turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
+  // (RESUME names its print, and is told to look at the fan itself, where it can.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
+  const same = alike(), still = () => (fine() ? same() && its.same() : fine.no), sent = await (kept ? printDo('resume', of && `${of}${its.more}${looksFor('resume_fan') && !fine.said() ? ' FAN=0' : ''}`, still) : forPrint('M24', still, { ask: false, state: 'M25', more: its.more, turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
   // (a print that somebody has canceled meanwhile, while it was heating up, needs no word about the fan)
   if (!sent && live() && job() === mine && s.p.print_stats?.state === 'paused' && !fine()) fine.ask();
 };

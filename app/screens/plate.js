@@ -25,10 +25,10 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, printerTime, samePlate, sameVersion } from '../store.js';
+import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, askTime, NOTIME, samePlate, sameVersion } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
-import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
+import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
 
 const st = () => s.p.print_stats || {};
@@ -414,7 +414,7 @@ async function setAgain(e, seen, said) {
   if (!due(w)) return open();
   // (the same one, also when this screen has just found out that its file was replaced)
   const still = () => sameWait(waiting(), w) || sameWait(waiting(), { ...w, rev: 'replaced' });
-  const { jobs: files, hosts } = said.mark, jobs = Number.isInteger(files) && Number.isInteger(hosts) ? files + hosts : null, looked = printerTime();
+  const { jobs: files, hosts } = said.mark, jobs = Number.isInteger(files) && Number.isInteger(hosts) ? files + hosts : null, looked = await askTime(); if (s.era !== e) return; if (looked === null && looksFor('file')) return addError(NOTIME, 'Print wasn’t scheduled');
   const sent = sentAgain(w.file), { no: why, blind } = await notAgain(w);
   if (s.era !== e) return;
   if (printed()) return full();
@@ -498,7 +498,7 @@ export async function later({ file, rev, need, seen, plan, has, sizes }, { minut
   const secs = Math.max(1, Math.round((until - Date.now()) / 1000)), d = () => ({ file, at: until, rev: sentAgain(file) === sent ? rev : 'replaced', ...(need ? { need } : {}), ...(seen?.length ? { seen } : {}), ...(plan ? { plan } : {}), ...looks({ has, sizes }), delay: secs });
   const it = own = { d: d(), old, ids, id: null, era: e };
   // (what it refuses is said below, once)
-  const no = await quietly(samePlate(jobs) + [`PRINT_AFTER FILE=${quote(file)}${sameVersion(fileOf(file), looked)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n') + restPace());
+  const no = await quietly(samePlate(jobs) + sameSpools(fileOf(file), planMap(fileOf(file), { plan })) + [`PRINT_AFTER FILE=${quote(file)}${sameVersion(fileOf(file), looked)} MINUTES=${Math.floor(secs / 60)}${secs % 60 ? ` SECONDS=${secs % 60}` : ''}${last === null ? '' : ` AFTER=${last}`}`, ...(closeFirst() ? [closeFirst().trim()] : []), ...(plan ? [mapScript({ ...plan, join: plan.join || {} })] : canMap() ? [AS_SLICED] : []), ...(keeps() ? ['INDX_TOOL_MAPPING KEEP=1'] : []), ...(plan ? [AS_SLICED] : [])].join('\n') + restPace());
   // (cut off: the printer can have set it all the same.  It says so when it answers again)
   // (with tools of its own, and without an answer to them: the lines after the first may not have been done, and
   // nobody can ask for that)

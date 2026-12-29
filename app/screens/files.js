@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, printerTime, samePlate, sameVersion, onChange } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -422,6 +422,9 @@ const UNSIZED = 'nozzle size couldn’t be checked';
 // What does not fit a file, for each tool.  What somebody has seen of that
 // and scheduled all the same is noted with the delayed print (seen)
 export const faultsOf = (f, m = mapOf(f)) => check(f, m).flatMap((u) => (!u.t ? [] : [u.bad, u.vacant && 'no filament at its sensor', u.short && 'low filament', u.gone && 'remaining filament unknown', u.unsized && UNSIZED, u.stale && 'offsets not measured'].filter(Boolean).map((x) => `T${u.t.n}: ${x}`).concat(u.chain.flatMap((n) => [tool(n).stale && `T${n}: offsets not measured`, lesser(u.t.n, n) && `Backup T${n}: ${lesser(u.t.n, n)}`].filter(Boolean)))));
+// What each tool of a file, and each backup of one, is recorded with, for the printer to look at once more right before it starts:
+// another spool there needs another look, also one of the same material
+export const sameSpools = (f, m = mapOf(f)) => [...new Set(f?.meta ? check(f, m).flatMap((u) => (u.t ? [u.t.n, ...u.chain] : [])) : [])].map(stillHas).join('');
 // (an amount that is one of before: Filament DB does not answer.  Its page says so, and so it has been seen
 // there.  It is no fault of the tool, and no reason to take a print back.  Switched off, it will say nothing
 // more, and that is no reason to wait for it either: see unlike)
@@ -552,8 +555,9 @@ const NOT = { gone: 'The file was already deleted.', other: 'The file was replac
 const same = (now, rev) => (now === null ? 'unknown' : !now ? 'gone' : verOf(now) !== rev ? 'other' : '');
 acts.fmenu = (p) => set({ sheet: { k: 'fmenu', ...about(p) } });
 acts.fopen = (p) => { ui.sheet = null; acts.file(p); };
-acts.del = (p) => { const { rev } = about(p); set({ sheet: { k: 'confirm', file: p, rev, title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: `This permanently deletes the file from the printer.${[macro('PRINT_AFTER').file, waiting()?.file].includes(p) ? ' It’s scheduled to print, and that print won’t start without it.' : ''}`, yes: 'Delete', no: 'Keep file', run: async () => {
-  const why = same(await fileNow(p), rev); if (why) return addError(NOT[why], 'File wasn’t deleted');
+// (what can't be read can't be told from another file either.  It can be deleted all the same, by somebody who has been told so)
+acts.del = (p) => { const { rev } = about(p), f = fileOf(p), blind = !!f?.failed && !f.meta; set({ sheet: { k: 'confirm', file: p, rev, title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: `This permanently deletes the file from the printer.${[macro('PRINT_AFTER').file, waiting()?.file].includes(p) ? ' It’s scheduled to print, and that print won’t start without it.' : ''}${blind ? ' Dockside can’t read this file’s details, so it can’t tell if the file is replaced before it’s deleted.' : ''}`, yes: 'Delete', no: 'Keep file', run: async () => {
+  const now = await fileNow(p), why = same(now, rev) || (!!now.failed === blind ? '' : 'unknown'); if (why) return addError(NOT[why], 'File wasn’t deleted');
   if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('File deleted'); }
 } } }); };
 // (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)
@@ -577,8 +581,8 @@ acts.start = async (p, o) => {
   starting = true; try { await begin(p, o); } finally { starting = false; }
 };
 async function begin(p, { tag } = {}) {
-  // (jobs, at: the plate and the file are looked at now.  See samePlate and sameVersion)
-  const e = s.era, jobs = printCount(), at = printerTime(), no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  // (jobs, at: the plate and the file are looked at from here on.  See samePlate and sameVersion)
+  const e = s.era, jobs = printCount(), no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no()) return;
   // (changed while the button was held, and not drawn yet)
@@ -586,6 +590,7 @@ async function begin(p, { tag } = {}) {
   // Somebody may have changed a tool in this moment, sent another version of the file, or named another spool
   // (it can take some seconds, and who has gone to something else meanwhile does not wait for a print)
   const page = () => JSON.stringify([ui.view, ui.file]), from = page();
+  const at = await askTime(); if (stopped(e)) return; if (at === null && looksFor('file')) return addError(NOTIME, 'Print didn’t start');
   const { plate, why } = await askAll(p); if (stopped(e)) return;
   if (page() !== from) return occupied() ? toast('Print in progress') : addError(`${p.replace(/\.gcode$/i, '')} didn’t start because you left the page while Dockside was checking it.`, 'Print didn’t start');
   if (why) return addError(why, 'Print didn’t start');
@@ -593,12 +598,12 @@ async function begin(p, { tag } = {}) {
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
   if (no() || other()) return;
   const m = mapOf(fileOf(p)), mine = own(m), joined = s.p.indx_tool_mapping?.join_count; set({ view: 'home', file: null, map: null });
-  // (that plate and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
+  // (that plate, those spools and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
   // the file.  With one that doesn't, what has come in between is said afterwards)
-  const ver = verOf(fileOf(p)), first = samePlate(jobs), which = sameVersion(fileOf(p), at), go = `SDCARD_PRINT_FILE FILENAME=${quote(p)}${which}`;
+  const ver = verOf(fileOf(p)), first = samePlate(jobs) + sameSpools(fileOf(p), m), which = sameVersion(fileOf(p), at), go = `SDCARD_PRINT_FILE FILENAME=${quote(p)}${which}`;
   const afterwards = async () => {
     if (!(await renew(['print_stats', 'indx_toolchanger'])) || s.era !== e) return; const n = printCount();
-    if (!first && jobs !== null && n !== null && n > jobs + 1) addError('Another print ran just before this one started, so the plate may not be clear. Check it right away, and cancel the print if something is on the plate.', 'Check the plate');
+    if (!samePlate(jobs) && jobs !== null && n !== null && n > jobs + 1) addError('Another print ran just before this one started, so the plate may not be clear. Check it right away, and cancel the print if something is on the plate.', 'Check the plate');
     if (!which && fileOf(p) && verOf(fileOf(p)) !== ver) addError('The file was replaced just as the print started. The printer may be printing a version that you haven’t reviewed. Check the print, or cancel it.', 'Check the print');
   };
   // (refused: its page is there again, with the file and the plate as they are now, for another look and another press)
@@ -653,7 +658,8 @@ export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), looked = printerTime(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
+  const looked = await askTime(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; if (looked === null && looksFor('file')) return set({ sheet: null }), addError(NOTIME, 'Print wasn’t scheduled');
   const { now, plate, why: blind } = await askAll(f); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (blind || !plate) return set({ sheet: null }), addError(blind || NOPLATE, 'Print wasn’t scheduled');
   const not = same(now, o.rev); if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled');

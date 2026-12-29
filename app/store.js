@@ -166,7 +166,15 @@ export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.lim
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
 let clock = null;
-export const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+// ... and asked for where it hasn't been told yet: a start right after a connection needs it, too.  What Moonraker noted last is
+// never later than it is there.  null: no answer, or a printer that has no use for it (sameVersion)
+export const askTime = async () => {
+  if (!looksFor('file')) return null; const c = conn;
+  if (!clock) { const t = (await soon(api.call('machine.proc_stats'), 5000).catch(() => null))?.moonraker_stats?.at?.(-1)?.time; if (c === conn && !clock && t > 0) clock = { t, at: performance.now() }; }
+  return printerTime();
+};
+export const NOTIME = 'Couldn’t get the printer’s time. Without it, the printer can’t check that the file is still the one that you reviewed. Try again.';
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
@@ -529,12 +537,12 @@ export const sameTool = (n) => {
   const { loaded, slots } = s.p.filaments || {}, type = loaded?.[n], { changes } = slots?.[n] || {}, fs = s.p.indx_filament_sensors, sees = fs && senses(fs, n) && reads(fs, n) ? fs.filament_detected?.[n] : null; if (!looksFor('tool_record') || !type) return '';
   return ` TOOL=${n} TYPE=${quote(type)}${Number.isInteger(changes) ? ` CHANGES=${changes}` : ''}${typeof sees === 'boolean' ? ` SENSOR=${+sees}` : ''}`;
 };
-// ... as the line in front of it, without a print
+// ... as the line in front of it, without a print.  (Also in front of a start, one for each tool that it uses)
 export const stillHas = (n) => { const more = looksFor('print_check') ? sameTool(n) : ''; return more && `_PRINT_CHECK JOB=none${more}\n`; };
 // A start is for the plate that somebody has looked at: any print since, also one that is over by now, can have left something
 // on it.  jobs: printCount() of then.  '' where the printer doesn't look for that (_PRINT_CHECK JOBS=<n>)
 export const samePlate = (jobs) => (jobs !== null && looksFor('jobs') && looksFor('print_check') ? `_PRINT_CHECK JOB=none JOBS=${jobs}\n` : '');
-// ... and for that version of its file.  at: printerTime() of before it was read.  What was written later is another file, also
+// ... and for that version of its file.  at: askTime() of before it was read, and nothing is started without it.  What was written later is another file, also
 // with the same size and time
 export const sameVersion = (f, at) => (f && looksFor('file') ? ` SIZE=${f.size} MODIFIED=${f.modified}${at ? ` SEEN=${at.toFixed(3)}` : ''}` : '');
 const LOOKS = /^(_SCREEN_CHECK|SCREEN_\w+)\b/;
@@ -653,6 +661,9 @@ const key = (f) => `${f.path}|${f.modified}|${f.size}|${sentAgain(f.path)}`;
 // What a file asks of the printer, as text: its tools, each with its material, color and grams, and the
 // nozzles.  Kept with a delayed print: the time and the size of a file can be the same with other tools
 export const needOf = (meta) => (meta?.uses ? JSON.stringify([meta.uses.map((u) => [u.tool, u.type, u.color ?? null, u.weight ?? null]), meta.nozzle_diameter ?? null]) : null);
+// All that Moonraker says of a file, as text: is it another one, under the same name, time and size?  (Without what it notes of the
+// prints of it)
+const saysOf = (meta) => JSON.stringify(Object.keys(meta).filter((k) => !['print_start_time', 'job_id'].includes(k)).sort().map((k) => [k, meta[k]]));
 // The size of the nozzle for each tool that a file was sliced for.  Moonraker tells the first one only; the
 // whole list is in what the slicer writes at the end of the file.  Asked for once for each version of a file,
 // and only if it uses another tool than the first.  [] when it can't be read
@@ -706,13 +717,13 @@ export function readFile(f, anew = false) {
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
     const now = (s.files || []).filter((x) => key(x) === k);
-    if (now.length && f.meta && needOf(f.meta) !== needOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
+    if (now.length && f.meta && saysOf(f.meta) !== saysOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
     put({ meta, failed: false }); return true;
   }, () => { if (anew !== 'look') put(anew ? { meta: null, failed: true } : { failed: !f.meta }); return false; }).finally(() => { if (asked.get(k) === p) asked.delete(k); });
   if (!anew) asked.set(k, p); return p;
 }
 // A file as it is on the printer now: undefined if it is gone, null if the
-// printer does not say
+// printer does not say.  (failed: it is there, and nobody knows what is in it)
 export async function fileNow(path) {
   const at = () => s.files.find((x) => x.path === path), read = async () => { if (!(await loadFiles())) return null; const f = at(); if (f) await readFile(f, true); return s.listed ? at() : null; };
   s.running++; changed('run');

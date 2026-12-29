@@ -555,7 +555,7 @@ acts.prompt = async (g) => {
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
-    { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it doesn’t pause this print for the fan a second time. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
+    { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it may not pause this print for the fan again. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
   // ("Load again", where the printer has paused a print as nothing came out: it takes the filament out hot, and a fan that
   // stands still is a likely reason for just that.  And "Continue" in a filament change that waited so long that the printer
   // has turned the nozzle off: that heats it again.  The page about the fan lies over that question)

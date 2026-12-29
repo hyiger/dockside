@@ -126,6 +126,7 @@ export class SimPrinter {
     const o = this.o;
     switch (method) {
       case 'server.connection.identify': return { connection_id: 1 };
+      case 'machine.proc_stats': return { moonraker_stats: [{ time: Date.now() / 1000 - 1.5 }, { time: Date.now() / 1000 - .5 }] };
       case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state, moonraker_version: 'v0.11.0-4-gb559b9a' };
       case 'machine.system_info': return { system_info: { network: { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
       case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.start(); }, 7000); return;
