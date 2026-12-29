@@ -582,6 +582,8 @@ hyiger/coreone-indx-klipper#523, which isn't merged yet.*
     Dockside sends it only where `resume_fan` is listed: an older printer ignores `FAN` without a word. It leaves it out when
     somebody has just said that the fan is fixed, as it turns again only when the nozzle is hot. In front of what heats the nozzle in a
     print (`M600`, `_PRINT_CHANGE_LOAD`, `_PRINT_CHANGE_PURGE`, `_PRINT_CHANGE_RESUME`, `INDX_RETRY_CHANGE`) it sends the line of 45.
+    Not in front of `INDX_RETRY_CHANGE ASK=1`, which heats nothing, nor of `_WASTEBIN_EMPTIED` and `_WASTEBIN_EXTENDED` where they answer
+    the warning that no print is paused for: that one can still stand when the print is over.
 54. **`_PRINT_CHECK … TOOL=<n> NOZZLE=<diameter>`** (`tool_nozzle`). Refused when `indx_nozzles.nozzles[<n>].diameter` is another one by
     then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
     lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.

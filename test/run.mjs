@@ -6439,6 +6439,23 @@ await test('346: at rest a command names what the tool had, and is refused when 
   }
   await p.js('calls.length=0'); await p.tap('Preheat'); await p.ready('Heat', 9000); const was = await has346(p, 3); await p.tap('Heat'); const l = await first346(p, '/M140/'); eq([l.includes(was), l.findIndex((x) => x === was) < l.findIndex((x) => /^M140/.test(x))], [true, true], 'preheat');
 });
+// (a look at the print and the fan is only in front of what goes on with the print.  Everything here is as it goes out, with the look)
+await test('346: the bin is said to be empty without a look at a print, unless its print goes on with that', 'speed=6&port=fan&scene=print', async (p) => {
+  await runsL(p); await spy(p); const sent = () => p.js("calls.filter((c)=>/_WASTEBIN_/.test(c))"), press = (b) => p.js(`document.querySelector('[data-act=prompt][data-arg^=${b}]').click();0`), fill = () => p.js('sim.o.save_variables.variables.wastebin_fill');
+  // the print doesn't pause for it: while it runs, and when it is over by then
+  await p.js("sim.script('WASTEBIN PAUSE=0');0"); await sleep(300);
+  for (const over of [false, true]) {
+    await p.sim('binfull'); await p.see('The waste bin is full', 9000); await sleep(600); if (over) { await p.js("sim.finish('complete');sim.publish();0"); await sleep(600); }
+    await p.js('calls.length=0'); await press('_WASTEBIN_EMPTIED'); await till(p, 'sim.o.save_variables.variables.wastebin_fill===0'); eq([await sent(), await p.js('dockside.s.errors.length')], [['_WASTEBIN_EMPTIED'], 0], over ? 'the print is over' : 'in the print');
+  }
+  // the print is paused for it: each answer goes on with the print
+  await p.js("sim.script('WASTEBIN PAUSE=1');sim.scenarios.print();0"); await runsL(p); await p.sim('binfull'); await p.ready('Emptied', 9000); await sleep(600); const n = await p.js('sim.o.print_stats.job_count'); await p.js('calls.length=0'); await p.tap('Emptied'); await p.see('Printing', 9000);
+  eq((await sent()).map((c) => c.replace(/WARNING=\d+/, 'WARNING')), [`_PRINT_CHECK JOB=${n} FAN=0\n_WASTEBIN_EMPTIED WARNING`], 'in its pause'); eq(await fill(), 0, 'emptied');
+});
+await test('346: the question of a failed tool change is asked again without a look at the fan, and answered with one', LATE.replace('next', 'fan'), async (p) => {
+  await stuck303(p); await spy(p); const a = await due$(p), n = await p.js('sim.o.print_stats.job_count'); await on303(p); await p.ready('Turn motors off'); await p.tap('Turn motors off'); await till(p, `sim.o.indx_toolchanger.change_due.number>${a.number}`); await p.ready('Printhead is out', 9000); await sleep(600);
+  eq(await calls(p, '/INDX_RETRY/'), [`INDX_RETRY_CHANGE CHANGE=${a.number} ASK=1`], 'asked again'); const b = await due$(p); await p.js('calls.length=0'); await p.tap('Printhead is out'); await p.see('Printing', 9000); eq(await calls(p, '/INDX_RETRY/'), [`_PRINT_CHECK JOB=${n} FAN=0\nINDX_RETRY_CHANGE CHANGE=${b.number}`], 'done again');
+});
 await test('346: a print that waits for its turn doesn’t start with a nozzle that was changed since', 'speed=6&port=fan', async (p) => {
   await p.see('Ready'); await spy(p); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.ready('Start print', 9000); const n = await p.js(`dockside.s.files.find((f)=>f.path==='m600_test.gcode').meta.uses[0].tool`);
   await p.js(`(()=>{const c=sim.call;sim.call=(m,q)=>{if(/SDCARD_PRINT_FILE/.test(q?.script||'')){sim.call=c;sim.SET_NOZZLE({TOOL:'${n}',DIAMETER:'0.6'})}return c(m,q)}})();0`); await p.tap('Start print');
