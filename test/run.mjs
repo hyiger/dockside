@@ -1626,8 +1626,8 @@ await test('164: Skip this object is for the print that it was chosen in', 'spee
   // the same file begins again under the finger, and once more in the moment that it is sent
   const down = p.touch(b.x, b.y, 900); await sleep(200); await p.js(again); await down; await sleep(300); eq([await skipped(), await ran(p, '/EXCLUDE/')], [[], []], 'held over the end'); await p.see('Tap a loose object');
   await two(); await p.js(`dockside.s.p.print_stats={...dockside.s.p.print_stats,job_count:99};dockside.acts.skip('CABLE_CLIP_ID_0_COPY_1')`); await sleep(300); eq(await ran(p, '/EXCLUDE/'), [], 'as it is sent'); await p.js('dockside.s.p.print_stats={...sim.o.print_stats};dockside.set({})'); await p.see('Tap a loose object');
-  // over a pause and its resume it is the same print
-  b = await two(); await p.js(`sim.script('PAUSE')`); await till(p, `dockside.s.p.print_stats.state==='paused'`); await p.see('Object 2'); await p.ready('Skip this object'); await p.tap('Skip this object'); await p.see('skipped'); eq(await skipped(), ['CABLE_CLIP_ID_0_COPY_1'], 'its own');
+  // over a pause and its resume it is the same print.  (Drawn by then: a pause that comes under the finger ends every hold, 338)
+  b = await two(); await p.js(`sim.script('PAUSE')`); await till(p, `dockside.s.p.print_stats.state==='paused'`); await sleep(400); await p.see('Object 2'); await p.ready('Skip this object'); await p.tap('Skip this object'); await p.see('skipped'); eq(await skipped(), ['CABLE_CLIP_ID_0_COPY_1'], 'its own');
 });
 await test('169: a load is for tools that are still empty', 'speed=4', async (p) => {
   await ear(p); const loads = () => ran(p, '/LOAD_|CHANGE_|UNLOAD/'), fills = (n, x) => `sim.o.filaments.loaded[${n}]='${x}';sim.o.indx_filament_sensors.filament_detected[${n}]=true;sim.keepSpool(${n},{type:'${x}',name:'Other'});sim.publish()`, empty = (...ns) => p.js(`for(const n of ${JSON.stringify(ns)}){sim.o.filaments.loaded[n]='---';sim.o.indx_filament_sensors.filament_detected[n]=false}sim.publish()`);
