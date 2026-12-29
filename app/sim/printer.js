@@ -701,7 +701,7 @@ export class SimPrinter {
   // (a line of the file fails: on_error_gcode of the port's cancel.cfg notes that and runs CANCEL_PRINT, so it ends as canceled, with
   // no message.  A second later that is forgotten)
   fileFails(why) { const ac = this.o['gcode_macro _AFTER_CANCEL']; for (let i = 0; i < 4; i++) this.respond(`!! ${why}`); ac.failed = true; this.o.pause_resume.is_paused = false; this.finish('cancelled'); this.publish(); setTimeout(() => { ac.failed = false; this.publish(); }, 1000); }
-  finish(state) { this.undone?.(true); this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; if (state === 'cancelled') { this.o.virtual_sdcard.progress = 0; this.o['gcode_macro M600'].step = ''; this.o.indx_nozzle_cleaner.in_cleaner = false; } this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
+  finish(state) { this.undone?.(true); if (state === 'cancelled') this.o.virtual_sdcard.file_size = 0; this.ended({ complete: 'completed' }[state] || state); this.job = null; this.o.exclude_object = { objects: [], excluded_objects: [], current_object: null }; this.o.print_stats.state = state; this.o.virtual_sdcard.is_active = false; if (state === 'cancelled') { this.o.virtual_sdcard.progress = 0; this.o['gcode_macro M600'].step = ''; this.o.indx_nozzle_cleaner.in_cleaner = false; } this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.fan.speed = 0; this.msg(); }
 
   tick(dt) {
     const o = this.o, k = dt * this.speed, on = o.webhooks.state === 'ready';

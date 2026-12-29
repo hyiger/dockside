@@ -428,18 +428,18 @@ html.narrow:not(.low) .warnline span{white-space:normal;display:-webkit-box;-web
 /* The page of a large picture (preview, bed, camera) is as high as the window, also on a phone.  What stands above and below the
    picture is as high as it has to be, and the picture takes what is left: so a warning makes the picture smaller, all of it is in
    sight, and Pause stays where it is */
-html.narrow #screen:has(main>.stage){height:calc(100dvh/var(--kn,1));min-height:0}html.narrow main:has(>.stage){min-height:0;overflow-y:auto}html.narrow main:has(>.stage)>*{flex:none}html.narrow main>.stage{flex:1 1 0;min-height:90px}
+html.narrow #screen:has(main>.stage){height:calc(100dvh/var(--kn,1));min-height:0}html.narrow main:has(>.stage){min-height:0;overflow-y:auto}html.narrow main:has(>.stage)>*{flex:none}html.narrow main>.stage{flex:1 1 0;min-height:90px}@media (min-width:600px){html.narrow:not(.low) main>.stage{min-height:170px}}
 /* ... with the names in one line above it, however long, and in a low window the buttons beside them */
 html.narrow main:has(>.stage)>header h1{flex:1 1 300px;min-width:0}html.low main:has(>.stage)>header,html.low main:has(>.stage)>header .r{flex-wrap:nowrap}html.low main:has(>.stage)>header h1{flex:0 1 auto}html.low main:has(>.stage)>header .r{flex:none}
 @media (max-height:600px){html.narrow main:has(>.stage){gap:8px;padding-top:10px}html.narrow:not(.low) main:has(>.stage){padding-bottom:10px}html.narrow main:has(>.stage.cam)>header,html.narrow main:has(>.stage.cam)>header .r{flex-wrap:nowrap}html.narrow main:has(>.stage.cam)>header h1{flex:1 1 0}}
 /* (hardly a letter of it has room there on a small phone: the camera's name and the file are below the picture) */
 @media (max-width:359px){html.narrow main:has(>.stage)>header .r{gap:6px}html.narrow main:has(>.stage)>header .chip{padding-left:9px;padding-right:9px;min-width:56px}}
-@media (max-height:600px) and (max-width:400px){html.narrow main:has(>.stage.cam)>header h1{visibility:hidden}}
+@media (max-height:600px) and (max-width:400px){html.narrow main:has(>.stage.cam)>header h1{visibility:hidden}html.narrow main:has(>.stage.cam)>header:has(h1 small){flex-wrap:wrap}html.narrow main:has(>.stage.cam)>header h1:has(small){visibility:visible;flex:1 1 100%;order:1}html.narrow main:has(>.stage.cam)>header h1:has(small)>:not(small){display:none}html.narrow main:has(>.stage.cam)>header .r{margin-left:auto}}
 html.narrow:not(.low) .obar.cam:has(.btn:nth-of-type(4))>span b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The name of the print of now, where it can be cut short: a tap leads to all of it */
-.nmb{display:block;max-width:100%;padding:19px 0;margin:-19px 0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h1 .nmb,.of .nmb{font:inherit;color:inherit}html.narrow header .sub>.nmb{white-space:normal}
+.nmb{display:block;max-width:100%;padding:19px 0;margin:-19px 0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h1 .nmb,.of .nmb{font:inherit;color:inherit}.of .nmb{padding-bottom:10px;margin-bottom:-10px}h1:has(>.nmb),header .sub:has(>.nmb),.obar.cam .of b:has(>.nmb){overflow:visible;min-width:0}html.narrow header .sub>.nmb{white-space:normal}
 .dlg .path,html.narrow .path{max-height:none}
 /* A name in the history has two lines, and the name of a folder over its files as many as it takes on a phone: its end can be what
    tells it from the next one */
-.job strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.15}.jobs{grid-auto-rows:minmax(92px,auto)}
+.job strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.15}.jobs{grid-auto-rows:max-content}html:not(.narrow) .job{min-height:92px}
 html.narrow header:has(>[data-act=dir]) h1{flex:1 1 60%;white-space:normal;overflow-wrap:anywhere}

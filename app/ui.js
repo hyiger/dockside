@@ -1,10 +1,11 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsNow } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
-export const set = (o) => { Object.assign(ui, o); changed('ui'); };
+//   (a question keeps what it was asked about: see standsOn)
+export const set = (o) => { if (o.sheet) o.sheet.stands ??= standsOn(); Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What
 // would send is shown as not there before somebody presses it, and a press
@@ -136,12 +137,14 @@ let got = null;   // { of, v }
 const printOf = () => { const st = s.p.print_stats || {}; return `${session()} ${st.filename || ''} ${st.job_count ?? ''} ${s.p.indx_toolchanger?.extruded_id ?? ''}`; };
 export const reached = () => { const { state } = s.p.print_stats || {}, now = s.p.virtual_sdcard?.progress || 0; return state === 'complete' ? 1 : now || !['cancelled', 'error'].includes(state) ? now : got?.of === printOf() ? got.v : null; };
 // The file of this print, as it was when it was started.  It can be sent again meanwhile, under the same name, and what the list
-// says then is of the new one: its size tells the two apart.  What this page has read of the one that is printed is kept
-let mine = null;   // { of, f }
+// says then is of the new one: its size tells the two apart.  What this page has read of the one that is printed is kept, also
+// when the connection was gone for a moment, and for a print that was canceled (the printer has no size of it any more then)
+let mine = null;   // { n, f }
 export function printFile() {
-  const name = s.p.print_stats?.filename, size = s.p.virtual_sdcard?.file_size, f = s.files?.find((x) => x.path === name);
-  if (!f || !(size > 0) || f.size === size) { if (f?.meta) mine = { of: printOf(), f: { ...f } }; return f; }
-  return mine?.of === printOf() ? mine.f : { path: name, size, meta: null, failed: true };
+  const { filename: name, job_count: n } = s.p.print_stats || {}, size = s.p.virtual_sdcard?.file_size, f = s.files?.find((x) => x.path === name);
+  const own = mine?.f.path === name && (size > 0 ? mine.f.size === size : mine.n === n) ? mine.f : null;
+  if (f && size > 0 && f.size === size && f.meta) mine = { n, f: { ...f } };
+  return !f || (size > 0 ? f.size === size : !own || own.size === f.size) ? f : own || { path: name, size, meta: null, failed: true };
 }
 export function estimate() {
   const st = s.p.print_stats || {}, prog = s.p.virtual_sdcard?.progress || 0, run = st.print_duration || 0;
@@ -387,8 +390,9 @@ acts.dockfree = async () => {
 };
 // Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
 // refuse it: another dock by now, or motors that are on
-export async function headOut() {
-  const n = toldIn(), no = n !== null ? await quietly(`INDX_DOCK_ASIDE DOCK=${n}`) : null;
+// (at: the dock that was named to who says so)
+export async function headOut(at) {
+  const n = toldIn() === null ? null : at ?? toldIn(), no = n !== null ? await quietly(`INDX_DOCK_ASIDE DOCK=${n}`) : null;
   // (it turns motors that were on off by itself, and what it says then ends with the command to type at a console.  What
   // is to be done by hand now the page below says, for as long as it is so: this message can stay for hours)
   if (no) { const on = /motors were on/i.test(no); addError(on ? 'The X and Y motors were on, so the printhead couldn’t be moved by hand. The printer turned them off. Nothing was confirmed.' : no, on ? 'Printhead not moved' : ''); return false; }
@@ -431,7 +435,7 @@ export function changeLeft() {
   return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }
 // (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
-export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(standsNow(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
+export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

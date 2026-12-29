@@ -45,7 +45,7 @@ export function heightRow() {
   if (!heightThere()) return '';
   const z = now(), { down, up } = far(), ok = (v) => v >= -down - 1e-9 && v <= up + 1e-9;
   const deep = (d) => d < 0 && round(z + d) < DEEP;
-  const step = (d) => { const v = round(z + d); return btn(`${d < 0 ? '−' : '+'}${Math.abs(d)}`, 'zstep', { arg: d, off: !ok(v) || paused(), sub: deep(d) ? 'Hold to lower' : d < 0 ? 'Lower' : 'Higher', ...(deep(d) ? { hold: true, tag: seen(job(), v) } : {}) }); };
+  const step = (d) => { const v = round(z + d); return btn(`${d < 0 ? '−' : '+'}${Math.abs(d)}`, 'zstep', { arg: d, off: !ok(v) || paused(), sub: deep(d) ? 'Hold to lower' : d < 0 ? 'Lower' : 'Higher', tag: seen(job(), v), ...(deep(d) ? { hold: true } : {}) }); };
   // (a line for it is always there: one that came with the first hold would move the buttons under the finger)
   const holds = [-.05, -.01].some((d) => deep(d) && ok(round(z + d))), says = paused() ? 'You can change it after you resume the print.' : `${holds ? `Hold to go below ${mm(DEEP)}. The nozzle could scrape the plate.` : 'This is for this print only.'} The next print starts at 0 mm.`;
   return `<div class="arow zrow" role="group" aria-label="Nozzle height"><span>Nozzle height</span>${step(-.05)}${step(-.01)}<b role="status" aria-label="Nozzle height" class="${held() ? 'wait' : ''}">${mm(z)}</b>${step(.01)}${step(.05)}${btn('0 mm', 'zstep', { arg: 0, off: z === 0 || paused(), name: 'Reset nozzle height to 0 mm' })}</div><p class="zsay" role="status">${says}</p>`;

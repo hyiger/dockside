@@ -1550,6 +1550,12 @@ await test('332: nothing is offered while its question can still come, once it i
   // (another load has begun by the time of the tap: that one asks itself, and nothing of the first is on the page)
   await sleep(1500); load(6); await p.see('into tool 6'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); await s.sim.script('_LOAD_FILAMENT_ABORT'); load(7); await p.js(`dockside.acts.askagain()`); await p.see('into tool 7', 20000); eq((await p.text()).includes('into tool 6'), false, 'not of the first one'); await sleep(600); await p.tap('Abort'); await until(() => !waits332(s).includes(true), 'the end');
 });
+// (the answers come in the order of the questions here: the list that is read again asks for its files too)
+for (const [what, answer] of [['Moonraker has no details of', () => { throw new Error('Metadata not available for <runout_test.gcode>'); }], ['has nothing of a slicer in it', ({ size, modified }) => ({ size, modified, uuid: 'none' })]]) await test(`346: a file that ${what} can be deleted, by who has been told so`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const a = s.sim.answer.bind(s.sim), F = 'runout_test.gcode', log = []; s.sim.answer = async (m, q) => { if (m === 'server.files.delete_file') log.push(q.path); const r = m === 'server.files.metadata' && q.filename === F ? answer((await a('server.files.list', {})).find((f) => f.path === F)) : await a(m, q); return r; };
+  await p.js(`for(const f of dockside.s.files)if(f.path==='${F}')f.modified=1;0`); s.sim.notify('notify_filelist_changed', {}); await sleep(800); await p.tap('Files'); await p.js(`dockside.acts.file('${F}');0`); await p.see('Couldn’t read this file', 9000);
+  await p.tap('Delete'); await p.see('can’t read this file’s details'); await p.tap('Delete'); await p.see('File deleted', 9000); eq(log, [`gcodes/${F}`], 'once');
+});
 await test('332: a screen that only looks shows the question, and has no answer to it', '', async (p, { s }) => {
   await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); await p.tap('Show prompt'); await p.see('Push the filament into the tool'); await sleep(600);
   eq([await p.js(`[...document.querySelectorAll('#screen [data-act="prompt"]')].every((b)=>b.getAttribute('aria-disabled')==='true')`), waits332(s)], [true, [true, false, false, false]], 'no answer from here');

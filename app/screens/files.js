@@ -18,7 +18,8 @@ const alikeTo = (n, max) => {
   if (cuts.of !== s.files || cuts.max !== max) { cuts = { of: s.files, max, by: new Map() }; for (const x of new Set((s.files || []).map((f) => inShort(f.path)))) { const c = cut(x, max); cuts.by.set(c, [...(cuts.by.get(c) || []), x]); } }
   return (cuts.by.get(cut(n, max)) || []).filter((x) => x !== n);
 };
-const short = (p) => { const n = inShort(p), max = ROOM[ui.cols], others = n.length > max ? alikeTo(n, max) : []; return esc(others.length ? cutAt(n, others, max) : cut(n, max)).replace(/[_.-]/g, '$&<wbr>'); };
+//   (and always how it begins: that is what the part is)
+const short = (p) => { const n = inShort(p), max = ROOM[ui.cols], others = n.length > max ? alikeTo(n, max) : [], k = Math.floor(max * .4), on = (x) => x.slice(k); return esc(others.length ? n.slice(0, k) + cutAt(on(n), others.map(on), max - k) : cut(n, max)).replace(/[_.-]/g, '$&<wbr>'); };
 // The whole name, for who hears the list instead of seeing it
 const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
 // (lone: in a list of one folder, which says it already)
@@ -564,7 +565,7 @@ acts.fmenu = (p) => set({ sheet: { k: 'fmenu', ...about(p) } });
 acts.fopen = (p) => { ui.sheet = null; acts.file(p); };
 // (what can't be read can't be told from another file either.  It can be deleted all the same, by somebody who has been told so)
 acts.del = (p) => { const { rev } = about(p), f = fileOf(p), blind = !!f?.failed && !f.meta; set({ sheet: { k: 'confirm', file: p, rev, title: `Delete ${p.replace(/\.gcode$/, '')}?`, text: `This permanently deletes the file from the printer.${[macro('PRINT_AFTER').file, waiting()?.file].includes(p) ? ' It’s scheduled to print, and that print won’t start without it.' : ''}${blind ? ' Dockside can’t read this file’s details, so it can’t tell if the file is replaced before it’s deleted.' : ''}`, yes: 'Delete', no: 'Keep file', run: async () => {
-  const now = await fileNow(p), why = same(now, rev) || (!!now.failed === blind ? '' : 'unknown'); if (why) return addError(NOT[why], 'File wasn’t deleted');
+  const now = await fileNow(p), why = same(now, rev) || (!!now.meta === blind ? 'unknown' : ''); if (why) return addError(NOT[why], 'File wasn’t deleted');
   if (await rpc('server.files.delete_file', { path: 'gcodes/' + p })) { set({ file: null }); toast('File deleted'); }
 } } }); };
 // (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)

@@ -12,6 +12,7 @@
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
 import { ui, set, acts, toast, looks, LOOK, scale, commands } from './ui.js';
+import { standsOn } from './store.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
@@ -29,7 +30,12 @@ const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset
 // that a question has covered.  data-tag is what stands behind the button (what a file needs and
 // what is loaded, for a start): when that changes, so has what the finger said yes to.  So it is when
 // the button says something else than it did when the hold began ("Heat to 215 °C").
-const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.dataset.hold ? el.textContent : '', el.closest('.dlg')?.dataset.dlg].join('|');
+//   And all of it stands on something that need not be seen on it: the print, the pause, the filament change, the dock that the head
+// is in (standsOn).  A Resume that is held is for the pause that was there when the finger came down, and not for the next one of the
+// same print.  It is as it was drawn last (settle): what is told and not drawn yet is something that nobody has seen
+let drawn = standsOn();
+const under = (el) => { const { act, hold } = el.dataset, { print, pause, change, dock } = drawn; return isStop(el) ? '' : hold ? JSON.stringify([print, pause, change, dock]) : act === 'headclear' || act === 'dockaside' ? JSON.stringify([print, dock]) : commands(el) || el.dataset.slide ? print : ''; };
+const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.long, el.dataset.slide, el.dataset.hold ? el.textContent : '', el.closest('.dlg')?.dataset.dlg, under(el)].join('|');
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
 // A list of what a hold says yes to: is there more of it below?
 const more = (el) => el.toggleAttribute('data-more', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
@@ -37,6 +43,7 @@ addEventListener('scroll', (e) => { if (e.target.matches?.('.re>.scroll')) more(
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
 export function settle() {
+  drawn = standsOn();
   // (first, before anything is measured: what a screen that only looks can not do)
   for (const el of document.querySelectorAll('#screen [data-act], #screen [data-slide], #screen [data-long]')) if (looks(el) && !el.disabled && !el.dataset.off) { el.dataset.look = '1'; el.setAttribute('aria-disabled', 'true'); }
   const b = document.querySelector('.dlg .body'); if (b) b.toggleAttribute('data-more', b.scrollHeight > b.clientHeight + 1);
@@ -47,6 +54,7 @@ export function settle() {
     drop(); spent = true;
   }
   if (typed && !there(typed.el, typed.id)) { clearTimeout(typed.timer); if (!typed.t) ui.slide = null; typed = null; }
+  refit();
 }
 const JUST = 'This has just changed. Check it, then tap again.';
 const CHANGED = 'This changed while you were holding. Check it, then hold again.';
@@ -72,6 +80,15 @@ function drop() {
   g = null;
 }
 export const zoomStyle = () => `transform:translate(${ui.zoom.x.toFixed(1)}px,${ui.zoom.y.toFixed(1)}px) scale(${ui.zoom.k.toFixed(3)})`;
+// A picture that is enlarged, and has another size now (a warning came, or the buttons of an object): what was in its middle stays there
+let size = null;   // { box, w, h }
+function refit() {
+  const box = document.querySelector('[data-zoom]'), was = size, w = box?.clientWidth, h = box?.clientHeight; size = box && { box, w, h };
+  if (!box || was?.box !== box || ui.zoom.k <= 1 || !was.h || (was.w === w && was.h === h)) return;
+  const e = box.querySelector('svg,img'), v = e?.viewBox?.baseVal, a = (v?.width || e?.naturalWidth || 1) / (v?.height || e?.naturalHeight || 1), r = Math.min(w / a, h) / Math.min(was.w / a, was.h), { k: n, x, y } = ui.zoom;
+  const to = (z, from, now) => now / 2 - n * (now / 2 + ((from / 2 - z) / n - from / 2) * r);
+  ui.zoom = { k: n, x: to(x, was.w, w), y: to(y, was.h, h) }; zoomTo(box, n, 0, 0);
+}
 function zoomTo(box, scale, cx, cy, dx = 0, dy = 0) {
   const z = ui.zoom, n = Math.min(6, Math.max(1, scale)), w = box.clientWidth, h = box.clientHeight;
   // the point under the fingers stays under them, and the edge of the

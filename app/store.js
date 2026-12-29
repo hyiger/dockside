@@ -504,9 +504,13 @@ export const thisPause = () => { const { pause, job_state: is } = s.p.indx_toolc
 // (p: an answer that was asked for since)
 const pauseIs = (p) => { const at = (k, f) => p?.[k]?.[f] ?? s.p[k]?.[f] ?? null; return JSON.stringify([job(), at('indx_toolchanger', 'pause'), at('pause_resume', 'pause_count'), at('virtual_sdcard', 'file_position')]); };
 export const samePause = () => { const was = pauseIs(); return (p) => pauseIs(p) === was; };
-// The print, and in a pause also which one: for a button that is held (data-tag).  What a finger came down on in one pause says
-// nothing about the next one of the same print, which looks just the same
-export const standsNow = () => (s.p.print_stats?.state === 'paused' || s.p.pause_resume?.is_paused ? pauseIs() : job());
+// What everything that can be pressed stands on: which print it is and how many there have been, in a pause also which one, the
+// filament change, and the dock that the head was left in.  All of that can be another one while the page looks just the same.
+// gestures.js compares it from the moment a finger comes down, and sheets.js for as long as a question is open
+export const standsOn = () => {
+  const p = s.p, tc = p.indx_toolchanger || {}, paused = p.print_stats?.state === 'paused' || p.pause_resume?.is_paused;
+  return { print: JSON.stringify([job(), p.print_stats?.job_count ?? null, tc.host_prints ?? null]), pause: paused ? pauseIs() : '', change: p['gcode_macro M600']?.change ?? null, dock: toldIn() };
+};
 // How many prints there have been since Klipper was started, of files and of hosts: each one more can have left something on
 // the plate.  null: the printer doesn't count both
 export const printCount = () => { const files = s.p.print_stats?.job_count, hosts = s.p.indx_toolchanger?.host_prints; return Number.isInteger(files) && Number.isInteger(hosts) ? files + hosts : null; };
@@ -538,7 +542,8 @@ export async function forPrint(script, still, { ask = true, state = '', turns = 
 }
 // In front of what goes on with a print, or heats in it, and is no RESUME (that looks itself: FAN=0): the printer refuses it while it
 // knows that the heat break fan stands still.  said: somebody has just said that it is fixed, and it turns only when the nozzle is hot
-export const fanLine = (said) => { const of = said ? null : printNow(); return of === null ? '' : `_PRINT_CHECK JOB=${of} FAN=0\n`; };
+//   (more: what else it has to look at)
+export const fanLine = (said, more = '') => { const of = printNow(), looks = `${said ? '' : ' FAN=0'}${more}`; return of === null || !looks ? '' : `_PRINT_CHECK JOB=${of}${looks}\n`; };
 // What a tool is recorded with, and what its sensor sees, for a command that writes over just that (CLEAR_FILAMENT,
 // SET_FILAMENT): somebody else can have put another filament in by the time that it runs.  (A sensor that is off or doesn't answer keeps a reading that means nothing: see sensed in ui.js)
 // sensor: false for a load or an unload, as a hand can be at the filament already
@@ -706,7 +711,8 @@ async function readList() {
 let reading = false;
 async function readAll() {
   if (reading) return; reading = true;
-  for (let f; (f = s.files.find((x) => !x.meta && !x.failed && !x.late));) await readFile(f);
+  //   (one that is being asked about anew has its answer on the way: another question now would take its place)
+  for (let f; (f = s.files.find((x) => !x.meta && !x.failed && !x.late && !anewOf.has(key(x))));) await readFile(f);
   reading = false;
 }
 // Without an answer there is no meta: nothing is known of the file then,
@@ -715,18 +721,20 @@ async function readAll() {
 // (anew: asked whatever is known already, for a print that is about to start.  Of several answers
 // for one file the one to the last question counts, however late the others come.  'look': the same,
 // but without an answer what was read before stays.)  Resolves to whether there was an answer
-const asked = new Map(), last = new Map();
+const asked = new Map(), last = new Map(), anewOf = new Map(), odd = new Set();
 export function readFile(f, anew = false) {
   const k = key(f); if (!anew && asked.has(k)) return asked.get(k);
   const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
   const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
   if (!anew) put({ failed: false });
   // (of a file that was just sent Moonraker tells what it knew of the one before, until it has read the new one: some seconds for a big
-  // one.  Its size and time say so.  Asked again then, and until it is told nothing is known of this one)
-  const older = (meta) => meta.size !== undefined && meta.modified !== undefined && (meta.size !== f.size || Math.abs(meta.modified - f.modified) > .001);
-  const again = () => { const late = (f.late || 0) + 1; put({ meta: null, late, failed: late > 20 }); if (late <= 20) setTimeout(() => { const x = s.files?.find((y) => key(y) === k); if (x?.late === late && !x.meta) readFile(x); }, 3000); };
+  // one.  Its size and time say so.  Asked again then, and until it is told nothing is known of this one.  Half a minute later there is
+  // nothing newer: with the same size it is this one, and only its time was set by who sent it)
+  const older = (meta) => meta.size !== undefined && meta.modified !== undefined && (meta.size !== f.size || (Math.abs(meta.modified - f.modified) > .001 && !odd.has(k)));
+  const again = () => { const late = (f.late || 0) + 1; put({ meta: null, late, failed: late > 10 }); if (late <= 10) setTimeout(() => { const x = s.files?.find((y) => key(y) === k); if (x?.late === late && !x.meta) readFile(x); }, 3000); };
   // (a question that gets no answer ends too: the next file has its turn, and this one can be asked again)
   const p = soon(api.call('server.files.metadata', { filename: f.path }), 15000).then(tidy).then((meta) => {
+    if (older(meta) && (f.late || 0) >= 10 && meta.size === f.size) odd.add(k);
     if (older(meta)) { again(); return false; }
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
@@ -734,7 +742,9 @@ export function readFile(f, anew = false) {
     if (now.length && f.meta && saysOf(f.meta) !== saysOf(meta) && last.get(f.path) === turnOf) { renewed(f.path); for (const x of now) x.meta = meta; changed('files'); return true; }
     put({ meta, failed: false, late: 0 }); return true;
   }, () => { if (anew !== 'look') put(anew ? { meta: null, failed: true } : { failed: !f.meta }); return false; }).finally(() => { if (asked.get(k) === p) asked.delete(k); });
-  if (!anew) asked.set(k, p); return p;
+  if (!anew) asked.set(k, p);
+  else { anewOf.set(k, p); p.finally(() => { if (anewOf.get(k) === p) { anewOf.delete(k); readAll(); } }); }
+  return p;
 }
 // A file as it is on the printer now: undefined if it is gone, null if the
 // printer does not say.  (failed: it is there, and nobody knows what is in it)
@@ -1032,7 +1042,8 @@ async function noteTook(tool, is, x) {
 const telling = new Map(), isTold = (n) => telling.has(n) && (!nameThere(n) || telling.get(n).was.includes(nameThere(n)));
 //   (it is meant for what the tool has now: a load of somebody else can be before this in the printer's queue.  Not while the tool is
 // being loaded or changed: the printer's check refuses all of that, and there the spool goes with what is fed)
-const nowIn = (tool) => { const { tool: t, waiting, check } = s.p['gcode_macro LOAD_FILAMENT'] || {}, more = (t === tool && (waiting || check)) || s.p.filaments?.out?.[tool] || !looksFor('print_check') ? '' : sameTool(tool, false); return more && `_PRINT_CHECK${more}\n`; };
+export const recordOf = (tool) => { const { tool: t, waiting, check } = s.p['gcode_macro LOAD_FILAMENT'] || {}; return (t === tool && (waiting || check)) || s.p.filaments?.out?.[tool] || !looksFor('print_check') ? '' : sameTool(tool, false); };
+const nowIn = (tool) => { const more = recordOf(tool); return more && `_PRINT_CHECK${more}\n`; };
 function tell(tool, script, what, is = '', took = null) {
   const last = telling.get(tool), x = { is, was: [nameThere(tool), ...(last ? [...last.was, last.is] : [])] }; telling.set(tool, x);
   refusal(nowIn(tool) + script).then((no) => {

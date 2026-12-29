@@ -6310,6 +6310,44 @@ for (const [what, before, label, re, n = 2] of HOLDS338) await test(`338: ${what
   }
   await p.tap(label); await till(p, `ran.some((l)=>${re}.test(l))`, 9000);
 });
+// What other screens do while nothing arrives here (Wi-Fi that stalls, a phone that was put aside), and then all of it in one piece: how it
+// ended is all that is drawn, and it can look just like before
+const away338 = async (p, js) => {
+  await p.js(`(()=>{const f=sim.notify.bind(sim),late=[];sim.notify=(...m)=>{late.push(structuredClone(m))};window.arrive=()=>{sim.publish();sim.notify=f;for(const m of late)f(...m)};window.over=0;const does=(x)=>sim.script(x),rest=(ms)=>new Promise(r=>setTimeout(r,ms));(async()=>{${js}})().catch((e)=>{window.failed=e.message}).finally(()=>{window.over=1})})();0`);
+  await till(p, 'window.over', 30000); eq(await p.js('window.failed||null'), null, 'at the other screen'); await sleep(300); await p.js('ran.length=0;0');
+};
+const other338 = (file) => `await does('SDCARD_PRINT_FILE FILENAME="${file}.gcode"');await rest(1500);await does('CANCEL_PRINT');await rest(900);`, next338 = `await does('CANCEL_PRINT');await does('SDCARD_PRINT_FILE FILENAME="m600_test.gcode"');await rest(300);`;
+const canceled338 = async (p) => { await ear(p); await p.js(`(async()=>{await sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"');await new Promise(r=>setTimeout(r,1200));await sim.script('CANCEL_PRINT')})();0`); await p.ready('Plate is clear', 15000); await sleep(500); };
+const lostPause = (then) => `sim.hold(1);await does('RESUME');await rest(600);await does('PAUSE');${then}sim.publish();await rest(300);`, atDock = (n) => `await sim.script('INDX_DOCK_CALIBRATE DOCK=${n}').catch(()=>0);await new Promise(r=>setTimeout(r,900));await sim.script('INDX_DOCK_ABORT').catch(()=>0);`;
+const notClear = async (p) => eq(await p.js('dockside.s.plate.clear'), false, 'the plate is not clear');
+// what is pressed | what is open | meanwhile | the button, and is it held | what must not go out | before or during the press | and then
+const LATE338 = [
+  ['home, with the plate clear', async (p) => { await canceled338(p); await p.js(`sim.o.toolhead.homed_axes='';sim.publish();dockside.acts.go('control');0`); await p.ready('Home', 9000); await p.tap('Home'); await p.see('Is the plate clear?'); }, other338('m600_test'), 'Plate is clear', true, '/HOME|G28/', 'both', async (p) => { await p.see('This has changed'); await notClear(p); }],
+  ['the plate is clear', canceled338, other338('m600_test'), 'Plate is clear', false, '/./', 'during', async (p) => { await p.see('This has just changed'); await notClear(p); }],
+  ['the head is clear of the docks', async (p) => { await ear(p); await p.js(`(async()=>{${atDock(2)}})();0`); await till(p, `sim.o.indx_toolchanger.head_in_dock===2&&sim.o.indx_toolchanger.calibrating==null`, 20000); await sleep(1500); await p.js('dockside.set({cal:null,sheet:null});0'); await sleep(300); await p.js('dockside.acts.headask();0'); await p.see('It may still be in dock 2'); }, `await does('INDX_DOCK_ASIDE DOCK=2');${atDock(3)}`, 'It’s clear', false, '/ASIDE/', 'during', async (p) => { await p.see('It may still be in dock 3'); eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 3, 'still noted'); }],
+  ['the head is in the middle', async (p) => { await ear(p); await p.js(`(async()=>{${atDock(2)}})();0`); await p.ready('It’s in the middle', 20000); }, `await does('INDX_DOCK_ASIDE DOCK=2');${atDock(3)}`, 'It’s in the middle', false, '/ASIDE/', 'during', async (p) => { await p.see(/from dock\s3/); await p.gone('This has just changed', 9000); await p.tap('It’s in the middle'); await till(p, `ran.includes('INDX_DOCK_ASIDE DOCK=3')`, 9000); }],
+  ['change a filament', async (p) => { await runsL(p); await p.tap('Change filament'); await p.see('Change filament in tool 1?'); }, `await does('M600 TOOL=1');await rest(500);await does('_PRINT_CHANGE_LOAD');await rest(500);await does('_PRINT_CHANGE_RESUME');await rest(500);`, 'Change filament', true, '/^M600/', 'both', (p) => p.see('This has changed')],
+  ['cancel a print', runsL, next338, 'Cancel print', false, '/CANCEL/', 'during', async (p) => { await p.see('This has just changed'); eq(await p.js(`!!document.querySelector('.over .dlg')`), false, 'no question about the next one'); }],
+  ['pick up a tool', async (p) => { await paused338(p); await p.js('sim.hold(-1);sim.publish();0'); await p.ready('Pick up a tool', 9000); await p.tap('Pick up a tool'); await p.see('Pick up T1'); }, lostPause('sim.hold(-1);'), 'Pick up T1', true, '/PICK/', 'both', (p) => p.see('This has changed')],
+  ['a dock that was tapped', async (p) => { await paused338(p); await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('Dock 3'); await p.ready('Park in dock 3'); }, `sim.o.indx_toolchanger.state='ok';${lostPause(`sim.hold(-1);sim.o.indx_toolchanger.state='unknown_nozzle';sim.o.indx_head.nozzle_present='present';`)}`, 'Park in dock 3', true, '/PARK/', 'before', async (p) => { await p.see('Which nozzle'); eq(await p.js('dockside.ui.guess??null'), null, 'no dock is tapped'); }],
+  ['a step of the nozzle height', async (p) => { await runsL(p); await p.tap('Adjust'); await p.see('Nozzle height'); }, `await does('SCREEN_LIVE_Z Z=-0.09');await rest(300);`, '−0.05', false, '/LIVE_Z/', 'during', (p) => p.see('This has just changed')],
+];
+for (const [what, before, js, label, held, re, when, then] of LATE338) for (const early of when === 'both' ? [true, false] : [when === 'before']) await test(`338: ${what}: said about what is there no more by the time it arrives, ${early ? 'before' : 'during'} the press`, `speed=8&${/^(home|the)/.test(what) ? 'busy=1' : 'scene=print'}&port=asks`, async (p) => {
+  await before(p); await sleep(300); await away338(p, js);
+  if (early) { await p.js('arrive();0'); await sleep(500); eq(await p.js(`[...document.querySelectorAll('.over button')].some((x)=>x.innerText.trim().startsWith(${JSON.stringify(label)})&&!x.disabled)`), false, 'nothing to press'); }
+  else { const b = await p.find(label); await p.hands([['Start', [[b.x, b.y]], held ? 200 : 40]]); await p.js('arrive();0'); await sleep(held ? 700 : 30); await p.hands([['End', [], 150]]); }
+  await then(p); await sleep(400); if (what !== 'the head is in the middle') eq(await ran(p, re), [], 'nothing of it goes out');
+});
+await test('338: a bar that is dragged is for the print it was touched in, and a pause doesn’t keep a print from being canceled', 'speed=8&scene=print&port=asks', async (p) => {
+  await runsL(p); await p.tap('Cancel print'); await p.see('Cancel this print?'); await away338(p, `await does('PAUSE');await rest(300);`); await p.js('arrive();0'); await sleep(500); await p.see('Cancel this print?'); await p.js(`document.querySelector('.over [data-act=sheet]').click();0`); await sleep(300); await p.js(`void sim.script('RESUME');0`); await till(p, `sim.o.print_stats.state==='printing'`);
+  await p.js(`dockside.acts.go('control');dockside.acts.ctab('air');0`); await sleep(500); const b = await p.js(`(()=>{const r=document.querySelector('[data-slide=fan]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2,r.width]})()`);
+  await away338(p, next338); await p.hands([['Start', [[b[0], b[1]]], 60], ['Move', [[b[0] - 60, b[1]]], 60], ['Move', [[b[0] - .3 * b[2], b[1]]], 60]]); await p.js('arrive();0'); await sleep(300); await p.hands([['End', [], 200]]); await sleep(700); eq(await ran(p, '/M106/'), [], 'nothing for the next print');
+});
+await test('338: a fan that stops once more while “Is the heat break fan fixed?” is open is asked about again', 'speed=8&scene=print&port=asks', async (p) => {
+  const fan = async (v) => { await p.js(`sim.o.indx_heatbreak_fan.stalled=${v};sim.publish();0`); await sleep(500); };
+  await runsL(p); await p.sim('fan'); await p.see('The print is paused', 15000); await p.tap('Close'); await p.ready('Resume', 9000); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await fan(false); await fan(true); await p.js('ran.length=0;0');
+  await p.tap('It’s fixed, resume'); await p.see('The heat break fan stopped again.'); await p.see('Is the heat break fan fixed?'); eq(await ran(p, '/RESUME/'), [], 'not yet'); await p.gone('The heat break fan stopped again.', 9000); await p.tap('It’s fixed, resume'); await till(p, `ran.some(l=>/^RESUME/.test(l))`, 9000);
+});
 // --- 341: what is said of the camera's picture is about the one that is there ------------------------------------------------
 const look341 = (p, how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'${how}',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`), pic341 = (p) => p.js(`(()=>{const i=document.querySelector('img[data-cam]');return !!i&&i.complete&&i.naturalWidth>0})()`), says341 = (p) => p.js(`document.querySelector('.stage.cam').innerText.replace(/\\s+/g,' ').trim()`);
 for (const [more, where] of CAMS) await test(`341: back at the camera, a picture that isn’t there is asked for, and not said to be there${where}`, `${PRINT324}${more}`, async (p) => {
@@ -6347,7 +6385,7 @@ for (const [W, H, more] of [[390, 844, '&page&narrow'], [320, 568, '&page&narrow
     await named(n); await sleep(400); const all = [`gcodes for the workshop/${n}`, true, true];
     // the page of the print, by its name and by its arrow; then the pages of the large pictures
     await p.js(`document.querySelector('header .nmb').scrollIntoView();0`); await p.tap(n); await p.see('Print details'); eq(await whole345(p), all, 'at the print'); await p.see('Started'); if (n === TWO345[0]) await (W === 320 ? sized(p, 'narrow-name-320') : W ? fine(p, `name-${W}`) : p.look('name')); await p.tap('Close'); await till(p, closed);
-    await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshot every 2 s', 9000); const at = await spot(p, 'pause');
+    await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshot every 2 s', 9000); await sleep(500); const at = await spot(p, 'pause');
     await p.js(`document.querySelector('.obar .nmb').focus();0`); await p.key('Enter'); await p.see('Print details'); eq(await whole345(p), all, 'at the camera, by a key'); await p.key('Escape'); await till(p, closed); eq([await p.js('dockside.ui.viewer?.tab'), await spot(p, 'pause')], ['cam', at], 'back at the camera');
     for (const tab of ['Preview', 'Bed']) { await p.tap(tab); await sleep(300); await p.js(`document.querySelector('header .nmb').click();0`); await p.see('Print details'); eq(await whole345(p), all, tab); await p.tap('Close'); await till(p, closed); }
     await p.tap('Back'); await p.see('Cancel print');
@@ -6360,6 +6398,35 @@ await test('345: in the lists of files their names are told apart, and the page 
   await p.js(`(()=>{const a=sim.answer.bind(sim),F=${JSON.stringify(F)};sim.answer=async(m,q)=>{if(m==='server.files.list')return [...await a(m,q),...F.map((path,i)=>({path,modified:2e9+i,size:1000+i}))];if(m==='server.files.metadata'&&F.includes(q.filename))return {...await a(m,{filename:'m600_test.gcode'}),size:1000+F.indexOf(q.filename),modified:2e9+F.indexOf(q.filename)};return a(m,q)};sim.notify('notify_filelist_changed',{})})();0`);
   await p.tap('Files'); await till(p, `document.querySelectorAll('.f[data-arg^=holder]').length===3`, 9000); for (const cols of [2, 3, 4]) { await p.js(`dockside.set({cols:${cols}});0`); await sleep(200); const l = await p.js(`[...document.querySelectorAll('.f[data-arg^=holder] strong')].map(e=>e.textContent)`); eq(new Set(l).size, 3, `${cols} beside each other: ${l.join(' | ')}`); } await fine(p, 'names-list');
   await p.js(`document.querySelector('.f[data-arg="${F[1]}"]').click();0`); await p.ready('Start print', 9000); const at = await p.js(`(()=>{const e=document.querySelector('.path');return [e.innerText.replace(/\\s+/g,' '),e.scrollHeight<=e.clientHeight+1]})()`); eq(at, [`File ${TWO345[1]}`, true], 'all of it'); await fine(p, 'names-file');
+});
+// (and how it begins stays, for that is what the part is)
+await test('345: a file’s name is told apart by its middle, and still says which part it is', 'speed=4', async (p) => {
+  await p.see('Ready'); const E = '0.4n_0.2mm_PLA_COREONEINDX_1h12m', F = ['monitor_arm_clamp_for_desk_upper', 'headphone_hanger_with_hook_upper'].flatMap((x) => ['LEFT', 'RIGHT'].map((y) => `${x}_${y}_${E}.gcode`));
+  await p.js(`(()=>{const a=sim.answer.bind(sim),F=${JSON.stringify(F)};sim.answer=async(m,q)=>{if(m==='server.files.list')return [...await a(m,q),...F.map((path,i)=>({path,modified:2e9+i,size:1000+i}))];if(m==='server.files.metadata'&&F.includes(q.filename))return {...await a(m,{filename:'m600_test.gcode'}),size:1000+F.indexOf(q.filename),modified:2e9+F.indexOf(q.filename)};return a(m,q)};sim.notify('notify_filelist_changed',{})})();0`);
+  await p.tap('Files'); await till(p, `document.querySelectorAll('.f[data-arg*=_upper_]').length===4`, 9000);
+  for (const cols of [2, 3, 4, 5, 6]) { await p.js(`dockside.set({cols:${cols}});0`); await sleep(200); const l = await p.js(`[...document.querySelectorAll('.f[data-arg*=_upper_]')].map(e=>[e.dataset.arg,e.querySelector('strong').textContent])`); eq([new Set(l.map((x) => x[1])).size, l.every(([f, n]) => n.startsWith(f.slice(0, 7))), l.every(([f, n]) => n.includes(/LEFT|RIGHT/.exec(f)[0].slice(0, 3)))], [4, true, true], `${cols} beside each other: ${l.map((x) => x[1]).join(' | ')}`); }
+});
+await test('345: rows of the history are as high as what stands in them, also in a long list', 'speed=4', async (p) => {
+  await p.see('Ready'); const F = ['gridfinity bins/drawer_divider_with_label_slot_2x3x6', 'prototypes/drawer_divider_with_label_slot_2x3x6', 'cable_clip_4x', 'cable_clip_petg', 'm600_test', 'runout_test', 'checker8_clean', 'cable_clip_4x'].map((n) => `${n}.gcode`);
+  await p.js(`(()=>{const F=${JSON.stringify(F)},t=Date.now()/1000,b=sim.jobs[0];sim.jobs=F.map((f,i)=>({...b,job_id:'x'+i,filename:f,status:'completed',start_time:t-(i+2)*90000-3000,end_time:t-(i+1)*90000}));sim.notify('notify_history_changed',{})})();0`);
+  await p.tap('Files'); await sleep(500); await p.tap('History'); await till(p, `document.querySelectorAll('.job').length>=8`, 9000); await sleep(300);
+  eq(await p.js(`[...document.querySelectorAll('.job')].filter((e)=>{const r=e.getBoundingClientRect(),s=e.querySelector('small').getBoundingClientRect();return r.height<91||s.bottom>r.bottom}).length`), 0, 'cut off'); await p.look('history-names');
+});
+await test('345: the name of a print takes a finger beside its letters too, and a new print is told on the smallest phone', `${PRINT324}&page&narrow`, async (p) => {
+  await p.size(375, 553, true); await runsL(p); await p.sim('camera'); await p.ready('Camera', 8000); const takes = (q) => p.js(`(()=>{const r=document.querySelector('${q}').getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return [-14,0,12].map((d)=>!!document.elementFromPoint(x,y+d)?.closest('.nmb'))})()`);
+  await p.js('scrollTo(0,0);0'); eq(await takes('header .nmb'), [true, true, true], 'at the print'); await p.tap('Camera'); await p.see('Snapshot every 2 s', 9000); await sleep(400); eq(await takes('.of .nmb'), [true, true, true], 'at the camera');
+  for (const [w, h] of [[375, 553], [320, 568], [390, 844]]) {
+    await p.size(w, h, true); await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.o.print_stats.total_duration=0;sim.publish=pub;sim.publish()})();0`); await p.see('New print, started', 9000); await sleep(300);
+    eq(await p.js(`(()=>{const e=document.querySelector('h1 small'),r=e.getBoundingClientRect();return [getComputedStyle(e).visibility,document.elementFromPoint(r.x+20,r.y+r.height/2)===e,r.right<=innerWidth]})()`), ['visible', true, true], `${w} x ${h}`); eq(await inWindow(p, 'pause', 'estop'), [], `${w} x ${h}`);
+  }
+});
+await test('343: the bed that is enlarged stays under the finger when an object is tapped', `${PRINT324}&page&narrow`, async (p) => {
+  for (const [w, h] of [[390, 844], [844, 390]]) {
+    await p.size(w, h, true); if (w === 390) { await runsL(p); await p.js('dockside.acts.viewbed();0'); } else await p.js('dockside.acts.object();dockside.set({zoom:{x:0,y:0,k:1}});0'); await sleep(500);
+    const mid = () => p.js(`(()=>{const o=document.querySelectorAll('.obj')[3],e=(o.querySelector('polygon,rect')||o).getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect();return [e.x+e.width/2,e.y+e.height/2,s.x+s.width/2,s.y+s.height/2,s.height]})()`);
+    for (let i = 0; i < 3; i++) { await p.js('dockside.acts.zoomb(1.7);0'); await sleep(150); } const [x, y, cx, cy, was] = await mid(); await p.fingers([p.line([cx, cy], [2 * cx - x, 2 * cy - y])], 500); await sleep(300);
+    const a = await mid(); await p.touch(a[0], a[1]); await p.see('Skip this object'); await sleep(400); const b = await mid(); eq([b[4] < was, Math.abs(b[0] - b[2]) < 20, Math.abs(b[1] - b[3]) < 20], [true, true, true], `${w} x ${h}: ${a} and then ${b}`);
+  }
 });
 // --- 344 and its like: what goes into a tool, comes out of it or heats it is for what the tool had when it was pressed, and what goes on in a
 // print is not sent past a fan that stands still.  The printer looks itself, right before (NEEDS.md, 45, 52 and 53)
@@ -6374,7 +6441,7 @@ await test('346: at rest a command names what the tool had, and is refused when 
 });
 await test('346: in a print a filament change looks at the fan at each step', 'speed=6&port=fan&scene=print', async (p) => {
   await runsL(p); await spy(p); const FAN = `_PRINT_CHECK JOB=${await jobL(p)} FAN=0`, sent = async (re) => { const l = await first346(p, re); await p.js('calls.length=0'); return l; };
-  await p.tap('Change filament on T1'); await p.tap('Change filament'); await p.see('55 mm back', 20000); eq((await sent('/M600/'))[0], FAN, 'the change'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true;sim.publish();0'); await sleep(600);
+  await p.tap('Change filament on T1'); await p.tap('Change filament'); await p.see('55 mm back', 20000); eq((await sent('/M600/'))[0], `${FAN} TOOL=1 TYPE="PLA" CHANGES=0`, 'the change, and what the tool had when it was asked'); await p.js('sim.o.indx_filament_sensors.filament_detected[1]=true;sim.publish();0'); await sleep(600);
   // it stops while the answer is on its way
   await p.js(`(()=>{const c=sim.call;sim.call=(m,q)=>{if(/_PRINT_CHANGE_LOAD/.test(q?.script||'')){sim.call=c;sim.o.indx_heatbreak_fan.stalled=true}return c(m,q)}})();0`); await p.tap('Continue'); eq(await sent('/_PRINT_CHANGE_LOAD/'), [FAN, '_PRINT_CHANGE_LOAD'], 'the load'); await sleep(900); eq(await p.js(`sim.o['gcode_macro M600'].step`), 'unloaded', 'it was refused');
   await p.js(`sim.o.indx_heatbreak_fan.stalled=false;sim.publish();0`); await sleep(500); await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Purge more', 20000); await sleep(600); await p.js('calls.length=0'); await p.tap('Purge more'); eq((await sent('/_PRINT_CHANGE_PURGE/'))[0], FAN, 'more of it'); await p.see('Purge more', 20000); await sleep(1500); await p.ready('Resume print', 9000); await p.tap('Resume print'); eq((await sent('/_PRINT_CHANGE_RESUME/'))[0], FAN, 'and on'); await p.see('Printing', 20000);
@@ -6386,10 +6453,21 @@ await test('346: a file that was just sent again waits for its own details', 'sp
   await p.js(`(()=>{const a=sim.answer.bind(sim),P='m600_test.gcode',n={size:4242,modified:2e9};window.read=false;sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='server.files.list')return r.map((f)=>f.path===P?{...f,...n}:f);if(m==='server.files.metadata'&&q.filename===P&&window.read)return {...r,...n,referenced_tools:[2]};return r};sim.notify('notify_filelist_changed',{})})();0`);
   await p.see('Reading file…'); await dead(p, 'Start print'); await sleep(3500); await p.see('Reading file…'); await dead(p, 'Start print'); await p.js('window.read=true;0'); await p.gone('Reading file…', 9000); eq(await p.js(`[...document.querySelectorAll('.mrow')].map((x)=>x.dataset.arg)`), ['2'], 'the tools of the new one'); await p.ready('Start print');
 });
+await test('346: details whose time stays another one than in the list are taken in the end, and those of another size are not', 'speed=4', async (p) => {
+  // (every 3 s it is asked again: here much sooner)
+  await p.js(`(()=>{const a=sim.answer.bind(sim),later=setTimeout.bind(window);window.setTimeout=(f,ms,...x)=>later(f,ms===3000?60:ms,...x);sim.answer=async(m,q)=>{const r=await a(m,q),P=q?.filename;if(m==='server.files.list')return r.map((f)=>/^(m600_test|cable_clip_4x).gcode$/.test(f.path)?{...f,modified:2e9}:f);return m!=='server.files.metadata'?r:P==='m600_test.gcode'?{...r,modified:2e9+120}:P==='cable_clip_4x.gcode'?{...r,modified:2e9,size:r.size+1}:r};sim.notify('notify_filelist_changed',{})})();0`);
+  const is = (n) => p.js(`(({meta,failed})=>[!!meta,!!failed])(dockside.s.files.find((f)=>f.path==='${n}.gcode'))`); await till(p, `dockside.s.files.filter((f)=>/^(m600_test|cable_clip_4x).gcode$/.test(f.path)).every((f)=>f.meta||f.failed)`, 15000);
+  eq([await is('m600_test'), await is('cable_clip_4x')], [[true, false], [false, true]], 'after a while');
+  // the first one can be started and deleted as any other, also after the list was read again
+  await p.js(`sim.notify('notify_filelist_changed',{});0`); await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.ready('Start print', 9000); await p.tap('Delete'); await p.see('This permanently deletes'); eq((await p.text()).includes('can’t read this file’s details'), false, 'they are known'); await p.tap('Delete'); await p.see('File deleted', 9000);
+});
 await test('346: a print is estimated by the file that it began with, also when another one has taken its name', 'speed=1&scene=print', async (p) => {
   await runsL(p); const left = () => p.js(`document.querySelector('.prog dl dd').innerText.trim()`), was = await left(), F = await p.js('sim.o.print_stats.filename'); eq(/\d/.test(was), true, was);
   await p.js(`(()=>{const a=sim.answer.bind(sim),P='${F}',n={size:4242,modified:2e9};sim.answer=async(m,q)=>{const r=await a(m,q);if(m==='server.files.list')return r.map((f)=>f.path===P?{...f,...n}:f);if(m==='server.files.metadata'&&q.filename===P)return {...r,...n,estimated_time:360000};return r};sim.notify('notify_filelist_changed',{})})();0`);
   await till(p, `dockside.s.files.find((f)=>f.path==='${F}')?.meta?.estimated_time===360000`, 9000); await sleep(1200); const now = await left(); eq(/\d/.test(now) && !/d\b|\d{2,} h/.test(now), true, `${was}, and then ${now}`);
+  // the connection is gone for a moment: it is the same print.  And once it is canceled the printer has no size of it any more
+  const mins = () => p.js(`(()=>{dockside.acts.sheet('times');return new Promise((r)=>setTimeout(()=>r(document.querySelector('.over .dlg')?.innerText.match(/estimated ([^.]*) for this file/)?.[1]||''),300))})()`), says = await mins(); eq(/min|h/.test(says), true, says);
+  await p.js(`sim.up=false;sim.emit('close');0`); await p.see('Printer connection lost'); await p.js('sim.start()'); await p.gone('Printer connection lost'); await sleep(800); eq(await mins(), says, 'after a lost connection'); await p.tap('Close'); await cancel(p); await sleep(500); eq(await p.js('[sim.o.virtual_sdcard.file_size,dockside.s.p.virtual_sdcard.file_size]'), [0, 0], 'as Klipper does it');
 });
 await test('346: readings that have stopped coming are not called live', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`dockside.acts.readings();0`); await p.see('Printer readings'); await p.see('Live'); await p.js('sim.publish=()=>{};sim.notify=()=>{};0'); await p.see(/Last reading \d+ s ago/, 9000);
