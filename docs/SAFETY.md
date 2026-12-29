@@ -173,6 +173,23 @@ moment or open a file that was replaced in it, and *Mark as empty*, *Save* and *
 write over a filament that was recorded in it. Dockside checks all four right before it sends. It can say afterwards that a start
 was one of those.
 
+**What is pressed is for what the page stood on** when the finger came down (hyiger/dockside#338), also when all it says stays the
+same. A hold ends when there is another print, another pause, another filament change or another dock in it by then. A tap that
+sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A question
+that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
+aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
+by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
+more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
+
+**The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
+`_PRINT_CHECK JOB=<n> FAN=0`, and `RESUME … FAN=0` where the printer lists `resume_fan` (#344, `NEEDS.md`, 53). When somebody has just
+said that it is fixed, that isn't sent, as the fan only turns when the nozzle is hot. A printer without `resume_fan` runs a *Resume* that
+was on its way when the fan stopped: the print goes on, and some seconds later the printer pauses it for the fan and turns the nozzle off.
+
+**Deleting a file** is for the version that was shown (#342). Moonraker has no condition for that, so a file that is replaced in the
+moment between the last look and the deletion is deleted. A file that can't be read is deleted only after a question that says so. When it
+can be read again by the time of the answer, it is compared with what was read before. Without that, somebody has to look at it first.
+
 This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
 #473 and #474 of the table above. The simulator has them at `?port=next`, and those of 2026-12-28 at `?port=needs`. On those days none of them had been tried on a
 real printer.
@@ -195,17 +212,17 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #434 | `pause_resume.paused_tool`: the tool that was in the head when the print paused | *Resume* with another tool, or with none if there was one | offers **Pick up T**n, held, in place of *Resume*, and sends only that tool. With an empty head it names the tool, and doesn't ask for it. A printer that doesn't know it is asked as before |
 | #429 | an aborted load leaves a tool that was empty recorded as empty, also when filament was fed | - | offers **Unload** for an empty tool whose sensor sees filament. It asks for the material and tells the printer (`SET_FILAMENT`), which heats the nozzle for it |
 | #435 | the pause and the print that a filament change belongs to (`gcode_macro M600`: `pause`, `job`, `step`) | *Resume* before the change is done, and any other pick when its nozzle came off | offers **Continue change**, held, which is `M600`. Only for that pause, and not while the printer is at work: in another one `M600` would begin a new change and take the filament out |
-| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses each print only once | shows it for as long as it lasts, also in a print from a computer and on the dimmed screen, and says it once when no print runs. *Resume* and the other steps that heat the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, or that waited until the printer turned the nozzle off, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. A nozzle temperature that somebody sets by hand in a print asks the same first. Without a print it is sent as it is, and the printer keeps the nozzle off by itself. *Heater off* and the bed never wait for it |
+| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses a print once for a stall, until the fan has turned again | shows it for as long as it lasts, also in a print from a computer and on the dimmed screen, and says it once when no print runs. *Resume* and the other steps that heat the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, or that waited until the printer turned the nozzle off, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. A nozzle temperature that somebody sets by hand in a print asks the same first. Without a print it is sent as it is, and the printer keeps the nozzle off by itself. *Heater off* and the bed never wait for it |
 | #435 | speed and flow | goes back to 100 % for each print: when its file is loaded, when its host says that it begins, and when it is over | sends that only to a printer that still has them set |
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, and at `?port=asks` the four that came after them. A test that is about one version names it in its own
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan` the one of `NEEDS.md`, 53. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs` or `asks`):
+the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs`, `asks` or `fan`):
 
 ```bash
-PRINTER=asks node --experimental-websocket test/run.mjs
+PRINTER=fan node --experimental-websocket test/run.mjs
 ```
 
 A check that is added to the printer can also close a way out that Dockside had. So when the port changes, all of them
@@ -344,7 +361,7 @@ that is there and then on *Home*, with some seconds without a command in between
 only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
 has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
-`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--415` and
+`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.
 
 ```bash

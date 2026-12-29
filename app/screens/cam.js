@@ -22,7 +22,7 @@
 // which is taken only where the usual one can't play: a computer, an iPad and an Android phone play
 // as they always did.  Where neither can, go2rtc is asked for single pictures (/api/frame.jpeg).
 import { s } from '../store.js';
-import { ui, set, acts, btn, esc, icon, titled, hm } from '../ui.js';
+import { ui, set, acts, btn, esc, icon, printName, hm } from '../ui.js';
 
 const EVERY = 2000, OLD = 8000, LATE = 10000, STEADY = 20000;
 // One for the page: which camera, the address that is shown, when the last
@@ -66,7 +66,7 @@ function player() {
 const stills = (w) => !!w?.relay && (mem().still || v.cant === w.relay || !player());
 const snapOf = (w) => w.snap || (w.relay ? w.relay.replace(/^ws/, 'http').replace('/api/ws?', '/api/frame.jpeg?') : '');
 // (single pictures of a camera that never gave one: then it is the browser that can't show it, or there is nothing of either kind)
-const silent = () => (!stills(now()) || c.at ? SILENT : mem().still ? NEITHER : CANT);
+const silent = () => (!stills(now()) || c.at || mem().last ? SILENT : mem().still ? NEITHER : CANT);
 function play(w) {
   quit();
   const by = player(); if (!by) return;
@@ -171,20 +171,22 @@ function fetchNow() {
 // lies over the page, as the steps of a filament change, takes its place on the screen and ends it too)
 const drawn = () => !!document.querySelector('main .stage.cam');
 const pace = () => { clearInterval(c.timer); const w = now(); c.timer = setInterval(() => (shown() && drawn() ? fetchNow() : stop()), w?.relay && !stills(w) ? 1000 : EVERY); };
+// No picture is kept, and so none is shown any more: when the last one came is noted with the camera (mem)
+const forget = () => { drop(); Object.assign(c, { src: '', asked: 0, at: 0 }); };
 const anewIn = () => { begin(); pace(); fetchNow(); };
 function start() { stop(); v.cant = ''; anewIn(); }
 // (what was seen before is not seen now: a page that comes back says Live only for a new picture)
-function stop() { clearInterval(c.timer); c.timer = null; quit(); drop(); c.src = ''; c.asked = 0; c.at = 0; c.live = false; }
+function stop() { clearInterval(c.timer); c.timer = null; quit(); forget(); c.live = false; }
 // (a picture that was asked for before, of another camera maybe, can come late: it is not this one)
 const ours = (el) => !other() && el.getAttribute('src') === c.src;
 // (the events of a picture do not rise through the page: they are caught on their way down)
 if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.dataset?.cam && shown() && ours(e.target)) { if (c.live && e.target.tagName === 'IMG') playing = e.target; came(); c.asked = 0; c.err = ''; set({}); } }, true);
   // (the moving picture that can not be played any more is begun anew, as a relay that goes away)
-  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown() || !ours(e.target)) return; if (e.target.tagName === 'VIDEO') return fail(); c.asked = 0; c.err = silent(); set({}); }, true);
+  document.addEventListener('error', (e) => { if (!e.target?.dataset?.cam || !shown() || !ours(e.target)) return; if (e.target.tagName === 'VIDEO') return fail(); if (!c.live) c.at = 0; c.asked = 0; c.err = silent(); set({}); }, true);   // (the picture before is off the glass then.  Without any answer it stays there)
   // (a page that nobody sees keeps no picture: the moving one would go on coming from the camera.
   // It is asked for again when the page is seen)
-  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') fetchNow(); else { quit(); drop(); c.src = ''; c.asked = 0; set({}); } });
+  document.addEventListener('visibilitychange', () => { if (!shown()) return; if (document.visibilityState === 'visible') { c.since = Date.now(); fetchNow(); } else { quit(); forget(); set({}); } });
 }
 
 // The picture, and under it what it is, how the print stands, and the way to pause
@@ -217,8 +219,8 @@ const ago = (at) => { const n = Math.round((Date.now() - at) / 1000); return `${
 export function camBar(stand, pause) {
   const w = now(); if (!w) return '';
   const mine = !other(), plays = !!w.relay && !stills(w), old = mine && !c.live && !plays && c.at && Date.now() - c.at > OLD, last = mine && mem().last;
-  const what = !mine ? 'Connecting' : c.err ? `No image${last ? `, last one ${ago(last)}` : ''}` : v.held ? 'Video not started' : plays ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : !c.at ? `No image yet${last ? `, last one ${ago(last)}` : ''}` : old ? `Last image received ${ago(c.at)}` : mem().still ? 'Snapshots' : w.relay ? 'Snapshots only' : 'Snapshot every 2 s';
-  return `<div class="obar cam"><span><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b> <i>${what}</i></span>${stand ? `<span class="of">${stand.file ? `<b>${titled(stand.file)}</b>` : ''}<i>${stand.text}</i></span>` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${pause}</div>`;
+  const what = !mine ? 'Connecting' : c.err && old ? `Last image received ${ago(c.at)}` : c.err ? `No image${last ? `, last one ${ago(last)}` : ''}` : v.held ? 'Video not started' : plays ? (c.at && Date.now() - c.at < 2500 ? 'Live' : c.at ? 'Video stalled' : 'Connecting') : c.live ? (c.at ? 'Video stream' : 'Connecting') : !c.at ? `No image yet${last ? `, last one ${ago(last)}` : ''}` : old ? `Last image received ${ago(c.at)}` : mem().still ? 'Snapshots' : w.relay ? 'Snapshots only' : 'Snapshot every 2 s';
+  return `<div class="obar cam"><span><span class="${(mine && c.err) || old ? 'w' : ''}"><b>${esc(w.name)}</b> <i>${what}</i></span>${stand ? `<span class="of">${stand.file ? `<b>${printName(stand.file)}</b>` : ''}<i>${stand.text}</i></span>` : ''}</span>${cams().length > 1 ? btn('Next camera', 'camnext') : ''}${moving(w) && !w.relay && c.live ? btn('Refresh', 'camanew', { sub: 'If it looks frozen' }) : ''}${moving(w) && !w.relay ? btn(c.live ? 'Snapshots' : 'Video stream', 'camlive', { sub: c.live ? '' : 'Uses more Pi resources' }) : ''}${pause}</div>`;
 }
 acts.camnext = () => { c.n = (place() + 1) % cams().length; c.of = ''; start(); };
 // (within the tap: that is what the browser waits for.  From the newest picture, not from where it stood)

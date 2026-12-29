@@ -1,8 +1,8 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
-import { AS_SLICED, canMap, keeps } from './plate.js';
+import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
@@ -45,6 +45,9 @@ export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` 
 
 // (all but the filament change of a print are for a printer that prints nothing, whoever sends the
 // print: a review can be open since before it began.  how: see gcode)
+// Two people can be at two screens, and a command waits until the printer is done with the one before: what goes into a tool or
+// comes out of it is for what the tool had when it was pressed
+export const asTheyAre = (tools) => tools.map((n) => stillHas(n, false)).join('');
 export async function startFlow(flow, script, how) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
   if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
@@ -309,7 +312,7 @@ export async function assign(n, to, other) {
   const had = noted(), id = slot(), type = tool(n).type, is = (a, b) => `${a}`.toUpperCase() === `${b}`.toUpperCase() || sameAs(a, b);
   const still = () => !tool(n).empty && ['', had].includes(noted()) && ['', id].includes(slot()) && [type, to.type].some((x) => is(x, tool(n).type));
   let told = false;
-  if (other) { const x = await overwrites(n, to.type, `while ${to.type} was being saved, and that was overwritten`, () => gcode(atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${to.type}`))); if (!x.ok) return null; told = x.said; }
+  if (other) { const x = await overwrites(n, to.type, `while ${to.type} was being saved, and that was overwritten`, () => gcode(atRest(`${stillHas(n)}SET_FILAMENT TOOL=${n} TYPE=${to.type}`))); if (!x.ok) return null; told = x.said; await renew(['filaments'], true); }   // (its status comes later than its answer, and the spool goes with what is recorded now)
   if (begins[n] !== was) return null;   // (a load of it has begun: that says what is in it)
   const done = await nameIn(n, { to, still }); return told ? null : done;   // (told: that is the word on it)
 }
@@ -555,7 +558,7 @@ acts.prompt = async (g) => {
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
-    { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it doesn’t pause this print for the fan a second time. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
+    { title: 'Resume without the heat break fan?', text: 'The printer still doesn’t see the fan turning, and it may not pause this print for the fan again. Without it, filament softens above the nozzle and clogs it.', yes: 'Resume anyway', good: false });
   // ("Load again", where the printer has paused a print as nothing came out: it takes the filament out hot, and a fan that
   // stands still is a likely reason for just that.  And "Continue" in a filament change that waited so long that the printer
   // has turned the nozzle off: that heats it again.  The page about the fan lies over that question)
@@ -574,13 +577,16 @@ acts.prompt = async (g) => {
   if (into >= 0 && type && over()) return acts.autopick(`${offerIs(shown)},${type}`);
   // (a filament change that a question of the printer offers is for the print that it was asked in)
   if (cmd === 'M600' && !/\bJOB=/i.test(g)) g += shown.of || '';
+  // (the printer looks once more itself: at the fan, for what heats the nozzle in a print or lets it go on, and for a print that is
+  // due, at the spools that it was scheduled with)
+  const checks = cmd === '_PRINT_AFTER_CLEAR' ? dueSpools() : occupied() && (/^(M600|_PRINT_CHANGE_(LOAD|PURGE|RESUME))$/.test(cmd) || binGoes(g)) ? fanLine(fanStopped()) : '';
   clearErrors();
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
     givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? { tool: ui.flow.tool, shown } : null;
     const up = givenUp, end = () => { if (givenUp === up) givenUp = null; };
     shown.then = abort ? null : k[2]; shown.sent = Date.now(); ui.flow.note = ''; set({});
-    const ok = await gcode(g);
+    const ok = await gcode(checks + g);
     if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
     if (cut(ok, ui.flow)) return;
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
@@ -599,7 +605,7 @@ acts.prompt = async (g) => {
   if (/^_AUTOLOAD_(LOAD|SPOOL)$/.test(cmd) && over()) ui.flow = null;   // a new load: the page of the last one is done with
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
-  const ok = await gcode(cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g);
+  const ok = await gcode(checks + (cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g));
   late--; if (!ok) shown.sent = 0; else closed(shown, 3000).then((c) => { if (!c) { shown.sent = 0; set({}); } });
   // It had to wait, and so it has closed the next question of the macro
   // instead of its own: nobody can have answered that one yet
@@ -707,9 +713,10 @@ const changeOn = async (fine, ok) => {
   if (no && live() && job() === of && !fine()) return fine.ask();   // (a print that has ended meanwhile: that is what is said)
   if (no) { set({}); return live() ? addError(no, 'Filament change not continued') : undefined; }
   const n = left.tool, f = ui.flow?.kind === 'm600' && ui.flow.tool === n ? ui.flow : null; if (known(s.prompt)?.[0] === 'm600') s.prompt = null;
-  startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, left.script);
+  startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, fanLine(fine.said()) + left.script);
 };
-const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(messageOf(f.note))}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>${again(f) ? 'Check the printer. Then continue the filament change where it stopped.' : 'Check the printer before trying again.'}</p>`;
+// (a printer that has refused it at once has moved nothing: then it isn't sent to the waste bin)
+const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(messageOf(f.note))}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) && !(/, so nothing was done\b/.test(f.note) && s.p.indx_nozzle_cleaner?.in_cleaner === false) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>${again(f) ? 'Check the printer. Then continue the filament change where it stopped.' : 'Check the printer before trying again.'}</p>`;
 acts.flowend = () => set({ flow: null });
 // A print has begun: what the page of a load, unload or cleaning says at its end is to be done by hand in the
 // printer, and that is over.  (Called while the page is being drawn)

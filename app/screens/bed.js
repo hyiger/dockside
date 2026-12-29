@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, job, jobSince, quote, asSeen, live, addError, thisJob } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, printFile, printName, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb, printThere, standing, freshNote, warnLine, pauseBtn } from './home.js';
@@ -53,14 +53,14 @@ export function watchViewer() {
 }
 export function viewer() {
   if (ui.object && ui.objectOf !== job()) ui.object = null;   // (it was chosen in another print: the same file has the same names)
-  const v = ui.viewer, f = s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, shown = printing() && s.p.print_stats.filename === v.file, objs = shown ? ex.objects || [] : [];
+  const v = ui.viewer, shown = printing() && s.p.print_stats.filename === v.file, f = shown ? printFile() : s.files?.find((x) => x.path === v.file), ex = s.p.exclude_object || {}, objs = shown ? ex.objects || [] : [];
   const o = ui.object && objs.find((x) => x.name === ui.object), no = o && ex.excluded_objects?.includes(o.name), left = objectsLeft().length;
   // (opened from Home, the camera has no file beside it: its page is the camera alone)
   const cam = cams().length > 0, tab = v.tab === 'cam' ? (cam ? 'cam' : 'pic') : shown ? v.tab : 'pic', tabs = [...(shown ? ['pic', 'bed'] : cam && v.file ? ['pic'] : []), ...(cam && (v.file || shown) ? ['cam'] : [])];
   // (opened for a file that isn't printed: the camera is not about that one, and says itself what is printed)
   const stand = standing(), name = tab === 'cam' && v.file !== stand?.file ? '' : v.file;
   if (!v.file && !cam) { setTimeout(() => ui.viewer === v && set({ viewer: null }), 0); return '<p class="empty">No camera available.</p>'; }
-  return `<header>${back('unview')}<h1>${name ? titled(name) : 'Camera'}${freshNote() ? `<small>${freshNote()}</small>` : ''}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
+  return `<header>${back('unview')}<h1>${!name ? 'Camera' : name === stand?.file ? printName(name) : titled(name)}${freshNote() ? `<small>${freshNote()}</small>` : ''}</h1><div class="r">${tabs.map((x) => `<button class="chip ${tab === x ? 'on' : ''}" ${pressed(tab === x)} data-act="vtab" data-arg="${x}">${{ pic: 'Preview', bed: 'Bed', cam: 'Camera' }[x]}</button>`).join('')}${tab === 'cam' ? '' : '<button class="chip sq" data-act="zoomb" data-arg="0.6" aria-label="Zoom out">−</button><button class="chip sq" data-act="zoomb" data-arg="1.7" aria-label="Zoom in">+</button>'}</div></header>
    ${tab === 'cam' ? camStage() : `<div class="stage" data-zoom="1"><div class="zoomer" style="${zoomStyle()}">${tab === 'bed' ? bedSvg({ objects: true }) : thumb(f)}</div></div>`}
    <div class="warns">${v.print || tab !== 'pic' ? warnLine(tab === 'bed' ? 'All objects are skipped' : '') : ''}</div>
    ${tab === 'cam' ? camBar(stand, s.p.print_stats?.state === 'printing' ? pauseBtn() : '') : ''}

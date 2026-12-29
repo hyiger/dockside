@@ -383,8 +383,8 @@ Your printer needs a version of its software from December 25, 2026, or later fo
 This fan keeps the filament above the nozzle hard. Without it the filament goes soft there and clogs the
 nozzle, so the printer pauses the print and switches the nozzle heater off. Look for something caught in the fan,
 then check its cable. The nozzle can still be hot. When it's fixed, tap **Close**, then **Resume**. Dockside asks
-whether the fan is fixed: tap **It's fixed, resume**, and the nozzle heats up first. The print is not paused for this a
-second time, so be sure that the fan turns. Dockside asks the same before **Load again** and before it picks up a tool
+whether the fan is fixed: tap **It's fixed, resume**, and the nozzle heats up first. Until the fan has
+turned again, the print isn't paused for it a second time, so be sure that it turns. Dockside asks the same before **Load again** and before it picks up a tool
 in the pause. A filament change heats the nozzle as well, so fix the fan before that too.
 
 While nothing prints, the nozzle heater goes off as well, and Dockside says why. The line **The heat break fan

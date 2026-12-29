@@ -111,7 +111,8 @@ export class Moonraker {
   async tail(path, from) {
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
     try {
-      const r = await fetch(this.fileUrl(path), { headers: { Range: `bytes=${from}-` }, signal: stop.signal });
+      // (the same address can be another file by now: nothing of it is taken from what the browser has kept)
+      const r = await fetch(this.fileUrl(path), { cache: 'no-store', headers: { Range: `bytes=${from}-` }, signal: stop.signal });
       if (r.status !== 206) { stop.abort(); throw new Error('Not a part of the file'); }   // (all of it can be 100 MB)
       return await r.text();
     } finally { clearTimeout(t); }

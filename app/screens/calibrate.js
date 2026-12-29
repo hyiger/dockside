@@ -175,6 +175,8 @@ export function followDock() {
   if (toldIn() === null && toldOf === session() && n === null) notePut(null); toldOf = toldIn() === null ? '' : session();
   if (homeDone() && n === null) notePut(null);
   if (c?.state === 'aside' && putIn() === null) { ui.cal = { ...c, state: c.then, then: null }; return; }   // (homed since, by whomever, or somebody said it at another screen)
+  // (another dock by now: somebody has done with that one at another screen, and left the next one)
+  if (c?.state === 'aside' && toldIn() !== null && toldIn() !== c.at) { ui.cal = { ...c, at: toldIn(), note: '' }; return; }
   // (a dock of the printer's own setup: its question is the one to answer, with what it does
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
@@ -210,7 +212,7 @@ const pull = () => (s.running > 0 ? 'moving' : handWhy());
 // state that comes after that.  Once X and Y are homed nothing is due, whoever has done that)
 const aside = (c) => (leftIn() !== null ? { ...c, at: leftIn(), state: 'aside', then: c.state } : c);
 // (a tap that comes when that isn't so any more is answered as well, and not only drawn over)
-acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); await askNow(); const why = pull(); if (!['', 'motors'].includes(why)) { set({}); return toast(`${HANDS[why]} Nothing was sent. Try again.`); } await headOut(); if (ui.cal?.state === 'aside' && putIn() === null) up({ state: ui.cal.then, then: null }); };
+acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); await askNow(); const why = pull(); if (!['', 'motors'].includes(why)) { set({}); return toast(`${HANDS[why]} Nothing was sent. Try again.`); } await headOut(c.at ?? undefined); if (ui.cal?.state === 'aside' && putIn() === null) up({ state: ui.cal.then, then: null }); };
 async function dock(n, queue) {
   if (occupied()) return toast('Print in progress'); if (heldUp(false)) return;   // (it homes first)
   // (seen: nothing yet of the printer in this dock.  Its answer can be here before its status)

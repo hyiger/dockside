@@ -2,13 +2,13 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen, askOpen, askGone, binBack, binAway } from './flow.js';
 import { cams } from './cam.js';
-import { reached, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
+import { reached, printFile, printName, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -70,7 +70,8 @@ const binRow = () => (binAway() ? '<button class="late" data-act="binagain"><spa
 //   (of: the print that it is asked for.  It goes with that print, whoever ends it: see app.js)
 export function fanFirst(run, says) {
   const go = (said) => { const fine = (p) => (fanStopped() ? !!said?.() : p?.indx_heatbreak_fan?.stalled !== true); return run(Object.assign(fine, { ask, said: () => !!said?.(), no: 'The heat break fan stopped turning.' })); };
-  const ask = () => set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, of: job(), over: fault() && ui.hushed !== fault() ? fault() : null, ...says, run: () => { const of = `${session()} ${job()}`, told = toldSince('indx_heatbreak_fan stalled'); return go(() => of === `${session()} ${job()}` && !told()); } } });
+  //   (one that turns and stops once more while the question is open is not the one that was looked at)
+  const ask = () => { const since = toldSince('indx_heatbreak_fan stalled'); set({ sheet: { k: 'confirm', title: 'Is the heat break fan fixed?', no: 'Not yet', good: true, of: job(), over: fault() && ui.hushed !== fault() ? fault() : null, ...says, run: () => { if (fanStopped() && since()) { ask(); return toast('The heat break fan stopped again. Check it once more.'); } const of = `${session()} ${job()}`, told = toldSince('indx_heatbreak_fan stalled'); return go(() => of === `${session()} ${job()}` && !told()); } } }); };
   return fanStopped() ? ask() : go(null);
 }
 // (what is asked of the printer for it.  One without that watch is not asked)
@@ -170,7 +171,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = s.running > 0 || s.p.indx_toolchanger?.busy, host = hostJob(), up = setupSays(), fresh = up.k === 'new', held = host && loosePause();
   // (a printer that is not set up is not "Ready": the word is for one that can print)
-  return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="binagain">Continue print</button>' : '') + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (askOpen() ? '<button class="chip alarm" data-act="askagain">Show prompt</button>' : '') + (up.label && !fresh && !askOpen() ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + '<button class="chip" data-act="unwait" aria-label="Cancel the scheduled print">Cancel</button>' : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="binagain">Continue print</button>' : '') + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (askOpen() ? '<button class="chip alarm" data-act="askagain">Show prompt</button>' : '') + (up.label && !fresh && !askOpen() ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + `<button class="chip" data-act="unwait" data-tag="${esc(plateTag())}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -178,7 +179,9 @@ export function home() {
 export const thumb = (f) => {
   // (the printer names it from the folder that the file is in)
   const t = f?.meta?.thumbnails?.at(-1)?.relative_path;
-  if (t) return `<img src="${esc(fileUrl(t.startsWith('data:') ? t : f.path.slice(0, f.path.lastIndexOf('/') + 1) + t))}" alt="" draggable="false">`;
+  // (a file that is sent again has its new picture under the same name: the version in the address keeps the browser from
+  // showing the one that it has)
+  if (t) return `<img src="${esc(t.startsWith('data:') ? fileUrl(t) : `${fileUrl(f.path.slice(0, f.path.lastIndexOf('/') + 1) + t)}?v=${f.modified}-${sentAgain(f.path)}`)}" alt="" draggable="false">`;
   const u = f?.meta?.uses || [];
   return `<div class="nothumb">${icon('files', 56)}<span>No preview</span>${u.length ? `<div class="dots">${u.map((x) => `<i style="background:${esc(x.color || '#8fa6ad')}"></i>`).join('')}</div>` : ''}</div>`;
 };
@@ -205,7 +208,7 @@ export function watchWord() { const word = s.p.display_status?.message || ''; if
 function printSays() {
   const p = s.p, st = p.print_stats, over = !printing(), wrongs = esc(amiss()[0] || ''), backup = over ? '' : backupRow();
   // (the fan is said beside all of them)
-  return repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : titled(st.filename);
+  return repeats() ? `<span class="w">${wrongs}</span>` : fault() ? `<span class="w">${esc(faultText())}</span>` : wrongs ? (over ? `<span class="w">${wrongs}</span>` : beside(wrongs)) : binAsks() && !over ? `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}` : fanStopped() ? fanRow() : allSkipped() ? '<span class="w">All objects are skipped. Nothing more is printed.</span>' : fansOut().length && !over ? fansRow() : backup ? backup : p.display_status?.message && p.display_status.message !== stale && !over ? esc(p.display_status.message) : printName(st.filename);
 }
 // The same in one line, for the page that lies over that one or over Home: somebody can look at the camera for a whole print.
 // Only what is wrong.  A tap opens what it opens there, and where that is nothing, that page: it has the buttons for it
@@ -219,7 +222,7 @@ export function warnLine(but = '') {
 export const pauseBtn = (cls = '') => btn('Pause', 'pause', { cls, ico: 'pause', tag: seen(job()), off: asked('pause') || asked('cancel') });
 
 function print() {
-  const p = s.p, st = p.print_stats, f = s.files?.find((x) => x.path === st.filename), over = !printing(), n = held();
+  const p = s.p, st = p.print_stats, f = printFile(), over = !printing(), n = held();
   const prog = reached(), left = timeLeft();
   const li = st.info || {}, lh = f?.meta?.layer_height, total = li.total_layer ?? f?.meta?.layer_count ?? (lh && f.meta.object_height ? Math.round(f.meta.object_height / lh) : null), now = li.current_layer;
   const cur = n >= 0 ? tool(n) : null, tm = p.indx_tool_mapping, used = new Set((f?.meta?.uses || []).map((u) => (tm?.enabled ? tm.gcode_to_tool[u.tool] : u.tool)));
@@ -236,7 +239,7 @@ function print() {
   return head(title, printSays(), (st.state === 'paused' ? '' : recover()) + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row ${over ? '' : 'opens'}"><b class="pct">${prog === null ? '' : `${Math.floor(prog * 100)}<small>%</small>`}</b>
-     <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${finishText(left) || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl>${over ? '' : `<button class="opener" data-act="sheet" data-arg="times" aria-label="Print time details" aria-haspopup="dialog">${icon('right', 34)}</button>`}</div>
+     <dl>${over ? `<div><dt>Total time</dt><dd>${hm(st.total_duration)}</dd></div>` : `<div><dt>Time left</dt><dd>${leftText(left)}</dd></div><div><dt>Estimated finish</dt><dd>${finishText(left) || '--'}</dd></div>`}<div><dt>Layer</dt><dd>${now ?? '--'} <i>of ${total ?? '--'}</i></dd></div></dl>${over ? '' : `<button class="opener" data-act="sheet" data-arg="times" aria-label="Print details" aria-haspopup="dialog">${icon('right', 34)}</button>`}</div>
      <div class="bar ${st.state}"><i style="width:${(prog || 0) * 100}%"></i></div>${temps('flat')}</div>
    ${over ? plateRow() : `<div class="strip n${tools().length}">${tools().map((t) => { const bk = t.active ? [] : backs(t.n), no = bk.find((x) => x.why), idle = used.size && !used.has(t.n) && !bk.length;
     return `<button class="cell ${t.active ? 'head' : ''} ${idle ? 'idle' : ''}" data-act="tool" data-arg="${t.n}" ${t.active ? 'aria-current="true"' : ''} ${no ? `aria-label="${t.n} ${esc(t.empty ? 'Empty' : t.type)} Backup T${bk.map((x) => x.n).join(', T')}. ${esc(stands(no))}"` : ''}><div ${swatch(t, idle && !t.active)}><b>${t.n}</b></div><span>${t.empty ? 'Empty' : esc(t.type)}${bk.length ? `<small class="${no ? 'w' : ''}">${no ? icon('warn', 18) : ''}Backup T${bk.map((x) => x.n).join(', T')}</small>` : ''}</span></button>`; }).join('')}</div>`}
@@ -292,7 +295,7 @@ acts.pause = () => { clearErrors(); letHeight(); return unsure('pause', () => s.
 // is_paused false) and M24 goes on (the port's M24 heats the nozzle again
 // first).  Asked anew, for the same print: unknown sends nothing.
 // (and for the pause that was there when it was pressed, also while the question about the fan was open)
-acts.resume = () => { const its = { more: thisPause(), same: samePause() }; return failedChange() ? acts.recover() : binBack() ? null : fanFirst((fine) => goOn(fine, its), { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer doesn’t pause this print for the fan a second time. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }); };
+acts.resume = () => { const its = { more: thisPause(), same: samePause() }; return failedChange() ? acts.recover() : binBack() ? null : fanFirst((fine) => goOn(fine, its), { text: 'The printer saw it stop. Resuming heats the nozzle again, and the printer may not pause this print for the fan again. If it still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, resume' }); };
 const goOn = async (fine, its) => {
   const was = s.p.print_stats || {}, mine = job(), of = thisJob(), told = toldSince('print_stats state', 'pause_resume is_paused'), e = s.era, no = () => addError('Couldn’t check how the print was paused. Try again.', 'Print didn’t resume');
   const p = await statusNow({ print_stats: ['state', 'filename', 'job_count'], pause_resume: ['is_paused', 'pause_count'], virtual_sdcard: ['file_position'], ...(s.p.indx_toolchanger ? { indx_toolchanger: ['pause'] } : {}), ...FAN_ASK() }).catch(() => null);
@@ -306,8 +309,8 @@ const goOn = async (fine, its) => {
   // (the fan stopped while that was asked: the print stays paused, and somebody says first that it was seen to)
   if (!fine(p)) return fine.ask();
   if (s.p.indx_toolchanger) s.p.indx_toolchanger.notice = null;
-  // (RESUME names its print.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
-  const same = alike(), still = () => (fine() ? same() && its.same() : fine.no), sent = await (kept ? printDo('resume', of && of + its.more, still) : forPrint('M24', still, { ask: false, state: 'M25', more: its.more, turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
+  // (RESUME names its print, and is told to look at the fan itself, where it can.  M24 takes no number, and goes on with whatever file is paused by then: see forPrint)
+  const same = alike(), still = () => (fine() ? same() && its.same() : fine.no), sent = await (kept ? printDo('resume', of && `${of}${its.more}${looksFor('resume_fan') && !fine.said() ? ' FAN=0' : ''}`, still) : forPrint('M24', still, { ask: false, state: 'M25', more: its.more, turns: !fine.said(), title: 'Another print may have resumed', other: 'Another print took the place of the one you resumed. If it was paused, it has gone on. Pause or cancel it if it has to wait.' }));
   // (a print that somebody has canceled meanwhile, while it was heating up, needs no word about the fan)
   if (!sent && live() && job() === mine && s.p.print_stats?.state === 'paused' && !fine()) fine.ask();
 };

@@ -14,7 +14,7 @@
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
 //   node --experimental-websocket test/order.mjs 4711 --short       ... and looks for the fewest events that fail
-//   ... --415, --414, --next, --needs, --asks                 with the port since then, or the newest (app/sim/next.js).  PRINTER=asks does the same
+//   ... --415, --414, --next, --needs, --asks, --fan          with the port since then, or the newest (app/sim/next.js).  PRINTER=fan does the same
 // A seed that fails says so with its events, so that they can be run again and become a test in run.mjs.
 //
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
@@ -66,7 +66,7 @@ const STORIES = [
 ];
 const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], FIXED_NEEDS = [9, 10, 11], LENGTH = 16;
 const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
-const short = args.includes('--short'), PORTS = ['next', 'needs', 'asks', '415', '414'], ahead = PORTS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+const short = args.includes('--short'), PORTS = ['next', 'needs', 'asks', 'fan', '415', '414'], ahead = PORTS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
 // (a printer that is not known would be the old one, and nobody would see that)
 const odd = [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => x.startsWith('-') && !['--short', ...PORTS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: --events, --short, ${PORTS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }

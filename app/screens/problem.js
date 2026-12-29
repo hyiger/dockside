@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor } from '../store.js';
+import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -191,7 +191,7 @@ acts.tryagain = (n) => {
     if (!may(why)) return back(['hot', 'heat'].includes(why) ? 'Couldn’t confirm that the nozzle heater is off. Nothing was sent.' : ['on', 'motors'].includes(why) ? 'Couldn’t confirm that the X and Y motors are off. Nothing was sent.' : 'The printer status changed. Nothing was sent.');
     if (!fine(p)) return fine.ask();
     stayed = null; retry.n = +n;
-    const sent = await gcode(`INDX_RETRY_CHANGE CHANGE=${+n}`, async () => { const x = await changeLook(+n, push); return here() && may(x.why) && (fine(x.p) || fine.no); }).finally(() => { retry.n = null; });
+    const sent = await gcode(`${fanLine(fine.said())}INDX_RETRY_CHANGE CHANGE=${+n}`, async () => { const x = await changeLook(+n, push); return here() && may(x.why) && (fine(x.p) || fine.no); }).finally(() => { retry.n = null; });
     if (sent === false && here()) { back(); if (live() && !fine()) fine.ask(); }
   }, { text: 'The printer saw it stop. Repeating the tool change heats the nozzle and continues the print. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' });
 };
@@ -279,7 +279,7 @@ export function watchFan() {
 // would go on with a cold nozzle)
 acts.nozoff = () => { clearErrors(); return forPrint('M104 S0', () => !runsOn() || 'The print is running again.', { state: 'PAUSE,M25', other: 'Another print started just as the nozzle heater was turned off. Check its nozzle temperature.' }); };
 // (a dock that was tapped is the answer to that question, and to none that comes after it)
-const question = () => `${session()} ${fault() || ''} ${ui.sheet?.k === 'pick' ? job() : ''}`;
+const question = () => { const { print, pause } = standsOn(); return `${session()} ${fault() || ''} ${occupied() ? print + pause : ''}`; };
 acts.guess = (n) => set({ guess: +n, guessOf: question() });
 export const freshGuess = () => { if (ui.guess != null && ui.guessOf !== question()) ui.guess = null; };
 // (in the pause of a print it is for that pause only: the next print, or this one after it went on, can have another nozzle in

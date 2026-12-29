@@ -537,8 +537,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     `PRINT_AFTER` keeps the three and looks once more when its time has come:
     `The delayed print of <name> wasn't started: the file has changed since it was scheduled. Check it, then start or
     schedule it again.` It does that before it asks whether the plate is clear, and again right before the start. A `SEEN` that is
-    missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside leaves
-    `SEEN` out until Moonraker has told the time.
+    missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside asks
+    for the time before it reads the file (`machine.proc_stats`), and sends no start and no schedule without it: a file that is
+    replaced by one of the same size and time would not be found (hyiger/dockside#339).
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
@@ -548,7 +549,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
 
 52. **`_PRINT_CHECK JOB=none TOOL=<n> [TYPE="<material>"] [CHANGES=<n>] [SENSOR=0|1]`** (`tool_record`), in front of
     `CLEAR_FILAMENT TOOL=<n>`, and behind `_SCREEN_CHECK` in front of `SET_FILAMENT TOOL=<n> TYPE=<material>`: when somebody says
-    what is in a tool, and before `UNLOAD_FILAMENT` of one that is recorded as empty (`TYPE="---"`). `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
+    what is in a tool, and before `UNLOAD_FILAMENT` of one that is recorded as empty (`TYPE="---"`). Since hyiger/dockside#340 also, one
+    line for each tool, in front of `SDCARD_PRINT_FILE` and `PRINT_AFTER` with `SENSOR`, and without it in front of a load, an unload, a
+    filament change at rest, `_AUTOLOAD_LOAD`, `COLD_PULL`, cleaning, preheating and `SET_FILAMENT_SPOOL`. `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
     whatever is recorded for a tool, also the same material once more, and a filament that leaves the sensor. (A printer from before doesn't count a
     material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
@@ -566,6 +569,24 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
 
     Without the word Dockside compares all of this right before it sends. What is on its way writes over whatever the tool has by
     then. The card shows what is recorded after that, and for `SET_FILAMENT` Dockside says that a newer record was overwritten.
+
+## What only the printer can check, the fourth part
+
+*Asked for on 2026-12-28 (hyiger/dockside#340 and #344). The simulator has both at `?port=fan`. They're in
+hyiger/coreone-indx-klipper#523, which isn't merged yet.*
+
+53. **`RESUME JOB=<n> PAUSE=<m> FAN=0`** (`resume_fan`). Refused while `indx_heatbreak_fan` says that the fan is stalled at the moment in
+    which it runs, as `_PRINT_CHECK … FAN=0` (45) is in front of `M24`. `RESUME` stays a script of its own (39), so it can't have that line
+    in front of it. A fan that stops while a *Resume* waits behind another command is known to the printer only.
+
+    Dockside sends it only where `resume_fan` is listed: an older printer ignores `FAN` without a word. It leaves it out when
+    somebody has just said that the fan is fixed, as it turns again only when the nozzle is hot. In front of what heats the nozzle in a
+    print (`M600`, `_PRINT_CHANGE_LOAD`, `_PRINT_CHANGE_PURGE`, `_PRINT_CHANGE_RESUME`, `INDX_RETRY_CHANGE`) it sends the line of 45.
+    Not in front of `INDX_RETRY_CHANGE ASK=1`, which heats nothing, nor of `_WASTEBIN_EMPTIED` and `_WASTEBIN_EXTENDED` where they answer
+    the warning that no print is paused for: that one can still stand when the print is over.
+54. **`_PRINT_CHECK … TOOL=<n> NOZZLE=<diameter>`** (`tool_nozzle`). Refused when `indx_nozzles.nozzles[<n>].diameter` is another one by
+    then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
+    lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.
 
 ## For the Pi, when the display is there
 
