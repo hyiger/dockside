@@ -97,6 +97,7 @@ const soon = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => 
 let conn = 0;   // which connection this is
 let named = false;   // whether it has said who it is: Moonraker hears that once, also when its answer came too late
 let turn = 0;   // an answer to an earlier try does not count any more
+export const connected = () => conn;
 export const session = () => `${turn} ${s.era}`;   // what was seen of the printer holds for this connection and this start of it
 async function begin() {
   const t = ++turn, old = () => t !== turn;
@@ -956,7 +957,7 @@ export const prefsIn = (v) => Object.fromEntries(Object.entries(plain(v) || {}).
 // start (at), for every print of that file (id, delay).  Is it only the clock that at goes by (by: null), the time is said all the
 // same, by the clock of this screen, and only the look doesn't wait for it: lookIn in plate.js
 const isNo = (v) => Number.isInteger(v) && v >= 0, listOf = (v, is) => Array.isArray(v) && v.every(is), unset = (x) => x == null;
-const NOTE = { id: isNum, at: isNum, delay: isNum, looked: isNum, by: (v) => isNum(plain(v)?.up) && (unset(v.time) || isNum(v.time)) && (unset(v.id) || isNum(v.id) || isText(v.id)), seen: (v) => listOf(v, isText), sizes: (v) => listOf(v, (x) => isNum(x) && x > 0), mark: (v) => !!plain(v), what: isText, then: isText, said: isText };
+const NOTE = { id: isNum, at: isNum, delay: isNum, looked: isNum, by: (v) => isNum(plain(v)?.up) && (unset(v.time) || isNum(v.time)) && (unset(v.on) || isNum(v.on)) && (unset(v.id) || isNum(v.id) || isText(v.id)), seen: (v) => listOf(v, isText), sizes: (v) => listOf(v, (x) => isNum(x) && x > 0), mark: (v) => !!plain(v), what: isText, then: isText, said: isText };
 const toolIn = (v) => (isText(plain(v)?.type) && ['id', 'roll', 'look'].every((k) => unset(v[k]) || isText(v[k])) ? v : null), hadIn = (v) => plain(v) && Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toolIn(x)]));
 const planIn = (v) => { const x = plain(v), ok = listOf(x?.to, isNo) && (unset(x.join) || (!!plain(x.join) && Object.entries(x.join).every(([a, b]) => /^\d+$/.test(a) && isNo(b)))); return { ...x, ...(ok ? {} : { to: null, join: {} }), ...(unset(x?.has) ? {} : { has: hadIn(x.has) }) }; };
 // (starts: by itself.  For one that waits somebody can have noted no version, and it isn't set again then)

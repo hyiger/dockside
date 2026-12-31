@@ -30,9 +30,9 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote } from '../store.js';
+import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote, connected } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
-import { givenUp } from '../rules.js';
+import { givenUp, ranOn } from '../rules.js';
 import { CHANGED, notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
 
@@ -94,14 +94,17 @@ export const tidyUp = () => quietly(atRest(AS_SLICED));
 // A delayed print is set for a moment (at) by the clock of one screen.  Another screen can have quite another one, and any
 // of them can be put right while it waits.  So it is noted with it how far that clock was ahead of the printer's, in ms:
 // of the one that nobody sets (up, see upTime), and of its time of day (time), which counts when that computer was started
-// anew since.  id: the start of Klipper that it was noted in.  ms: how long it was until then
-const clockBy = (at, ms) => { const up = upTime(), time = printerTime(), ahead = (t) => Math.round(at - ms - t * 1000); return up == null ? null : { id: mark().id, up: ahead(up), ...(time == null ? {} : { time: ahead(time) }) }; };
+// anew since.  id: the start of Klipper that it was noted in.  on: how long that computer had been on by then, in s, see ranOn
+// in rules.js.  ms: how long it was until then
+const clockBy = (at, ms) => { const up = upTime(), time = printerTime(), ahead = (t) => Math.round(at - ms - t * 1000); return up == null ? null : { id: mark().id, on: Math.round(up), up: ahead(up), ...(time == null ? {} : { time: ahead(time) }) }; };
 // How long until then, by the printer's clock.  null: nothing was noted of that, as by an older version of this page.
-// (after another start of Klipper: as long as that computer was started at the same time of day as by the note, it has run
-// on, and so has the clock that nobody sets.  The printer waits 24 h at most: what is further off is no time that somebody has noted)
+// (after another start of Klipper the clock that nobody sets counts as well, unless that computer was started anew: then its time of
+// day does.  The printer waits 24 h at most: what is further off is no time that somebody has noted)
+let heard = { conn: -1, ids: [] };   // (the starts of Klipper on this connection)
+const hears = () => { const id = mark().id, conn = connected(); if (heard.conn !== conn) heard = { conn, ids: [] }; if (live() && id != null && !heard.ids.includes(id)) heard.ids.push(id); };
 const can = (ms) => (ms <= DAY + MIN ? ms : null), byIts = (d) => can(itsWait(d)), itsWait = ({ at, by }) => {
   const up = upTime(), time = printerTime(); if (!by || up == null) return null;
-  if ((by.id != null && by.id === mark().id) || (by.time != null && time != null && Math.abs(by.up - by.time - (time - up) * 1000) < 60000)) return at - by.up - up * 1000;
+  if (ranOn({ by, up, time, id: mark().id, heard: heard.conn === connected() ? heard.ids : [] })) return at - by.up - up * 1000;
   return by.time != null && time != null ? at - by.time - time * 1000 : null;
 };
 const left = (x) => byIts(x) ?? x.at - Date.now();
@@ -168,7 +171,7 @@ export function watchPlate() {
   // (who only looks can't say that the plate is clear, and nobody tells it that somebody has)
   if (lookOnly() && !s.plate.unread && isFull() && !occupied()) readAgain();
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
-  clocked(key, macro('PRINT_AFTER').delay); if (kept === undefined) { shown ||= keptShown(); kept = null; }
+  hears(); clocked(key, macro('PRINT_AFTER').delay); if (kept === undefined) { shown ||= keptShown(); kept = null; }
   if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); strayed(file, id); }
   begun(file, id);
   if (cutOff) cutBack(file, id);
