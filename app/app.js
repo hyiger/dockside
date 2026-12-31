@@ -4,7 +4,7 @@ import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, sp
 import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files, watchMap, listAgain, backToFile } from './screens/files.js';
+import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock, followRow } from './screens/calibrate.js';
@@ -142,17 +142,25 @@ function inSight() {
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const had = focused(); morph(root, view()); shape(); settle(); listAgain(); focusAgain(had); inSight(); tell(); };
+const draw = () => {
+  clearTimeout(due); due = 0; last = performance.now(); const had = focused(); if (!live()) leave(had);
+  morph(root, view()); shape(); settle(); listAgain(); focusAgain(had); inSight(); tell();
+};
 // With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
 // is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
 // of what is there then, where Enter does nothing and which is read out, and so it does with a page or a dialog that opens.  A
 // dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
+//   leave: such a page is drawn anew when it is back, from its top.  So the list of the files is put back to where it was, and what
+// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
 //   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
 // Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
 let open = '', opener = null, waits = null, shown = '';
 const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
+// (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
+const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
+const leave = (had) => { keepAt(); if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
 const focused = () => { const e = document.activeElement; return e === document.body ? waits : root.contains(e) ? mark(e) : null; };
 function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
@@ -167,7 +175,7 @@ function focusAgain(had) {
   const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
-  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: true });
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !(stays && o.seen && !isSeen(h)) });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
