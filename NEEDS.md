@@ -66,8 +66,9 @@ somebody at the printer.
 9. **Colour, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. The list to choose from is one's own, made on the
    screen and kept in the same database: each one as a field of its own, `filaments.<id>` =
-   `{ type, name, vendor, color, at }`, so that two screens never write over each other, and
-   `examples_hidden`.
+   `{ type, name, vendor, color, at }`, so that two screens never write over each other's filaments, and
+   `examples_hidden`. For an edit of the same one the screen reads it first, keeps what another one has changed
+   since, and asks where both have changed the same or it was deleted there.
    **From Filament DB**, when the printer has the bridge to it (`coreone/host/filament_db_bridge.py`
    of the Klipper port, a Moonraker agent; `filament-db.sh` installs it): with it switched on, the
    list is the spools of Filament DB (`server.extensions.request`, agent `filament_db`: `inventory`,

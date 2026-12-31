@@ -1241,11 +1241,13 @@ export async function askFdb(method, args) {
 // Your own filaments, in the same place: each one is an entry of its own
 // ("filaments.<id>": Moonraker sets and deletes one field of a record in one
 // step), and whether the examples are put away is another.  So a screen
-// writes what it changed and nothing else: it can not write over what another
-// screen added at the same moment, and it needs no reading before, which
-// could fail.  "at" is when one was made: the newest is first.
+// can not write over another one that somebody added or changed at the same
+// moment, and a new one needs no reading before, which could fail.  The same
+// one can be changed or deleted at another screen, though: an edit reads it
+// first (ownNow; what is done with that: screens/fils.js).
+// "at" is when one was made: the newest is first.
 const ownOf = (v) => Object.entries(plain(v) || {}).map(([id, x]) => plain(x) && { ...ownIn(x), id }).filter(Boolean).sort((p, q) => (q.at || 0) - (p.at || 0));
-const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
+export const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
 // page says so, and it is read again.
@@ -1274,6 +1276,8 @@ export function keepOwn(one) {
 // (one that is gone already, deleted at another screen, is what was wanted)
 export const dropOwn = (id) => own(() => api.call('server.database.delete_item', { namespace: 'dockside', key: `filaments.${id}` }).catch((e) => { if (!noKey(e)) throw e; }), () => ({ list: s.own.list.filter((y) => y.id !== id) }));
 export const hideExamples = (hide) => own(() => api.call('server.database.post_item', { namespace: 'dockside', key: 'examples_hidden', value: hide }), () => ({ hide }));
+// One of them as the printer has it at this moment.  value null: it is gone.  read false: nobody knows
+export const ownNow = async (id) => { const { read, value } = await stored(`filaments.${id}`), x = ownIn(value); return { read, value: x && { ...x, id } }; };
 // What this screen keeps in Moonraker's database.  A key that is not there
 // (Moonraker says so with an error, 404) is not the same as an answer that
 // did not come: only the first says that nothing was ever kept.

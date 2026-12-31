@@ -2,7 +2,7 @@
 // for the list to choose from when one is loaded.  They are kept at the
 // printer (store: s.own), so every screen of it has the same.  With Filament
 // DB on, the list is the spools of Filament DB instead (screens/fdb.js).
-import { s, keepOwn, dropOwn, hideExamples, readOwn, renameSpools, readProfiles, lookOnly } from '../store.js';
+import { s, keepOwn, dropOwn, hideExamples, readOwn, ownNow, notKept, renameSpools, readProfiles, lookOnly } from '../store.js';
 import { LIBRARY, fromList } from '../library.js';
 import { ui, set, acts, esc, btn, back, slider, materials, profileOf, sameAs, toast, radio, radios, loadable } from '../ui.js';
 import { openKeys } from './keys.js';
@@ -66,46 +66,67 @@ function dbList() {
 // --- one filament ---------------------------------------------------------
 // ui.fil: { id, type, name, vendor, color, opt, then }.  No id: a new one.
 // opt: where it is from in the OpenPrintTag catalogue, if it is (catalogue.js)
+// was: the one that is changed, as the printer had it when it was last looked at here.  null: it is gone there
 // then(spool): where it goes when it is saved (the list to load from)
 const fresh = (type) => ({ id: null, type: type || materials()[0] || 'PLA', name: '', vendor: '', color: '#8d9399' });
 export const editFilament = (x, then = null) => { set({ fil: { ...fresh(x?.type), ...Object.fromEntries(Object.entries(x || {}).filter(([, v]) => v != null)), then } }); readProfiles(); };
 acts.filnew = () => editFilament({ type: ui.fils?.type || undefined });
 // (an example is not changed: it becomes one of your own)
-acts.filedit = (key) => { const x = choice(key); if (x?.own && going.has(x.id)) return toast('Still saving. Try again in a moment.'); if (x) editFilament(x.own ? { id: x.id, at: x.at, type: x.type, name: x.name, vendor: x.vendor, color: x.color, opt: x.opt } : { type: x.type, name: x.name, vendor: x.vendor, color: x.color, copy: true }); };
+acts.filedit = (key) => { const x = choice(key); if (x?.own && going.has(x.id)) return toast('Still saving. Try again in a moment.'); const { id, at, type, name, vendor, color, opt } = x || {}, was = { type, name, vendor, color }; if (x) editFilament(x.own ? { id, at, ...was, opt, was } : { ...was, copy: true }); };
 acts.filback = () => set({ fil: null, hue: null, cat: null });
 // (what is being saved or deleted: neither from its list nor in its editor is it changed meanwhile)
 const going = new Set();
 // (saving: { refused, kept }: a save or a deletion that waits, and its answer, also for an
-// editor that waits behind the printer's question: filament.js)
+// editor that waits behind the printer's question: filament.js.  refused is what the editor is told then, with what it needs for that)
 const open = () => !!ui.fil && (!ui.fil.saving || !!ui.fil.saving.refused);
+export const refusedTo = (fil, o) => ({ ...fil, ...o, saving: false });
 const field = (o) => open() && set({ fil: { ...ui.fil, ...o } });
 acts.filtype = () => open() && openKeys({ title: 'Material', value: ui.fil.type, max: 16, upper: true, only: /[A-Z0-9+_-]/, hints: materials(ownTypes()), note: 'Choose a printer material or enter a custom name', done: (v) => v && field({ type: v }) });
 acts.filname = () => open() && openKeys({ title: 'Color name', value: ui.fil.name, max: 28, done: (v) => field({ name: v }) });
 acts.filvendor = () => open() && openKeys({ title: 'Vendor', value: ui.fil.vendor, max: 24, hints: vendors(), done: (v) => field({ vendor: v }) });
 acts.filcolor = () => open() && set({ hue: { color: ui.fil.color, ...hsl(ui.fil.color) } });
-acts.filsave = async () => {
+// What is saved of one that the printer has already: what was changed here, on top of what it has by now, because another
+// screen can have changed it since.  Where both have changed the same, or it was deleted there, nothing is written before
+// somebody has seen that: refused says which, and with "was" as it is now the next Save is the answer
+const PARTS = { type: 'material', name: 'name', vendor: 'vendor', color: 'color' };
+const asks = (fil) => ['gone', 'changed'].includes(fil.refused);
+async function onTop({ was, ...x }) {
+  const { read, value: now } = await ownNow(x.id);
+  if (!read) { notKept({ message: 'It didn’t say what it has.' }); return { refused: 'saved' }; }
+  if (!now) return was ? { refused: 'gone', was: null } : { one: x };
+  const all = Object.keys(PARTS), both = all.filter((k) => x[k] !== was?.[k] && now[k] !== was?.[k] && x[k] !== now[k]), parts = Object.fromEntries(all.map((k) => [k, x[k] === was?.[k] ? now[k] : x[k]]));
+  return both.length ? { refused: 'changed', both, ...parts, was: now } : { one: { ...now, ...parts } };
+}
+acts.filsave = async (sure) => {
   if (!open()) return;   // (a second tap, when it is kept already)
-  const { then, copy, saving, refused, ...x } = ui.fil; if (!x.name || !x.type) return set({});
-  const one = { ...x, id: x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
+  if (asks(ui.fil) && sure !== 'sure') return;   // (nor is one the answer to a question that came up under the finger)
+  const { then, copy, saving, refused, both, ...x } = ui.fil; if (!x.name || !x.type) return set({});
   // (refused: the editor stays with what was typed, and no tool and no list says otherwise)
   // (by then another one can be open, with a save of its own: that is not this editor)
   const mine = {}, here = () => ui.fil?.saving === mine; set({ fil: { ...ui.fil, saving: mine, refused: false } });
-  going.add(one.id); const kept = await keepOwn(one); going.delete(one.id);
-  if (!kept) { mine.refused = 'saved'; if (here()) set({ fil: { ...ui.fil, saving: false, refused: 'saved' } }); return; }
+  const id = x.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; going.add(id);
+  const { one, ...no } = x.id ? await onTop(x) : { one: { ...x, id } }, kept = one ? await keepOwn(one) : false; going.delete(id);
+  if (!kept) {
+    mine.refused = one ? { refused: 'saved' } : no; if (asks(mine.refused)) readOwn();   // (the list shows what there is, too)
+    if (here()) set({ fil: refusedTo(ui.fil, mine.refused) }); else if (asks(mine.refused)) toast(`Not saved: ${x.name} was ${no.refused === 'gone' ? 'deleted' : 'changed'} on another screen`);
+    return;
+  }
   // (a tool that has this one shows what it is now; its material is the printer's)
   renameSpools(one);
   mine.kept = true;
   // (who went back meanwhile has it in the list, and nothing goes on with it by itself)
-  const goesOn = here(); if (goesOn) set({ fil: null, hue: null, cat: null }); toast(x.id ? 'Filament updated' : 'Filament added'); if (goesOn) then?.(one);
+  const goesOn = here(); if (goesOn) set({ fil: null, hue: null, cat: null }); toast(x.was ? 'Filament updated' : 'Filament added'); if (goesOn) then?.(one);
 };
 acts.fildel = () => open() && ui.fil.id && set({ sheet: { k: 'confirm', title: `Delete ${ui.fil.name}?`, text: 'This removes the filament from your list. Tools already loaded with it keep their current color.', yes: 'Delete', no: 'Keep filament', run: async () => {
   if (!open() || !ui.fil.id) return;
   const { id } = ui.fil, mine = {}, here = () => ui.fil?.saving === mine; set({ fil: { ...ui.fil, saving: mine, refused: false } });
   going.add(id); const gone = await dropOwn(id); going.delete(id);
-  if (!gone) { mine.refused = 'deleted'; if (here()) set({ fil: { ...ui.fil, saving: false, refused: 'deleted' } }); return; }
+  if (!gone) { mine.refused = { refused: 'deleted' }; if (here()) set({ fil: refusedTo(ui.fil, mine.refused) }); return; }
   mine.kept = true; if (here()) set({ fil: null, hue: null, cat: null }); toast('Filament deleted');
 } } });
 
+const question = (x) => (x.refused === 'gone' ? `<p class="w">This filament was deleted on another screen. Do you want to put it back?</p>${btn('Put it back', 'filsave', { arg: 'sure' })}`
+  : `<p class="w">This filament was changed on another screen: ${x.both.map((k) => `${PARTS[k]} ${esc((k === 'color' ? x.was[k].toUpperCase() : x.was[k]) || 'none')}`).join(', ')}. Do you want to replace that with yours?</p>${btn('Replace', 'filsave', { arg: 'sure' })}`);
 function editor() {
   if (ui.hue) return colour();
   if (ui.cat) return catalogue();
@@ -116,11 +137,11 @@ function editor() {
   const said = x.opt ? [x.opt.nozzle && `nozzle ${r(x.opt.nozzle)}`, x.opt.bed && `bed ${r(x.opt.bed)}`].filter(Boolean) : [];
   const told = x.opt ? `Source — OpenPrintTag catalog${said.length ? `, which lists ${said.join(', ')}` : ''}.` : '';
   const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
-  return `<header>${back('filback')}<h1>${x.id ? 'Edit filament' : x.copy ? 'Copy filament' : 'New filament'}</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
+  return `<header>${back('filback')}<h1>${x.id ? 'Edit filament' : x.copy ? 'Copy filament' : 'New filament'}</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type || asks(x) })}</div></header>
    <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${kindOf(x)}</span></div>
     <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From catalog</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Enter a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
      <button class="trow" data-act="filcolor"><span>Color</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
-     ${x.refused ? `<p class="w">${x.refused === 'deleted' ? 'This filament wasn’t deleted.' : 'This filament wasn’t saved. Your changes are still here.'}</p>` : ''}${refused ? `<p class="w">The printer doesn’t know ${esc(x.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(x.type)}] section to the printer configuration.</p>` : `<p class="${p || !s.profiles ? '' : 'w'}">${heat || (s.profiles ? `No temperature preset for ${esc(x.type)}.` : '')}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.${p && p.from !== x.type ? ` It loads as a kind of ${esc(p.from)}.` : ''}</p>`}`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
+     ${asks(x) ? question(x) : x.refused ? `<p class="w">${x.refused === 'deleted' ? 'This filament wasn’t deleted.' : 'This filament wasn’t saved. Your changes are still here.'}</p>` : ''}${refused ? `<p class="w">The printer doesn’t know ${esc(x.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(x.type)}] section to the printer configuration.</p>` : `<p class="${p || !s.profiles ? '' : 'w'}">${heat || (s.profiles ? `No temperature preset for ${esc(x.type)}.` : '')}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.${p && p.from !== x.type ? ` It loads as a kind of ${esc(p.from)}.` : ''}</p>`}`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;
 }
 
 // --- its colour -----------------------------------------------------------

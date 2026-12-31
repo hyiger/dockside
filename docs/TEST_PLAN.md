@@ -401,6 +401,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | SCR-2 | **Plate is clear**, a scheduled print and your own filaments, set on one | The same on the other within seconds | R D | `test/socket.mjs` |
 | SCR-3 | Open a file on one. Start another print on the other. *Hold* **Start print** on the first | Refused, with the reason. The print that runs isn't touched | R D | `test/order.mjs` |
 | SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
+| SCR-5 | Open the same one of your own filaments on both. Change its name on one and its color on the other, **Save** on both. Then change the name on both, and then delete it on one while the other has it open | Both changes are kept. The second name asks before it replaces the first. The deleted one doesn't come back unless you say so | R D | `411:` in `test/socket.mjs` |
 
 ### On a phone
 

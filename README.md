@@ -261,7 +261,8 @@ Placeholder:
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
   database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
   read it. What another program has left there in a form that can't be used counts as not set: a spool without
-  a name or a color shows as "No color set", and it stays as it is until you choose another. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
+  a name or a color shows as "No color set", and it stays as it is until you choose another. When another screen has changed or deleted the filament that
+  you're editing, Save keeps what was changed there, and asks before it replaces the same detail or puts the filament back. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
 - **The OpenPrintTag catalog.** A new filament of your own can come from the
   [OpenPrintTag database](https://github.com/OpenPrintTag/openprinttag-database): "From
   catalog", a brand, then one of its filaments, and the editor has its material, name, vendor and

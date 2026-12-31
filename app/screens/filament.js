@@ -1,7 +1,7 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
 import { s, readOwn, statusNow, idOf, steady } from '../store.js';
-import { choices, choice, ownTypes, editFilament } from './fils.js';
+import { choices, choice, ownTypes, editFilament, refusedTo } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, macro, ink } from '../ui.js';
@@ -64,7 +64,7 @@ export function putBack(dead) {
   else if (behind && !ui.picker && BEHIND.every((k) => k === 'view' || !ui[k])) {
     Object.assign(ui, behind); behind = null;
     if (ui.fil?.saving?.kept) Object.assign(ui, { fil: null, hue: null, cat: null });   // (saved or deleted while it waited)
-    else if (ui.fil?.saving?.refused) ui.fil = { ...ui.fil, saving: false, refused: ui.fil.saving.refused };
+    else if (ui.fil?.saving?.refused) ui.fil = refusedTo(ui.fil, ui.fil.saving.refused);
   }
 }
 // (arg: which offer, and the material that was tapped in it.  scanAsked: the printer notes itself which scans are for its

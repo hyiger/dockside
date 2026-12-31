@@ -1730,6 +1730,37 @@ for (const [what, spool, want] of [['no name', { vendor: 'Acme', type: 'PLA', co
   await p.see('Ready'); await home('at once'); await p.reload(); await p.see('Ready'); await home('after a reload'); await p.tap('Control'); await sleep(300); eq((await p.text()).includes('couldn’t display this page'), false, 'Control'); await p.js(`dockside.acts.go('home');0`);
   sim.scenarios.print.call(sim); await p.see('Printing'); await sleep(400); await p.tap('Pause'); await p.see('Paused'); eq(JSON.stringify(sim.db.tool_spools), kept, 'nothing was deleted or written over');
 }, { before: (sim) => { sim.db.tool_spools = { '1_lx1': { at: Date.now(), spool } }; } });
+// 411: the same filament of your own, at two screens
+const RED411 = { r1: { type: 'PLA', name: 'Red', vendor: 'Acme', color: '#ff0000', at: 5 } }, red411 = (s) => s.sim.db.filaments?.r1, is411 = (s, want, what) => eq(['type', 'name', 'vendor', 'color', 'at'].map((k) => red411(s)?.[k]), want, what);
+const edit411 = async (p, o, name = 'Red') => { if (!await p.js('!!dockside.ui.fil')) await p.tap(`Custom ${name}`); await p.see('Edit filament'); await p.js(`Object.assign(dockside.ui.fil,${JSON.stringify(o)});dockside.set({})`); }, list411 = async (p) => { await p.see('Ready'); await p.tap('Settings'); await p.tap('Filaments'); await p.see('1 saved'); };
+const both411 = (name, fn, more) => test(`411: ${name}`, 'control=1', async (p, { s }) => { await list411(p); await two(p, s, async (q) => { await list411(q); await fn(p, q, s); }); }, { before: (sim) => { sim.db.filaments = structuredClone(RED411); sim.db.tool_spools = { '1_lx1': { at: 5, spool: { id: 'r1', type: 'PLA', name: 'Red', vendor: 'Acme', color: '#ff0000' } } }; }, ...more });
+for (const [how, first] of [['the editor is open', true], ['the list is open', false]]) await both411(`an edit keeps what another screen has changed since, when ${how}`, async (a, b, s) => {
+  if (first) await edit411(b, {}); await edit411(a, { name: 'Crimson', vendor: 'Better' }); await a.tap('Save'); await a.see('Filament updated'); is411(s, ['PLA', 'Crimson', 'Better', '#ff0000', 5], 'the first');
+  await edit411(b, { color: '#00ff00' }); await b.tap('Save'); await b.see('Filament updated'); await b.see('Crimson'); is411(s, ['PLA', 'Crimson', 'Better', '#00ff00', 5], 'and the second');
+  for (let i = 0; i < 80 && s.sim.spoolsKept[1]?.color !== '#00ff00'; i++) await sleep(50); eq([s.sim.spoolsKept[1].name, s.sim.spoolsKept[1].vendor, s.sim.spoolsKept[1].color], ['Crimson', 'Better', '#00ff00'], 'the tool that has it');
+  // the control: with nothing changed since, an edit is saved without a word
+  await edit411(b, { vendor: '' }, 'Crimson'); await b.tap('Save'); await b.see('Filament updated'); await sleep(300); is411(s, ['PLA', 'Crimson', '', '#00ff00', 5], 'its own edit');
+});
+await both411('where both have changed the same it asks, and shows what is there', async (a, b, s) => {
+  await edit411(b, {}); await edit411(a, { name: 'Crimson', vendor: 'Better' }); await a.tap('Save'); await a.see('Filament updated');
+  await edit411(b, { name: 'Ruby', color: '#00ff00' }); await b.js(`dockside.acts.filsave();0`); await b.see('This filament was changed on another screen: name Crimson. Do you want to replace that with yours?'); await b.js(`dockside.acts.filsave();0`); await sleep(500); is411(s, ['PLA', 'Crimson', 'Better', '#ff0000', 5], 'nothing yet, and a second tap is no answer');
+  eq(await b.js('[dockside.ui.fil.name,dockside.ui.fil.vendor,dockside.ui.fil.color]'), ['Ruby', 'Better', '#00ff00'], 'the editor has what was typed, and the rest as it is now');
+  // ... changed once more meanwhile: asked again
+  await edit411(a, { name: 'Wine' }, 'Crimson'); await a.tap('Save'); await sleep(400); await b.tap('Replace'); await b.see('name Wine'); is411(s, ['PLA', 'Wine', 'Better', '#ff0000', 5], 'not over that one'); await b.tap('Replace'); await b.see('Filament updated'); await sleep(300); is411(s, ['PLA', 'Ruby', 'Better', '#00ff00', 5], 'then it is saved');
+  // who goes back instead leaves it as it is
+  await edit411(b, { name: 'Rose' }, 'Ruby'); await edit411(a, { name: 'Brick' }, 'Wine'); await b.tap('Save'); await b.see('Filament updated'); await a.tap('Save'); await a.see('name Rose'); await a.tap('Back'); await a.see('Rose'); is411(s, ['PLA', 'Rose', 'Better', '#00ff00', 5], 'left alone');
+});
+await both411('one that was deleted at another screen does not come back unasked', async (a, b, s) => {
+  await edit411(b, {}); await edit411(a, {}); await a.tap('Delete'); await a.see('Delete Red?'); await a.tap('Delete'); await a.see('Filament deleted'); eq(red411(s), undefined, 'gone');
+  await edit411(b, { color: '#00ff00' }); await b.tap('Save'); await b.see('This filament was deleted on another screen. Do you want to put it back?'); await b.js(`dockside.acts.filsave();0`); await sleep(400); eq(red411(s), undefined, 'it stays gone'); eq(await b.js('dockside.ui.fil.color'), '#00ff00', 'and the editor has what was typed');
+  await b.tap('Put it back'); await b.see('Filament added'); is411(s, ['PLA', 'Red', 'Acme', '#00ff00', 5], 'on purpose');
+  // ... and who goes back finds the list without it
+  await edit411(b, { color: '#0000ff' }); await a.tap('Settings'); await a.tap('Filaments').catch(() => {}); await a.see('1 saved'); await edit411(a, {}); await a.tap('Delete'); await a.see('Delete Red?'); await a.tap('Delete'); await a.see('Filament deleted'); await b.tap('Save'); await b.see('was deleted on another screen'); await b.tap('Back'); await b.see('0 saved'); eq(red411(s), undefined, 'gone');
+});
+await both411('a filament that the printer does not tell is not written over', async (a, b, s) => {
+  await edit411(b, { color: '#00ff00' }); await edit411(a, { name: 'Crimson' }); await a.tap('Save'); await a.see('Filament updated'); const call = s.sim.call, posts = []; let no = true; s.sim.call = async (m, q) => { if (m === 'server.database.get_item' && q.key === 'filaments.r1' && no) throw new Error('Timeout'); if (/post_item|delete_item/.test(m)) posts.push(q.key); return call.call(s.sim, m, q); };
+  await b.tap('Save'); await b.see('Changes not saved'); await b.tap('OK'); await b.see('This filament wasn’t saved. Your changes are still here.'); is411(s, ['PLA', 'Crimson', 'Acme', '#ff0000', 5], 'as it was'); eq([posts, await b.js('dockside.ui.fil.color')], [[], '#00ff00'], 'nothing written, nothing lost'); no = false; await b.tap('Save'); await b.see('Filament updated'); await sleep(300); is411(s, ['PLA', 'Crimson', 'Acme', '#00ff00', 5], 'at the second try'); s.sim.call = call;
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
