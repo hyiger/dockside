@@ -34,6 +34,15 @@ When picture and touch are right:
 What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`. When
 `pi/install.sh` is among them, run it again: the service is as the last run has written it.
 
+**Moonraker at another address** than `127.0.0.1:7125`: write it into `/etc/dockside.conf`, then
+`sudo systemctl restart dockside`. The installer keeps it. Before the first install, make the file yourself:
+
+    [dockside]
+    printer: 127.0.0.1:7126
+
+Without the line it is `127.0.0.1:7125`. With nothing behind `printer:` Dockside does not start, and the
+journal says why (see "When something is wrong").
+
 ## What it does
 
 - Installs `cage`, `chromium` and `wlr-randr` from the Raspberry Pi's own package sources.

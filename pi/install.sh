@@ -171,6 +171,8 @@ fi
 cat > "$CONF" <<END
 # Dockside, the touchscreen. Written by pi/install.sh of Dockside:
 # change it there (--help), the touch panel has to be turned with the picture.
+# Only the printer, the address of Moonraker, is changed here. After that:
+# sudo systemctl restart dockside
 [dockside]
 printer: $printer
 control: $control

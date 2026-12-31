@@ -58,9 +58,13 @@ def settings(path=CONFIG):
     turn = c.get('dockside', 'turn', fallback='90')
     if turn not in ('0', '90', '180', '270'):
         no_use('%s: turn is 0, 90, 180 or 270, not %s' % (path, turn))
-    return {'printer': c.get('dockside', 'printer',
-                             fallback='127.0.0.1:7125'),
-            'control': control, 'turn': turn}
+    printer = c.get('dockside', 'printer', fallback='127.0.0.1:7125')
+    # With an empty one the page runs its simulated printer, whose STOP says that
+    # the heaters are off.  (And a note behind the address would be part of it)
+    if len(printer.split()) != 1:
+        no_use('%s: printer is one address of Moonraker, such as '
+               '127.0.0.1:7125, not "%s"' % (path, printer))
+    return {'printer': printer, 'control': control, 'turn': turn}
 
 
 class Light:

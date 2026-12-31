@@ -95,6 +95,9 @@ class SettingsTest(Case):
         self.assertIn(path, said.getvalue())
 
     def test_no_use(self):
+        # (an empty printer is the simulated one to the page, 391)
+        for printer in ('printer:', 'printer =  ', 'printer: x:1 # mine'):
+            self.refused('[dockside]\n%s\ncontrol: yes\nturn: 90\n' % printer)
         self.refused('[dockside]\ncontrol: perhaps\n')
         self.refused('control: yes\n')
         if os.getuid():
@@ -516,6 +519,10 @@ class InstallTest(Case):
         with open(self.unit) as f:
             return re.findall('(?m)^%s=(.*)$' % name, f.read())
 
+    def settings(self):
+        with open(self.conf) as f:
+            return f.read()
+
     def called(self):
         path = os.path.join(self.dir, 'called')
         if not os.path.exists(path):
@@ -644,6 +651,22 @@ class InstallTest(Case):
             self.assertEqual((code, os.path.exists(self.unit), self.called()), (1, False, ''), said)
             self.assertIn('kiosk.py does not work', said)
             self.assertNotIn('Correct', said)
+
+    def test_391_no_printer(self):
+        self.assertEqual(self.install('--control')[0], 0)
+        before = self.called()
+        for args in ([], ['--turn', '270'], ['--unchecked']):
+            self.write('etc/dockside.conf', '[dockside]\nprinter:\ncontrol: yes\nturn: 90\n')
+            code, said = self.install(*args)
+            self.assertEqual((code, self.called()), (1, before), said)
+            self.assertIn('%s: printer is one address' % self.conf, said)
+            self.assertIn('Correct %s or delete it' % self.conf, said)
+            self.assertNotIn('--turn', said)
+        # without the line, and in an image, where nobody is asked: the address that it always was
+        self.write('etc/dockside.conf', '[dockside]\ncontrol: yes\n')
+        self.assertEqual(self.install('--image')[0], 0)
+        self.assertIn('\nprinter: 127.0.0.1:7125\ncontrol: yes\nturn: 90\n', self.settings())
+        self.assertIn('address of Moonraker, is changed here. After that:\n# sudo systemctl restart dockside\n', self.settings())
 
     def test_390_starts_again(self):
         # What the end with 1 of LoopTest is for: eight times in half an hour, and not when another start is of no use
