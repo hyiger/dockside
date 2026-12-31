@@ -1651,9 +1651,9 @@ await test('350: a print that waits for the plate keeps its time when the comput
   await off350(q, 120); await waits158(p, q, s); s.sim.passed = 20 - performance.now() / 1000; s.sim.o.indx_toolchanger.extruded_id = 'anew350'; s.sim.publish(); await p.reload(); await p.see('needs a clear plate'); await sleep(1500); near350(await inMin350(p, /due (\d+):(\d\d)/), 60, 'while it waits');
   const sent = cmds(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent');
 }));
-await test('348: a screen that only looks asks for no hand while a scheduled print can start', '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
-  await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
-  eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');
+for (const [kind, asks] of [['lost', 'Return it by hand to its original dock (3)'], ['unknown', 'Find the empty dock and tap its number.']]) await test(`348: a screen that only looks asks for no hand while a scheduled print can start, with a nozzle that is ${kind}`, '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
+  await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios[kind](); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes(asks), false, 'it can start at any moment');
+  eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see(asks, 9000); eq(sent.n, 0, 'nothing was sent');
 });
 // (the page that knew the file is gone, and nobody says that the file was replaced.  hot: the new one has the size, the time and the tools of the
 // old one, and a hotter bed)

@@ -6551,10 +6551,26 @@ for (const [kind, [off, page, name, back, why]] of Object.entries(OFF348)) {
     await p.js(`void sim.script('${back}')`); await p.gone(page, 15000); await p.js('dockside.s.errors=[]'); await sleep(400); await sched157(p); await sleep(1500); eq(await armed157(p), 'cable_clip_4x.gcode', 'nothing holds the next one');
   });
 }
-await test('348: a scheduled print that the printer does not cancel is said, and no hand is asked for until it is gone', 'speed=4', async (p) => {
-  await sched157(p); await p.js(`window.real=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)throw new Error('Busy');return real.call(sim,a)}`); await p.js(OFF348.lost[0]); await p.see('It may still start by itself', 12000); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500);
-  eq([await armed157(p), (await p.text()).includes('Return it by hand')], ['cable_clip_4x.gcode', false], 'it can start at any moment'); await p.shot('lost-scheduled');
-  await p.js('sim.PRINT_AFTER=real'); await p.ready('Cancel scheduled print', 9000); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see('Return it by hand to its original dock (3)', 9000);
+// (the printer refuses to cancel it: at once, and again 5 seconds later.  Which lines of the warning are in sight)
+const BUSY348 = `window.real=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)throw new Error('Busy');return real.call(sim,a)};0`, CAN348 = 'is still scheduled and can start by itself. Keep your hands out of the printer.';
+const insight348 = (p) => p.js(`(()=>{const e=document.querySelector('.dlg .hands'),b=e?.closest('.body')?.getBoundingClientRect(),r=document.createRange();if(!e)return 'no warning';r.selectNodeContents(e);const l=[...r.getClientRects()];return l.filter((x)=>x.top<b.top-1||x.bottom>b.bottom+1).length})()`);
+for (const [kind, asks] of [['lost', 'Return it by hand to its original dock (3)'], ['unknown', 'Find the empty dock and tap its number.']]) {
+  await test(`348: a scheduled print that the printer does not cancel is said, and no hand is asked for until it is gone: ${kind}`, 'speed=4', async (p) => {
+    await sched157(p); await p.js(BUSY348); await p.js(OFF348[kind][0]); await p.see('It may still start by itself', 12000); await p.see(CAN348, 9000); await p.shot(`due-${kind}`); await sleep(7500);
+    const text = await p.text(); eq([await armed157(p), text.includes(CAN348), text.includes(asks)], ['cable_clip_4x.gcode', true, false], 'it can start at any moment, whatever was said last');
+    // away with Later, and back at it
+    await p.tap('Later'); await p.see('Check the scheduled print'); await p.tap('OK'); await p.tap('Recover nozzle'); await p.see(CAN348); await p.ready('Cancel scheduled print', 9000); await p.tap('Cancel scheduled print'); await p.see('Busy'); eq((await p.text()).includes(asks), false, 'refused once more');
+    await p.js('sim.PRINT_AFTER=real;0'); await p.ready('Cancel scheduled print', 9000); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see(asks, 9000);
+  });
+  await test(`348: ... and the warning stays in sight on small phones, whatever the printer says: ${kind}`, 'speed=4&page&narrow', async (p) => {
+    for (const [w, h] of [[568, 320], [320, 568]]) { await p.size(w, h); await sched157(p); await p.js(BUSY348); await p.js(OFF348[kind][0]); await p.see(CAN348, 9000); await p.see('It may still start by itself', 12000); await sleep(400); eq(await insight348(p), 0, `${w} x ${h}: with the reason`); await sleep(6500); await p.shot(`due-${kind}-${w}`); eq([await insight348(p), (await p.text()).includes('Busy')], [0, true], `${w} x ${h}: and when it is refused again`);
+      // (a message that comes while this page is there is scrolled to, and this stays)
+      await p.js(`import('./store.js').then((m)=>m.addError('The printer has a lot to say about that. '.repeat(6)));0`); await p.see('a lot to say'); await sleep(300); eq(await insight348(p), 0, `${w} x ${h}: a long one`);
+      await p.js(`sim.PRINT_AFTER=real;sim.script('PRINT_AFTER CANCEL=1').then(()=>sim.script('${OFF348[kind][3]}'));dockside.s.errors=[];0`); await p.gone(OFF348[kind][1], 15000); await p.gone(CAN348); await p.js('dockside.s.errors=[];dockside.set({});0'); await sleep(400); }
+  });
+}
+await test('348: “Keep your hands out” stays in sight when a message comes while the printhead moves', 'speed=4&page&narrow', async (p) => {
+  await p.size(568, 320); await p.see('Ready'); await p.js(`sim.o.motion_report.live_velocity=60;${OFF348.lost[0]}`); await p.see('The printhead may move. Keep your hands out of the printer.'); await sleep(400); eq(await insight348(p), 0, 'before'); await p.js(`import('./store.js').then((m)=>m.addError('The printer has a lot to say about that. '.repeat(6)));0`); await p.see('a lot to say'); await sleep(300); eq(await insight348(p), 0, 'and after it');
 });
 await test('348: a print that waits for a clear plate waits on while a nozzle is off', 'speed=4', async (p) => {
   await ear(p); await waitsPlate(p, 'cable_clip_4x.gcode'); await p.js(`dockside.acts.go('home');${OFF348.lost[0]}`); await p.see(OFF348.lost[1]); await p.tap('Later'); await p.gone(OFF348.lost[1]); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await p.see(OFF348.lost[1]); await sleep(600);

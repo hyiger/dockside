@@ -134,7 +134,10 @@ function inSight() {
   const over = root.querySelector('.over .dlg'), key = `${page}|${s.prompt?.at ?? ''}`, opens = over ? over.dataset.dlg !== atDlg : key !== atPage;
   const all = [...root.querySelectorAll('p.came,.over .dlg p.why')], come = all.filter((e) => !toldIt.includes(e.textContent)), here = come.filter((e) => !over || over.contains(e));
   atDlg = over?.dataset.dlg || ''; if (!over) atPage = key; toldIt = all.filter((e) => !come.includes(e) || here.includes(e)).map((e) => e.textContent);
-  if (!opens) here[0]?.scrollIntoView({ block: 'nearest' });
+  if (opens || !here[0]) return;
+  here[0].scrollIntoView({ block: 'nearest' });
+  // (what says to keep the hands out stands above it, and comes first where there is no room for both)
+  over?.querySelector('p.hands')?.scrollIntoView({ block: 'nearest' });
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;

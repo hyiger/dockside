@@ -78,8 +78,9 @@ A print that is **already scheduled** is canceled when a dock is given up, which
 it, and at once when a nozzle comes off or an unknown one is found, as that page asks for a hand at the docks. It is
 canceled also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
 printer refuses to cancel it, the page says that the print may still start by itself, and tries again for as long
-as that reason holds. As long as it can start, also on a screen that only looks, nobody is told to put a nozzle back:
-*Keep your hands out of the printer*, with *Cancel scheduled print*. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
+as that reason holds. As long as it can start, also on a screen that only looks, nobody is told to put a nozzle back or to look for an
+empty dock: *Keep your hands out of the printer*, with *Cancel scheduled print*. That sentence stays in sight, whatever
+the printer says meanwhile. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
 record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.
 STOP and every *Cancel* stay available in all of these states.
 
