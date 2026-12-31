@@ -130,7 +130,7 @@ async function start(own, close, query, base, ms, silent) {
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
     async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
-    async slide(name, dx) { const b = await js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
+    async slide(name, dx) { const b = await js(`(()=>{dockside.seen?.();const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
     async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
     // a key: down, down again as often as it repeats, and up
     async key(key, { repeat = 0, ms = 60 } = {}) {

@@ -87,34 +87,38 @@ addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another
 // only what was there, in that place, for the half second before it came down, by what each drawing had put on the glass.
 //   There: drawn, and with no dialog over it, nor what is said of STOP.  In that place: what a drawing has moved under the finger is new to it too, and
 // what somebody has scrolled or zoomed is not.
-//   A finger that goes on tapping in one place goes on with what was there when it began, however often it taps.  In the dark
-// nobody has seen anything of the page, so after that nothing of it can be pressed, and for longer.
+//   A finger that goes on tapping in one place goes on with what was there when it began.  That has an end (ROW): whoever still taps on
+// Pause then means it.  In the dark nobody has seen anything of the page, so after that nothing of it can be pressed, and for longer.
 //   What only leads to another page is new only where the last tap was: whoever knows the way is not to be slowed down.  The same for
-// what is held and for a bar that is dragged: that takes long enough to see them.  In a dialog everything is new, its Close too: it
-// can come up by itself.
-//   Never STOP: that comes before all of this (see pressStop).  Nor the same button again, such as a key, a step or an arrow:
-// if it has stayed there since, it is what was meant, whatever it says by now.  Nor a switch, whichever way it stands
-const NEW = 500, AWAKE = 800, PLACE = 60, PRESS = '#screen [data-act], #screen [data-slide], #screen [data-long]';
+// what is held and for a bar that is dragged.  They are seen meanwhile: so a hold begins when that half second is over, if the finger
+// is still there, and a bar counts if it was there for that long when the finger lifts (looked).  In a dialog everything is new, its
+// Close too: it can come up by itself.
+//   Never STOP: that comes before all of this (see pressStop).  Nor the keys: they are typed blindly, each beside the last one, they send
+// nothing, and what they do is seen at once.  Nor the same button again, such as a step or an arrow: if it has stayed there since, it is
+// what was meant, whatever it says by now.  Nor a switch, whichever way it stands
+const NEW = 500, AWAKE = 800, ROW = 1500, PLACE = 60, KEYS = new Set(['key', 'keydel', 'keyspace', 'keyshift', 'keylayer']), PRESS = '#screen [data-act], #screen [data-slide], #screen [data-long]';
 let shots = [];                // the last drawings: { t, dark, at, all: [{ el, key, r }], slid }, each on the glass until the next one (at: how far everything was scrolled.  arm: what lay over the rest.  slid: a finger has moved it since)
 let tapped = null;             // where a finger came down last, and when; since when it taps in that place (from), and what it has pressed there (key)
 const which = (el) => [el.dataset.act, el.matches('[role=switch],[aria-pressed]') ? '' : el.dataset.arg, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
 const slip = () => { for (const q of shots) q.slid = true; }, rolled = (of) => (of === document ? scrollY : of.scrollTop);
 function shoot() {
-  const t = performance.now(), from = tapped && t - tapped.t < 1000 ? tapped.from : t;
+  const t = performance.now();
   shots.push({ t, dark: ui.sleep, arm: document.querySelector('.arm')?.getBoundingClientRect(), at: new Map([document, ...document.querySelectorAll('#screen :is(main,.scroll,.say,.path,.dlg .body)')].map((of) => [of, rolled(of)])), all: [...document.querySelectorAll(PRESS)].filter((el) => !el.closest('[inert]')).map((el) => ({ el, key: which(el), r: el.getBoundingClientRect() })) });
-  while (shots[1]?.t < Math.min(t - 1000, from)) shots.shift();
+  while (shots[1]?.t < t - 2 * ROW) shots.shift();   // (a page that is busy hears of a finger later)
 }
 const follows = (e) => { const p = point(e), t = e.timeStamp, near = !!tapped && dist(p, tapped) < PLACE, on = near && t - tapped.t < NEW; return { ...p, t, near, from: on ? tapped.from : t, again: on ? tapped.key : null, was: tapped?.t, key: null }; };
 function early(el, e, { near, from, again, was } = follows(e)) {
   const t = e.timeStamp; if (!el || isStop(el) || ui.sleep) return false;
   if (shots.some((q, i) => q.dark && !(shots[i + 1]?.t < t - AWAKE))) return true;
-  if (!near && (el.dataset.hold || el.dataset.slide || !(commands(el) || el.closest('.over')))) return false;
-  const key = which(el), now = shots.at(-1)?.all.find((o) => o.el === el), i = shots.findLastIndex((q) => q.t <= (key === again ? was : Math.min(t - NEW, from))); if (i < 0 || now?.key !== key) return true;
+  if (KEYS.has(el.dataset.act) || (!near && (el.dataset.hold || el.dataset.slide || !(commands(el) || el.closest('.over'))))) return false;
+  const key = which(el), now = shots.at(-1)?.all.find((o) => o.el === el), i = shots.findLastIndex((q) => q.t <= (key === again ? was : Math.max(t - ROW, Math.min(t - NEW, from)))); if (i < 0 || now?.key !== key) return true;
   // (what has moved it since the last drawing was somebody's finger)
   const r = el.getBoundingClientRect(), x = e.clientX - r.x + now.r.x, y = e.clientY - r.y + now.r.y, on = ({ r: b }) => x > b.left - 16 && x < b.right + 16 && y > b.top - 16 && y < b.bottom + 16;
   const hidden = (b) => b && !el.matches('.arm') && e.clientX > b.left && e.clientX < b.right && e.clientY > b.top && e.clientY < b.bottom;
   return shots.slice(i).some((q) => hidden(q.arm) || !q.all.some((o) => o.key === key && (q.slid || on(o))));
 }
+// (one that is held or dragged: has it been there for long enough by now, since the finger came down there?)
+const looked = (el, { clientX, clientY }, t) => !early(el, { clientX, clientY, timeStamp: t }, { near: true, from: t });
 // (for the tests, that are faster than a hand: what is there now has been looked at)
 export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; };
 // After every drawing: lets go of what is not there any more, and marks a
@@ -259,15 +263,16 @@ export function listen(root, fresh) {
     if (at.size > 2) return;
     drop();
     if (e.pointerType !== 'mouse' && glides(e.target, e.timeStamp)) { spent = true; return; }
+    // (what has only just come up: the hold begins once it has been there for long enough)
+    const soon = (el, kind, start) => { if (!isNew(el)) return start(); g = { kind, el, id: id(el), act: el.dataset.act, p, y: lies(el), t: e.timeStamp, timer: setInterval(() => { if (looked(el, e, performance.now())) { drop(); start(); } }, 50) }; };
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = own(e, '[data-zoom]');
     if (slide && looks(slide)) { spent = true; toast(LOOK); }
-    else if (slide && isNew(slide)) spent = true;
-    else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, tap: true, least: outside(slide, v) ? slide.clientWidth * slide.dataset.step / (slide.dataset.max - slide.dataset.min) : 0, seen: was?.seen || new Set([value(slide)]) }; }
-    else if (el?.dataset.hold) { if (!looks(el) && !isNew(el)) hold(el, { p, y: lies(el) }); }   // (a screen that only looks: the lift says why)
-    else if (long && !long.disabled && !isNew(long)) {
+    else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), fresh: isNew(slide) && e, p, v, now: v, tap: true, least: outside(slide, v) ? slide.clientWidth * slide.dataset.step / (slide.dataset.max - slide.dataset.min) : 0, seen: was?.seen || new Set([value(slide)]) }; }
+    else if (el?.dataset.hold) { if (!looks(el)) soon(el, 'hold', () => hold(el, { p, y: lies(el) })); }   // (a screen that only looks: the lift says why)
+    else if (long && !long.disabled) soon(long, 'long', () => {
       long.dataset.held = '1';
       g = { kind: 'long', el: long, id: id(long), p, y: lies(long), t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
-    } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
+    }); else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });
 
@@ -300,7 +305,7 @@ export function listen(root, fresh) {
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
-    const sends = !cancelled && q.kind === 'slide' && (q.tap || q.side); if (sends) ui.slide = null;   // (it goes on showing what goes out)
+    const sends = !cancelled && q.kind === 'slide' && (q.tap || q.side) && !(q.fresh && (q.tap || !looked(q.el, q.fresh, e.timeStamp))); if (sends) ui.slide = null;   // (it goes on showing what goes out)
     drop();
     if (cancelled) return;
     if (q.kind === 'slide') {

@@ -6706,6 +6706,21 @@ for (const W of [0, 390]) await test(`358: the question about the heat break fan
   }
   await sleep(600); await quick(p, await part(p, 'It’s fixed, resume'), 1); await till(p, `ran.some((l)=>/RESUME/.test(l))`);
 });
+await test('358: what is held or dragged on something that has just come up counts once that has been seen', 'speed=2&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); const at = (sel) => p.js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2,r.width]})()`), picks = () => ran(p, '/SCREEN_PICK/');
+  await p.js(`addEventListener('pointerdown',()=>{window.at0=performance.now();window.fills=null},true);new MutationObserver(()=>{window.fills??=document.querySelector('[data-held]')?performance.now()-at0:null}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-held']});0`);   // (how long after the finger it begins to fill)
+  // the window of a tool comes up with its button to pick it up under the finger that has tapped the tool
+  const T = await at('.k[data-arg="6"]'), press = (ms) => p.hands([['Start', [[T[0], T[1]]], ms], ['End', [], 100]]), open = async () => { await p.js('dockside.set({sheet:null});0'); await sleep(700); await quick(p, T, 1); await sleep(90); };
+  await open(); eq(await p.js(`document.elementFromPoint(${T[0]},${T[1]}).closest('[data-act]')?.dataset.act`), 'pickup', 'what is there now');
+  await open(); await press(650); eq([await picks(), await p.js('dockside.ui.sheet?.k')], [[], 'tool'], 'too short to have seen it');
+  await open(); await press(1700); await till(p, 'ran.length'); const f = await p.js('fills'); eq([await picks(), f > 200 && f < 900], [['SCREEN_PICK TOOL=6'], true], `held, and it filled after ${f} ms`);
+  // a bar that was away for a moment, where the last tap was
+  await p.js(`sim.hold(3);sim.o.fan.speed=.5;sim.publish();dockside.set({sheet:null});dockside.acts.go('control');dockside.acts.ctab('air');0`); await p.see('Part cooling'); await sleep(700); const B = await at('[data-slide=fan]'), fans = () => ran(p, '/M106/'), says = () => p.js(`document.querySelector('[data-slide=fan] output').textContent`);
+  const back = async () => { await p.js(`dockside.acts.ctab('move');0`); await sleep(200); await p.js(`sim.o.fan.speed=.5;sim.publish();dockside.acts.ctab('air');0`); await sleep(120); await p.js('ran.length=0;0'); }, x = (n) => B[0] + n * B[2], slide = (ms) => p.fingers([p.line([x(.2), B[1]], [x(.4), B[1]])], ms);
+  await quick(p, [x(.2), B[1]], 1); await sleep(900); eq((await fans()).length, 1, 'a tap on it');
+  await back(); await quick(p, [x(.2), B[1]], 1); await sleep(700); eq([await fans(), await says()], [[], '50%'], 'a tap on one that has just come up'); await back(); await slide(60); await sleep(500); eq([await fans(), await says()], [[], '50%'], 'a finger that slips');
+  await back(); await slide(700); await sleep(900); eq((await fans()).length, 1, 'dragged');
+});
 for (const W of [0, 390]) await test(`361: a second tap on the dark screen presses nothing of the page that comes up${W ? ', on a phone' : ''}`, `speed=4&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
   await p.see('Ready'); if (W) await p.size(390, 844, true); await ear(p); const dark = async () => { await p.js('dockside.acts.dark()'); await till(p, `!!document.querySelector('.night')`); await sleep(1000); }, on = () => p.js('!dockside.ui.sleep');
   const each = async (label, re, seen) => { const at = await part(p, label); await sleep(300); await p.js('ran.length=0;0');
@@ -6717,6 +6732,10 @@ for (const W of [0, 390]) await test(`361: a second tap on the dark screen press
   const files = await part(p, 'Files'), s = await part(p, 'STOP'); await dark(); await quick(p, files, 2, 200); await sleep(200); eq(await p.js('dockside.ui.view'), 'control', 'Files');
   await dark(); await quick(p, s, 3, 100); await p.see('Emergency stop activated', 3000); await p.tap('Restart firmware'); await p.see('Not homed', 20000); await p.js(`dockside.acts.go('home');0`); await p.see('Ready', 20000);
   await p.js(`sim.scenarios.print();0`); await runsL(p); await p.js(`sim.job.next=1e6;0`); await each('Pause', '/PAUSE/', 'Printing'); await p.see('Paused');
+});
+for (const W of [0, 390]) await test(`361: whoever goes on tapping where Pause is, from the dark, pauses the print once it was there to be seen${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await runsL(p); await p.js('sim.job.next=1e6;0'); const at = await part(p, 'Pause'), sent = () => ran(p, '/PAUSE|RESUME/'); await sleep(300);
+  await p.js('dockside.acts.dark()'); await till(p, `!!document.querySelector('.night')`); await sleep(1000); await p.js('ran.length=0;0'); await quick(p, at, 5, 220); eq([await sent(), await p.js('!!dockside.ui.sleep')], [[], false], 'five taps'); await quick(p, at, 9, 250); await p.see('Paused', 3000); eq(await sent(), ['PAUSE JOB=1'], 'all of them');
 });
 await test('410: a question of the printer that comes back into sight takes no answer in its first half second', 'speed=5&port=asks', async (p) => {
   await p.see('Ready'); await ear(p); const cap = () => p.js('sim.o.save_variables.variables.wastebin_capacity??null'), was = await cap(), sent = () => ran(p, '/WASTEBIN/');
@@ -6744,6 +6763,15 @@ await test('356 to 410: what is pressed again and again, typed or known by heart
   for (const c of 'hello') await quick(p, abc[c], 1); await quick(p, layer, 1); await quick(p, await key('4'), 1); await quick(p, await key('2'), 2, 40); await quick(p, layer, 1); await quick(p, abc.l, 1); await quick(p, del, 2, 40); eq(await p.js('dockside.ui.keys.value'), 'Hello42', 'typed');
   // a list that somebody has just scrolled
   await p.js(`dockside.set({keys:null,fil:null,fils:null});sim.scenarios.library();dockside.acts.go('files');0`); await p.see('310 on printer'); await sleep(600); await p.fingers([p.line([700, 600], [700, 300])], 250); await till(p, `(()=>{const l=document.querySelector('.files'),n=l.scrollTop;return n>200&&n===window.was0||(window.was0=n,false)})()`); await sleep(60); await quick(p, await p.js(`(()=>{const r=[...document.querySelectorAll('.files .f')].map((e)=>e.getBoundingClientRect()).find((r)=>r.y>380);return[r.x+r.width/2,r.y+r.height/2]})()`), 1); await till(p, '!!dockside.ui.file', 1000);
+});
+// (the first key lies where the button was that has brought them up, and on a phone each lies close to the one before)
+for (const W of [0, 390]) await test(`356 to 410: what is typed as soon as the keys are there arrives, all of it${W ? ', on a phone' : ''}`, `speed=2&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
+  await p.see('Ready'); if (W) await p.size(390, 844, true); const at = (sel) => p.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), key = (c) => `[data-act=key][data-arg="${c}"]`, value = () => p.js('dockside.ui.keys?.value');
+  const type = async (first, places, each) => { for (const q of [first, ...places]) await p.hands([['Start', [q], 50], ['End', [], each - 50]]); await sleep(150); };
+  const heat = async () => { await p.js(`dockside.set({sheet:null,keys:null});dockside.acts.heat('nozzle');0`); await p.see('Enter temperature'); await sleep(600); return at('[data-act=hkeys]'); }, chip = await heat(); await quick(p, chip, 1); await till(p, '!!dockside.ui.keys'); await sleep(200); const pad = {}; for (const c of '0125') pad[c] = await at(key(c));
+  for (const each of [150, 220, 300]) for (const word of ['215', '20', '50']) { await heat(); await type(chip, [...word].map((c) => pad[c]), each); eq(await value(), word, `the temperature, ${each} ms a key`); }
+  await p.js(`dockside.set({sheet:null,keys:null});dockside.acts.go('settings');dockside.acts.fils('');0`); await p.tap('Add filament'); await p.tap('Name'); await p.see('Shift'); const layer = await at('[data-act=keylayer]'); await quick(p, layer, 1); await sleep(600); const num = {}; for (const c of '12345') num[c] = await at(key(c));
+  for (const each of [150, 200, 270]) { await quick(p, layer, 1); await p.js(`dockside.ui.keys.value='';dockside.set({});0`); await sleep(600); await type(layer, [...'12345'].map((c) => num[c]), each); eq(await value(), '12345', `the name, ${each} ms a key`); }
 });
 await test('356 to 410: the same question once more is a new one', 'speed=5&port=asks', async (p) => {
   // (as when the printer finds the fan still broken after somebody has said that it is fixed: the same words, and the same button in the same place)

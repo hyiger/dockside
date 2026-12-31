@@ -118,8 +118,10 @@ Placeholder:
   when the finger lifts from it, however long it was down.
 - **What has only just come under a finger takes no tap** for its first half second: a dialog or a prompt, what
   was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
-  question that nobody has read. The same button again, the keys, the steps and the arrows are as quick as ever,
-  and *STOP* never waits for this.
+  question that nobody has read. After the dark screen it is 0.8 seconds, and somebody who goes on tapping in one
+  place presses what has come up there after 1.5 seconds. A button that is held there begins to fill when that half
+  second is over. The same button again, the keys, the steps and the arrows are as quick as ever, and *STOP* never
+  waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. What it says between the two is at the top, clear of *Pause*,
   *Resume* and *Cancel print*, and a tap puts it away. It is Klipper's emergency stop. If the printer refuses it,
@@ -433,7 +435,7 @@ Placeholder:
   | Tap an object | the bed of a print: skip it, the rest goes on | |
   | Pinch | files: 2 to 6 in a row | "Tile size" |
   | Pinch | anywhere else on a phone: the page larger | the browser's own zoom |
-  | Slide | fans, light, temperatures, speed, flow | a tap is one step. A value from another screen or a console can be outside the bar: then it says so, and a tap sends nothing |
+  | Slide | fans, light, temperatures, speed, flow | a tap is one step. A value from another screen or a console can be outside the bar: then a tap counts only if one step leads onto the bar. Otherwise it sends nothing and says so |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |
   | Flick sideways | Control: the next tab | the tabs |
