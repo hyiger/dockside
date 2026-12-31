@@ -590,6 +590,13 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 Each card says what was measured, or what is missing. Tap one to measure it again. After a
 measurement Dockside asks you to save it. Saving restarts the printer's software, which takes a few
 seconds.
+
+**Docks** are measured with the silver screw on each dock tight. When the last one is measured and nothing moves, loosen
+each of these screws exactly one turn, then tap **All loosened**. A tight dock can't give way when a tool comes or goes, so
+until then Dockside picks up no tool, parks none and starts no print. For that long Home says **The dock screws are still
+tight**, and **Check dock screws** there leads to **All loosened**, too. The printer itself doesn't know of screws that were
+tightened for this, so don't start a print in Mainsail either.
+
 **Self-test** checks the printer without moving anything. **Repeat setup** runs everything again,
 as on a new printer.
 
