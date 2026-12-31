@@ -1,9 +1,10 @@
 #!/bin/bash
 # Puts Dockside on the display of the Raspberry Pi.  See README.md here.
 #
-#   sudo pi/install.sh                looking only: the screen shows the
-#                                     printer and can not act on it
+#   sudo pi/install.sh                the first time: looking only, the screen
+#                                     shows the printer and can not act on it
 #   sudo pi/install.sh --control      allowed to act
+#   sudo pi/install.sh --look-only    looking only again
 #   sudo pi/install.sh --turn 270     the picture the other way up
 #   sudo pi/install.sh --unchecked    also when Moonraker does not say whether
 #                                     a print runs
@@ -39,7 +40,7 @@ while [ $# -gt 0 ]; do
                 shift; new_user="$1" ;;
         --image) image=1 ;;
         --remove) remove=1 ;;
-        -h|--help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) die "Unknown: $1 (see --help)" ;;
     esac
     shift
