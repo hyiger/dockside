@@ -17,6 +17,8 @@
 //           wait that was sent, as long as the printer has not said the
 //           number: then the two tell which one it is
 //   dock    the dock that the head was put into by hand (calibrate.js), until it is out of it
+//   screws  true: they were tightened to calibrate a dock from Care or a console, and nobody has said yet that they are
+//           loose again (tightNoted in store.js)
 //   wait    { file, at, rev, need, seen, id }: a delayed print that was taken back
 //           from the printer, because the last one may still lie there
 //   dropped { file, id, at, mark, what, then } or { file, id, at, mark, restart }: the last delayed print that a
@@ -26,7 +28,7 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, askTime, NOTIME, samePlate, sameVersion } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, askHand, handFirst } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
@@ -322,17 +324,19 @@ const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null,
 const DOCK = 'dock', dockLeft = () => !keepsDock() && givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
 // The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
 // that is known here is kept until shortly before (outdated)
-const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS].includes(k) ? k : ''; };
+// (TIGHT: docks that were calibrated from Care, see tightNoted in store.js.  The printer doesn't know of those)
+const SETUP = 'setup', SCREWS = 'screws', TIGHT = 'tight', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS, TIGHT].includes(k) ? k : ''; };
 // Whether the head was left in a dock can not be read: that is no reason to take a print back, and somebody
 // can look before it is due.  Asked once, where nothing else is open
 // (it can not be read, and so neither can when the print is due, on a page that was loaded since: then at once.
 // Right after a connection the answer is on its way)
+const BLIND = ['record', 'unsure'];   // (or whether the screws of the docks are tight)
 let askedHead = '', blindAt = 0;
 function askSoon(file, id, of) {
-  const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
+  const d = itsDue(file, id), key = `${s.era} ${of}`; if (!BLIND.includes(handFirst()?.k)) { blindAt = 0; return; }
   if (askedHead === key || (d ? until(d) > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
   if (!blindAt) { blindAt = Date.now(); setTimeout(() => set({}), 5200); } if (Date.now() - blindAt < 5000) return;
-  askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
+  askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && BLIND.includes(handFirst()?.k)) askHand(handFirst().k); });
 }
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
@@ -355,13 +359,13 @@ function outdated(d, file, id, tell) {
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
-  if (!tell && until(d) < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
+  if (!tell && until(d) < SOONEST && ([DOCK, TIGHT].includes(hand?.k) || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
   return tell || until(d) < SOONEST ? unfitNow(d, f, !tell) : '';
 }
 const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
 const LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
-const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
+const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'], [TIGHT]: ['can’t start while the dock screws are tight', ' Tap Check dock screws on the Home page, then schedule it again.'] };
 // (one that has waited for the plate waits on, and is set again behind that answer)
 const reason = (x) => (x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
 // (why: as it is by then, and not as it was when it began.  Is there no reason any more, it stays)

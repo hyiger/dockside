@@ -258,6 +258,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - **Open:** `_PRINT_AFTER_START` doesn't look at the screws that the guided setup has left tight
      (`calibrate_screws`), and fetches a tool from a dock that can't give way. `_SCREEN_CHECK` and the start of
      a file let that through as well. (The head in a dock, `calibrate_aside` before: done with #415.)
+     Docks that are calibrated from Care or a console leave the screws tight, too, and the printer notes nothing then:
+     only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself.
    - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
      Y is on. Without a number it measures whichever dock waits by then.
    - **Open:** turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a

@@ -102,15 +102,17 @@ const bare = (o) => { if (!o) return o; const { mark, ...x } = o; return Object.
 const plate = async (p) => bare(await p.js('dockside.s.plate')), file = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); }, start = (p) => p.js(`document.querySelector('.acts [data-act=start]').disabled`);
 // (homed, so that nobody has to look first whether the head was left in a dock: that is noted with the plate)
 const homed = (sim) => { sim.o.toolhead.homed_axes = 'xyz'; };
+// (whether the screws of the docks are tight can't be read either: somebody has looked at them here)
+const looked378 = (p) => p.js('dockside.acts.loosened();0');
 await test('63: a plate state that can not be read is not a clear plate', 'control=1', async (p, { s }) => {
-  await p.see('Ready'); eq(await plate(p), { clear: false, job: null, unread: true }, 'not read'); await file(p); await p.see('Is the plate clear?'); await p.see('Plate status unavailable'); eq(await start(p), true, 'Start print');
+  await p.see('Ready'); eq(await plate(p), { clear: false, job: null, unread: true }, 'not read'); await looked378(p); await file(p); await p.see('Is the plate clear?'); await p.see('Plate status unavailable'); eq(await start(p), true, 'Start print');
   await p.js(`dockside.acts.start('m600_test.gcode')`); await sleep(300); eq(s.sim.o.print_stats.state, 'standby', 'nothing starts'); await p.shot('plate-unread');
   // the next try reads it: a print was left there
   db.get = false; await sleep(3800); eq(await plate(p), { clear: false, job: null }, 'what was kept'); await p.see('Previous print removed'); eq(await start(p), true, 'Start print, still');
   await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(bare(s.sim.db.plate), { clear: true, job: null }, 'kept'); eq(typeof s.sim.db.plate.mark?.id, 'string', 'kept with its mark');
 }, { before: (sim) => { dbx(sim); db.get = true; homed(sim); sim.db.plate = { clear: false, job: null }; } });
 await test('63: somebody says that the plate is clear while it can not be read', 'control=1', async (p, { s }) => {
-  await p.see('Ready'); await file(p); await p.see('Plate status unavailable'); await sleep(1800); await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200);
+  await p.see('Ready'); await looked378(p); await file(p); await p.see('Plate status unavailable'); await sleep(1800); await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200);
   eq(await plate(p), { clear: true, job: null }, 'on the screen'); eq(bare(s.sim.db.plate), { clear: true, job: null }, 'kept, and nothing of "not read" with it');
 }, { before: (sim) => { dbx(sim); db.get = true; homed(sim); } });
 await test('63: a delayed print stays with the printer while the plate state can not be read', 'control=1', async (p, { s }) => {
@@ -1587,6 +1589,14 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
+await test('378: tight dock screws hold back the tools at every screen, also after a reload, until one says that they are loose', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const LOOSE = 'Are the dock screws loosened?', got = sentTo(s), picks = () => got(/SCREEN_PICK/).length, TIGHT = 'The dock screws are still tight';
+  await q.js(`dockside.acts.pickup(3);0`); await sleep(500); eq(picks(), 1, 'before it, a tool can be fetched'); await hand280(p); eq(s.sim.db.plate.screws, true, 'kept before a hand is asked for'); await p.ready('Measure dock'); await p.js(`dockside.acts.dockin('2');0`); await p.see('1 dock measured', 20000);
+  await q.js(`dockside.acts.go('home');0`); await q.see(TIGHT); await sleep(2500); await q.js('dockside.acts.pickup(1);0'); await q.see(LOOSE);   // (it has to see first that the home lasts)
+  await sleep(300); eq(picks(), 1, 'the other screen'); await q.tap('Back');
+  await p.reload(); await p.see(TIGHT, 20000); await p.js('dockside.acts.pickup(1);0'); await p.see(LOOSE); await sleep(300); eq(picks(), 1, 'loaded anew'); await p.ready('All loosened'); await p.tap('All loosened'); await sleep(300); eq(s.sim.db.plate.screws, null, 'the word of one');
+  await q.gone(TIGHT, 9000); await q.js('dockside.acts.pickup(1);0'); await sleep(500); eq(picks(), 2, 'goes for both');
+}));
 
 // --- Filament changes, faults and typing ---
 // (flow)

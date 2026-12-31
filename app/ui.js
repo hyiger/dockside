@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteTight, tightNoted, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
 import { byHandFirst, headEmpty, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -13,7 +13,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'changefree', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'changefree', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear', 'loosened',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -311,10 +311,12 @@ const HAND = {
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
   record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
+  tight: () => ['Dock screws are tight', 'The dock screws are still tight from the calibration. Loosen them first.'],
+  unsure: () => ['Check the dock screws', 'Couldn’t check whether the dock screws are still tight. Check them first.'],
 };
 // Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
 // it was said at this screen since it was connected), or a dock that a question of the printer hides
-let looked = '';
+let looked = '', loose = '';   // (loose: the same, of the screws)
 export const headAsks = () => { const h = handFirst(false); return ['dock', 'record'].includes(h?.k) ? h : null; };
 // The motors of X and Y, 'on', 'off' or 'unknown'.  With them on nobody has moved the head out of a dock
 export const xy = () => motors(s.p.stepper_enable?.steppers);
@@ -400,14 +402,33 @@ export async function headOut(at) {
 }
 acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
+// (another screen can have said it since: that is read as the question comes up)
+acts.screwask = () => { set({ sheet: { k: 'screws' } }); syncPlate(); };
+// Somebody says that the screws are loose: that is the only thing that takes the note away.  (not while a dock waits for
+// the head, which is measured with tight ones, and not to a printer that moves: a hand has just been in there)
+acts.loosened = async () => {
+  const o = ui.sheet; if (occupied()) return toast('Print in progress'); if (atWork() || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return set({});
+  loose = session(); if (ui.sheet === o && o?.k === 'screws') set({ sheet: null });
+  if (tightNoted() && !await noteTight(false)) addError('The printer didn’t save that the dock screws are loose. Dockside tries again. Until then, other screens still say that they’re tight.', 'Not saved yet');
+};
+// (said to the printer's own setup, it goes for this note, too)
+let bySetup = '', rereads = 0;
+export function followScrews() {
+  const v = s.p.save_variables?.variables?.calibrate_screws; if (v) bySetup = session(); else if (v === 0 && bySetup === session()) { bySetup = ''; if (tightNoted()) noteTight(false); }
+  // (nobody tells a screen that another one has said so: it reads the record now and then, for as long as it has the note)
+  if (tightNoted() && !rereads) rereads = setTimeout(() => { rereads = 0; if (tightNoted() && live()) syncPlate(); }, 4000);
+}
 // tools: is one to be fetched or put away?  null, or { k, label, text }
 export function handFirst(tools = true) {
-  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tight: tightNoted(), tools, read: dockRead() || looked === session(), noted: noteRead() || [looked, loose].includes(session()) });
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
 export const byHand = (tools = true) => handFirst(tools)?.label || '';
+export const docksLeft = () => (s.p.indx_toolchanger?.docks || []).map((d, i) => (d ? -1 : i)).filter((i) => i >= 0);
+// What no page asks for gets a question of its own: the head, or the screws of the docks
+export const askHand = (k) => { if (['dock', 'record'].includes(k)) acts.headask(); else if (['tight', 'unsure'].includes(k)) acts.screwask(); else return false; return true; };
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
-export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if ((h.k === 'dock' && (toldIn() === null || ui.cal?.state === 'aside')) || !askHand(h.k)) toast(h.text); return true; };
 // Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away
 const FULL = { tool: () => `T${held()} is in the printhead. Park it before you tighten the dock screws.`, nozzle: () => 'A nozzle that the printer can’t identify is in the printhead. Park it before you tighten the dock screws.', unread: () => 'Couldn’t read whether the printhead is empty.' };
 export const headFull = () => FULL[headEmpty(s.p.indx_toolchanger)]?.() || '';

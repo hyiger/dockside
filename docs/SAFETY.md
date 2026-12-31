@@ -62,8 +62,10 @@ within a print don't.
 | The printer waits for a hand at a dock | Dock *n* is being calibrated | finish or cancel it |
 | A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
 | The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
-| The dock screws are tight (tool changes only) | Dock screws are tight | *Resume setup* |
+| The printer's guided setup left the dock screws tight (tool changes only) | Dock screws are tight | *Resume setup* |
+| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes only) | Dock screws are tight | loosen them, then *All loosened* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
+| Whether the dock screws are tight can't be read (tool changes only) | Are the dock screws loosened? | look at them, then *All loosened* |
 
 A dock is measured with an **empty printhead** (`headEmpty`): the printer would first put the tool away that is in it,
 into a dock whose screw has just been tightened. With a tool or an unknown nozzle in the head, or when that can't be
@@ -72,13 +74,21 @@ it. *Start* at the docks of the printer's own setup waits for the same; there th
 nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
 which is what they are tight for.
 
+The printer notes **tight dock screws** only for its own setup. For every other dock calibration Dockside notes them in the
+record of all screens: before the first dock is approached, and when it can't be kept, nothing is begun. Every screen
+that sees a dock wait notes the same. The note outlasts a reload and a restart of Klipper, and only a person takes it
+away: *All loosened* on the page of the last dock, in the question that comes up in front of a tool change, or in the
+printer's own setup. With docks left to measure it stays, and more docks can be measured meanwhile. The printer doesn't
+know this note: a scheduled print is canceled for it only while a screen is connected, and a tool change that is typed at
+a console isn't refused.
+
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
 to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
 an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
-it, and also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
+it, and also when the guided setup left the head in a dock, or any dock calibration the screws tight, and it is nearly time. If the
 printer refuses to cancel it, the page says that the print may still start by itself, and tries again for as long
 as that reason holds. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
 record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.

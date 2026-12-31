@@ -167,6 +167,6 @@ async function start(own, close, query, base, ms, silent) {
   };
   // (STOP, and what Home is headed with when the printer is there)
   // (busy=1 in the address: a page that is opened in the middle of something, which has another headline)
-  await p.see('STOP', ms); if (!/\bbusy=1/.test(query)) await p.see(/Ready|Printing|Not set up|Setup (needs your input|stopped)/, ms); await sleep(150);
+  await p.see('STOP', ms); if (!/\bbusy=1/.test(query)) await p.see(/Ready|Not ready|Printing|Not set up|Setup (needs your input|stopped)/, ms); await sleep(150);
   return p;
 }

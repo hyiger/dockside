@@ -68,14 +68,18 @@ export function changeStep({ live, fresh, same, busy, working, moves, heater, pu
 //              (told: the printer keeps that itself, and moves nothing until somebody has told it)
 //   setup      the same, by the printer's own setup (aside)
 //   screws     the docks are screwed tight: no tool may be fetched or put away (tools: is one?)
+//   tight      the same, for docks that were calibrated without that setup (tight: the record of all screens)
 //   record     that record can not be read (read: false), and X and Y are not homed
+//   unsure     the head is no matter, but whether the screws are tight can not be read (noted: false)
 // homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
-export function byHandFirst({ waiting = null, dock = null, told = false, homed, aside, screws, tools = true, read = true }) {
+export function byHandFirst({ waiting = null, dock = null, told = false, homed, aside, screws, tight, tools = true, read = true, noted = true }) {
   if (waiting !== null) return 'measuring';
   if (dock !== null && (told || homed !== true)) return 'dock';
   if (homed !== true && aside) return 'setup';
   if (tools && screws) return 'screws';
-  return homed !== true && read === false ? 'record' : '';
+  if (tools && tight) return 'tight';
+  if (homed !== true && read === false) return 'record';
+  return tools && noted === false ? 'unsure' : '';
 }
 // Is the printhead empty?  A dock is measured with an empty one: the printer puts a tool that is in it away first, into a
 // dock whose screw somebody has just been asked to tighten for this.  '' it is, or:

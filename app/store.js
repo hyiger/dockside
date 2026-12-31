@@ -1331,9 +1331,15 @@ export function setPlate(o, only = null) {
 export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
 export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
 export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
+// The screws of the docks were tightened for a calibration from Care, or from a console.  The printer notes that only for
+// its own setup, so it is in this record: from before the first dock is measured until somebody says that they are loose
+// (kept: true when the record has it.  Nothing is begun before)
+export const tightNoted = () => !!s.plate?.screws;
+export const noteTight = (on) => setPlate({ screws: on || null });
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
-export const dockRead = () => keepsDock() || dockOf === turn;
+export const noteRead = () => dockOf === turn;
+export const dockRead = () => keepsDock() || noteRead();
 // (kept late, or after a lost connection, it is about the dock that was known here then, and not about another
 // one that somebody has noted since)
 // (sure: also for a printer that keeps it itself, where that one has let go of it and nobody has said that the head is out)

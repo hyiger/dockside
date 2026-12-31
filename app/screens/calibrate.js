@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -40,7 +40,7 @@ const CAL = {
     what: 'Finds the X and Y home position to a fraction of a motor step. Accurate homing helps the printhead line up with each dock.',
     need: ['Clear the bed', 'Clear the printhead’s path', 'Keep your hands out of the printer'] },
   docks: { icon: 'grid', title: 'Docks', time: '1 min per dock', object: 'indx_toolchanger',
-    state: () => { const d = docks(), n = d.filter(Boolean).length; return !d.length ? NOTHING : n < d.length ? [n ? `${d.length - n} of ${d.length} still unmeasured` : 'Not measured', 'w'] : ['All measured', 'good']; },
+    state: () => { const d = docks(), n = d.filter(Boolean).length; return !d.length ? NOTHING : n < d.length ? [n ? `${d.length - n} of ${d.length} still unmeasured` : 'Not measured', 'w'] : tightNoted() ? ['Measured. Loosen the screws', 'w'] : ['All measured', 'good']; },
     what: 'Measures each dock’s position. When prompted, push the printhead into the dock by hand and let go before starting the measurement.',
     need: () => [held() >= 0 ? `Park T${held()} first. The printhead has to be empty` : 'Keep the printhead empty', 'Tighten the silver screw on each dock', 'After measuring all docks, loosen each silver screw exactly one turn', 'Stay at the printer'] },
   heaters: { icon: 'bed', title: 'Heater test', time: '2 to 15 min', object: 'indx_heater_selftest',
@@ -134,6 +134,8 @@ const SCRIPT = {
   bed: (c) => `SCREEN_HOME\n${c.bed ? `M190 S${c.bed}` : 'M140 S0'}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nBED_MESH_CALIBRATE\nM140 S0\nM104 S0`,
   shaper: () => `SCREEN_HOME\n${locks()}SHAPER_CALIBRATE`,
 };
+// (what has a question of its own, which comes up when the button is held: see askHand)
+const ASKED = ['record', 'tight', 'unsure'];
 // (those that fetch a tool or put one away: not while the screws of the docks are tight.  Measuring the docks
 // is what they are tight for, with an empty head: see dock)
 // (Z is homed with a nozzle, and an empty head fetches one for that)
@@ -181,6 +183,7 @@ export function followDock() {
   // before and after.  This page's buttons would measure the dock behind its back)
   if (['waits', 'runs'].includes(setup().k)) { if (mine && c.seen) ui.cal = null; return; }
   if (n !== null && !tc.busy && ended?.n !== n) notePut(n);
+  if (n !== null && !tightNoted()) noteTight(true);   // (begun at a console, or by a screen that notes nothing)
   // (asked again as long as somebody waits for it: has another screen said that the head is out, and are the
   // motors off?)
   if ((c?.state === 'aside' || (c?.state === 'hand' && xy() === 'unknown')) && !asking) asking = setTimeout(() => { asking = 0; const st = ui.cal?.state; if (st === 'aside') syncPlate(); if (['aside', 'hand'].includes(st) && xy() === 'unknown') renew(['stepper_enable'], true); }, 3000);
@@ -217,7 +220,10 @@ async function dock(n, queue) {
   // (it homes first, and the printer would put a tool that is in the head away: into a dock whose screw is tight by now)
   if (occupied()) return toast('Print in progress'); if (heldUp(held() >= 0)) return; if (headFull()) return toast(headFull());
   // (seen: nothing yet of the printer in this dock.  Its answer can be here before its status)
-  ended = null; up({ state: 'run', at: n, queue, note: '', seen: false });
+  const was = ui.cal, gone = since(), begun = jobSince(); ended = null; up({ state: 'run', at: n, queue, note: '', seen: false });
+  // (that the screws are tight by now is known to every screen, and kept, before anything moves: see tightNoted)
+  const kept = await noteTight(true); if (!ui.cal) return; if (gone()) return interrupted(); if (begun() || occupied()) return taken();
+  if (!kept) { set({ cal: was }); return addError('The printer didn’t save that the dock screws are tight, so nothing was sent. Try again.', `Dock ${n} wasn’t measured`); }
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
   if (ui.cal) up(ok ? { state: 'hand' } : { state: 'failed', note: failure() });
 }
@@ -351,7 +357,7 @@ const plain = (t) => t.replace(/^Heater self-test: /, '').replace(/(\d)C\b/g, '$
 const OUT = {
   sensors: () => ['Filament sensors calibrated', boardSays(s.p.indx_filament_sensors?.state) === 'start' ? 'The printer reads the sensors only when Klipper starts. To check one, remove the filament from its tool, restart Klipper, and see that the sensor reads Empty.' : 'Remove the filament from one tool and check that its sensor reads Empty.'],
   homing: () => ['Homing calibrated', `Home position found${((m) => (m ? ` in ${m[1]} passes` : ''))(/\((\d+) passes\)/.exec(ui.cal.lines.join(' ')))}. X and Y should now home more consistently.`, 'If you’ve already calibrated the docks, measure them again.'],
-  docks: (c) => { const n = Object.keys(c.results).length; return [n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No docks measured', docks().length && docks().every(Boolean) ? '<b>Loosen each silver dock screw exactly one turn.</b>' : `Docks left to measure — ${docks().map((d, i) => (d ? -1 : i)).filter((i) => i >= 0).join(', ')}. Keep the screws tight until you’ve measured every dock.`, docks().every(Boolean) ? 'Then pick up and park each tool once. Check that each tool slides into its dock smoothly.' : '']; },
+  docks: (c) => { const n = Object.keys(c.results).length; return [n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No docks measured', docks().length && docks().every(Boolean) ? (tightNoted() ? '<b>Loosen each silver dock screw exactly one turn, then tap All loosened.</b> Until then, no tool is picked up and no print starts.' : 'The dock screws are loosened.') : `Docks left to measure — ${docks().map((d, i) => (d ? -1 : i)).filter((i) => i >= 0).join(', ')}. Keep the screws tight until you’ve measured every dock.`, docks().every(Boolean) ? 'Then pick up and park each tool once. Check that each tool slides into its dock smoothly.' : '']; },
   heaters: () => { const t = s.p.indx_heater_selftest || {}; return ['Both heaters passed the test', `Nozzle — ${esc(plain(t.nozzle_message))}`, `Bed — ${esc(plain(t.bed_message))}`]; },
   bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0], w = s.p.indx_nozzle_cleaner?.last_calibration?.width; return ['Waste bin located', `The bin is offset from its expected position by ${mm(o[0])} mm along X and ${mm(o[1])} mm along Y.`, 'The printer will now wipe the nozzle across the center of the brush.']; },
   offsets: () => { const e = s.p.indx_tool_offset?.last_result?.closing, off = e ? Math.max(Math.abs(e[0]), Math.abs(e[1])) : null; return ['Tool offsets measured', '', off == null ? '' : `The printer rechecked the first tool. The largest difference along X or Y was ${off.toFixed(3)} mm.`]; },
@@ -376,7 +382,7 @@ export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
   const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k) || (c.k === 'docks' && held() >= 0)) : null, full = c.k === 'docks' && st === 'intro' && !first ? headFull() : '';
-  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && first.k !== 'record'), sub: 'Hold to start', ...o });
+  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && !ASKED.includes(first.k)), sub: 'Hold to start', ...o });
   let say = '', foot = '';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
@@ -415,8 +421,10 @@ export function calibrate() {
     say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
     foot = btn('Back to calibration', 'uncal') + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off, sub: 'Hold' }) : btn('Try again', 'calredo', { cls: 'primary', off }));
   } else {
+    const loosen = c.k === 'docks' && tightNoted() && docks().length && docks().every(Boolean);
     const [title, ...rest] = OUT[c.k](c); say = `<h2>${title}</h2>${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
-    foot = btn('Repeat', 'calredo', { off }) + (unsaved().length ? btn('Save now', 'calsave', { off }) : '') + btn('Done', 'uncal', { cls: 'primary' });
+    // (no Repeat then: four of them don't fit a phone, and the page before this one does the same)
+    foot = (loosen ? '' : btn('Repeat', 'calredo', { off })) + (unsaved().length ? btn('Save now', 'calsave', { off }) : '') + (loosen ? btn('Done', 'uncal') + btn('All loosened', 'loosened', { cls: 'primary', ico: 'check', off: off || atWork() }) : btn('Done', 'uncal', { cls: 'primary' }));
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
   const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
