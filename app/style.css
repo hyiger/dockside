@@ -358,6 +358,8 @@ html.narrow .rev:has(.eachs button:nth-child(5)){grid-template-columns:minmax(0,
 html.narrow .rev,html.narrow .flow,html.narrow .fil,html.narrow .pick{grid-template-columns:minmax(0,1fr);gap:18px;flex:none}
 /* (what to do now first, then the picture, smaller, then the list of steps) */
 html.narrow .flow .say{order:-1}html.narrow .flow .art svg{max-height:240px}html.narrow .flow .steps{order:1}html.narrow .rev ol{font-size:24px}
+/* (with three buttons in a row there is no room for a sign beside the word: it was pressed flat, or the word stood out of its button) */
+@media (max-width:499px){html.narrow .inflow>.acts:has(>:nth-child(3)) .ico{display:none}}
 html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.narrow .facts.ver{grid-template-columns:1fr}
 /* the docks to pick from, the materials and heaters to heat: four in a row */
 html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .goal div{flex-wrap:wrap;column-gap:12px;padding:10px 16px}html.narrow .dlg h2 em{flex:1 1 40%;min-width:40%}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
