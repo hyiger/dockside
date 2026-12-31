@@ -253,8 +253,8 @@ print* means that everything fits. **Hold** **Start print**.
 
 **Start later** is [below](#start-a-print-later).
 
-After a print, both buttons are off until you tap **Plate is clear**. Wait until the printer has
-stopped moving: the button only works then.
+After a print, and the first time you use Dockside with a printer, both buttons are off until you tap **Plate is
+clear**. Look at the plate first. Wait until the printer has stopped moving: the button only works then.
 
 When a tool does not have what the file asks for, Dockside says so:
 
