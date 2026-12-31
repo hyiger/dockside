@@ -678,6 +678,8 @@ export const askAway = () => {
   return away?.p || null;
 };
 export const binAway = () => (askAway() && away.bin ? away.p : null);
+// (a question of the printer's setup: Home has a button of its own for that, and one is enough)
+export const calAway = () => !!askAway() && buttons(away.p).some((b) => /^_CAL_/i.test(word(b.gcode)));
 const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode)), stuck = (p) => !known(p) && (!!p.tried || buttons(p).every((b) => occupied() && barred(p, b.gcode)));
 const leaves = (p) => !p.sent && (binOnly(p) ? binAsks() : stuck(p));
 acts.asklater = () => { const p = s.prompt; if (p && leaves(p)) putAway(p, binOnly(p)); set({}); };
