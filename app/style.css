@@ -287,8 +287,9 @@ html.narrow #screen{touch-action:pan-y var(--two)}
 /* (and two fingers enlarge it, --two, but over the files, which have a use of their own for them, as the large picture has) */
 html.narrow{--two:pinch-zoom}[data-grid]{--two:;}
 /* (enlarged: one finger moves it, in all directions, also from a bar, a picture or a list that has come to its end.  The bar with STOP and
-   what is said for a moment stay where they are on the glass, and as large: see pin in gestures.js) */
-html.large #screen,html.large #screen :not(.stop,.stop *){touch-action:manipulation;overscroll-behavior:auto}
+   what is said for a moment stay where they are on the glass, and as large: see pin in gestures.js.  In the dark it moves nothing: it
+   would be another part of the page that comes up) */
+html.large #screen,html.large #screen :not(.stop,.stop *,.night){touch-action:manipulation;overscroll-behavior:auto}
 html.large :is(nav,.arm,.toast){transform:translate(var(--vx),var(--vb)) scale(var(--vs));transform-origin:0 100%}html.large nav{box-shadow:-5px 5px 0 var(--rail)}
 html.large .toast{transform-origin:calc(-1*var(--ml)) calc(100% + var(--mb))}html.large .arm{transform:translate(var(--vx),var(--vy)) scale(var(--vs));transform-origin:calc(-1*var(--ml)) calc(-1*var(--mt))}
 html.large:not(.narrow) :is(#fit,#screen){overflow:visible}html.large:not(.narrow) :is(nav,.arm,.toast){transform:translate(var(--vx),var(--vy)) scale(var(--vs));transform-origin:0 0}html.large:not(.narrow) .arm{transform-origin:-144px -12px}html.large:not(.narrow) .toast{transform-origin:-640px -12px}

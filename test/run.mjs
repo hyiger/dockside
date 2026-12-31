@@ -7765,6 +7765,11 @@ await test('362: a finger beside a hand that stays on the dark glass, and a slip
   // the phone itself takes the finger, as from the edge of its glass
   await night(p); await p.js(`(async()=>{for(const n of ['pointerdown','pointercancel']){document.querySelector('.night').dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:78,isPrimary:true,clientX:5,clientY:400}));await new Promise((f)=>setTimeout(f,80))}})()`); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger that the phone takes');
 });
+await test('401: a finger that wakes the dark screen leaves the enlarged page where it is', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); await spread(p, [195, 380], 80, 240); if (await scaleOf(p) < 2) throw new Error('not enlarged'); const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), was = await at();
+  for (const [what, ...way] of [['up', [195, 650], [195, 300]], ['down', [195, 300], [195, 650]], ['sideways', [300, 400], [60, 400]]]) { await night(p); await move401(p, ...way); eq(await p.js('dockside.ui.sleep'), false, `${what}: it is lit`); near401(await at(), was, `${what}: the part of the page that is in the window`); }
+  await night(p); await spread(p, [195, 400], 80, 220); eq(await p.js('dockside.ui.sleep'), false, 'two fingers'); near401(await at(), was, 'two fingers'); await sleep(800); await move401(p, [195, 650], [195, 300]); if (Math.abs((await at())[1] - was[1]) < 20) throw new Error('on the lit screen the same finger moves nothing: this says nothing');
+});
 // The page behind the dark is the one that was left
 await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
   await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
