@@ -7289,13 +7289,14 @@ await test('387: a connection string that is given up is not sent, and with the 
 });
 // 388: the focus stays on what had it, or goes to the title of what is there instead
 const has388 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':e.tagName+' '+(e.dataset.act||e.textContent).trim()})()`), ears388 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map((e)=>e.textContent)`);
-const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq(await has388(p), `${tag} ${text}`, why); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
+const frame388 = (p) => p.js('getComputedStyle(document.activeElement).outlineStyle');
+const title388 = async (p, text, why) => { await till(p, `document.activeElement.tagName==='H1'`, 3000).catch(() => {}); await sleep(200); eq([await has388(p), await frame388(p)], [`H1 ${text}`, 'none'], `${why}: and no frame around it`); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
 await test('388: a second Enter presses nothing that took the place of the button', 'speed=4', async (p) => {
   await ear(p); await p.focus('[data-act=select]'); await p.key('Enter'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Select tools is gone'); await sleep(600); await p.key('Enter'); await p.key(' '); await sleep(600); eq([await ran(p, '/./'), await p.js(`sim.o['led chamber_light'].color_data[0][3]`)], [[], 0], 'no light, nor anything else');
   // the control: a switch that is pressed stays the same button, and the next Enter puts it back
   await p.focus('[data-act=light]'); for (const on of [true, false]) { await p.key('Enter'); await till(p, `(sim.o['led chamber_light'].color_data[0][3]>0)===${on}`); await sleep(400); eq(await has388(p), 'BUTTON light', 'the light keeps it'); }
   // Preheat is a dialog: as before
-  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq((await has388(p)).startsWith('H2 Preheat'), true, 'its title'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
+  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq([(await has388(p)).startsWith('H2 Preheat'), await frame388(p)], [true, 'none'], 'its title: and no frame around it either'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
 });
 await test('388: a page that opens has the focus at its title, and one that is drawn again leaves it', 'speed=4', async (p) => {
   await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); await title388(p, 'Files', 'a page at the left'); await p.key('Tab'); eq(await p.js(`!!document.activeElement.closest('main')`), true, 'Tab goes into the page');
@@ -7891,6 +7892,12 @@ await test('415: the focus can be seen on every card of Home and of Select tools
   await p.tap('Select tools'); await p.tap('1 PLA'); await p.tap('5 '); await sleep(200); eq([await mark415(p, '.k.on'), await p.js(`document.querySelectorAll('.k.on').length`), await p.js(`document.querySelectorAll('button:focus-visible').length`)], [[INK, 5], 2, 0], 'tapped: the mark of what is selected, and no focus'); await tabs415(p, 'Select tools', '.k.on', '.k.head', '.k:not(.on):not(.head)');
   await p.js(`dockside.set({sel:new Set([dockside.s.p.indx_toolchanger.tool])})`); await sleep(200); await tabs415(p, 'the one in the printhead selected', '.k.head.on');
 });
+// (a browser drops a rule that it can't read, and says so nowhere: two rules that a merge had put into one took the focus from what is chosen)
+await test('415: the browser takes every rule of the style sheet', 'speed=4', async (p) => {
+  const [n, lost, taken] = await p.js(`(async()=>{const text=(await (await fetch(document.querySelector('link[rel=stylesheet]').href)).text()).replace(/\\/\\*[^]*?\\*\\//g,''),open=(t)=>t.split('{').length-1,all=(l)=>[...l].reduce((n,r)=>n+1+all(r.cssRules||[]),0),lost=[];let part='',deep=0;
+    for(const c of text){part+=c;if(c==='{')deep++;if(c!=='}'||--deep)continue;const one=new CSSStyleSheet();one.replaceSync(part);if(all(one.cssRules)!==open(part))lost.push(part.trim());part=''}if(part.trim())lost.push(part.trim());return [open(text),lost,all(document.querySelector('link[rel=stylesheet]').sheet.cssRules)]})()`);
+  eq(lost, [], 'it can’t read'); eq(taken, n, 'the rules that count'); eq(n > 300, true, 'the whole sheet');
+});
 await test('415: ... on the strip of a print', 'speed=1&scene=print', async (p) => {
   await p.see('Printing'); await sleep(400); eq(await mark415(p, '.cell.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Print', '.cell.head', '.cell:not(.head)');
 });
@@ -7922,8 +7929,8 @@ await test('416: ... and one that can be pressed is as clear as before', 'speed=
 });
 await test('416: ... also for a length, an empty tool and a calibration that this printer has not', 'speed=4&port=asks', async (p) => {
   await p.see('Ready'); await p.tap('Control'); await p.tap('Extruder'); await p.js('dockside.acts.feedmm(30);0'); await p.see('Up to 10 mm'); await sleep(200); await legible(p, 'Up to 10 mm'); await faint(p, 'Extrude');
-  // how to hold it is no reason: that doesn't get clearer on a button that is off
-  await p.js(`dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
+  // how to hold it is no reason: that doesn't get clearer on a button that is off.  (with an empty printhead: else "Park T3" is in its place, #354)
+  await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
   await p.js(`dockside.acts.cal('pa');0`); await p.see('Empty'); await sleep(200); await legible(p, 'Empty');
   await p.js(`dockside.acts.uncal();0`); await p.js(`dockside.s.have.delete('indx_nozzle_cleaner');dockside.set({});0`); await p.see('Unavailable on this printer'); const n = await p.js(`document.querySelectorAll('.cal.off').length`); await legible(p, 'Unavailable on this printer', n); eq(n > 0, true, 'some of them'); await faint(p, 'Bin position');
 });
