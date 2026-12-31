@@ -13,6 +13,8 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // in the Dock brings up the copy without a window.
 const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
 export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+// The page that is tested: that of serve.mjs, if no other one is named
+export const PAGE = process.env.DOCKSIDE || 'http://localhost:8127/app/';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Several runs at the same time, on one computer: each has ports of its own (PORTS=100 adds that to every one), and takes
 // its part of the tests (PART=2/8: every eighth, from the second one on)
@@ -51,7 +53,7 @@ for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
 // A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
 // an hour (2026-12-27, twice).  That has nothing to do with the test, so another one gets a try.  start: how long it has
-export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/', ms = 15000, start = 30000) {
+export async function open(query, base = PAGE, ms = 15000, start = 30000) {
   for (let tries = 2; ; tries--) try { return await openOne(query, base, ms, start); }
   catch (e) { if (!e.silent || !tries) throw e; console.warn(`${e.message}. Trying another one`); }
 }

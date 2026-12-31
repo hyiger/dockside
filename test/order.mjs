@@ -20,7 +20,7 @@
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
 // port so far), and every fourth seed one that can not.  And a third, for some of the fixed seeds: the one
 // that also knows in which dock the head was left, and whose tools it has.  And the newest, for some more.
-import { open, sleep } from './drive.mjs';
+import { open, sleep, myPart } from './drive.mjs';
 
 // What it has found, as the fewest events that show it (each fails in Dockside 01f58f9, unless it says another), and
 // the printer it was found with: an event that is added below changes what a seed draws, and not these
@@ -302,9 +302,10 @@ async function shorten(seed, log, next) {
   return l;
 }
 
-let bad = 0; const list = (x) => x.split(',').map((e) => e.trim());
+let bad = 0, done = 0; const list = (x) => x.split(',').map((e) => e.trim());
 const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next, want]) => ({ name, seed, events: list(events), next, want })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' })), ...FIXED_NEEDS.map((seed) => ({ seed, next: 'needs' }))];
 for (const { seed, events = null, name = '', next = ahead, want = {} } of run) {
+  if (!myPart()) continue; done++;
   const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next, want); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
   // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
   // in a recorded one every event counts)
@@ -320,5 +321,5 @@ for (const { seed, events = null, name = '', next = ahead, want = {} } of run) {
   bad++; const l = short && r.log.length ? await shorten(seed, r.log, next) : r.log;
   console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.slice(-12).join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
 }
-if (!given) console.log(`${run.length} sequences, ${bad} failed`);
+if (!given) console.log(`${done} sequences, ${bad} failed`);
 process.exit(bad ? 1 : 0);

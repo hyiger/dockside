@@ -102,11 +102,15 @@ time comes while hands are in the printer, and STOP during a tool change.
     node serve.mjs            # in another window
     npm test
 
+Every part is started, whatever the one before it did. At the end each has a line: *passed*, *failed*, *look at* (no test
+failed, but something on a picture is cut or too small) or *not run*, and why. It ends with 0 only when all have run and
+passed. `PARTS=4 npm test` does the long ones in four parts side by side, and `node test/all.mjs rules cache` only those two.
+
 | Part | What it holds |
 | --- | --- |
 | `node stamp.mjs --check` | every file of the app has the stamp of this version |
 | `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
-| `test/driver.mjs` | the test driver itself |
+| `test/driver.mjs` | the test driver itself, and `test/all.mjs`, which runs the parts |
 | `test/run.mjs` | every page and flow, in the browser. `node --experimental-websocket test/run.mjs 232: "cold pull"` runs only the tests with these words. Words that no test has are an error |
 | `test/order.mjs` | what stays true in any order of events, and that the page then has a way on: it is pressed on the page that is there, or on Home, until the printer homes. A failure prints its number, to run it again, and what the printer refused, what it waits for and which buttons there were. One sequence has its way on taken off the page and has to fail |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
