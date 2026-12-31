@@ -6844,6 +6844,7 @@ for (const [port, own] of [['414', false], ['asks', true]]) await test(`427: a n
   // the next one: its note takes the place of that
   await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); await p.js(`dockside.acts.go('home');0`); await p.see(/is scheduled for \d+:\d\d/); eq(await p.js('[sim.db.plate.due.file,sim.db.plate.due.has[1].type]'), ['cable_clip_4x.gcode', 'PLA'], 'noted');
 });
+const swapped427 = async (p) => { await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js(`dockside.acts.maptool('1')`); await sleep(200); await p.js(`dockside.acts.mapto('1,0')`); await sleep(200); await p.tap('Done'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await till(p, 'sim.db.plate.due?.id!=null'); eq(await p.js('sim.o.indx_tool_mapping.kept_tools.slice(0,3)'), [1, 0, 2], 'at the printer'); };
 const loaded427 = (p, n, type) => p.js(`sim.o.filaments.loaded[${n}]='${type}';sim.publish();0`), errs427 = (p) => p.js(`dockside.s.errors.map((e)=>e.text)`);
 for (const [port, due, what] of [['asks', '5', 'all of it is a number'], ['fan', '{...sim.db.plate.due,file:5}', 'its file is a number'], ['asks', `{...sim.db.plate.due,file:'x.gcode'}`, 'it names another file']]) await test(`427: a scheduled print whose note can’t be read is canceled shortly before its time where the printer says that Dockside has set it: port=${port}, ${what}`, `port=${port}&speed=4`, async (p) => {
   await p.see('Ready'); await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); await has427(p, due); await p.see(ODD427); await p.js(LATER(3600 - 115)); await sleep(6500); eq([await armed157(p), await errs427(p)], ['cable_clip_4x.gcode', []], 'before that it stays'); await p.js(LATER(3600 - 80));
@@ -6855,8 +6856,13 @@ await test('427: a scheduled print whose note can’t be read stays where the pr
   await loaded427(p, 1, 'PLA'); await p.see(ODD427);
 });
 await test('427: ... with the tools that were chosen for it, as the printer keeps them', 'port=414&speed=4', async (p) => {
-  await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js(`dockside.acts.maptool('1')`); await sleep(200); await p.js(`dockside.acts.mapto('1,0')`); await sleep(200); await p.tap('Done'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await till(p, 'sim.db.plate.due?.id!=null'); eq(await p.js('sim.o.indx_tool_mapping.kept_tools.slice(0,3)'), [1, 0, 2], 'at the printer');
-  await has427(p, '5'); await p.see(ODD427); await loaded427(p, 1, 'PETG'); await sleep(900); await p.see(ODD427); await loaded427(p, 0, 'PETG'); await p.see('scheduled, but T0 needs PLA for file tool 1 · PETG loaded');
+  await p.see('Ready'); await swapped427(p); await has427(p, '5'); await p.see(ODD427); await loaded427(p, 1, 'PETG'); await sleep(900); await p.see(ODD427); await loaded427(p, 0, 'PETG'); await p.see('scheduled, but T0 needs PLA for file tool 1 · PETG loaded');
+});
+// (tool 1 of the file goes to T0, and the note of that is damaged: the list would say T1, as it was sliced)
+for (const [what, damage, want] of [['a number as its tool assignments', 'd.plan=5', ''], ['too few of them', 'd.plan.to=[1,0]', ''], ['all of them, the control', '0', 'Tool 1 in the file, T0 in the printer']]) await test(`427: the dialog of a scheduled print with ${what} names ${want ? 'the tools that were chosen' : 'no tool that it doesn’t use'}`, 'port=fan&speed=4', async (p) => {
+  await p.see('Ready'); await swapped427(p); await p.js(`(async()=>{const d=structuredClone(sim.db.plate.due);${damage};sim.db.plate={...sim.db.plate,due:d};dockside.acts.go('home');await (await import('./store.js')).syncPlate()})()`); await sleep(900); await loaded427(p, 1, 'PETG'); await sleep(600);
+  eq(/T1 needs/.test(await p.text()), false, 'nothing of T1, which it doesn’t use'); await p.tap('cable_clip_4x'); await p.see('Cancel print'); await sleep(300); const has = await p.js(`[...document.querySelectorAll('.plan .nums')].map((x)=>x.getAttribute('aria-label'))`);
+  if (want) return eq(has.includes(want), true, `the list: ${has}`); eq(has, [], 'no list'); await p.see('It uses the tool assignments that were set when it was scheduled.'); await p.look(`plan-damaged-${what.replace(/\W/g, '')}`);
 });
 // 411: a filament of your own that was deleted or changed at another screen meanwhile
 await test('411: what another screen did is asked after the printer’s own question, too, and who went back is told that nothing was saved', 'speed=4', async (p) => {

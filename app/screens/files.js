@@ -172,6 +172,8 @@ const wasIn = (n, was) => { const [vendor, name = ''] = (was?.look || '').split(
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? harmless({ to: d.plan.to, join: d.plan.join || {} }) : {}) });
+// ... and has it tools of its own that nobody can name here?  Then nothing is said of single ones: as it was sliced is not how it prints
+export const planLost = (d) => !!d?.plan && d.plan.to?.length !== count();
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
   const p = d?.plan, was = d?.has !== undefined ? d.has : p?.has, had = was || {};
@@ -500,14 +502,14 @@ export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   // (... and kept before it was noted when somebody looked at it: nobody can tell the printer that then.  Now isn't it)
   if (!w.looked && looksFor('file')) return UNSURE;
   sizesNoted(f, w.sizes); const m = planMap(f, w), no = notNow(f, m);
-  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
+  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || (planLost(w) ? '' : inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x)))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
 }
 // What is wrong with the tools of one that the printer has set, and nobody has seen when it was set, or ''.
 // (grave: only what it must not start with.  Too little filament ends in a pause, as ever.  And a note of before
 // Dockside looked at the nozzle sizes (it has no 'has') says nothing of them, so nobody could have seen that)
 export function unfitNow(d, f, grave) {
   if (!f?.meta) return '';
-  if (sameFile(d, f)) sizesNoted(f, d.sizes); readSizes(f);
+  if (sameFile(d, f)) sizesNoted(f, d.sizes); readSizes(f); if (planLost(d)) return planFault(f, d);
   const m = planMap(f, d), no = unready(f, m);   // (what it does with offsets, it says in a moment: that hides nothing else)
   return (Object.values(POLICY).includes(no) ? '' : no) || inFull(f, m, faultsOf(f, m).find((x) => !d.seen?.includes(x) && !(grave && (/low filament|unknown$|not measured$|^Backup/.test(x) || (!d.has && x.endsWith(UNSIZED)))))) || known(planFault(f, d));
 }
@@ -516,7 +518,7 @@ export function unfitNow(d, f, grave) {
 // forgotten either.  (Offsets, and amounts that nobody knows: with those somebody has said that it can print.  Where filament
 // and nozzle are both wrong there is only room for what it needs)
 export function toDo(d, f) {
-  if (!d || !f?.meta || !sameFile(d, f)) return '';
+  if (!d || !f?.meta || !sameFile(d, f) || planLost(d)) return '';
   sizesNoted(f, d.sizes); readSizes(f);
   const l = check(f, planMap(f, d)).filter((u) => u.t && (u.bad || u.vacant || u.short)).sort((a, b) => a.t.n - b.t.n), [u] = l;
   return !u ? '' : l.length > 1 ? `Still to do: ${l.length > 4 ? `${l.length} tools` : tnames(l.map((x) => x.t.n))}` : `T${u.t.n} ${u.bad ? (twice(f, u, u.t) ? sides(f, u).split(' · ')[0] : sides(f, u)) : u.vacant ? 'has no filament at its sensor' : 'has too little filament'}`;
@@ -701,7 +703,7 @@ export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
 // ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps, or nobody can read any more
 // which ones were chosen
 export function keptAs(f, d) {
-  if (d?.plan && !d.plan.to) return undefined;
+  if (planLost(d)) return undefined;
   const { kept, kept_tools: to, kept_joins: joins } = s.p.indx_tool_mapping || {}; if (!kept || !Array.isArray(to)) return undefined;
   return asMapped(planMap(f, d), false, { enabled: to.some((t, i) => t !== i), gcode_to_tool: to, joins });
 }
