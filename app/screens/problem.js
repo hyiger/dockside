@@ -4,7 +4,7 @@ import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPri
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
-import { startsSoon, dueSays, dueBtn } from './plate.js';
+import { dueSays, dueBtn } from './plate.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
 import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, faultText } from '../ui.js';
@@ -288,11 +288,12 @@ export function watchChamber() {
   else addError(`The chamber reached ${Math.round(c.temperature)} °C. ${did} the chamber ${c.recovery_temp > 0 ? `is below ${Math.round(c.recovery_temp)} °C` : 'has cooled'}. Check the chamber before you print again.`, 'Chamber too hot');
 }
 // So with the small fan of the printhead.  In a print the printer pauses, and asks.  Without one it turns the nozzle off, and
-// only its console says why
+// only its console says why.  (such a message can be read hours later, right before a scheduled print or while one runs: so it
+// asks for no hand itself.  The page of that fan does, and only while there is time for it: see startsSoon)
 let stood = null;
 export function watchFan() {
   const now = s.p.indx_heatbreak_fan?.stalled ?? null, was = stood; stood = now;
-  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. ' + (startsSoon() ? 'Keep your hands out of the printer: a scheduled print can start by itself. Cancel it before you check the fan.' : 'Check the fan for debris, then check its wiring.'), 'Heat break fan stopped');
+  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. Tap OK, then “The heat break fan stopped turning” on the Home page to see what to do.', 'Heat break fan stopped');
 }
 // (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
 // would go on with a cold nozzle)

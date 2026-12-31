@@ -139,8 +139,9 @@ and what is left to do after an unload, a cleaning or a fan that stopped. While 
 minutes, or at a time that this screen can't know, these pages don't name what to do by hand. They say *Keep your hands out of
 the printer*, with *Cancel scheduled print*, and go on after the cancel. A calibration can still be started then, as that print can be
 hours away at a time that nobody knows. So its page lists what has to be so already, and asks nobody to see to it. More than ten
-minutes before, there is time for the hand, and nobody is asked to cancel anything. The printer knows of
-nothing that only the screens note, so with a print scheduled no page says that none starts.
+minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
+somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
+that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
 STOP and every *Cancel* stay available in all of these states.
 
 ## Commands, and who can still refuse them

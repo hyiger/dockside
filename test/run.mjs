@@ -6707,11 +6707,20 @@ for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`348: no 
   if (w < 1280) await p.size(w, h); await p.see('Ready'); await sched157(p); await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('home');0`); await sleep(400);
   const clear = () => p.js(`sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:false};sim.publish();dockside.s.errors=[];dockside.set({cal:null,flow:null,sheet:null});0`);
   const round = async (due) => { for (const [k, go, asks, is] of PAGES348) {
-    await clear(); await sleep(150); await p.js(go); if (k === 'fan') { await p.see('Heat break fan stopped'); eq((await p.text()).includes(due ? 'Cancel it before you check the fan.' : asks), true, 'its message, too'); } await p.js('dockside.s.errors=[];dockside.set({});0'); if (!due) { await p.see(asks); { const t = await p.text(); eq([CAN348, ONLY348].filter((x) => t.includes(x)), [], `${k}: an hour before`); } await dead(p, 'Cancel scheduled print'); continue; }
+    await clear(); await sleep(150); await p.js(go); if (k === 'fan') { await p.see('Heat break fan stopped'); eq((await p.text()).includes(asks), false, 'its message can be read much later, and asks for none'); } await p.js('dockside.s.errors=[];dockside.set({});0'); if (!due) { await p.see(asks); { const t = await p.text(); eq([CAN348, ONLY348].filter((x) => t.includes(x)), [], `${k}: an hour before`); } await dead(p, 'Cancel scheduled print'); continue; }
     if (is) { const { list, starts, cut } = await start348(p); eq([list.includes(is), (await p.text()).includes(ONLY348), starts > 0, cut > 1], [true, true, true, false], `${k}: what it can be started with is there, all of it: ${list.join(' | ')}, ${cut} px`); }
     await p.see(CAN348); eq((await p.text()).includes(asks), false, `${k}: no hand is asked for`); if (w < 1280) await small(p, `348-due-${k}-${w}`); else await p.look(`348-due-${k}`); if (['plate', 'fan'].includes(k)) eq(await insight348(p), 0, `${k}: all of the warning is in sight`); await p.find('Cancel scheduled print'); await p.find('STOP');
   } };
   await round(false); await soonDue(p, 500000); await round(true); eq(await armed157(p), 'cable_clip_4x.gcode', 'and it stays'); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(PAGES348.at(-1)[2]);
+});
+for (const q of ['port=next', 'port=fan']) await test(`348: ... nor the message of a fan that stopped long before, right before that print or while it runs (${q})`, `speed=4&${q}`, async (p) => {
+  const ASKS = 'Check the fan for debris', asks = async () => (await p.text()).includes(ASKS), LINE = 'The heat break fan stopped turning';
+  await p.see('Ready'); await sched157(p); await p.js(`dockside.acts.go('home');sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();0`); await p.see('Heat break fan stopped'); await p.look('348-fan-message'); eq(await asks(), false, 'an hour before');
+  await soonDue(p, 60000); await sleep(1500); await p.see('Heat break fan stopped'); eq([await asks(), await armed157(p)], [false, 'cable_clip_4x.gcode'], 'a minute before, and nobody has read it');
+  // what there is to do is on the page of that fan, one tap away, and that one knows how things are
+  await p.tap('OK'); await p.tap(LINE); await p.see('The heat break fan isn’t turning'); await p.see(CAN348); eq(await asks(), false, 'its page'); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see(ASKS); await p.tap('Close');
+  // the same message once more, and now the print starts under it
+  await p.js(`sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:false};sim.publish();0`); await sleep(400); await sched157(p); await p.js(`dockside.acts.go('home');sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();0`); await p.see('Heat break fan stopped'); await comes348(p); await till(p, `dockside.s.p.print_stats.state==='printing'`, 9000); await sleep(400); await p.see('Heat break fan stopped'); eq(await asks(), false, 'while it runs');
 });
 await test('348: ... nor to tighten dock screws that somebody has loosened between two docks', 'speed=6&port=next', async (p) => {
   const LOOSE = 'Somebody said at another screen that the dock screws are loose.', AGAIN = 'Tighten them again before you measure.';
