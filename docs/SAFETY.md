@@ -30,7 +30,8 @@ can be tapped also while Klipper doesn't say whether a motor is on: where the he
 | An X or a Y motor is on | Don't push the printhead | off |
 | Klipper doesn't say whether a motor is on | Don't push the printhead yet | off |
 | The tool changer or any command is at work | The printer is moving. Keep your hands out | off |
-| A print runs, or nobody knows whether one does | Checking dock *n*. Keep your hands out | off |
+| A print runs | Print in progress. Keep your hands out | off |
+| Nobody knows whether a print runs | Checking dock *n*. Keep your hands out | off |
 | The printer waits for another dock, or for none | that dock's page, or the way out | off |
 | The printer hasn't answered for 1.5 seconds | Waiting for the printer to say that it's standing still. Keep your hands out | off |
 | The head is measured to move (`motion_report.live_velocity`), whatever the printer says of its commands, or that can't be read | The printer is moving. Keep your hands out | off |
