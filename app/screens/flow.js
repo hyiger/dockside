@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
+import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -93,8 +93,8 @@ let alone = 0;
 function ended() {
   const lf = macro('LOAD_FILAMENT'), q = macro('_FILAMENT_QUEUE');
   if (ui.flow || !['load', 'change'].includes(kept?.kind) || s.prompt || atWork() || lf.waiting || lf.check || lf.active || q.waiting || q.loads?.length || macro('CHANGE_FILAMENT').waiting) { alone = 0; return; }
-  if (!alone) { alone = Date.now(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (Date.now() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
+  if (!alone) { alone = steady(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (steady() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
 }
 // A tool of a load that was begun here, and the load ended while this screen was away.  What was chosen for it is not written
 // then: somebody can have put something else in, or have given it up.  So if nobody has named it either, that is said.  And so it
@@ -142,7 +142,7 @@ const isOf = (f, k, on, p) => !!f && !['done', 'failed'].includes(f.state) && (f
 export function followPrompt() {
   // A question of something else came in between, and the macro still waits
   // for the answer to its own: that one again
-  if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: Date.now() };
+  if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: steady() };
   quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
   const k = known(s.prompt);
   if (k) {
@@ -177,9 +177,9 @@ export function followPrompt() {
 let idle = 0;
 function quiet() {
   const f = ui.flow; if (f?.state !== 'work' || f.kind === 'cold' || s.prompt || atWork()) { idle = 0; return; }
-  if (!idle) { idle = Date.now(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (Date.now() - idle < SILENT) return;
-  idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: Date.now() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
+  if (!idle) { idle = steady(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (steady() - idle < SILENT) return;
+  idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: steady() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
   ui.flow = { ...f, state: 'failed', note: takeRefusal() || 'The printer stopped before this was done.' };
 }
 // The question of a filament change whose print is over, canceled at another screen: nothing takes it away
@@ -187,8 +187,8 @@ function quiet() {
 let late600 = 0;
 function overThen() {
   if (known(s.prompt)?.[0] !== 'm600' || (occupied() && macro('M600').step !== '')) { late600 = 0; return false; }
-  if (!late600) { late600 = Date.now(); setTimeout(() => set({}), 1550); }
-  if (Date.now() - late600 < 1500) return false;
+  if (!late600) { late600 = steady(); setTimeout(() => set({}), 1550); }
+  if (steady() - late600 < 1500) return false;
   late600 = 0; return true;
 }
 // The question was taken: the step that the answer begins runs, or the flow
@@ -216,7 +216,7 @@ const SILENT = 3000; let silent = 0, silentOf = '';
 const pullStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none');
 const asks = () => (s.prompt ? '' : pullStep() ? 'pull' : lostAsk()?.lines.join() || '');
 const openStep = () => (s.running || s.p.idle_timeout?.state === 'Printing' ? '' : asks());
-const long = () => silent && silentOf === openStep() && Date.now() - silent >= SILENT;
+const long = () => silent && silentOf === openStep() && steady() - silent >= SILENT;
 // (what was found to be gone stays gone while something else runs for a moment, as the light: until the printer waits for
 // something else, or asks.  A load and a change say so when they go on, a cold pull only at the end of its step)
 let gone = ''; export const askGone = () => !!gone && gone === asks();
@@ -239,7 +239,7 @@ acts.askagain = () => { const q = askOpen(); if (q) for (const l of q.lines) pro
 export function watchPull() {
   if (long()) gone = silentOf; else if (gone !== asks()) gone = '';
   const now = openStep(); if (!now) { silent = 0; return; }
-  if (!silent || silentOf !== now) { silent = Date.now(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
+  if (!silent || silentOf !== now) { silent = steady(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
   else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
 }
 // (that one: the printer refuses the number of an earlier one)
@@ -383,7 +383,7 @@ let loads = -1, rests = 0;
 function watchLoads() {
   const lf = macro('LOAD_FILAMENT');
   if (lf.waiting || lf.check || (lf.active && atWork())) { loads = lf.tool; rests = 0; } else if (loads < 0 || atWork()) rests = 0;
-  else if (!rests) { rests = Date.now(); setTimeout(() => set({}), SILENT + 50); } else if (Date.now() - rests >= SILENT) loads = -1;
+  else if (!rests) { rests = steady(); setTimeout(() => set({}), SILENT + 50); } else if (steady() - rests >= SILENT) loads = -1;
 }
 export const loadsNow = (n) => loads === n;
 let lastLoad, lastFed, lastSlots, load = false, era;   // load: this screen has seen one begin
@@ -442,7 +442,7 @@ function watchChange(first) {
 export async function forget(n, same, more = sameTool(n)) {
   const still = unnamed(n), { type } = tool(n);
   if (!(await forPrint(`CLEAR_FILAMENT TOOL=${n}`, same || (() => tool(n).type === type), { more, other: justAs(`marked T${n} as empty`, `Check whether this print uses T${n}.`) }))) return false;
-  for (const end = Date.now() + 3000; !tool(n).empty && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  for (const end = steady() + 3000; !tool(n).empty && steady() < end;) await new Promise((r) => setTimeout(r, 50));
   past.set(n, { always: true, still }); forgetOver();
   return true;
 }
@@ -518,7 +518,7 @@ onLine((text) => {
 });
 
 // A command can be done before the screen hears that its question is closed
-const closed = async (shown, ms) => { for (const end = Date.now() + ms; s.prompt === shown && Date.now() < end;) await new Promise((r) => setTimeout(r, 50)); return s.prompt !== shown; };
+const closed = async (shown, ms) => { for (const end = steady() + ms; s.prompt === shown && steady() < end;) await new Promise((r) => setTimeout(r, 50)); return s.prompt !== shown; };
 // A question that was answered from a page of this screen and is still open afterwards was not
 // taken (the printer refused the answer): its buttons can be pressed again
 export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { shown.sent = 0; set({}); } };
@@ -554,7 +554,7 @@ const ON_FAN = { text: 'The printer saw it stop. Continuing heats the nozzle aga
 let fanSaid = null;   // { at, fine }: the question at which somebody has said so, and for which stall of the fan
 const fanFine = (shown) => !fanStopped() || (fanSaid?.at === shown && fanSaid.fine());
 acts.prompt = async (g) => {
-  const shown = s.prompt; if (!shown || shown.sent || Date.now() - shown.at < 500) return;
+  const shown = s.prompt; if (!shown || shown.sent || steady() - shown.at < 500) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
@@ -585,7 +585,7 @@ acts.prompt = async (g) => {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
     givenUp = word(g) === '_LOAD_FILAMENT_ABORT' && wasEmpty(ui.flow) ? { tool: ui.flow.tool, shown } : null;
     const up = givenUp, end = () => { if (givenUp === up) givenUp = null; };
-    shown.then = abort ? null : k[2]; shown.sent = Date.now(); ui.flow.note = ''; set({});
+    shown.then = abort ? null : k[2]; shown.sent = steady(); ui.flow.note = ''; set({});
     const ok = await gcode(checks + g);
     if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
     if (cut(ok, ui.flow)) return;
@@ -601,7 +601,7 @@ acts.prompt = async (g) => {
     return;
   }
   // Any other question
-  shown.sent = Date.now(); late++;
+  shown.sent = steady(); late++;
   if (/^_AUTOLOAD_(LOAD|SPOOL)$/.test(cmd) && over()) ui.flow = null;   // a new load: the page of the last one is done with
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
@@ -609,7 +609,7 @@ acts.prompt = async (g) => {
   late--; if (!ok) shown.sent = 0; else closed(shown, 3000).then((c) => { if (!c) { shown.sent = 0; set({}); } });
   // It had to wait, and so it has closed the next question of the macro
   // instead of its own: nobody can have answered that one yet
-  if (ok && !s.prompt && s.ended !== shown && known(s.ended) && !s.ended.sent) s.prompt = { ...s.ended, at: Date.now() };
+  if (ok && !s.prompt && s.ended !== shown && known(s.ended) && !s.ended.sent) s.prompt = { ...s.ended, at: steady() };
   if (!late && ui.flow?.ready) { ui.flow.ready = false; if (!known(s.prompt) && ui.flow.state === 'work') finish(); }
   if (!ok && ui.flow?.state === 'ask' && known(s.prompt)) ui.flow.note = takeError();
   set({});
@@ -639,19 +639,19 @@ function wayOut(f, p) {
 // (for as long as it is that pause.  The status says so a moment after the question: until it has, it may still come.  A
 // connection that was lost brings its question back by itself)
 let binLeft = null; const SOON = 5000;
-const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: Date.now(), told: false }; s.prompt = null; };
+const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: steady(), told: false }; s.prompt = null; };
 export const binAway = () => {
   if (binLeft && binAsks()) binLeft.told = true;
-  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || Date.now() - binLeft.at > SOON)))) binLeft = null;
+  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || steady() - binLeft.at > SOON)))) binLeft = null;
   return binLeft?.p || null;
 };
 acts.binlater = () => { const p = s.prompt; if (p && !p.sent && binAsks() && binOnly(p)) putAway(p); set({}); };
-acts.binagain = () => { const p = binAway(); if (p) { binLeft = null; p.at = Date.now(); s.prompt = p; } set({}); };
+acts.binagain = () => { const p = binAway(); if (p) { binLeft = null; p.at = steady(); s.prompt = p; } set({}); };
 const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode));
 export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.binagain(); return true; };
 const foot = (p, more = []) => `<div class="acts two">${binOnly(p) ? btn('Later', 'binlater', { off: !!p.sent || !binAsks() }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
-const queued = (p) => (p.sent && Date.now() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
+const queued = (p) => (p.sent && steady() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
 
 export function flow() {
   // (a row of unloads or purges is one command: which tool it is at is in

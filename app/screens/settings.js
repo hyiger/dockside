@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED, steady } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
@@ -58,8 +58,8 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
 } } }); };
 
 // --- the dark screen ---------------------------------------------------
-let touched = Date.now(), was = null;
-export const touch = () => { touched = Date.now(); };
+let touched = steady(), was = null;
+export const touch = () => { touched = steady(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
@@ -71,7 +71,7 @@ export function nap() {
   if (was === null) was = st;
   if (calls() || st !== was) { was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
   const min = s.prefs.sleep, on = occupied() && s.prefs.print === 'on';
-  if (!ui.sleep && min && !on && Date.now() - touched > min * 60000) set({ sleep: true });
+  if (!ui.sleep && min && !on && steady() - touched > min * 60000) set({ sleep: true });
 }
 const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
 // On the Raspberry Pi the display's own light is set, by pi/kiosk.py (?light=1).

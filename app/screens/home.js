@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain, steady } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -51,8 +51,8 @@ export const fansRun = () => (hostJob() ? !!s.p.indx_toolchanger?.host_print : s
 export function watchFans() {
   const of = `${session()} ${job()}`;
   if (!fansRun()) stretch = null;
-  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: Date.now(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
-  if (fansOut().length) warned = stretch && Date.now() - stretch.at > SETTLED ? stretch : null;
+  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: steady(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
+  if (fansOut().length) warned = stretch && steady() - stretch.at > SETTLED ? stretch : null;
   else if (!fansTold() || warned !== stretch) warned = null;
 }
 export const fansTurn = () => fansTold() && !fansOut().length && !!warned && warned === stretch;
@@ -196,7 +196,7 @@ const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } 
 function waits() {
   const st = s.p.print_stats?.state, open = (st === 'printing' || (st === 'paused' && asked('cancel'))) && (commandsOpen() > 0 || queues('cancel') || queues('pause'));   // (Resume heats up first, and it is a pause until then)
   if (!open) { from = 0; return ''; }
-  if (!from) { from = Date.now(); setTimeout(() => set({}), 1300); } if (Date.now() - from < 1200) return '';
+  if (!from) { from = steady(); setTimeout(() => set({}), 1300); } if (steady() - from < 1200) return '';
   return asked('cancel') ? 'Cancel sent. The printer finishes the current step first. STOP ends it now.' : `${asked('pause') ? 'Pause sent' : 'Sent'}. The printer finishes the current step first.`;
 }
 const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round((v ?? 1) * 100), a = at(g.speed_factor), b = at(g.extrude_factor); return [a !== 100 && `Speed ${a}%`, b !== 100 && `Flow ${b}%`, heightText()].filter(Boolean).join(', '); };

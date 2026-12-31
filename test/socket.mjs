@@ -1584,6 +1584,29 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)
+// 353: the clock of the device is set back while the page is open.  No age and no order of answers may go by it
+const setBack = (p, secs) => p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()-${secs * 1000}})();0`);
+for (const [when, secs] of [['before the silence', 5], ['before the silence', 60], ['while it is silent', 60]]) await test(`353: a hand at a dock is called back in time after the clock was set back by ${secs} s ${when}`, 'control=1', async (p, { s }) => {
+  await hand280(p); const got = sentTo(s); if (when !== 'while it is silent') { await setBack(p, secs); for (let i = 0; i < 8; i++) { eq(await asks280(p), [true, true, true], 'the printer answers: asked for all the time'); await sleep(250); } }
+  s.quiet(); const from = Date.now(); if (when === 'while it is silent') await setBack(p, secs); s.sim.o.stepper_enable.steppers = { ...s.sim.o.stepper_enable.steppers, stepper_x: true, stepper_y: true };
+  while (JSON.stringify(await asks280(p)) !== '[false,false,false]') { if (Date.now() - from > 3000) throw new Error('still asked for after 3 s of silence'); await sleep(60); }
+  await p.see(OUT280); await p.see('Printer connection lost', 19500 - (Date.now() - from)); eq(got(/DOCK_ACCEPT/), [], 'nothing was sent'); s.back(); await p.see('Don’t push the printhead', 20000);
+});
+await test('353: a nozzle that came off, after the clock was set back', 'control=1', async (p, { s }) => {
+  const says = async () => (await p.text()).includes('Return it by hand');
+  await p.see('Ready'); s.sim.o.extruder.target = 0; lost(s); await p.see('Return it by hand', 9000); await setBack(p, 60); await sleep(2200); eq(await says(), true, 'the printer answers: asked for, as before');
+  s.quiet(); await sleep(2400); eq(await says(), false, 'silent'); await p.see(OUT280); s.back(); await p.see('Return it by hand', 9000);
+  // ... and one that comes off after it: a second without a movement is enough
+  await p.tap('Later'); s.sim.o.indx_toolchanger.notice = 'The head lost the nozzle of T2'; s.sim.publish(); await p.see('Return it by hand', 5000); s.quiet(); await setBack(p, 60); await sleep(2400); eq(await says(), false, 'set back while it is silent');
+});
+for (const when of ['before the silence', 'while it is silent']) await test(`353: Home does not go out late after the clock was set back ${when}`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const got = sentTo(s); if (when === 'before the silence') { await setBack(p, 60); await sleep(1500); } s.quiet(); const from = Date.now(); if (when !== 'before the silence') await setBack(p, 60);
+  await sleep(4000); await p.js('dockside.acts.home();0'); await p.see('The printer isn’t answering. No command was sent.', 6000); await p.tap('OK'); await p.see('Printer connection lost', 19500 - (Date.now() - from));
+  s.back(); await p.see('Ready', 20000); await sleep(1500); eq(got(/SCREEN_HOME/), [], 'a press of before'); await p.js('dockside.acts.home();0'); await sleep(1500); eq(got(/SCREEN_HOME/).length, 1, 'pressed now, it goes out');
+});
+await test('353: readings that have stopped coming are not called live after the clock was set back', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js('dockside.acts.readings();0'); await p.see('Live'); s.quiet(); await setBack(p, 60); await p.see(/Last reading \d+ s ago/, 6000);
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange, steady } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -402,7 +402,7 @@ async function askAll(p, w = null) {
   const m = (f) => (w && f?.meta ? planMap(f, w) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f));
   const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && differ(fileOf(p)) && readProfiles()]);
   // (the time for the spools counts from here: a slow list of the files takes nothing of it)
-  const till = Date.now() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
+  const till = steady() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'

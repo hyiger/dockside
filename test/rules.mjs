@@ -139,5 +139,17 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
   }
   is('buttons that send something: found in the code', seen > 40, true); is('... and each is on the list, or is held', [...new Set(open)], []);
 }
+// --- 353: the clock that ages go by (steady in app/store.js): the larger of what the two clocks of the device say, and never back
+{
+  const own = [Date.now, performance.now]; let wall = 1e12, run = 5000; Date.now = () => wall; performance.now = () => run;
+  const { steady } = await import('../app/store.js'), goes = (w, r) => { const was = steady(); wall += w; run += r; return Math.round(steady() - was); };
+  is('353: it begins with the time of the device', steady(), 1e12);
+  for (const [what, w, r, want] of [['both go on', 1000, 1000, 1000], ['set back by a minute', -60000 + 40, 40, 40], ['... and then as ever', 3000, 3000, 3000], ['set back by a second', -1000 + 10, 10, 10], ['set back by a day, with the next answer a second later', -864e5 + 1000, 1000, 1000],
+    ['set forward', 3600e3, 40, 3600e3], ['the screen slept for a minute, and the other clock stood still', 60000, 0, 60000], ['nothing passes', 0, 0, 0]]) is(`353: ${what}`, goes(w, r), want);
+  // (each of them is rounded in its own way: that adds up to nothing)
+  let sum = 0; for (let i = 0; i < 1000; i++) sum += goes(i % 2 ? 100 : -90, 5); is('353: two clocks that are a little apart, a thousand times', sum, 5000);
+  const from = steady(); wall -= 60000; const at = steady(); wall += 45000; is('353: set back, and then asleep for 45 s', [Math.round(at - from), Math.round(steady() - from)], [0, 45000]);
+  [Date.now, performance.now] = own;
+}
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);

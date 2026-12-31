@@ -6523,6 +6523,14 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)
+// 353: the clock of the device is set back while a question is open
+for (const secs of [60, 0]) await test(`353: the buttons of an open question work ${secs ? `after the clock was set back by ${secs} s` : 'as ever, the control'}`, 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.js(`window.sent=[];(()=>{const c=sim.call.bind(sim);sim.call=(m,q)=>{if(q?.script)sent.push(q.script);return c(m,q)}})();void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});0`); await p.see('Push the filament into the tool'); await sleep(1000);
+  await p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()-${secs * 1000}})();0`); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000); eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'answered, once');
+  // the next one: a tap in the moment that it comes up was for the page before
+  await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='Abort').gcode);r(0)},5)})`); await p.see('Push the filament into the tool');
+  eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'too early'); await sleep(600); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000);
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

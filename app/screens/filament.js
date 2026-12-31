@@ -1,6 +1,6 @@
 // Filament: what goes in, look it over, start.  Begins on Home, with one
 // tool from its sheet or with several that are selected.
-import { s, readOwn, statusNow, idOf } from '../store.js';
+import { s, readOwn, statusNow, idOf, steady } from '../store.js';
 import { choices, choice, ownTypes, editFilament } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
@@ -126,10 +126,10 @@ const aim = (p, n) => ({ ...p, at: n, done: false, tag: null, strange: false, no
 function took(p, to) {
   if (!p.each) return { ...p, type: to.type, note: '', to };
   const each = { ...p.each }; for (const n of p.at === null ? p.tools : [p.at]) each[n] = p.at === null ? rollOf({ to, tools: p.tools }) : to;
-  const q = { ...p, each, note: '' }, next = p.tools.find((n) => !each[n]); return { ...(next === undefined ? { ...q, done: true, edit: false } : aim(q, next)), moved: Date.now() };
+  const q = { ...p, each, note: '' }, next = p.tools.find((n) => !each[n]); return { ...(next === undefined ? { ...q, done: true, edit: false } : aim(q, next)), moved: steady() };
 }
 // The page has just gone on by itself: a second tap of the same finger was meant for the page before
-const justMoved = () => Date.now() - (ui.picker?.moved || 0) < 500;
+const justMoved = () => steady() - (ui.picker?.moved || 0) < 500;
 // Somebody has gone to another tool, to all of them or to the overview by hand: what was held to the reader before that was
 // for the page before, also when its answer comes only now.  Every way there that is no scan goes through this.
 // (Not when a scan goes on: the next spool can be there already)
@@ -201,7 +201,7 @@ function loadThese(ids) {
   const { offer } = ui.picker;
   if (offer >= 0) {   // (the answer to the printer's offer: it loads that material)
     if (offerIs(s.prompt) !== ui.picker.asked || s.prompt.sent) return set({ picker: null });
-    const shown = s.prompt; shown.sent = Date.now();
+    const shown = s.prompt; shown.sent = steady();
     startFlow({ kind: 'load', tool: offer, tools: [offer], to: ui.picker.to, from: [tool(offer)] }, `${asTheyAre([offer])}_AUTOLOAD_LOAD ${answerTo(shown)} FILAMENT=${ui.picker.to.type}`).then(() => notTaken(shown));
     return set({ picker: null, selecting: false, sel: new Set() });
   }
@@ -233,7 +233,7 @@ const holdSays = () => (asking ? 'Checking the spool' : 'Hold to start. The prin
 function launch({ kind, tools: ts }, to, script, more = {}) {
   // (the printer's offer for one of these tools, that waited behind this choice: this load is the answer)
   const ask = offerOf(s.prompt), answer = kind === 'load' && ts.includes(ask) && !s.prompt.sent, shown = s.prompt;
-  if (answer) shown.sent = Date.now();
+  if (answer) shown.sent = steady();
   const run = startFlow({ kind, tool: ts[0], tools: ts, to, from: ts.map(tool), ...more }, `${asTheyAre(ts)}${answer ? `_AUTOLOAD_DISMISS ${answerTo(shown)}\n` : ''}${script}`);
   if (answer) run.then(() => notTaken(shown));
   set({ picker: null, selecting: false, sel: new Set() });

@@ -8,6 +8,8 @@
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
 //   tail(path, from)         the end of such a file, as text
 // sim/printer.js is the simulated printer behind the same.
+import { steady } from '../store.js';
+
 // What a call gets that this screen may not send (no control=1): said by the
 // screen itself, the printer has not heard of it
 export const LOOK_ONLY = 'View-only mode. No command was sent.';
@@ -36,12 +38,12 @@ export class Moonraker {
 
   start() {
     const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`);
-    ws.onopen = () => { this.retry = 0; this.heard = Date.now(); this.asked = 0; this.emit('open'); };
-    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = Date.now(); this.receive(JSON.parse(e.data)); };
+    ws.onopen = () => { this.retry = 0; this.heard = steady(); this.asked = 0; this.emit('open'); };
+    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.receive(JSON.parse(e.data)); };
     ws.onclose = () => this.lost(ws);
     if (this.tick) return;
-    this.tick = Date.now(); setInterval(() => this.watch(), 1000);
-    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && this.ws?.readyState === 1 && Date.now() - this.heard > DOUBT) this.answers().catch(() => this.drop()); });
+    this.tick = steady(); setInterval(() => this.watch(), 1000);
+    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && this.ws?.readyState === 1 && steady() - this.heard > DOUBT) this.answers().catch(() => this.drop()); });
   }
   lost(ws) {
     if (ws !== this.ws) return;
@@ -53,10 +55,10 @@ export class Moonraker {
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
     setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));
   }
-  drop() { const ws = this.ws; if (ws?.readyState !== 1 || Date.now() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
+  drop() { const ws = this.ws; if (ws?.readyState !== 1 || steady() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
   watch() {
     // (slept: this page was put aside, as on a phone.  Then nothing was heard because nobody listened)
-    const now = Date.now(), slept = now - this.tick > 5000; this.tick = now;
+    const now = steady(), slept = now - this.tick > 5000; this.tick = now;
     if (this.ws?.readyState !== 1 || now - this.heard < QUIET) { this.asked = 0; return; }
     if (!this.asked || slept) { this.asked = now; this.send('server.info', {}).catch(() => {}); } else if (now - this.asked >= ANSWER) this.drop();
   }
@@ -84,7 +86,7 @@ export class Moonraker {
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
     if (method === 'printer.emergency_stop') this.stops++;
-    else if (Date.now() - this.heard > DOUBT && !READ_ONLY.has(method)) return this.later(method, params, check);
+    else if (steady() - this.heard > DOUBT && !READ_ONLY.has(method)) return this.later(method, params, check);
     return this.send(method, params);
   }
   // What had to wait for an answer of the printer was decided before that, and only goes out if that still

@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, steady } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -151,7 +151,7 @@ acts.calrun = async (a) => {
   if (tooHot(c)) return toast(tooHot(c));
   if (c.k === 'docks') return dock(c.pick[0], c.pick.slice(1));
   if (c.k === 'pa') return pressure();
-  up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
+  up({ state: 'run', lines: [], note: '', t0: steady(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
   const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since(), begun = jobSince();
   if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm()) return up({ state: 'intro' }); }
   const ok = await gcode(SCRIPT[c.k](c, a));
@@ -184,7 +184,7 @@ export function followDock() {
   // (asked again as long as somebody waits for it: has another screen said that the head is out, and are the
   // motors off?)
   if ((c?.state === 'aside' || (c?.state === 'hand' && xy() === 'unknown')) && !asking) asking = setTimeout(() => { asking = 0; const st = ui.cal?.state; if (st === 'aside') syncPlate(); if (['aside', 'hand'].includes(st) && xy() === 'unknown') renew(['stepper_enable'], true); }, 3000);
-  if (n === null || (ended && Date.now() > ended.till)) ended = null;
+  if (n === null || (ended && steady() > ended.till)) ended = null;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
     const state = tc.busy ? 'run' : 'hand';
@@ -238,7 +238,7 @@ acts.dockin = async (a) => {
   // (and nothing holds the head, or moves: that is asked last of all)
   const why = read.stepper_enable?.steppers ? handWhy(n, true) : 'motors'; if (why) { set({}); return toast(NO_HAND[why] || NO_HAND.job); }
   up({ state: 'run', note: 'in' });
-  const ok = await gcode(`INDX_DOCK_ACCEPT DOCK=${n}`, () => !handWhy(n)); ended = { n, till: Date.now() + 2000 }; if (ok) { notePut(null); if (toldIn() !== null) await renew(['indx_toolchanger']); } if (!ui.cal) return;   // (measured: the printer has driven out of the dock)
+  const ok = await gcode(`INDX_DOCK_ACCEPT DOCK=${n}`, () => !handWhy(n)); ended = { n, till: steady() + 2000 }; if (ok) { notePut(null); if (toldIn() !== null) await renew(['indx_toolchanger']); } if (!ui.cal) return;   // (measured: the printer has driven out of the dock)
   // (its command has ended, and the printer has been asked since: X and Y that are homed now were homed by
   // it, so the head is out of the dock)
   if (!ok) { const note = failure(), st = await renew(['toolhead', 'indx_toolchanger', ...(has('stepper_enable') ? ['stepper_enable'] : [])]); if (st && !lostHome()) notePut(null);
@@ -249,7 +249,7 @@ acts.dockin = async (a) => {
 };
 acts.dockabort = async () => {
   const n = ui.cal.at, of = session(); clearErrors(); if (ui.cal.note) up({ note: '' });
-  const ok = await gcode(`INDX_DOCK_ABORT DOCK=${n}`); if (ok) ended = { n, till: Date.now() + 2000 }; await renew(['toolhead', 'indx_toolchanger']);
+  const ok = await gcode(`INDX_DOCK_ABORT DOCK=${n}`); if (ok) ended = { n, till: steady() + 2000 }; await renew(['toolhead', 'indx_toolchanger']);
   // (it wasn't: the same dock waits still, and its page says why)
   if (!ok && live() && session() === of && ui.cal?.k === 'docks' && ui.cal.at === n && s.p.indx_toolchanger?.calibrating === n) return up({ state: 'hand', note: takeError() || 'The calibration wasn’t canceled. Try again.', told: false });
   if (ok === false && live() && session() === of && s.p.indx_toolchanger?.calibrating !== n) takeError();   // (another screen has canceled it just before: that is what was wanted)
@@ -320,7 +320,7 @@ onLine((text) => {
   }
   c.lines = [...c.lines, t.split('\n')[0]].slice(-5);
 });
-export function sample() { const c = ui.cal; if (c?.k === 'heaters' && c.state === 'run') { const t = (Date.now() - c.t0) / 1000; if (!c.hist.length || t - c.hist.at(-1)[0] > .4) c.hist.push([t, s.p.extruder?.temperature || 0, s.p.heater_bed?.temperature || 0]); } }
+export function sample() { const c = ui.cal; if (c?.k === 'heaters' && c.state === 'run') { const t = (steady() - c.t0) / 1000; if (!c.hist.length || t - c.hist.at(-1)[0] > .4) c.hist.push([t, s.p.extruder?.temperature || 0, s.p.heater_bed?.temperature || 0]); } }
 
 // --- pictures, one for each --------------------------------------------
 const meshCfg = () => { const m = s.meshCfg || {}, n = [m.probe_count ?? 7].flat(); return { lo: m.mesh_min || [10, 10], hi: m.mesh_max || [240, 195], nx: n[0], ny: n[1] ?? n[0] }; };

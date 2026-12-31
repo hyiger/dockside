@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn } from '../store.js';
+import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn, steady } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -26,7 +26,7 @@ export function fatal() {
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : '<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>', s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') {
-    from ||= Date.now(); if (Date.now() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
+    from ||= steady(); if (steady() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
     return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }));
   }
   from = 0;
@@ -84,9 +84,9 @@ function still(now) {
   // (whatever says that it can move, the status too, begins the second anew)
   const of = session(), same = win?.about === now && win.of === of;
   if (!same || runsOn() || half() || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, of, at: Date.now(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
+    win = { about: now, of, at: steady(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
   if (!eye) eye = setTimeout(lookAgain, 0);
-  return win.sure && Date.now() - win.last < FRESH && win.saw?.working === false && p.idle_timeout?.state !== 'Printing';
+  return win.sure && steady() - win.last < FRESH && win.saw?.working === false && p.idle_timeout?.state !== 'Printing';
 }
 // (by itself, and not by the drawings of the page: they come often or not at all.  And the next question doesn't wait for the
 // answer: with a slow connection there would be a gap after each, and the page would send a hand in and take it back every
@@ -96,22 +96,22 @@ function lookAgain() {
   eye = setTimeout(lookAgain, w.sure ? 500 : 300); if (asks < (w.heard ? 3 : 1)) hear(w);
 }
 async function hear(w) {
-  const asked = Date.now(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
-  const p = Date.now() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
+  const asked = steady(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
+  const p = steady() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
   // (a later question can be answered first: what comes after that is older, and says nothing any more)
   if (win === w && w.of === session() && asked >= w.heard) {
-    const was = `${w.sure} ${w.said} ${w.hot} ${Date.now() - w.last < FRESH} ${JSON.stringify(w.saw)}`; w.heard = asked; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (Date.now() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
+    const was = `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`; w.heard = asked; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (steady() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
-    else if (!w.pos) { w.pos = at; w.at = Date.now(); }
+    else if (!w.pos) { w.pos = at; w.at = steady(); }
     else if (asked - w.at >= 1000) w.sure = true;
-    if (was !== `${w.sure} ${w.said} ${w.hot} ${Date.now() - w.last < FRESH} ${JSON.stringify(w.saw)}`) set({});
+    if (was !== `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`) set({});
   }
 }
 // The heater of the nozzle: its target, 0 only when the status and the last answer both say so, null when either says nothing
 const heats = () => { const t = s.p.extruder?.target, a = win?.hot; return t > 0 ? t : a > 0 ? a : t === 0 && a === 0 ? 0 : null; };
 // Nothing moves any more, and only a command is still under way, such as one that waits for a temperature: that is said, as
 // nobody would see what "once motion stops" waits for
-const calm = () => !!win?.sure && Date.now() - win.last < FRESH && !runsOn() && !half() && (!!win.saw?.working || s.p.idle_timeout?.state === 'Printing');
+const calm = () => !!win?.sure && steady() - win.last < FRESH && !runsOn() && !half() && (!!win.saw?.working || s.p.idle_timeout?.state === 'Printing');
 const moving = () => { const runs = runsOn(), e = lastMessage(); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${whyLast(e)}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : untold() ? 'The file stopped, but the printer isn’t reporting whether the print is fully paused, so recovery can’t continue from here. Pause or cancel the print at the printer or in Mainsail.' : half() ? 'The file stopped, but the printer hasn’t confirmed a full pause. Recovery needs one. Hold Pause fully. The printhead may move to its parking place.' : calm() ? 'Recovery will continue when the printer has finished its current command.' : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
 
 const fullBtn = (now) => btn('Pause fully', 'fullpause', { cls: 'primary', ico: 'pause', hold: true, tag: seen(now, job()), off: s.running > 0, sub: 'Hold' });
@@ -137,7 +137,7 @@ export const unstopped = () => { const { state, why } = ui.halt, no = state === 
 // both of them, and is gone as soon as one of them says something else, or nothing.  So do the messages that were kept:
 // some end with what a hand has to do.  The printer heats the nozzle again when it repeats the change
 const changeWhy = (d, safe) => {
-  const w = win?.saw, all = { live: live(), fresh: !!win && Date.now() - win.last < FRESH, moves: safe ? false : told() ? true : null, heater: heats(), push: !!d.motors_off };
+  const w = win?.saw, all = { live: live(), fresh: !!win && steady() - win.last < FRESH, moves: safe ? false : told() ? true : null, heater: heats(), push: !!d.motors_off };
   return changeStep({ ...all, same: !!d.number, busy: !!s.p.indx_toolchanger?.busy, working: atWork(), motors: xy() }) || changeStep({ ...all, same: w?.number === d.number, busy: w?.busy, working: w?.working, motors: w?.motors });
 };
 // The printer has found the motors on, and has turned them off: nobody can have pushed the head.  It is said beside what
@@ -172,8 +172,8 @@ acts.nochange = () => { clearErrors(); set({ hushed: fault() }); acts.cancel(); 
 // and what it watches with it.  Only from the answer: put into the status, a movement or a command that is over by then
 // could stay there for good
 async function changeLook(n, push) {
-  const from = Date.now(), p = await statusNow({ ...LOOK, ...FAN_ASK() }).catch(() => null), v = p?.motion_report?.live_velocity;
-  return { p, why: changeStep({ live: live(), fresh: !!p && Date.now() - from < FRESH, ...sawOf(p || {}), same: p?.indx_toolchanger?.change_due?.number === n, moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, heater: p?.extruder?.target ?? null, push }) };
+  const from = steady(), p = await statusNow({ ...LOOK, ...FAN_ASK() }).catch(() => null), v = p?.motion_report?.live_velocity;
+  return { p, why: changeStep({ live: live(), fresh: !!p && steady() - from < FRESH, ...sawOf(p || {}), same: p?.indx_toolchanger?.change_due?.number === n, moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, heater: p?.extruder?.target ?? null, push }) };
 }
 // (the number: the printer does nothing for an earlier question.  It takes a while, and the print goes on after it.  When
 // it fails again the printer asks again, with the next number, and that page comes by itself)

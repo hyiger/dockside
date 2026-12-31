@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, steady } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -300,8 +300,8 @@ let homedAt = 0, homedIn = '';
 export function homeDone() {
   if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
   if (lostHome()) { homedAt = 0; return false; }
-  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
-  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
+  if (!homedAt) { homedAt = steady(); setTimeout(() => set({}), 1600); }
+  return steady() - homedAt > (atWork() ? 90000 : 1500);
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
@@ -325,9 +325,9 @@ export const headHeld = () => !!headAsks() && xy() === 'on';
 // counts for a moment, from when it was asked for, and one that was long on its way counts for nothing.
 export const FRESH = 1500;
 let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
-const heardNow = () => (heard && heard.of === session() && Date.now() - heard.at < FRESH ? heard.p : null);
+const heardNow = () => (heard && heard.of === session() && steady() - heard.at < FRESH ? heard.p : null);
 export async function askNow() {
-  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (Date.now() - at);
+  const of = session(), at = steady(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (steady() - at);
   if (!p || of !== session() || left <= 0) return null;
   if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
   heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)

@@ -109,7 +109,8 @@ STOP and the way out of a lost nozzle don't go through any of these checks.
 **When a command arrives late.** A connection can go silent without closing. Whatever is sent into it then arrives
 when it comes back, perhaps minutes later. So after 3 seconds without a word from the printer, a command goes out only
 when the printer has answered a question. If it doesn't within 3 seconds, nothing is sent, and the page says so. After 16
-seconds of silence the connection counts as lost. STOP is sent at once, always.
+seconds of silence the connection counts as lost. STOP is sent at once, always. How old an answer is never goes by the
+clock of the screen's device alone, which can be set back in that time.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
 so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For
