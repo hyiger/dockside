@@ -2055,6 +2055,20 @@ await test('355: a page that is loaded anew takes its dock over again, and one t
   await p.reload(); await p.see(THEIRS355, 20000); await p.see('after this page was loaded again'); await p.ready('Cancel calibration'); await p.ready('Take over'); await p.tap('Take over'); await p.see(PUSH280, 12000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
   await p.ready('All loosened'); await p.tap('All loosened'); await p.js(`dockside.acts.go('home');0`); await hand280(p); await p.reload(); await p.see(THEIRS355, 20000); await p.ready('Cancel calibration'); await p.tap('Cancel calibration'); await p.see('Move the printhead away', 9000); eq([sent(), s.sim.o.indx_toolchanger.calibrating], [1, null], 'canceled');
 });
+// 368: what is pressed while the connection is silent is looked at once more when the printer answers, and by then another screen can have begun
+// something.  It would wait behind that, and move just as that has ended.  Then the same with nobody else: it goes out
+const LATE368 = [
+  ['Home', /SCREEN_HOME/, `dockside.acts.home()`], ['an arrow', /SCREEN_MOVE/, `dockside.acts.jog('X-1')`], ['Motors off', /M84/, `dockside.acts.motors()`], ['Park', /SCREEN_PARK/, `dockside.acts.park()`], ['Pick up', /SCREEN_PICK/, `dockside.acts.pickup(1)`],
+  ['Unload', /UNLOAD_FILAMENT/, `dockside.acts.run()`, `dockside.acts.tfil('unload,1')`], ['Clean', /CLEAN/, `dockside.acts.cleanrun()`, `dockside.acts.sheet('clean')`], ['a cold pull', /COLD_PULL/, `dockside.acts.coldrun(0)`],
+  ['a stuck nozzle', /INDX_RELEASE_NOZZLE/, `dockside.acts.stuckgo()`], ['Nozzle offsets', /TOOL_OFFSET_CALIBRATE/, `dockside.acts.calrun()`, `dockside.acts.cal('offsets')`], ['Pressure advance', /SCREEN_PICK/, `dockside.acts.calrun()`, `dockside.acts.cal('pa');dockside.acts.calall()`],
+  ['the answer that parks a stuck nozzle', /_RELEASE_NOZZLE_RUN/, `dockside.acts.prompt('_RELEASE_NOZZLE_RUN DOCK=3')`, `dockside.acts.stuckgo()`],
+];
+for (const [what, script, press, first] of LATE368) await test(`368: ${what}, held back by a silent connection, is not sent behind what another screen has begun meanwhile`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.js(`dockside.acts.go('control');0`); if (first) await p.js(`${first};0`); await sleep(1200); const got = sentTo(s), late = async () => { s.quiet(); await sleep(3300); await p.js(`${press};0`); await sleep(300); };
+  await late(); let over; s.sim.BED_MESH_CALIBRATE = () => new Promise((f) => { over = f; s.sim.o.extruder.target = 170; }); s.sim.script('BED_MESH_CALIBRATE').catch(() => {}); await sleep(500); s.back(); await p.see('The printer is still moving. Try again when it stops. No command was sent.', 4000); eq(got(script), [], 'while the other one is at work'); await p.shot(`368-late-${what.replace(/\W+/g, '-')}`);
+  over(); await sleep(1500); eq([got(script), got(/TARGET=0/), s.sim.o.extruder.target, (await p.text()).includes('waste bin')], [[], [], 170, false], 'nor as it ends, and the heat of that one stays on: nothing of this one has begun'); s.sim.o.extruder.target = 0; s.sim.publish();
+  await p.js(`dockside.s.errors=[];dockside.set({flow:null,cal:null,sheet:null});${first || ''};0`); await sleep(1200); await late(); s.back(); for (let i = 0; i < 30 && !got(script).length; i++) await sleep(100); eq(got(script).length > 0, true, 'with nobody else it goes out');
+});
 await test('378: tight dock screws hold back the tools at every screen, also after a reload, until one says that they are loose', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   const LOOSE = 'Are the dock screws loosened?', got = sentTo(s), picks = () => got(/SCREEN_PICK/).length, TIGHT = 'The dock screws are still tight';
   await q.js(`dockside.acts.pickup(3);0`); await sleep(500); eq(picks(), 1, 'before it, a tool can be fetched'); await hand280(p); eq(s.sim.db.plate.screws, true, 'kept before a hand is asked for'); await p.ready('Measure dock'); await p.js(`dockside.acts.dockin('2');0`); await p.see('1 dock measured', 20000);

@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt, alike } from './store.js';
 import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
@@ -297,6 +297,10 @@ export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again 
 export const heldBack = () => !steps && waitsNow(true) && worksOn();
 // (true: said, and nothing is sent)
 export const stillMoves = (again) => { if (!waitsNow(again)) return false; toast(WAIT); return true; };
+// ... and once more right before one goes out that a silent connection has held back ("still" of gcode in store.js): somebody else can
+// have begun something meanwhile, and it would wait behind that.  What it was decided by has to be as it was, too.  first: what has
+// to be done by hand before it, as byHand says it ('' for what doesn't move the head)
+export const onlyAlone = (first = () => byHand(), again = false) => { const same = alike(); return () => (waitsNow(again, true) ? WAIT : first() ? `${first()}.` : same()); };
 // Heat goes off, unless a print has it (turnOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
   const no = await turnOff(script); if (!no) return true;

@@ -189,7 +189,9 @@ the command yet. For a load, a filament change and a cold pull the message goes 
 question.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
-so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For
+so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. What moves the
+head also looks once more whether another command is at work by then, and at what has to be done by hand first (`onlyAlone` in
+`ui.js`): somebody can have begun something at another screen in that time, and it would wait behind that. For
 *Cancel print* and *Pause* only the print itself has to be the same: a tool change in between is no reason to print on.
 Otherwise nothing is sent, and the page says what has changed. And nothing that waited goes out after STOP.
 

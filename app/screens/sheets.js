@@ -1,7 +1,7 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, noteRead, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
-import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, handFirst, headAsks, headHeld, docksLeft, screwsWhy, atWork, worksOn, waitsNow, stillMoves, STILL, WAIT, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, handFirst, headAsks, headHeld, docksLeft, screwsWhy, atWork, worksOn, waitsNow, stillMoves, onlyAlone, STILL, WAIT, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
@@ -207,7 +207,7 @@ const swapped = () => box('This file has changed', '<p>The file was replaced or 
 export const outdated = (o) => !!o && (moved(o) || changed(o));
 export const sheet = () => (replaced(ui.sheet) ? swapped() : changed(ui.sheet) ? other(ui.sheet) : moved(ui.sheet) ? gone(ui.sheet) : SHEETS[ui.sheet.k]?.(ui.sheet) || '');
 const RELEASE = 'INDX_RELEASE_NOZZLE';
-acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(RELEASE); };
+acts.stuckgo = () => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(RELEASE, onlyAlone()); };
 acts.preheat = () => { const t = held() >= 0 && !tool(held()).empty ? tool(held()) : null, first = tools().find((x) => !x.empty); set({ sheet: { k: 'preheat', type: t ? t.type : first?.type || materials()[0] || 'PLA', on: t ? t.n : -1 } }); readProfiles(); };
 acts.phread = () => readProfiles();
 acts.phtype = (type) => set({ sheet: { ...ui.sheet, type } });
@@ -218,9 +218,9 @@ const tooHot = (p, on) => [...new Set([notHot('bed', p.bed, 'preset'), on >= 0 ?
 const preset = (type) => (s.profilesNote === 'reading' ? null : profileOf(type));
 acts.phgo = () => {
   const { type, on } = ui.sheet, p = preset(type); if (occupied()) return toast('Print in progress'); if (!p) return set({}); if (tooHot(p, on)) { set({}); return toast(s.limits ? 'Above the maximum temperature. Nothing was sent.' : tooHot(p, on)); }
-  if (on >= 0 && held() !== on && (heldUp() || stillMoves())) return;
+  const fetch = on >= 0 && held() !== on; if (fetch && (heldUp() || stillMoves())) return;
   set({ sheet: null });
-  gcode(atRest(asTheyAre(on >= 0 ? [on] : []) + [...(on >= 0 && held() !== on ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n')));
+  gcode(atRest(asTheyAre(on >= 0 ? [on] : []) + [...(fetch ? [`SCREEN_PICK TOOL=${on}`] : []), `M140 S${p.bed}`, ...(on >= 0 ? [`SET_INDX_TOOL_TEMPERATURE TOOL=${on} TARGET=${p.nozzle}`] : [])].join('\n')), fetch ? onlyAlone() : undefined);
 };
 // The filament that is assigned to a tool, when there is none in it
 acts.forget = (n) => {

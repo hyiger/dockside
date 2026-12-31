@@ -413,6 +413,8 @@ function replay(store, now) {
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
 const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
+// (is that why it failed?  Then nothing of it has moved or heated anything, and what is on is somebody else's)
+export const notSent = (why) => !!why && why.includes(UNSENT);
 // The commands of this screen that the printer has not answered yet.  out: it has gone out.  Until then it is with this screen: the
 // printer is asked something first, or the connection has gone silent and holds it back (went: see later() in moonraker.js).
 // s.running counts all of them, and questions too

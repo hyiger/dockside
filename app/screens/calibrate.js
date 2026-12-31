@@ -4,8 +4,8 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted, noteRead, steady, askFirst } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, macro, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL, WAIT, docksLeft, looseNow, screwsWhy } from '../ui.js';
+import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted, noteRead, steady, askFirst, notSent } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, macro, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, onlyAlone, byHand, STILL, WAIT, docksLeft, looseNow, screwsWhy } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -156,12 +156,12 @@ acts.calrun = async (a) => {
   up({ state: 'run', lines: [], note: '', t0: steady(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
   const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since(), begun = jobSince();
   if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }, gone()); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm() || stillMoves()) return up({ state: 'intro' }); }   // (another screen can have begun something meanwhile)
-  const ok = await gcode(SCRIPT[c.k](c, a));
+  const ok = await gcode(SCRIPT[c.k](c, a), c.k === 'sensors' ? undefined : onlyAlone(() => byHand(fetches(c.k))));
   // The mesh as the printer has it now: the status can come after the end
   // of the script, and what it had before is an older bed.  Not read: no result.
   if (ok && c.k === 'bed') { const m = await statusNow({ bed_mesh: ['probed_matrix'] }).then((r) => r?.bed_mesh?.probed_matrix, () => null); return up({ state: 'result', mesh: m?.[0]?.length ? m : null }); }
   if (ok) return up({ state: 'result' });
-  const note = failure(); await coolAfter({ bed: c.k === 'bed' && c.bed !== bedWas ? c.bed : 0, nozzle });
+  const note = failure(); if (!notSent(note)) await coolAfter({ bed: c.k === 'bed' && c.bed !== bedWas ? c.bed : 0, nozzle });
   up({ state: 'failed', note });
 };
 
@@ -364,16 +364,16 @@ async function pressure() {
   while (queue.length && mine() && !ui.cal.stop) {
     if (gone()) return interrupted(before, gone()); if (begun()) return taken();
     const n = queue[0]; queue = queue.slice(1); up({ at: n, queue });
-    const nozzle = s.p.extruder?.target, out = (v) => { up({ results: { ...ui.cal.results, [n]: v } }); const k = v === 'skipped' ? 'skipped' : typeof v === 'number' ? 'got' : ''; if (row && k) noteRow({ ...row, [k]: [...row[k], n] }); }; let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
-    if (ok && mine() && !gone() && !begun()) { heat = await heatOf(n); if (!mine()) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
-    if (!mine()) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
+    const nozzle = s.p.extruder?.target, out = (v) => { up({ results: { ...ui.cal.results, [n]: v } }); const k = v === 'skipped' ? 'skipped' : typeof v === 'number' ? 'got' : ''; if (row && k) noteRow({ ...row, [k]: [...row[k], n] }); }; let ok = await gcode(`SCREEN_PICK TOOL=${n}`, onlyAlone()), heat = null;
+    if (ok && mine() && !gone() && !begun()) { heat = await heatOf(n); if (!mine()) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`, onlyAlone()); }
+    if (!mine()) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); if (heat || !notSent(note)) await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
     // The command is done before its result is in the status: so it is asked
     const r = (await statusNow({ indx_pressure_advance: ['results', 'failures'] }).catch(() => null))?.indx_pressure_advance;
     // (0 is a result too)
     if (mine()) out(r?.failures?.[n] ? 'failed' : r?.results?.[n] ?? 'unread');
   }
   if (mine() && gone()) return interrupted(before, gone()); if (mine() && begun()) return taken();
-  if (mine()) { up({ at: null }); await gcode('SCREEN_PARK'); if (mine()) up({ state: 'result' }); }
+  if (mine()) { up({ at: null }); await gcode('SCREEN_PARK', onlyAlone()); if (mine()) up({ state: 'result' }); }
 }
 acts.calstop = () => { const { queue } = ui.cal; up({ stop: true }); if (row) noteRow({ ...row, pick: row.pick.filter((n) => !queue.includes(n)) }); };
 
