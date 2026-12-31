@@ -7598,6 +7598,11 @@ for (const [w, h] of SIZES388) {
     await p.js(`dockside.set({cal:null,sheet:{k:'screws'}});0`); await p.see(LOOSE378); await arm388(p); await p.see(CAN348); await one('tight', 'a finger'); eq(out, {}, 'said by a second press'); eq(await p.js('dockside.s.plate.screws'), true, 'they are tight');
   });
 }
+await test('388: "Plate is clear" at the top of Home, pressed twice, doesn’t cancel the print that it was for', 'speed=4&page&narrow', async (p) => {
+  await ear(p); for (const [w, h] of [...SIZES388.slice(1), SIZES388[0]]) {
+    await p.size(w, h); await waitsPlate(p, 'cable_clip_4x.gcode'); await p.js(`dockside.acts.go('home');0`); const b = await p.ready('Plate is clear'); await p.touch(b.x - b.w * .3, b.y); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file`); for (const k of [-.3, 0, .3]) { await sleep(320); await p.touch(b.x + k * b.w, b.y); }
+    await sleep(400); eq(await armed157(p), 'cable_clip_4x.gcode', `${w} x ${h}: it stays`); await p.js(`dockside.set({selecting:false,sheet:null});sim.script('PRINT_AFTER CANCEL=1').then(()=>0)`); await sleep(600); }
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
