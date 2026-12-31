@@ -158,7 +158,9 @@ Placeholder:
   Down to 320 px wide the words stay in their boxes, however long a print takes.
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
-  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A dashed
+  line is around what the next key goes to. The line around a tool in the printhead, and around what is
+  selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,

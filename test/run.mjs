@@ -6538,6 +6538,38 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Small windows, contrast and focus ---
 // (layout)
+// How a thing looks: the line around it (of an object on the bed its edge), and what kind of line that is, however wide.  A ring that a shadow draws is one, too
+const LOOK415 = `window.look=(e)=>{const o=e.querySelector('polygon'),c=getComputedStyle(o||e),ring=[...c.boxShadow.matchAll(/(rgb\\([^)]*\\)) 0px 0px 0px \\d+px(?! inset)/g)].at(-1);return o?{line:[c.stroke,c.strokeDasharray,c.strokeWidth].join(' '),kinds:[c.stroke+' '+c.strokeDasharray],wide:parseFloat(c.strokeWidth)}:{line:c.outlineStyle==='none'?'':[c.outlineStyle,c.outlineColor,c.outlineWidth].join(' '),kinds:[c.outlineStyle==='none'?'':c.outlineStyle+' '+c.outlineColor,ring?'solid '+ring[1]:''].filter(Boolean),wide:parseFloat(c.outlineWidth)}},window.can=()=>[...document.querySelectorAll('#screen button:not(:disabled),#screen .slider,#screen .obj')].filter((e)=>e.getBoundingClientRect().width);0`;
+// With Tab through all of a page: each looks different with the focus, and as nothing looks without it.  (marks: what has to be among them)
+const tabs415 = async (p, what, ...marks) => {
+  await p.js(LOOK415); await stills(p); await p.js(`document.activeElement?.blur?.();window.was=new Map(can().map((e)=>[e,look(e)]));window.had=new Set();0`); await sleep(200); const seen = [], bad = [], n = await p.js('was.size'), without = await p.js(`[...was.values()].flatMap((l)=>l.kinds)`);
+  for (let i = 0; i < n * 2 + 8; i++) { await p.key('Tab'); const at = await p.js(`(()=>{const e=document.activeElement,b=was.get(e);if(!b)return null;return {name:e.innerText?.replace(/\\s+/g,' ').trim()||e.getAttribute('aria-label')||e.className.baseVal||e.className,marks:${JSON.stringify(marks)}.filter((m)=>e.matches(m)),before:b,after:look(e),again:had.has(e)||!had.add(e)}})()`); if (!at) continue; if (at.again) break;
+    seen.push(...at.marks); if (at.after.line === at.before.line) bad.push(`${at.name}: as without it, ${at.after.line || 'nothing'}`); else if (at.after.wide < 3 || without.includes(at.after.kinds[0])) bad.push(`${at.name}: as a mark, ${at.after.line}`); }
+  eq(bad, [], `${what}: the focus is not to be seen on`); eq(marks.filter((m) => !seen.includes(m)), [], `${what}: never had the focus`);
+};
+// (the ring of a mark, with whatever it is drawn: its color and how wide it is)
+const mark415 = (p, sel) => p.js(`(()=>{const c=getComputedStyle(document.querySelector(${JSON.stringify(sel)}));const s=[...c.boxShadow.matchAll(/(rgb\\([^)]*\\)) 0px 0px 0px (\\d+)px/g)].at(-1);return s?[s[1],+s[2]]:[c.outlineColor,parseFloat(c.outlineWidth)]})()`);
+const ACC = 'rgb(111, 208, 224)', INK = 'rgb(230, 240, 242)';
+await test('415: the focus can be seen on every card of Home and of Select tools, whatever mark it has', 'speed=4', async (p) => {
+  await p.see('Ready'); await sleep(400); eq(await mark415(p, '.k.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Home', '.k.head', '.k:not(.head)');
+  await p.tap('Select tools'); await p.tap('1 PLA'); await p.tap('5 '); await sleep(200); eq([await mark415(p, '.k.on'), await p.js(`document.querySelectorAll('.k.on').length`), await p.js(`document.querySelectorAll('button:focus-visible').length`)], [[INK, 5], 2, 0], 'tapped: the mark of what is selected, and no focus'); await tabs415(p, 'Select tools', '.k.on', '.k.head', '.k:not(.on):not(.head)');
+  await p.js(`dockside.set({sel:new Set([dockside.s.p.indx_toolchanger.tool])})`); await sleep(200); await tabs415(p, 'the one in the printhead selected', '.k.head.on');
+});
+await test('415: ... on the strip of a print', 'speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await sleep(400); eq(await mark415(p, '.cell.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Print', '.cell.head', '.cell:not(.head)');
+});
+await test('415: ... on the objects of its bed', 'speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.js('dockside.acts.viewbed();0'); await sleep(300); await p.tap('2'); await p.see('Object 2'); await sleep(300); await tabs415(p, 'the bed', '.obj.on', '.obj:not(.on)');
+});
+await test('415: ... on the docks when nobody knows which nozzle is in the printhead', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('unknown'); await p.see('Which nozzle', 20000); await sleep(1500); await p.js(`document.querySelectorAll('.docks button')[1].click();0`); await sleep(300); eq(await mark415(p, '.docks .on'), [INK, 5], 'the dock that was chosen'); await tabs415(p, 'the docks', '.docks .on', '.docks button:not(.on)');
+});
+await test('415: ... on the colors of a filament', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.js('dockside.acts.fils();0'); await sleep(200); await p.js('dockside.acts.filnew();0'); await sleep(300); await p.tap('Color'); await sleep(400); await p.js(`document.querySelectorAll('.swatches button')[2].click();0`); await sleep(400); eq((await mark415(p, '.swatches .on'))[0], INK, 'the color that was chosen'); await tabs415(p, 'the colors', '.swatches .on', '.swatches button:not(.on)');
+});
+await test('415: ... on the spools for a filament change', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 30000); await p.tap('Which spool are you loading?'); await p.see('Which spool are you loading into tool'); await p.js(`document.querySelectorAll('.spin button')[1].click();0`); await sleep(400); await p.tap('New spool'); await sleep(400); eq(await mark415(p, '.spin .on'), [ACC, 3], 'the spool that was chosen'); await tabs415(p, 'the spools', '.spin .on', '.spin button:not(.on)');
+});
 
 // --- The simulated printer and the tests themselves ---
 // (tests)
