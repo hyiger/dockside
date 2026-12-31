@@ -51,6 +51,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=fan` | that port with what Dockside has asked for since (`NEEDS.md`, 53): it also refuses a *Resume* while the fan of the heat break is known to stand still |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
+| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
@@ -65,8 +66,9 @@ device in the network, the printer's own copy is at `http://<name of the printer
 an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
-every page go to `shots/`. What keeps hands, tools and prints safe, which test holds each rule, and
-how a failure of the random order is run again: [docs/SAFETY.md](docs/SAFETY.md).
+every page go to `shots/`. GitHub runs the same for each pull request. What keeps hands, tools and prints
+safe, which test holds each rule, and how a failure of the random order is run again:
+[docs/SAFETY.md](docs/SAFETY.md).
 
 What a person has to try before a version counts as tested, in the simulator and at the printer:
 [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
@@ -75,7 +77,7 @@ The tests start the Chrome that is installed, without a window. While they run, 
 in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) (`chrome-mac-arm64.zip`)
 into `.browser/` of this folder: the tests take that one when it is there. `CHROME=/path/to/a/browser`
-names any other.
+names any other, as on Linux: `CHROME=/usr/bin/google-chrome`.
 
 After a change to the app: `node stamp.mjs`. The web server of the public page lets a browser keep
 files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.
@@ -459,6 +461,7 @@ service that starts again by itself, on two of the four cores and with a low pri
 
     app/app.js          puts the pages together, taps and holds
     app/store.js        status, prompts, errors, files: what the pages read
+    app/rules.js        the safety rules, and what of the printer's status is text that a page has to escape
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)

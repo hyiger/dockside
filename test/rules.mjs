@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, statusIn, finite, tint } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -126,6 +126,18 @@ let may = 0; for (const live of [true, false]) for (const fresh of [true, false]
 is('change: one single state of all lets somebody push the head', may, 1);
 for (const x of NOT_KNOWN) is(`change: nothing is known (${x})`, changeStep({ live: x, fresh: x, same: x, busy: x, working: x, moves: x, heater: x, push: true, motors: x }) !== '', true);
 for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, fresh: x, moves: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+// --- what others have said: nothing of the status can begin an element or end an attribute, and names stay to the letter
+const M = '"><i class="mark"></i>', L = '”›‹i class=”mark”›‹/i›';
+is('status: text where a number or a word belongs', statusIn({ indx_toolchanger: { tool: M, head_in_dock: M, stats: { changes: M, lost_nozzles: 0 }, docks: [[M, 1], null] }, print_stats: { info: { current_layer: M, total_layer: 90 } }, 'gcode_macro COLD_PULL': { tool: M }, new_module: { says: M } }),
+  { indx_toolchanger: { tool: L, head_in_dock: L, stats: { changes: L, lost_nozzles: 0 }, docks: [[L, 1], null] }, print_stats: { info: { current_layer: L, total_layer: 90 } }, 'gcode_macro COLD_PULL': { tool: L }, new_module: { says: L } });
+// (what is a name or a message there is compared, and said to the printer again)
+for (const st of [{ exclude_object: { objects: [{ name: M }], excluded_objects: [M], current_object: M } }, { print_stats: { filename: M, message: M } }, { display_status: { message: M } }, { filaments: { loaded: [M], slots: [{ name: M }] } }, { save_variables: { variables: { fil_spool0: { name: M } } } }, { 'gcode_macro PRINT_AFTER': { file: M } }, { 'gcode_macro LOAD_FILAMENT': { material: M, spool: { name: M } } },
+  // and what it says as a rule is not touched at all
+  { indx_toolchanger: { tool: -1, state: 'ready', targets: [0, 215.5], notice: null, print_active: false, change_due: { tool: 2, number: 1 } }, toolhead: { homed_axes: 'xyz' }, empty: {} }]) is(`status: ${Object.keys(st)[0]} as it is`, statusIn(st), st);
+is('status: none', [statusIn(undefined), statusIn({}), statusIn({ webhooks: null })], [undefined, {}, { webhooks: null }]);
+for (const [v, want] of [[0, 0], [-1, -1], [740.5, 740.5], ['740', 740], [' 1e2 ', 100], ['', null], [' ', null], [M, null], ['740 g', null], [Infinity, null], ['1e999', null], [NaN, null], [null, null], [undefined, null], [true, null], [[5], null], [{}, null]]) is(`number: ${JSON.stringify(v)}`, finite(v), want);
+for (const [v, want] of [['#FF8000', '#FF8000'], ['#ff8000ff', '#ff8000ff'], ['ff8000', 'ff8000'], ['orange', 'orange'], [' #ff8000 ', '#ff8000'], ['', null], [M, null], ['red;inset:0', null], ['url(x)', null], [null, null], [undefined, null], [7, null]]) is(`color: ${v}`, tint(v), want);
+
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {

@@ -49,10 +49,11 @@ async function get(path) {
 // What is kept at the printer, or else fetched: { at, list, kept, old }.
 // kept: it is the printer's copy; old: a copy older than a week, because the
 // net did not answer.  Without either, the reason it could not be fetched.
-const memo = new Map();
+// (sure: that copy can be from any page that writes to the printer.  What a page writes as it is, is looked at again)
+const memo = new Map(), sure = (x) => ({ ...x, n: num(x.n) ?? 0, color: colour(x.color) });
 async function load(key, path, each, again) {
   const had = memo.get(key) || (await readKept(key)).value;
-  const have = had && Array.isArray(had.list) && num(had.at) ? had : null;
+  const have = had && Array.isArray(had.list) && num(had.at) ? { ...had, list: had.list.filter(Boolean).map(sure) } : null;
   if (have && !again && Date.now() - have.at < WEEK) { memo.set(key, have); return { ...have, kept: true }; }
   let got;
   try { got = await get(path); }

@@ -1,7 +1,7 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
 import { LOOK_ONLY, unwrap } from './api/moonraker.js';
-import { spoolKey, spoolNote, spoolBy } from './rules.js';
+import { spoolKey, spoolNote, spoolBy, harmless, statusIn, finite, tint } from './rules.js';
 
 export const VERSION = '0.2';
 export const s = {
@@ -118,7 +118,7 @@ async function printerState(old) {
   const have = new Set((await soon(api.call('printer.objects.list'), 10000)).objects); if (old()) return;
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   for (const [o, fields] of Object.entries(PARTS)) if (have.has(o)) want[o] = fields;
-  const { status: now, eventtime } = await soon(api.call('printer.objects.subscribe', { objects: want }), 10000); if (old()) return; ticks(eventtime);
+  const { status, eventtime } = await soon(api.call('printer.objects.subscribe', { objects: want }), 10000); if (old()) return; const now = statusIn(status); ticks(eventtime);
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
   const lacks = Object.keys(want).filter((o) => !now?.[o]);
@@ -147,7 +147,7 @@ async function printerState(old) {
   loadFiles(); loadHistory(); loadCams();
 }
 function readConfig(cfg) {
-  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
+  s.shaper = harmless(cfg.input_shaper) || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
@@ -186,7 +186,7 @@ function notify(method, params) {
   if (method === 'notify_status_update') {
     ticks(params[1]); if (!s.synced) return;   // a part of something that is not known yet
     const ran = s.p.print_stats?.state, failed = () => s.p['gcode_macro _AFTER_CANCEL']?.failed === true, had = failed();
-    for (const [k, v] of Object.entries(params[0])) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
+    for (const [k, v] of Object.entries(statusIn(params[0]))) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
     tick++; noteJob(); s.at = Date.now(); changed('status');
     // (a print that ends with an error by a text of TO_ONE: that is for whoever sent it, and here it was the file.  With the
     // port's cancel.cfg such a print is canceled, and print_stats has no error: failed says it, and the console has said why)
@@ -460,7 +460,7 @@ export function asSeen(still) {
 }
 
 // Asked now, and not read from the last status, which can be a moment old
-export const statusNow = async (objects) => { const { status, eventtime } = await soon(api.call('printer.objects.query', { objects }), 5000); ticks(eventtime); return status; };
+export const statusNow = async (objects) => { const { status, eventtime } = await soon(api.call('printer.objects.query', { objects }), 5000); ticks(eventtime); return statusIn(status); };
 // A print of a file, or one that a host streams (print_stats stays at
 // standby for it) or a pause with no print: those the changer says.
 const HOST = ['print_active', 'host_print'];
@@ -829,7 +829,7 @@ export async function loadHistory() {
 }
 // PrusaSlicer's lists arrive as JSON in a string
 // (and a number as text, from whatever wrote the file: what is no number is not known)
-const num = (v) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null; };
+const num = (v) => { const n = finite(v); return n >= 0 ? n : null; };
 const NUMBERS = ['filament_weight_total', 'filament_total', 'estimated_time', 'first_layer_bed_temp', 'first_layer_extr_temp', 'layer_height', 'first_layer_height', 'object_height', 'layer_count'];
 function tidy(raw) {
   const meta = { ...raw, ...Object.fromEntries(NUMBERS.filter((k) => raw[k] !== undefined).map((k) => [k, num(raw[k])])) };
@@ -846,7 +846,7 @@ function tidy(raw) {
   // (one tool, as the file says itself, and no weight for it: all that the file needs is for that one.
   // For several of them nobody knows how it is shared out)
   used = [...new Set(used)]; const all = used.length === 1 && (named.length || types.filter(Boolean).length < 2) && weights[used[0]] == null && !weights.some((w) => w > 0) && meta.filament_weight_total > 0 ? meta.filament_weight_total : undefined;
-  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? all })) };
+  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: tint((same ? ext[t] : colors[t]) || ext[t]), weight: weights[t] ?? all })) };
 }
 
 // The temperatures of every material as the printer has them: its own ones,
@@ -1200,7 +1200,7 @@ export async function askFdb(method, args) {
 // writes what it changed and nothing else: it can not write over what another
 // screen added at the same moment, and it needs no reading before, which
 // could fail.  "at" is when one was made: the newest is first.
-const ownOf = (v) => Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {}).filter(([, x]) => x && x.name).map(([id, x]) => ({ ...x, id })).sort((p, q) => (q.at || 0) - (p.at || 0));
+const ownOf = (v) => Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {}).filter(([, x]) => x && x.name).map(([id, x]) => ({ ...x, color: tint(x.color) || '#8d9399', id })).sort((p, q) => (q.at || 0) - (p.at || 0));
 const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
@@ -1360,7 +1360,8 @@ export function setPlate(o, only = null) {
 // printer could do that is asked for as ever
 export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
 export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
-export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
+// (pages write it as it is, and that record can be from anybody who reaches the printer.  Text in it is still a head in a dock)
+export const putIn = () => toldIn() ?? harmless(s.plate?.dock) ?? null;
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
 export const dockRead = () => keepsDock() || dockOf === turn;
@@ -1395,7 +1396,7 @@ async function keepPref(k) {
 async function loadPrefs() {
   const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
-  Object.assign(s.prefs, r.value || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
+  Object.assign(s.prefs, harmless(r.value) || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
   if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)

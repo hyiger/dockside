@@ -1,7 +1,7 @@
 // Files: pictures, then one file with what it needs and a start
 import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, timeText, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, recoverText, toHear } from '../ui.js';
-import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
+import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool, harmless } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
 import { loadsNow } from './flow.js';
@@ -129,7 +129,7 @@ const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'los
 const wasIn = (n, was) => { const [vendor, name = ''] = (was.look || '').split('|'); return name || was.type !== tool(n).type ? [vendor, was.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
-export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });
+export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? harmless({ to: d.plan.to, join: d.plan.join || {} }) : {}) });
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
   const p = d?.plan, had = d?.has || p?.has || {};
