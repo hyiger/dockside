@@ -219,7 +219,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
 `?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan` the one of `NEEDS.md`, 53. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs`, `asks` or `fan`):
+the version before both, or with the one that is named (`PRINTER=414`, `415`, `next`, `needs`, `asks` or `fan`; one that isn't there is refused):
 
 ```bash
 PRINTER=fan node --experimental-websocket test/run.mjs
@@ -281,7 +281,7 @@ the print stands there too, and *Pause* and *STOP* keep their place.
 
 ## The benchmark
 
-One or more tests per bug in `test/run.mjs`, each with a control that has to work. *Before* is Dockside
+One or more tests per bug in `test/run.mjs`, or in the file that is named beside them, each with a control that has to work. *Before* is Dockside
 `01f58f9`.
 
 | Bug | Tests | Before |
@@ -300,27 +300,27 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 | 243 a hold on an object skips another one | `243:` | fails |
 | 244 a trend of another tool | `244:` | fails |
 
-The next ones, from the review of `199cb0b` (#287). *Before* is that version. The tests of the connection are in
-`test/socket.mjs`, with a Moonraker that can fall silent.
+The next ones, from the review of `199cb0b` (#287). *Before* is that version. `test/socket.mjs`
+has the tests of the connection, with a Moonraker that can fall silent.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
-| 270 a command that had to wait goes out after STOP | `270:` | fails |
-| 271 *Cancel print* reaches the next print | `271:` | fails |
-| 272 *Continue change* after another screen has done it | `272:` | fails |
+| 270 a command that had to wait goes out after STOP | `270:` in `test/socket.mjs` | fails |
+| 271 *Cancel print* reaches the next print | `271:` in `test/socket.mjs` | fails |
+| 272 *Continue change* after another screen has done it | `272:` in `test/socket.mjs` | fails |
 | 273 a fan that stands still, unseen | `273:` | fails |
 | 274 nozzle sizes that couldn't be read | `274:` | fails, a match passes |
 | 275 another filament for a print that is scheduled as sliced | `275:` | fails |
 | 276 an older safety check | `276:` | fails, the complete one passes |
 | 277 speed and flow of the newest printer, in the simulator | `277:` | fails, the older one passes |
 | 278 two rolls of the same filament look the same | `278:` | fails |
-| 279 *Cancel print* looks usable at a screen that only looks | `279:` | fails, with control it passes |
+| 279 *Cancel print* looks usable at a screen that only looks | `279:` in `test/socket.mjs` | fails, with control it passes |
 | 280 a hand at a dock while the connection is silent | `280:` | fails |
-| 282 two screens each skip one of the last two objects | `282:` | fails |
+| 282 two screens each skip one of the last two objects | `282:` in `test/socket.mjs` | fails |
 | 283 a test that didn't wait for its own first half | `283:`, `232: a dock that is read late` | - |
 | 285 the printer's own words for a dock that wasn't measured | `again: a dock that could not be measured` | fails |
 | 286 the message of a page that didn't load, on a phone or without the style sheet | `test/cache.mjs` | fails |
-| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` | fails |
+| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` in `test/socket.mjs` | fails |
 
 The ones after that, from the review of `a36c782` (#318). *Before* is that version. Controls are tests that pass there, too.
 

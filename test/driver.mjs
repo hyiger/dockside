@@ -1,4 +1,5 @@
-// The test driver itself: a page that does not come leaves nothing behind
+// The test driver itself: a page that does not come leaves nothing behind, and no test is left out without a word
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,4 +47,16 @@ else { const c = require('child_process').spawn(${JSON.stringify(real)}, process
   check(/didn’t say where it is within 1 s/.test(no) && Date.now() - at < 9000, `given up in time, not after ${Date.now() - at} ms: ${no}`); check(pids().length === 3, `three tries, not ${pids().length}`); check(!pids().some(runs) && !m.browsers().length, 'none of them is left');
   m = await stand(1); no = ''; try { const p = await m.open('', `http://127.0.0.1:${page.address().port}/`, 9000, 5000); check(/STOP/.test(await p.text()), 'the page of the second one'); await p.close(); } catch (e) { no = e.message; } check(!no, `the second one works: ${no}`); check(pids().length === 2 && !pids().some(runs), 'two of them, and both are gone');
   page.closeAllConnections(); page.close(); rmSync(dir, { recursive: true, force: true }); if (bad === was) console.log('ok     a browser that says nothing when it starts is given up in time, and another one gets a try'); }
+// Whether the tests that somebody asks for are run at all.  (No page is opened for this: a test that is another part's is there, and isn't run)
+const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = spawn(process.execPath, args, { cwd: new URL('..', import.meta.url), env: { ...process.env, PART: '', PRINTER: '', ...env }, timeout: 40000 }); for (const from of [c.stdout, c.stderr]) from.on('data', (d) => { out += d; }); c.once('close', (code) => r({ code, out })); });
+{ const was = bad, run = 'test/run.mjs', socket = 'test/socket.mjs', other = { PART: '2/2' }, one = { [run]: '232: no print starts while the head may', [socket]: 'status over the websocket' };
+  const is = async (what, code, re, args, env) => { const r = await says(args, env); check(r.code === code && re.test(r.out), `${what}: ${r.code}, ${r.out.trim() || 'not a word'}`); };
+  for (const file of [run, socket]) {
+    await is(`${file} with a name that no test has`, 1, /^\s*No test of test\/\w+\.mjs has "no such test" in its name[^\n]*\s*$/, [file, 'no such test']);
+    await is(`${file} with one more`, 1, /^\s*No test of test\/\w+\.mjs has "no such test" in its name[^\n]*\s*$/, [file, one[file], 'no such test'], other);
+    await is(`${file}: the control`, 0, /^$/, [file, one[file]], { ...other, PRINTER: 'fan' });
+  }
+  await is('a printer that is not there', 1, /^There is no PRINTER=fam\. +There are: 414, 415, next, needs, asks, fan, /, [run, one[run]], { ...other, PRINTER: 'fam' });
+  await is('... for the order of events', 1, /^There is no --fam\./, ['test/order.mjs', '1'], { PRINTER: 'fam' }); await is('a word for it that is no seed', 1, /^There is no a push\./, ['test/order.mjs', 'a push']);
+  if (bad === was) console.log('ok     425: a test, a printer or a seed that is not there is an error'); }
 process.exit(bad ? 1 : 0);

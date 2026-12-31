@@ -1,20 +1,20 @@
 import http from 'node:http';
-import { open, sleep, BESIDE, PORT, myPart } from './drive.mjs';
+import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
-const only = process.argv.slice(2);
+const only = chosen(process.argv.slice(2));
 let bad = 0, unopened = 0;
 const audits = {};
 // (PRINTER=415, 414, next, needs or asks: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
 // do or refuse themselves, see the tests that begin with 232, 251 and 417.  keep=0: a printer from before that)
-const AS = process.env.PRINTER;
+const AS = process.env.PRINTER; if (AS && !PRINTERS.includes(AS)) { console.log(`There is no PRINTER=${AS}.  There are: ${PRINTERS.join(', ')}, and the oldest without it`); process.exit(1); }
 const NEWEST = ['asks', 'fan'].includes(AS);   // (it looks at what a press was meant for: ?port=asks, and ?port=fan on top of it)
 const SWITCHES = AS === 'needs' || NEWEST ? '&port=next' : '';   // (for what is said of a printer that switches to a backup without a look at its material)
 const LISTED = NEWEST ? '&port=needs' : '';   // (for a file that is another one in Moonraker's answers alone: a printer that looks at it itself has the old one, and refuses it)
 // (what a printer that looks itself is told beside the command: NEEDS.md, 45, 47 and 49 to 52.  The tests of that are in socket.mjs)
 const alone = (l) => (AS === 'needs' || NEWEST ? l.filter((x) => !/^_PRINT_CHECK [^\n]*$/.test(x)).map((x) => x.replace(/^(_PRINT_CHECK [^\n]*\n)+/, '').replace(/ MAX_BACK=\S+| PAUSE=\d+| FAN=0$| SIZE=\d+ MODIFIED=[\d.]+( SEEN=[\d.]+)?/g, '')) : l);
 async function test(name, query, fn) {
-  if ((only.length && !only.some((o) => name.includes(o))) || !myPart()) return;
+  if (!only.mine(name)) return;
   let p; try { p = await open(AS && !/\b(port|keep)=/.test(query) ? `${query}&port=${AS}` : query); unopened = 0; }
   catch (e) { bad++; console.log('FAILED', name, '\n', e.message); if (++unopened > 2) { console.log('\nThe page does not come. Does the server run (node serve.mjs)?'); process.exit(1); } return; }
   p.look = async (shot) => { await p.shot(shot); const a = await p.audit(); if (a.length) audits[shot] = a; };
@@ -6546,6 +6546,7 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 // --- The simulated printer and the tests themselves ---
 // (tests)
 
-console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
+if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;
+if (only.ran) console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

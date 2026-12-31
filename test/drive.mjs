@@ -20,6 +20,16 @@ export const PORT = (n) => n + +(process.env.PORTS || 0);
 const [nth, of] = (process.env.PART || '1/1').split('/').map(Number); let count = 0;
 if (!(nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
 export const myPart = () => count++ % of === nth - 1;
+// Which tests: those that have one of these words in their name (none: all), and of them this part.  A word that no test has is a
+// mistake, and not a run without a failure: whoever gave it thinks that it was tried.  (Another part can have that test: it is there)
+export function chosen(words) {
+  const left = new Set(words), it = { ran: 0,
+    mine: (name) => { const by = words.filter((x) => name.includes(x)); for (const x of by) left.delete(x); const yes = (!words.length || by.length > 0) && myPart(); if (yes) it.ran++; return yes; },
+    unknown: (file, more = '') => { for (const x of left) console.log(`\nNo test of ${file} has "${x}" in its name${more}`); return left.size; } };
+  return it;
+}
+// The versions of the simulated printer that the app knows (?port=, in app.js).  One that it doesn't know is the oldest, and nobody would see that
+export const PRINTERS = ['414', '415', 'next', 'needs', 'asks', 'fan', 'old'];
 
 // Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
 // beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)
