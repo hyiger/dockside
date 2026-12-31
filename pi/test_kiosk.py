@@ -107,13 +107,17 @@ class SettingsTest(Case):
         # What install.sh reads is what the page is opened with
         for text, shown in (('control: true\nturn: 0', 'x:1 yes 0'),
                             ('control = on', 'x:1 yes 90'),
-                            ('control: no', 'x:1 no 90'), ('', 'x:1 no 90')):
-            path = self.write('c', '[dockside]\nprinter: x:1\n%s\n' % text)
+                            ('control: no', 'x:1 no 90'), ('', 'x:1 no 90'),
+                            ('printer:\n  x:2\ncontrol: yes', 'x:2 yes 90')):
+            if 'printer' not in text:
+                text = 'printer: x:1\n' + text
+            path = self.write('c', '[dockside]\n%s\n' % text)
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 with unittest.mock.patch.object(
                         sys, 'argv', ['kiosk.py', '--config', path, '--show']):
                     self.assertEqual(kiosk.main(), 0)
-            self.assertEqual(out.getvalue().strip(), shown)
+            # (all of it: the installer reads the first line)
+            self.assertEqual(out.getvalue(), shown + '\n')
 
     def test_not_installed(self):
         with unittest.mock.patch.object(kiosk.shutil, 'which',
@@ -675,6 +679,16 @@ class InstallTest(Case):
         self.assertEqual(self.install('--image')[0], 0)
         self.assertIn('\nprinter: 127.0.0.1:7125\ncontrol: yes\nturn: 90\n', self.settings())
         self.assertIn('address of Moonraker, is changed here. After that:\n# sudo systemctl restart dockside\n', self.settings())
+
+    def test_391_address_on_the_next_line(self):
+        # That is one address too, and what is not named stays as it was
+        address = moonraker(self, self.IDLE)[0]
+        for args, turn in (([], 90), (['--turn', '270', '--unchecked'], 270)):
+            self.write('etc/dockside.conf', '[dockside]\nprinter:\n    %s\ncontrol: yes\nturn: 90\n' % address)
+            code, said = self.install(*args)
+            self.assertEqual(code, 0, said)
+            self.assertIn('It may act', said)
+            self.assertIn('\nprinter: %s\ncontrol: yes\nturn: %d\n' % (address, turn), self.settings())
 
     def test_419_pause_without_a_print(self):
         changer = {'print_active': True, 'host_print': False, 'pause_without_print': True}

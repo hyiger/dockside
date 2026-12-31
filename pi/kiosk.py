@@ -61,10 +61,12 @@ def settings(path=CONFIG):
     printer = c.get('dockside', 'printer', fallback='127.0.0.1:7125')
     # With an empty one the page runs its simulated printer, whose STOP says that
     # the heaters are off.  (And a note behind the address would be part of it)
-    if len(printer.split()) != 1:
+    words = printer.split()
+    if len(words) != 1:
         no_use('%s: printer is one address of Moonraker, such as '
                '127.0.0.1:7125, not "%s"' % (path, printer))
-    return {'printer': printer, 'control': control, 'turn': turn}
+    # (the word alone: it may be on the line below, and install.sh reads one)
+    return {'printer': words[0], 'control': control, 'turn': turn}
 
 
 class Light:
