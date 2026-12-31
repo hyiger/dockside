@@ -43,7 +43,19 @@ const id = (el) => [el.dataset.act, el.dataset.arg, el.dataset.tag, el.dataset.l
 const there = (el, was) => el.isConnected && !el.disabled && !el.dataset.off && !el.closest('[inert]') && id(el) === was;
 // A list of what a hold says yes to: is there more of it below?
 const more = (el) => el.toggleAttribute('data-more', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
-addEventListener('scroll', (e) => { if (e.target.matches?.('.re>.scroll')) more(e.target); }, true);
+// A page or a list that was flicked glides on, and a finger that comes down then stops it, and rests there to read.  What is
+// under it has slid there, and nobody has chosen it: that finger presses, holds and moves nothing.  Nor does a hold go on when the
+// page moves under it: a page that is busy tells that it glides only after the finger
+//   (a jump or two is no glide: a page that begins at its top, or a message that is brought into sight.  On a phone the bar and the
+// dialogs stay in their place while the page glides)
+let glide = { of: null, n: 0, t: 0 };   // what is scrolled, how often it has moved without a rest, and when last
+const glides = (el, t) => glide.n > 3 && t - glide.t < 100 && glide.of.contains(el) && !(glide.of === document && el.closest('html.narrow :is(nav,.over)'));
+const top = (el) => el.getBoundingClientRect().y;
+addEventListener('scroll', (e) => {
+  const of = e.target, t = e.timeStamp; glide = { of, n: glide.of === of && t - glide.t < 100 ? glide.n + 1 : 1, t };
+  if (g?.y !== undefined && of.contains(g.el) && Math.abs(top(g.el) - g.y) > 3) { drop(); spent = true; }
+  if (of.matches?.('.re>.scroll')) more(of);
+}, true);
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
 export function settle() {
@@ -173,13 +185,14 @@ export function listen(root, fresh) {
     }
     if (at.size > 2) return;
     drop();
+    if (e.pointerType !== 'mouse' && glides(e.target, e.timeStamp)) { spent = true; return; }
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
     if (slide && looks(slide)) { spent = true; toast(LOOK); }
     else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, seen: was?.seen || new Set([value(slide)]) }; }
-    else if (el?.dataset.hold) { if (!looks(el)) hold(el, { p }); }   // (a screen that only looks: the lift says why)
+    else if (el?.dataset.hold) { if (!looks(el)) hold(el, { p, y: top(el) }); }   // (a screen that only looks: the lift says why)
     else if (long && !long.disabled) {
       long.dataset.held = '1';
-      g = { kind: 'long', el: long, id: id(long), p, t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
+      g = { kind: 'long', el: long, id: id(long), p, y: top(long), t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });

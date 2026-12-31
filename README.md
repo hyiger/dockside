@@ -154,7 +154,8 @@ Placeholder:
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in
-  the window. Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
+  the window. A finger that stops a page while it glides presses and holds nothing.
+  Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
   Down to 320 px wide the words stay in their boxes, however long a print takes.

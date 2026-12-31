@@ -6593,6 +6593,38 @@ await test('360: a long press on a move arrow is one move, and the long press on
   for (const [ms, says] of [[120, 'click'], [400, 'click'], [900, 'contextmenu']]) { await tapsOf(p); await long(p, await p.find('Delete'), ms); await p.see('permanently deletes the file'); await sleep(300); eq(await tapsOf(p), [says], `what the browser makes of ${ms} ms`); eq(await p.js(`dockside.s.files.some((f)=>f.path==='runout_test.gcode')&&!!document.querySelector('.over .dlg')`), true, `Delete, ${ms} ms: asked, and not answered`); await p.tap('Keep file'); await p.gone('permanently deletes'); if (ms < 900) { await long(p, await p.find('runout_test'), 900); await p.see('Start later'); await sleep(600); } }
   await long(p, await p.find('runout_test'), 120); await till(p, `dockside.ui.file==='runout_test.gcode'`);
 });
+// (a flick at the edge of the page or list, and while it still glides a finger on what is wanted, as soon as that is in sight.  It says how far
+// the page had gone when the finger came down)
+const glide359 = async (p, sel, ms, { x = 8, y = 420, by = 84, dy = 0, of = 'scrollY', least = 20 } = {}) => {
+  await p.thumb([['down', x, y, 10], ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);
+  for (const end = Date.now() + 1500; ;) { const b = await p.js(`(()=>{const e=document.querySelector('${sel}'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2+${dy};return{x,y,at:${of},hit:e.contains(document.elementFromPoint(x,y+16))&&e.contains(document.elementFromPoint(x,y-8))}})()`);
+    if (b.hit && b.at >= least) { await p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 400]]); return; } if (Date.now() > end) throw new Error(`${sel} never came under the finger while the page glided`); }
+};
+await test('359: on a phone a finger that stops a gliding page starts nothing, and presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); const HOME = '[data-act=home][data-hold]', none = async (what) => { await sleep(300); eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], what); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400); };
+  await p.js(`window.ends=[];for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);0`);
+  await p.tap('Control'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0');
+  // (the page was on its way when the finger came down, and stood still after it: else this says nothing)
+  await p.js('ends.length=0'); await glide359(p, HOME, 800); const e = await p.js('ends'), i = e.findLastIndex(([n]) => n === 'pointerdown'); if (!(i > 3 && e[i - 1][0] === 'scroll' && e[i - 1][1] > e[i - 3][1])) throw new Error(`no glide: ${JSON.stringify(e.slice(-8))}`); await none('Home, during the glide');
+  // at rest it is a hold as ever, and a flick that begins on it is none
+  await p.js(`document.querySelector('${HOME}').scrollIntoView({block:'center'})`); await sleep(400); const b = await placeOf(p, HOME); await p.thumb([['down', b.x, b.y, 12], ...Array.from({ length: 6 }, (_, k) => ['move', b.x, b.y - 14 * (k + 1), 12]), ['move', b.x, b.y - 84, 700], ['up', b.x, b.y - 84, 700]]); await none('a flick that begins on it');
+  // the page moves under a finger that is down already, as when it was too busy to tell of its glide before
+  { const b = await placeOf(p, HOME); await Promise.all([long(p, b, 800), sleep(250).then(() => p.js('scrollBy(0,scrollY>40?-30:30)'))]); await none('it moved under the finger'); }
+  await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(500);
+  // the bed, and a move arrow with a short touch
+  await glide359(p, '.map[data-long]', 800, { least: 12 }); await none('the bed, during the glide'); for (const n of [1, 2]) { await glide359(p, '.jog.Ym', 80); await none(`an arrow that only stopped it, ${n}`); }
+  const m = await placeOf(p, '.bed .area'); await long(p, { x: m.x - 30, y: m.y - 20 }, 800); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 1, 'the bed, at rest'); await p.ready('Y minus'); await long(p, await placeOf(p, '.jog.Ym'), 80); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 2, 'an arrow, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+  // the bar of the pages and STOP don't glide with it
+  await glide359(p, '.stop', 60); eq(await p.js('!!dockside.ui.armed'), true, 'STOP, during the glide'); await sleep(4100); await p.js('scrollTo(0,0)'); await sleep(300); await glide359(p, 'nav [data-arg=files]', 60); eq(await p.js('dockside.ui.view'), 'files', 'another page, during the glide');
+  // a file
+  await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await sleep(600); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400); await glide359(p, '[data-act=start]', 800); await none('Start print, during the glide');
+  await long(p, await placeOf(p, '[data-act=start]'), 800); await till(p, `sim.o.print_stats.state==='printing'`);
+});
+await test('359: a list that glides on the display opens nothing under the finger that stops it', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.sim('library'); await p.tap('Files'); await p.see('310 on printer'); await sleep(600); const F = '.files .f:nth-child(17)', is = () => p.js(`[dockside.ui.file,dockside.ui.sheet?.k||'',dockside.ui.selecting]`);
+  for (const ms of [80, 800]) { await p.js(`document.querySelector('.files').scrollTop=0;0`); await sleep(400); await glide359(p, F, ms, { x: 700, y: 600, by: 240, of: `document.querySelector('.files').scrollTop` }); eq(await is(), [null, '', false], `${ms} ms on a file, during the glide`); }
+  await sleep(400); await long(p, await placeOf(p, F), 800); await p.see('Start later'); await p.key('Escape'); await sleep(500); await long(p, await placeOf(p, F), 80); await till(p, '!!dockside.ui.file');
+});
 
 // --- The dark screen ---
 // (dark)
