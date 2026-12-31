@@ -1623,6 +1623,22 @@ for (const [ev, says] of [['tangled', 'T1’s filament is stuck'], ['nofeed', 'T
   s.sim.scenarios.print(); await p.see('Printing'); s.sim.more[ev](); await p.see('Close'); await sleep(600); await p.tap('Close'); await p.see(says); const q = await open(`printer=localhost:${PORT}&control=1&busy=1`);
   try { await q.see('Paused', 20000); await q.see(says); await q.ready('Resume'); await q.tap('Resume'); await q.see('Printing', 20000); await q.gone(says); await p.gone(says); } finally { await q.close(); }
 }, NEW310);
+// 402: a screen that only looks is asked for no spool, and shows the one that the printer has.  (who names it: nobody, with a screen that may write
+// or without one, or that other screen)
+const WHICH402 = 'Which spool are you loading?', name402 = (w, n) => w.js(`(()=>{const t=dockside.s.spools[${n}];return t?t.name:null})()`), asks402 = (w) => w.js(`!!document.querySelector('[data-act="spoolask"]')`);
+for (const [what, other, names] of [['named at the other screen', true, true], ['named by nobody', true, false], ['with no other screen', false, false]]) for (const [which, o] of [['', {}], [', with the numbers of a newer printer', NEW310]]) await test(`402: a screen that only looks doesn’t ask for the spool of a filament change, and shows the printer’s: ${what}${which}`, '', async (p, { s }) => {
+  const q = other ? await open(`printer=localhost:${PORT}&control=1`) : null;
+  try {
+    s.sim.scenarios.print(); await p.see('Printing'); await q?.see('Printing'); const n = s.sim.o.indx_toolchanger.tool, type = s.sim.o.filaments.loaded[n], sent = sentTo(s), step = () => s.sim.o['gcode_macro M600'].step;
+    s.sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await sleep(600); if (other) { await q.see(WHICH402); eq(await asks402(q), true, 'the screen that may write asks'); }
+    await p.see('Continue'); eq([await asks402(p), await p.js(`document.querySelector('.acts [data-act=prompt]').getAttribute('aria-disabled')`)], [false, 'true'], 'this one doesn’t, and its answer is dimmed'); await p.shot(`look-change${which ? '-new' : ''}`);
+    const blue = await p.js(`(async()=>{const {LIBRARY}=await import('./library.js');return LIBRARY.filter(x=>x.type==='${type}').at(-1).name})()`); if (names) { await q.tap(WHICH402); await q.tap(blue); await q.see('New spool'); }
+    s.sim.o.indx_filament_sensors.filament_detected[n] = true;
+    s.sim.script('_PRINT_CHANGE_LOAD').catch(() => {}); await p.see('Is only the new color', 20000); await sleep(600); eq(await asks402(p), false, 'nor at the last question'); s.sim.script('_PRINT_CHANGE_RESUME').catch(() => {}); await p.see('Printing', 20000); await sleep(2500);
+    eq([step(), await name402(p, n)], ['', s.sim.spoolsKept[n]?.name ?? null], 'the one that the printer has'); if (names) eq(s.sim.spoolsKept[n]?.name, blue, 'that is the new one'); if (other) eq(await name402(q, n), await name402(p, n), 'the same at both');
+    eq(sent(/SPOOL|FILAMENT/).filter((x) => !names || !x.includes(blue)), [], 'and nobody else has said anything'); if (q?.problems.length) throw new Error(q.problems.join());
+  } finally { await q?.close(); }
+}, o);
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

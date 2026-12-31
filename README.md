@@ -123,7 +123,8 @@ Placeholder:
   the glass doesn't keep it from working, nor does a finger that slips a little.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
-  and the plain buttons such as the light, pause and cancel. A press says "View-only mode", and
+  and the plain buttons such as the light, pause and cancel. The question which spool is loaded doesn't come
+  there, in a load or in a filament change: that screen shows the printer's. A press says "View-only mode", and
   that is the screen's own word: "Printer rejected the command" is kept for what the printer refuses. Its own
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it

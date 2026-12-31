@@ -683,9 +683,10 @@ const came = (e) => (!e ? '' : `<p class="w err came">${icon('warn', 30)}<span>$
 function asking(f, p) {
   const sensor = ['push', 'swap'].includes(f.step) && f.kind !== 'cold', seen = tool(f.tool).seen, fresh = f.step !== 'swap' || f.gone || f.fed;
   // (which filament the load is for: chosen here, or known to the printer.  Else it is asked here: the screen that knows it can
-  // have been loaded anew, or be gone.  In a change of a print it is asked in any case)
+  // have been loaded anew, or be gone.  In a change of a print it is asked in any case.  Not at a screen that only looks: it can't tell
+  // the printer, and would show here what nobody else has)
   const load = ['load', 'change'].includes(f.kind) && ['push', 'check'].includes(f.step), said = f.said?.[f.tool], is = load && !said ? f.each?.[f.tool] || (f.to ? null : heldBy()) : null;
-  const asks = f.kind === 'm600' ? ['swap', 'check'].includes(f.step) : load && !f.to && !is && !lookOnly(), into = f.kind === 'm600' ? f.to : said;
+  const asks = !lookOnly() && (f.kind === 'm600' ? ['swap', 'check'].includes(f.step) : load && !f.to && !is), into = f.kind === 'm600' ? f.to : said;
   const off = f.kind === 'm600' && (fault() ? `${faultText()}. Return the nozzle to its dock first.` : astray(f) ? (astray(f).lost ? 'The printhead is empty. Continue the change to pick the tool up again.' : 'The nozzle isn’t in the waste bin. Continue the change to move it back there.') : '');
   return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${is ? `<p class="forit"><i style="background:${esc(is.color)}"></i>${esc([is.type, is.name, rollText(is)].filter(Boolean).join(', '))}</p>` : ''}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
     ${asks && load && !into ? `<p>This screen doesn’t know which spool it is.</p>` : ''}${asks ? `<button class="spoolin" data-act="spoolask">${into ? `<i style="background:${esc(into.color || '#8fa6ad')}"></i><span>New spool <b>${esc([into.name, rollText(into)].filter(Boolean).join(', '))}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
