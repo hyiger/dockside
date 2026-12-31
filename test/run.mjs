@@ -213,7 +213,7 @@ await test('STOP: a palm is one press, and a finger that leaves it none', 'speed
   await p.hands([['Start', [a]], ['Start', [a, b]], ['End', [], 400]]); eq([await armed(), await state()], [true, 'ready'], 'both at once'); await sleep(4000);
   await p.js(`(async()=>{const on=(n,id,x)=>document.elementFromPoint(x,${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:id,isPrimary:id===70,clientX:x,clientY:${y}})),wait=(ms)=>new Promise((f)=>setTimeout(f,ms));on('pointerdown',70,${a[0]});on('pointerdown',71,${b[0]});await wait(80);on('pointerup',70,${a[0]});await wait(500);on('pointerup',71,${b[0]})})()`); eq([await armed(), await state()], [true, 'ready'], 'one after the other'); await sleep(4000);
   // it goes off the button before it lifts
-  await p.hands([['Start', [[x, y]], 30], ['Move', [[x + 200, y - 100]], 30], ['Move', [[x + 400, y - 200]], 30], ['End', [], 1000]]); eq([await armed(), await p.js('dockside.ui.view')], [false, 'home'], 'let go beside it');   // (a second: see AFTER_DRAG in drive.mjs)
+  await p.hands([['Start', [[x, y]], 30], ['Move', [[x + 200, y - 100]], 30], ['Move', [[x + 400, y - 200]], 200], ['Move', [[x + 401, y - 200]], 30], ['End', [], 1000]]); eq([await armed(), await p.js('dockside.ui.view')], [false, 'home'], 'let go beside it');   // (it stands still before it lifts: Chromium on Linux goes on with a quick one as a fling, for seconds, and takes the next tap for its end)
   // a hold that is under way ends with it
   await p.js(`window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.finish('complete');sim.publish();0`); await p.see('Finished'); await p.tap('Control'); const h = await p.ready('Home Hold');
   await p.hands([['Start', [[h.x, h.y, 1]], 100], ['Start', [[h.x, h.y, 1], [x, y, 2]], 900], ['End', [], 300]]); eq([await armed(), (await p.js('ran')).filter((l) => /HOME/.test(l))], [true, []], 'STOP during a hold');
@@ -2432,6 +2432,8 @@ const thin = (p) => p.js(`(()=>{const out=[],W=innerWidth,say=(b)=>(b.innerText|
 const shape = (p) => p.js(`[document.documentElement.className,(()=>{const r=document.querySelector('nav .stop').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.left>=0&&r.right<=innerWidth+1})(),Math.round(scrollY)]`);
 // fits: that holds for what is shown now, in whatever window.  fine: on a phone (the picture is refused on any other page)
 const fits = async (p, what) => { await sleep(350); await p.shot(what); const a = await thin(p); if (a.length) throw new Error(`${what}: ${a.join(' | ')}`); }, fine = (p, what) => fits(p, 'narrow-' + what);
+// (as fine, but for the words of the menu, which are small on the narrowest phones)
+const small = async (p, what) => { await sleep(350); await p.shot('narrow-' + what); eq((await thin(p)).filter((x) => !/^tiny text: (Home|Files|Control|Care|Settings|STOP)$/.test(x)), [], what); };
 // These words are in the window as it is, whole, without scrolling, and nothing lies over them
 const reads = async (p, ...words) => { for (const w of words) { const no = await p.js(`(()=>{const W=${JSON.stringify(w)},e=[...document.querySelectorAll('#screen *')].filter((x)=>x.innerText?.replace(/\\s+/g,' ').includes(W)).at(-1);if(!e)return 'not there';const g=document.createRange();g.selectNodeContents(e);for(const r of g.getClientRects()){if(!r.width)continue;if(r.left<-1||r.right>innerWidth+1||r.top<-1||r.bottom>innerHeight+1)return 'outside the window';const o=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);if(!e.contains(o)&&!o?.contains(e))return 'covered'}return ''})()`); if (no) throw new Error(`"${w}" can't be read: ${no}`); } };
 for (const [Q, on] of [['speed=4', ''], ['page&narrow&speed=4', ', on a phone']]) await test(`start later: one that waits for the plate until after midnight${on}`, Q, async (p) => {
@@ -3748,6 +3750,14 @@ await test('232: the head is asked for in time also where nobody has said that t
   await sched157(p); await noRecord(p); await soonDue(p, 300000); await p.see(CLEAR, 15000); eq(await armed157(p), 'cable_clip_4x.gcode', 'it stays'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone(CLEAR);
   // a page that was loaded since: when that print is due can not be read either
   await p.js(`dockside.s.plate={unread:true};dockside.s.era++;sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),300)`); await again(p); await p.see(CLEAR, 15000);
+});
+await test('232: ... and nobody is told to pull it out while that print can start by itself', 'speed=4&port=before', async (p) => {
+  const CAN = 'is still scheduled and can start by itself. Keep your hands out of the printer.', PULL = 'pull it straight out by hand', says = async () => { const t = await p.text(); return [PULL, 'check that each silver dock screw is loosened'].filter((x) => t.includes(x)); };
+  await sched157(p); await p.js(`dockside.acts.go('home');0`); await noRecord(p); await p.js('dockside.acts.headask();0'); await p.see(CLEAR); await p.see(PULL); eq((await p.text()).includes(CAN), false, 'an hour before there is time for it'); await dead(p, 'Cancel scheduled print'); await p.tap('Back');
+  await soonDue(p, 60000); await p.see(CLEAR, 15000); await p.see(CAN); await p.see('Cancel the scheduled print before you move the printhead.'); await p.ready('It’s clear'); await p.look('232-due'); eq([await says(), await armed157(p)], [[], 'cable_clip_4x.gcode'], 'a minute before: it stays, and no hand goes in');
+  // (with its motors and its heater on, too: that comes after it)
+  await p.js(`sim.xy(true);sim.o.extruder.target=200;sim.publish();0`); await p.ready('Turn motors off'); await sleep(900); eq([(await p.text()).includes(CAN), await says()], [true, []], 'nor with the motors on'); await p.js(`sim.xy(false);sim.o.extruder.target=0;sim.publish();0`); await p.ready('It’s clear');
+  await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see(PULL, 9000); await dead(p, 'Cancel scheduled print');
 });
 await test('232: ... not for a moment, right after a connection', 'speed=4', async (p) => {
   await sched157(p); await noRecord(p); await soonDue(p, 300000); await sleep(1500); eq((await p.text()).includes(CLEAR), false, 'the answer may be on its way'); await p.js('no=false'); await sleep(7000); eq((await p.text()).includes(CLEAR), false, 'and came');
@@ -6683,6 +6693,25 @@ for (const [kind, asks] of [['lost', 'Return it by hand to its original dock (3)
       await p.js(`sim.PRINT_AFTER=real;sim.script('PRINT_AFTER CANCEL=1').then(()=>sim.script('${OFF348[kind][3]}'));dockside.s.errors=[];0`); await p.gone(OFF348[kind][1], 15000); await p.gone(CAN348); await p.js('dockside.s.errors=[];dockside.set({});0'); await sleep(400); }
   });
 }
+// (nor does any other page send a hand in as long as one can start: asks is what it says by hand else)
+const PAGES348 = [
+  ...[['homing', 'Clear the bed'], ['docks', 'Tighten the silver screw on each dock'], ['heaters', 'Clear the bed'], ['bin', 'Install the waste bin'], ['offsets', 'Clean and clear the bed'], ['bed', 'Install a clean, empty print sheet'], ['shaper', 'Clear the bed'], ['pa', 'Load filament in the selected tools']].map(([k, asks]) => [`cal-${k}`, `dockside.acts.cal('${k}');0`, asks]),
+  ['sensors-done', `dockside.set({cal:{k:'sensors',state:'result',pick:[],queue:[],results:{},lines:[],note:''}});0`, 'emove the filament'], ['unloaded', `dockside.set({cal:null,flow:{kind:'unload',tool:1,tools:[1],state:'done',step:'out',note:''}});0`, 'Pull the filament out'], ['cleaned', `dockside.set({cal:null,flow:{kind:'clean',tool:1,tools:[1],state:'done',step:'dock',note:''}});0`, 'Clean that off by hand'],
+  ['plate', `dockside.set({cal:null,flow:null,sheet:{k:'plate'}});0`, 'Check the plate and remove anything on it'], ['fan', `sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();dockside.set({sheet:{k:'fan'}});0`, 'Check the fan for debris'],
+];
+for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`348: no page asks for a hand while a scheduled print can start in the next minutes (${w} x ${h})`, `speed=4&port=next${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  if (w < 1280) await p.size(w, h); await p.see('Ready'); await sched157(p); await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('home');0`); await sleep(400);
+  const clear = () => p.js(`sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:false};sim.publish();dockside.s.errors=[];dockside.set({cal:null,flow:null,sheet:null});0`);
+  const round = async (due) => { for (const [k, go, asks] of PAGES348) {
+    await clear(); await sleep(150); await p.js(go); if (k === 'fan') { await p.see('Heat break fan stopped'); eq((await p.text()).includes(due ? 'Cancel it before you check the fan.' : asks), true, 'its message, too'); } await p.js('dockside.s.errors=[];dockside.set({});0'); if (!due) { await p.see(asks); eq((await p.text()).includes(CAN348), false, `${k}: an hour before`); await dead(p, 'Cancel scheduled print'); continue; }
+    await p.see(CAN348); eq((await p.text()).includes(asks), false, `${k}: no hand is asked for`); if (w < 1280) await small(p, `348-due-${k}-${w}`); else await p.look(`348-due-${k}`); await p.find('Cancel scheduled print'); await p.find('STOP');
+  } };
+  await round(false); await soonDue(p, 500000); await round(true); eq(await armed157(p), 'cable_clip_4x.gcode', 'and it stays'); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(PAGES348.at(-1)[2]);
+});
+await test('348: ... nor what is said of a setup that was left at a dock, or of the plate of the last print', 'speed=4&port=before', async (p) => {
+  await p.sim('print'); await p.see('Printing'); await p.js(`sim.finish('complete');sim.publish();0`); await p.see('Remove the print from the plate', 15000); await p.ready('Plate is clear', 15000); await p.tap('Plate is clear'); await p.see('The plate is clear'); await sched157(p); await p.js(`dockside.acts.go('home');0`); await p.see('The plate is clear'); await noRecord(p); await p.see('Remove the print from the plate'); await soonDue(p, 500000); await p.see(CAN348.split('. ')[0]); await p.look('348-due-row'); eq((await p.text()).includes('Remove the print from the plate'), false, 'the plate'); await p.find('Cancel scheduled print'); await p.js(`no=false;sim.script('PRINT_AFTER CANCEL=1');0`); await p.see('Remove the print from the plate');
+  await p.js(`sim.script('SDCARD_RESET_FILE').then(()=>sim.start());0`); await p.see('Ready', 9000); await p.js(`dockside.set({sheet:null});dockside.s.errors=[];0`); await sched157(p); await p.js(`dockside.acts.go('home');sim.keep('calibrate_aside',1);sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();0`); await p.see('Move the printhead to the center by hand first'); await soonDue(p, 500000); await p.see('The printhead may be in a dock'); eq((await p.text()).includes('by hand'), false, 'the setup'); await p.js(`dockside.acts.go('care');dockside.set({care:'cal'});0`); await p.see('The printhead may be in a dock. Cancel the scheduled print first.');
+});
 await test('348: “Keep your hands out” stays in sight when a message comes while the printhead moves', 'speed=4&page&narrow', async (p) => {
   await p.size(568, 320); await p.see('Ready'); await p.js(`sim.o.motion_report.live_velocity=60;${OFF348.lost[0]}`); await p.see('The printhead may move. Keep your hands out of the printer.'); await sleep(400); eq(await insight348(p), 0, 'before'); await p.js(`import('./store.js').then((m)=>m.addError('The printer has a lot to say about that. '.repeat(6)));0`); await p.see('a lot to say'); await sleep(300); eq(await insight348(p), 0, 'and after it');
 });
@@ -6936,6 +6965,36 @@ await test('378: whether the screws are tight can’t be read: that is asked bef
 });
 await test('378: a print that is scheduled doesn’t start with tight screws', 'speed=4&port=next', async (p) => {
   await ear(p); await sched157(p); await measured378(p); await p.tap('Done'); await p.js(`dockside.acts.go('home');0`); eq(await armed157(p), 'cable_clip_4x.gcode', 'an hour before: it can be put right'); await soonDue(p, 80000); await p.see('can’t start while the dock screws are tight', 15000); await p.see('Tap Check dock screws on the Home page'); eq(await armed157(p), '', 'canceled');
+});
+// (the printer knows nothing of these screws, nor that a record can't be read: it starts a scheduled print all the same.  NO: what a page
+// says of a hand there, or promises, and must not while that print can start in the next minutes)
+const NO378 = ['Loosen each silver dock screw', 'loosen each silver dock screw', 'no print starts'], hand378 = async (p) => { const t = await p.text(); return NO378.filter((x) => t.includes(x)); }, noPlate378 = async (p) => { await refuse(p, '/database.*"plate/'); await p.js(`sim.up=false;sim.emit('close');sim.start()`); await again(p); };
+const starts378 = (p) => p.js(`(()=>{const m=sim.o['gcode_macro PRINT_AFTER'],f=m.file;m.file='';sim.late(f).catch(()=>{});sim.publish()})();0`);
+for (const q of ['port=next', 'port=fan']) await test(`378: no hand goes to the screws while a scheduled print can start by itself, as whether they’re tight can’t be read (${q})`, `speed=4&${q}`, async (p) => {
+  await p.see('Ready'); await sched157(p); await p.js(`dockside.acts.go('home');0`); await noPlate378(p);
+  // hours or most of an hour before there is time for it, and nobody is urged to cancel anything.  But that no print starts isn't said
+  await p.js('dockside.acts.screwask();0'); await p.see(LOOSE378); await p.see('Loosen each silver dock screw exactly one turn, then tap All loosened.'); await dead(p, 'Cancel scheduled print'); eq([(await p.text()).includes(CAN348), (await p.text()).includes('no print starts')], [false, false], 'an hour before'); await soonDue(p, 700000); await sleep(400); eq((await p.text()).includes(CAN348), false, 'more than ten minutes before'); await p.tap('Back');
+  // then the question comes by itself
+  await soonDue(p, 60000); await p.see(LOOSE378, 15000); await p.see(CAN348); await p.see('Cancel the scheduled print before you loosen the dock screws.'); await p.ready('All loosened'); await p.look('378-due'); eq([await hand378(p), await armed157(p)], [[], 'cable_clip_4x.gcode'], 'a minute before: it stays, and no hand goes in'); await soonDue(p, 5000); await sleep(400); eq([await hand378(p), (await p.text()).includes(CAN348)], [[], true], 'right before');
+  await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see('Loosen each silver dock screw exactly one turn, then tap All loosened.'); await p.see('no print starts'); await dead(p, 'Cancel scheduled print');
+});
+await test('378: ... it stays for who has loosened them already, and starts', 'speed=4&port=next', async (p) => {
+  await p.see('Ready'); await sched157(p); await p.js(`dockside.acts.go('home');0`); await noPlate378(p); await soonDue(p, 240000); await p.see(CAN348, 15000); await p.see('If they’re loose already, tap All loosened.'); await p.ready('All loosened'); await p.tap('All loosened'); await p.gone(LOOSE378); eq(await armed157(p), 'cable_clip_4x.gcode', 'it stays'); await starts378(p); await p.see('Printing', 9000);
+});
+await test('378: ... nor as the printer didn’t cancel it for the tight screws, on any page', 'speed=4&port=next', async (p) => {
+  await p.see('Ready'); await sched157(p); await measured378(p); await p.see('Loosen each silver dock screw exactly one turn, then tap All loosened.'); await p.see('Until then, Dockside doesn’t pick up a tool.'); await dead(p, 'Cancel scheduled print'); await p.find('Save now'); eq((await p.text()).includes('no print starts'), false, 'an hour before'); await p.js(BUSY348);
+  await soonDue(p, 300000); await p.see(CAN348); await p.see('Cancel the scheduled print before you loosen the dock screws.'); await p.look('378-due-result'); eq(await hand378(p), [], 'on the page of the last dock'); await dead(p, 'Save now'); await p.ready('Cancel scheduled print'); await p.tap('Cancel scheduled print'); await p.see('Busy'); await p.tap('OK'); await p.see(CAN348); eq(await hand378(p), [], 'refused'); await p.tap('Done');
+  // in the setup of Care, and in the question
+  await p.see('Measured. The screws are tight'); await p.js(`dockside.acts.go('home');0`); await p.tap('Check dock screws'); await p.see(LOOSE378); await p.see(CAN348); await soonDue(p, 80000); await p.see('It may still start by itself', 12000); await sleep(6500); await p.look('378-due-refused'); eq([await hand378(p), await armed157(p), (await p.text()).includes('Busy')], [[], 'cable_clip_4x.gcode', true], 'and what the printer said is on that page');
+  await p.js('sim.PRINT_AFTER=real;0'); await p.ready('Cancel scheduled print', 9000); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see('Loosen each silver dock screw exactly one turn, then tap All loosened.', 9000);
+});
+await test('378: ... and all of that is in sight on a phone, with STOP', 'speed=4&port=before&page&narrow', async (p) => {
+  await p.size(360, 740); await p.see('Ready'); await sched157(p); await p.js(`dockside.acts.go('home');0`); await noPlate378(p); await soonDue(p, 60000); const HEAD = 'Is the printhead clear of the docks?';
+  for (const [w, h] of [[360, 740], [320, 568], [568, 320]]) { await p.size(w, h); await p.js(`sim.o.toolhead.homed_axes='xyz';sim.publish();0`); await sleep(2000);   // (homed for a moment: the head is in no dock, and the question is about the screws)
+    for (const [k, title, last] of [['screws', LOOSE378, 'All loosened'], ['head', HEAD, 'It’s clear'], ['plate', 'Is the plate clear?', 'Plate is clear']]) {
+      if (k === 'head') await p.js(`sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();0`); await p.js(`dockside.set({sheet:{k:'${k}'}});0`); await p.see(title); await p.see(CAN348); await p.ready(last); await small(p, `378-due-${k}-${w}`); if (k !== 'plate') eq(await insight348(p), 0, `${k}, ${w} x ${h}: the warning is in sight`); for (const b of ['Back', 'Cancel scheduled print', last]) await p.find(b); eq((await shape(p))[1], true, `${k}, ${w} x ${h}: STOP is in the window`); await p.find('STOP');
+    }
+    await p.js(`dockside.set({sheet:null});0`); }
 });
 await test('378: the printer’s own setup fetches no tool then, and its "All loosened" goes for all', 'speed=8&port=next', async (p) => {
   await p.see('Ready'); await measured378(p); await p.tap('Done'); await ear(p); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=tools').catch(()=>{});0`); await p.see(/of 9: /, 20000); await sleep(700); await p.tap('Start'); await p.see(LOOSE378); await sleep(400); eq(await ran(p, '/_CAL_TOOLS|SCREEN_PICK|INDX_PICK/'), [], 'nothing is fetched'); await p.tap('Back'); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await till(p, '!dockside.s.prompt', 9000);

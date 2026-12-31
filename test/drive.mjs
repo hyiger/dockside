@@ -52,7 +52,9 @@ const left = new Set();
 export const browsers = () => [...left].map(({ chrome, dir }) => ({ pid: chrome.pid, dir }));
 const gone = (chrome) => (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid ? Promise.resolve() : new Promise((r) => { chrome.once('exit', r); setTimeout(() => { chrome.kill('SIGKILL'); setTimeout(r, 2000); }, 3000).unref(); chrome.kill(); }));
 const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
+// (a part of the browser can outlive it for a moment, on Linux, and makes the folder once more: so it is looked at again)
+const wiped = new Set(), again = (dir) => { try { if (existsSync(dir)) wipe(dir); } catch { /* it still writes: the system clears it */ } };
+process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); again(dir); } wiped.forEach(again); });
 for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
 // A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
@@ -65,7 +67,7 @@ async function openOne(query, base, ms, silent) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);
-  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); };
+  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };
   try { return await start(own, close, query, base, ms, silent); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }

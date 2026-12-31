@@ -249,12 +249,13 @@ Placeholder:
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
   when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
-  dock screws are tight, no tool is fetched and no print starts, until somebody says *All loosened*:
+  dock screws are tight, no tool is fetched here and no print can be started or scheduled, until somebody says *All loosened*:
   after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
   or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
   not measured yet: until the last one is, the other screens ask to keep the screws tight, unless a tool has to be parked first. While a dock waits for the push, only the screen that
   began it asks for the hand and can measure. Another one, also the same after it was loaded anew, has to **Take over**
-  first (`whoseHand` in `rules.js`).
+  first (`whoseHand` in `rules.js`). No page asks for a hand while a scheduled print can start by itself in the next ten
+  minutes: it offers to cancel that one first (`startsSoon` in `plate.js`).
 - **Is the plate clear?** The printer can not see it. After every print, also a canceled one, and once on a
   printer that Dockside is new to, somebody has to press "Plate is clear" before a file can be started here,
   now or later: until then "Start later" and "Start print" are there and off, and say why. If a delayed

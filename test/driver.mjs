@@ -15,7 +15,7 @@ let bad = 0;
 const port = await new Promise((r) => { const x = http.createServer().listen(0, '127.0.0.1', () => { const { port: n } = x.address(); x.close(() => r(n)); }); });
 let why = ''; const opens = open('', `http://127.0.0.1:${port}/app/`, 1500), [mine] = browsers();
 try { await opens; } catch (e) { why = e.message; }
-await sleep(300);
+await sleep(300); for (let i = 0; i < 40 && mine && existsSync(mine.dir); i++) await sleep(100);   // (see wiped in drive.mjs)
 const check = (ok, what) => { if (!ok) { bad++; console.log('FAILED', what); } };
 check(/^Not seen: STOP/.test(why), `the first error is told, not: ${why}`);
 check(!!mine?.pid, `there was a browser, not: ${why}`);

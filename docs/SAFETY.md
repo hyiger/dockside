@@ -44,9 +44,10 @@ measure. The table above holds as well, and STOP and **Cancel calibration** stay
 
 The record is read twice a second while such a page is open. An answer counts for 1.5 seconds, so whoever had the dock stops
 asking for the hand within that time, also when its connection is silent. The new screen waits longer than that before it
-asks for a hand or moves the head (`HANDOVER`). When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
+asks for a hand or moves the head (`HANDOVER`), and a clock that is set in that time makes this neither shorter nor longer. When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
 one measured says so, and asks for nothing at the docks, as the first screen can go on with the next one at any moment. A page
-that lost only its connection goes on, also when that happened while the head was on its way to the dock.
+that lost only its connection goes on, also when that happened while the head was on its way to the dock. What the printer
+hadn't confirmed by then has to be read first (**OK**, see "When a command arrives late").
 
 The dock questions of the printer's own setup follow the same rule, for all docks of that step: **Measure** and **It's in the
 middle** move the head and are for the screen that started the docks, **Skip dock** and **Stop** are for all. The rule isn't used for *It's in the middle* on
@@ -112,8 +113,8 @@ and not measured yet are kept with it, so that the other screens ask to keep the
 question that they are loose all the same takes the note away, and the screen that measures then asks to tighten them again
 before the next dock. An *All loosened* that was kept back by a lost connection doesn't take a note away that is there when
 the printer is back: it is asked again. The printer doesn't
-know this note: a scheduled print is canceled for it only while a screen is connected, and a tool change that is typed at
-a console isn't refused.
+know this note: a scheduled print is canceled for it only while a screen is connected, and not when the note can't be read, and a
+tool change that is typed at a console isn't refused.
 
 Tool changes and Home aren't held for a nozzle that came off: picking one up or parking it is the way out, and ends
 the hold.
@@ -131,7 +132,16 @@ printer refuses to cancel it, the page says that the print may still start by it
 as that reason holds. As long as it can start, also on a screen that only looks, nobody is told to put a nozzle back or to look for an
 empty dock: *Keep your hands out of the printer*, with *Cancel scheduled print*. That sentence stays in sight, whatever
 the printer says meanwhile. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
-record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.
+record that can't be read isn't one either: *Is the printhead clear of the docks?* or *Are the dock screws loosened?* is asked in
+time instead, and an answer that all is well keeps the print.
+
+The same goes for **every page that would send a hand into the printer** (`startsSoon` in `plate.js`): the questions about the
+head, the dock screws and the plate, a head that was left in a dock, what a calibration needs before it and leaves to do after it,
+and what is left to do after an unload, a cleaning or a fan that stopped. While a scheduled print can start by itself in the next ten
+minutes, or at a time that this screen can't know, these pages don't name what to do by hand. They say *Keep your hands out of
+the printer*, with *Cancel scheduled print*, and go on after the cancel. More than ten minutes before, there is time for the hand,
+and nobody is asked to cancel anything. The printer knows of nothing that only the screens note, so with a print scheduled no page
+says that none starts.
 STOP and every *Cancel* stay available in all of these states.
 
 ## Commands, and who can still refuse them
@@ -181,7 +191,9 @@ the command yet. For a load, a filament change and a cold pull the message goes 
 question.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
-so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For
+so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. What moves the
+head also looks once more whether another command is at work by then, and at what has to be done by hand first (`onlyAlone` in
+`ui.js`): somebody can have begun something at another screen in that time, and it would wait behind that. For
 *Cancel print* and *Pause* only the print itself has to be the same: a tool change in between is no reason to print on.
 Otherwise nothing is sent, and the page says what has changed. And nothing that waited goes out after STOP.
 
