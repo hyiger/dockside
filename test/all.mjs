@@ -62,5 +62,7 @@ export async function all(suites, parts = 1) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const names = process.argv.slice(2), odd = names.find((x) => !Object.hasOwn(SUITES, x)); if (odd) { console.log(`There is no ${odd}.  There are: ${Object.keys(SUITES).join(', ')}`); process.exit(1); }
-  process.exit(await all(names.length ? Object.fromEntries(names.map((x) => [x, SUITES[x]])) : SUITES, +process.env.PARTS || 1));
+  // (in no parts at all nothing would start, and nothing would fail)
+  const parts = process.env.PARTS || '1'; if (!/^[1-9]\d*$/.test(parts)) { console.log(`PARTS=${parts} is no number of parts: it is 4, for example`); process.exit(1); }
+  process.exit(await all(names.length ? Object.fromEntries(names.map((x) => [x, SUITES[x]])) : SUITES, +parts));
 }

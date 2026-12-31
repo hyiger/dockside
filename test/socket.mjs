@@ -1005,14 +1005,16 @@ await test('308: ... and says which tool nobody could name, on a printer that ke
   empty308(s); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { await other308(s); await till308(() => lf308(s).tool === 6 && lf308(s).waiting, 'the next tool'); });
   await p.see('into tool 6', 30000); await feeds308(p, 6); await p.see(`${LOST308}0. Set it on the tool’s page.`, 12000); await p.shot('load-unsure'); await p.tap('OK'); eq([s.sim.o.filaments.slots.filter((x, n) => T308.includes(n)).map((x) => x.name), await says308(p, LOST308)], [[null, 'Prusament PLA Jungle Green'], false], 'the last one has its filament, and nothing is written for the other');
 }, OLD308);
+// (the tool is parked a moment before the printer says that it is loaded: a page that is back in between hears it, and rightly names the spool)
+const loaded308 = (s, n) => { const from = s.sim.store.length; return () => s.sim.store.slice(from).some((x) => x.message.includes(`Tool ${n} is loaded.`)); };
 await test('308: ... and when all of it was over by then, and nobody or somebody has named it', 'control=1', async (p, { s }) => {
   for (const by of [null, 'Somebody’s Red']) {
     empty308(s, [6]); await sleep(600); await choose308(p, false, 'load', [6]); await p.see('into tool 6', 20000); await sleep(900);
-    await away308(p, s, async () => { await other308(s); await till308(() => !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); if (by) { s.sim.keepSpool(6, { type: 'PLA', name: by, vendor: '', color: '#aa0000' }); await s.sim.script(`SET_FILAMENT_SPOOL TOOL=6 NAME="${by}" COLOR=aa0000`); } });
+    await away308(p, s, async () => { const said = loaded308(s, 6); await other308(s); await till308(() => said() && !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); if (by) { s.sim.keepSpool(6, { type: 'PLA', name: by, vendor: '', color: '#aa0000' }); await s.sim.script(`SET_FILAMENT_SPOOL TOOL=6 NAME="${by}" COLOR=aa0000`); } });
     await p.see('Ready', 30000); if (by) { await sleep(9500); eq([await says308(p, LOST308), s.sim.o.filaments.slots[6].name], [false, by], 'somebody has named it'); } else { await p.see(`${LOST308}6. Set it on the tool’s page.`, 12000); await p.tap('OK'); eq(s.sim.o.filaments.slots[6].name, null, 'nothing is written'); }
   }
   // (a row of two, and all of it)
-  empty308(s); await sleep(600); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { for (const n of T308) { await till308(() => lf308(s).tool === n && lf308(s).waiting, 'its question'); await other308(s); } await till308(() => !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); });
+  empty308(s); await sleep(600); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { const said = loaded308(s, 6); for (const n of T308) { await till308(() => lf308(s).tool === n && lf308(s).waiting, 'its question'); await other308(s); } await till308(() => said() && !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); });
   await p.see('Couldn’t confirm which spools are in T0, T6. Set each one on its tool’s page.', 40000); await p.see('Check the spool in T0, T6');
 }, OLD308);
 // (each: a spool for each tool, which the printer notes with the load.  done: the first tool was loaded before the row was given up)
@@ -1540,7 +1542,7 @@ const away332 = (s) => s.sim.respond('// action:prompt_end'), waits332 = (s) => 
 const homes332 = async (s) => { try { await s.sim.script('SCREEN_HOME AXES=XY'); return 'homes'; } catch (e) { return e.message.replace(/^[^]*CommandError: /, '').trim(); } }, REST332 = [false, false, false, false];
 for (const [what, printer] of [[', the simulated printer as it is', {}], ...all333.slice(0, 2)]) {
   await test(`332: a load whose question is gone is asked again from Home${what}`, 'control=1', async (p, { s }) => {
-    await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); eq(await homes332(s), 'The load of tool 6 is waiting for an answer. Finish or abort it first.', 'the printer waits'); await p.tap('OK'); await sleep(1000); await p.see('The load of T6 isn’t finished', 20000);   // (a command has run: some seconds without one, and it's there again)
+    await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); eq(await homes332(s), 'The load of tool 6 is waiting for an answer. Finish or abort it first.', 'the printer waits'); await p.ready('OK'); await p.tap('OK'); await sleep(1000); await p.see('The load of T6 isn’t finished', 20000);   // (a command has run: some seconds without one, and it's there again)
     // what is asked again is the question itself: its first answer goes on with the load
     const got = sentTo(s); await p.tap('Show prompt'); await p.see('Push the filament into the tool until it reaches the drive gears'); await sleep(600); s.sim.o.indx_filament_sensors.filament_detected[6] = true; s.sim.publish(); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out of the nozzle', 20000);
     // ... and the same for the second one, with no connection for a moment instead of a new page
@@ -1878,6 +1880,11 @@ for (const [what, press, name, is, did] of DOES374) {
     s.back(); await p.see('Ready', 20000); await p.see(HANDS); await sleep(1500); eq(got(is).length, 1, 'it was carried out late');
   });
 }
+await test('374: a load that has arrived after all is in doubt no more, and one that has not still is', 'control=1', async (p, { s }) => {
+  const LOAD = 'confirmed this: Load.', load = async () => { await p.see('Ready', 9000); await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); };
+  const as = swallows(s, /^LOAD_/); await load(); await p.see('Printer connection lost'); await p.see(LOAD); as(); await p.gone('Printer connection lost', 9000); await sleep(4000); await p.see(LOAD); await p.tap('OK'); await p.gone(LOAD);
+  await load(); await sleep(300); s.cut(); await p.see('Printer connection lost'); await p.see(LOAD); await p.see('Filament detected', 20000); await p.gone(LOAD); await p.ready('Continue', 9000); eq(await errs(p), [], 'the printer asks its next question');
+});
 await test('374: what goes with one connection is one message, and what has words of its own keeps them', 'control=1', async (p, { s }) => {
   await p.see('Ready'); s.quiet(); await p.js(`dockside.acts.home();dockside.acts.jog('X1');dockside.acts.jog('X1');dockside.acts.sheet('heat');dockside.set({sheet:{k:'heat',what:'bed',value:60}});dockside.acts.hgo();dockside.acts.light('1');0`); await sleep(300);
   s.cut(); await p.see('Printer connection lost'); await p.see('confirmed this: '); const said = /confirmed this: ([^.]*)\./.exec(await p.text())[1]; eq([said.includes('Home'), said.includes('Heat bed to 60 °C'), said.split('Move').length <= 2, /light|LED/.test(said)], [true, true, true, false], said); eq((await errs(p)).length, 1, 'one'); s.back(); await p.see('Ready', 9000); await p.tap('OK'); await p.gone(HANDS);
