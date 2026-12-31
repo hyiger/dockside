@@ -2072,7 +2072,9 @@ await test('355: between two docks the second screen asks for no hand at them, a
 }), NEW355);
 await test('355: a page that loses the printer while the head is on its way goes on with its dock', 'control=1', async (p, { s }) => {
   const sent = accepts355(s); slow355(s, 2500); await p.see('Ready'); await p.js(`dockside.acts.park();0`); await sleep(400); await rest355(p); await p.js(`dockside.acts.go('care');dockside.acts.cal('docks');dockside.acts.calpick(2);dockside.acts.calrun();0`); await p.see('Moving to dock 2', 9000); await sleep(500); eq(s.sim.o.indx_toolchanger.calibrating, null, 'not there yet'); s.cut();
-  await p.see(PUSH280, 25000); await sleep(1500); eq([await asks280(p), (await p.text()).includes('at another screen')], [[true, true, true], false], 'its own dock'); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
+  // (what was lost with the connection is said first, and until somebody has read it nobody is asked for a hand: 374)
+  await p.see('confirmed this: Home, Calibration.', 9000); await p.gone('Printer connection lost', 9000); await till370(() => s.sim.o.indx_toolchanger.calibrating === 2 && s.sim.o.idle_timeout.state === 'Ready', 'the head is there', 25000); await sleep(1500); eq(await asks280(p), [false, false, false], 'not read yet'); await p.tap('OK');
+  await p.see(PUSH280, 3000); await sleep(1500); eq([await asks280(p), (await p.text()).includes('at another screen')], [[true, true, true], false], 'its own dock'); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
 });
 await test('378: with docks left to measure the screws stay tight at every screen, and who loosens them all the same is asked about again', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   const got = sentTo(s), picks = () => got(/SCREEN_PICK/).length, LOOSE = 'Are the dock screws loosened?', homes = () => got(/INDX_DOCK_CALIBRATE/).length;
@@ -2117,7 +2119,8 @@ const left408 = async (p, s, { go, sent, n }, why) => {
   go(); await p.see('Not measured: T2, T3. T1 is in the printhead.', 30000); await p.ready('Park T1', 9000); await p.ready('Measure 2 tools'); await sleep(1000); eq([sent().length - n, s.sim.o.extruder.target, s.sim.o.indx_toolchanger.tool], [0, 0, 1], 'nothing moves or heats by itself');
 };
 await test('408: pressure advance of several tools that loses the printer: what is left, and the tool in the head', 'control=1', async (p, { s }) => {
-  const r = await row408(p, s); s.cut(); await left408(p, s, r, 'The connection to the printer was lost during the calibration. No more commands were sent.'); await p.shot('408-cut');
+  const r = await row408(p, s); s.cut(); await p.see('Printer connection lost'); await p.gone('Printer connection lost', 9000); await p.see('confirmed this: Pick up T1, Calibration.'); await p.tap('OK');   // (what was lost with the connection is said first: 374)
+  await left408(p, s, r, 'The connection to the printer was lost during the calibration. No more commands were sent.'); await p.shot('408-cut');
   // just those: with a hold, and the last one is parked
   await p.tap('Measure 2 tools'); await p.see('Hold to start'); eq(await p.js('dockside.ui.cal.pick'), [2, 3], 'selected'); await p.ready('Measure 2 tools'); await p.tap('Measure 2 tools'); await p.see('2 tools measured', 60000); eq([r.sent().slice(r.n).filter((x) => /INDX_PA/.test(x)).map((x) => x.split('\n')[0]), s.sim.o.indx_toolchanger.tool], [['SCREEN_PICK TOOL=2', 'SCREEN_PICK TOOL=3'], -1], 'measured and parked'); await p.reload(); await p.see('Ready', 20000); await sleep(600); eq((await p.text()).includes('interrupted'), false, 'over');
 });

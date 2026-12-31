@@ -46,7 +46,8 @@ The record is read twice a second while such a page is open. An answer counts fo
 asking for the hand within that time, also when its connection is silent. The new screen waits longer than that before it
 asks for a hand or moves the head (`HANDOVER`), and a clock that is set in that time makes this neither shorter nor longer. When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
 one measured says so, and asks for nothing at the docks, as the first screen can go on with the next one at any moment. A page
-that lost only its connection goes on, also when that happened while the head was on its way to the dock.
+that lost only its connection goes on, also when that happened while the head was on its way to the dock. What the printer
+hadn't confirmed by then has to be read first (**OK**, see "When a command arrives late").
 
 The dock questions of the printer's own setup follow the same rule, for all docks of that step: **Measure** and **It's in the
 middle** move the head and are for the screen that started the docks, **Skip dock** and **Stop** are for all. The rule isn't used for *It's in the middle* on
