@@ -27,9 +27,10 @@ PLA. From it, that printer has homed, moved the head, changed tools, loaded fila
 measured its tool offsets and printed: with tools mapped to other docks, with a spool that took over from
 another, and with a print that started later (2026-12-17 to 23). By the record of the Klipper port, a spool
 of Filament DB and one at the NFC reader have been chosen in it, too (2026-12-25). All of that was Dockside
-0.2 as it was on those days. The commits weren't noted, so nothing that came later counts as tried there.
-Much of the rest has only run against the simulated printer, so be at the printer when you try something
-for the first time.
+0.2 as it was on those days: since 2026-12-21 the commit `ccab0dc`, also by the record of the port. Which one
+it was before that, and whether it was a newer one by 2026-12-25, wasn't noted. So nothing that came after
+`ccab0dc` counts as tried there. Much of the rest has only run against the simulated printer, so be at the
+printer when you try something for the first time.
 
 "Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 
