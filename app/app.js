@@ -4,7 +4,7 @@ import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, sp
 import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files, watchMap, listAgain, backToFile } from './screens/files.js';
+import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock, followRow } from './screens/calibrate.js';
@@ -154,6 +154,7 @@ function inWindow() {
 let due = 0, last = 0;
 const draw = () => {
   clearTimeout(due); due = 0; last = performance.now(); const woke = slept !== undefined, had = woke ? slept : focused();
+  if (ui.sleep && !woke) keepAt();   // (the last moment in which the list is there)
   morph(root, view()); shape(); settle(); listAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had, woke); inSight(); inWindow(); tell();
 };
 // With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that

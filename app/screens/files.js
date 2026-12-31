@@ -104,8 +104,10 @@ export function filterSheet(box) {
     ${unread ? `<p class="dimt">${unread} file${unread === 1 ? ' has' : 's have'} no details yet. ${unread === 1 ? 'It stays' : 'They stay'} visible until the printer reports which materials and tools ${unread === 1 ? 'it requires' : 'they require'}.</p>` : ''}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
-// Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
-// (and the tiles that belong there with it, before anybody sees the page: moved)
+// Back from a file, or from the dark screen, to where the list was.  (The list is drawn anew: the place is put back after it.)
+// (and the tiles that belong there with it, before anybody sees the page: moved.  What had the focus is looked for after that)
+const listAt = () => (narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null);
+export const keepAt = () => { if (document.querySelector('.files.scroll')) ui.libAt = listAt(); };
 export function listAgain() {
   const near = () => { const el = partly(); if (el && moved(el)) morph(el, tiles()); }, el = document.querySelector('.files.scroll'); near();
   if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; near(); }
@@ -620,7 +622,7 @@ acts.del = (p) => { const { rev } = about(p), f = fileOf(p), blind = !!f?.failed
 } } }); };
 // (where the list is: its own place, or that of the page when the page is what is scrolled, in a narrow window)
 const narrow = () => document.documentElement.classList.contains('narrow');
-acts.file = (p) => { set({ file: p || null, map: null, ...(p ? { libAt: narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null } : {}) }); if (p && !s.profiles && namesDiffer(fileOf(p))) readProfiles(); };
+acts.file = (p) => { set({ file: p || null, map: null, ...(p ? { libAt: listAt() } : {}) }); if (p && !s.profiles && namesDiffer(fileOf(p))) readProfiles(); };
 // What its page says of it: the same file, tools, spools and warnings?  (also the spool as the printer
 // has it: that comes before the record that the page shows is read again.  And with backups on which of them it ends)
 const spoolIn = (t) => t && [t.n, t.type, t.name, t.vendor, t.color, t.sid, t.db?.spool, nameThere(t.n)];

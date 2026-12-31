@@ -7832,6 +7832,17 @@ await test('414: a button of the bar has the focus again while a dialog is open,
   // the print ends in the dark, and wakes the screen with another page
   await night(p); await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await p.see('Finished'); await sleep(300); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'STOP'], 'another page'); await p.focus('nav [data-arg=care]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'Files', 'the control: any other button of the bar leaves it to the title'); eq(await p.js(`document.activeElement.tagName`), 'H1', 'which it is');
 });
+// (of more than a hundred files only those near the window are there.  Of ten all are: the control)
+const tile414 = (p, at) => p.js(`(()=>{const b=[...document.querySelectorAll('.files .f[data-act=file]')].find((e)=>{const r=e.getBoundingClientRect();return r.top>95&&r.bottom<innerHeight-(innerWidth<900?120:0)});b.focus({preventScroll:true});return b.dataset.arg})()`), on414 = (p) => p.js(`[document.activeElement.dataset.arg??document.activeElement.textContent.trim(),Math.round(document.documentElement.classList.contains('narrow')?scrollY:document.querySelector('.files.scroll').scrollTop)]`);
+for (const [n, places] of [[10, [150]], [310, [4000, 9000]]]) for (const phone of [false, true]) await test(`414: a file has the focus again after the dark, where it was in a list of ${n}${phone ? ', on a phone' : ''}`, 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); if (phone) await p.size(390, 844); await p.tap('Files'); if (n > 10) await many398(p, n - 10); eq(await p.js('dockside.s.files.length'), n, 'files');
+  for (const y of places) {
+    await p.js(phone ? `scrollTo(0,${y})` : `document.querySelector('.files.scroll').scrollTop=${y}`); await sleep(300); const file = await tile414(p), [, at] = await on414(p); if (at < y * .6) throw new Error(`the list is at ${at}, not at ${y}`); eq((await on414(p))[0], file, 'it has it');
+    for (const [how, wake] of [['a key', () => p.key('ArrowLeft')], ['a finger', () => p.touch(195, 420)]]) { await night(p); await wake(); await sleep(400); const [is, now] = await on414(p); eq([await p.js('dockside.ui.sleep'), is, Math.abs(now - at) < 3], [false, file, true], `${how}, at ${at}: at ${now} now`); await sleep(700); }
+  }
+  // the list goes back to its top with another page, as ever
+  await night(p); await p.key('a'); await sleep(700); await p.tap('Care'); await p.tap('Files'); await p.see('on printer'); await sleep(200); eq((await on414(p))[1], 0, 'from another page it begins at its top');
+});
 // What is wrong with a print that goes on.  woke: how often the screen came up by itself since it was dark.  lit: what kiosk.py is told
 const warns384 = async (p) => { await p.js(`window.lit=[];window.fetch=async(u,o)=>{lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}};window.woke=0;(()=>{let was=false;setInterval(()=>{const is=!!document.querySelector('.night');if(was&&!is)woke++;was=is},40)})()`); },
   dark384 = async (p) => { await night(p); await p.js('window.woke=0'); }, dims384 = async (p, l) => { await till(p, `lit.at(-1)===${l}`, 4000).catch(() => { throw new Error(`the light isn't at ${l}`); }); },
