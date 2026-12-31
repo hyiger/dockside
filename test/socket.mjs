@@ -1607,6 +1607,22 @@ for (const when of ['before the silence', 'while it is silent']) await test(`353
 await test('353: readings that have stopped coming are not called live after the clock was set back', 'control=1', async (p, { s }) => {
   await p.see('Ready'); await p.js('dockside.acts.readings();0'); await p.see('Live'); s.quiet(); await setBack(p, 60); await p.see(/Last reading \d+ s ago/, 6000);
 });
+// 375: an attempt to connect that the network accepts and nobody answers
+const comesBack = (p, on) => p.js(`(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>${!on}});document.dispatchEvent(new Event('visibilitychange'))})();0`), stopIs = (p) => p.js(`[...document.querySelectorAll('button')].find((b)=>b.innerText.startsWith('STOP')).disabled`);
+await test('375: one attempt that is never answered doesn’t keep the page from the printer', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.hang(1); s.cut(); await p.see('Printer connection lost'); eq(await stopIs(p), true, 'no STOP without a connection');
+  await p.gone('Printer connection lost', 16000); await p.see('Ready'); eq([s.tries(), s.open(), await stopIs(p)], [3, 1, false], 'the first one, the one that hung, and the next');
+  // the answer of the one that was given up comes after all: the newer one stays as it is
+  s.late(); await sleep(2500); eq([s.tries(), s.open(), await p.js('dockside.s.link')], [3, 1, 'up'], 'not disturbed'); s.quiet(); await p.see('Printer connection lost', 20000); s.back(); await p.see('Ready', 9000);
+});
+await test('375: an attempt that is only slow is waited for', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.hang(1); s.cut(); await p.see('Printer connection lost'); await sleep(6000); eq(s.tries(), 2, 'it waits'); s.late(); await p.gone('Printer connection lost', 1500); await p.see('Ready'); await sleep(3000); eq([s.tries(), s.open()], [2, 1], 'this one was taken');
+});
+await test('375: back at the page, an attempt that hangs is given up at once', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await comesBack(p, false); await comesBack(p, true); await sleep(1500); eq(s.tries(), 1, 'a connection that answers is kept');
+  s.hang(1); s.cut(); await p.see('Printer connection lost'); await comesBack(p, false); await sleep(1800); eq(s.tries(), 2, 'it hangs'); await comesBack(p, true); await sleep(1500); eq(s.tries(), 2, 'it has only begun');
+  await comesBack(p, false); await sleep(1500); await comesBack(p, true); await p.gone('Printer connection lost', 2500); await p.see('Ready'); await sleep(2500); eq([s.tries(), s.open()], [3, 1], 'one new one, and no more');
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

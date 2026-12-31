@@ -37,13 +37,17 @@ export class Moonraker {
   emit(event, ...args) { for (const fn of this.handlers[event]) fn(...args); }
 
   start() {
-    const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`);
-    ws.onopen = () => { this.retry = 0; this.heard = steady(); this.asked = 0; this.emit('open'); };
+    const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`); this.heard = steady();   // (heard: while it opens, since when nothing has come)
+    ws.onopen = () => { if (ws !== this.ws) return; this.retry = 0; this.heard = steady(); this.asked = 0; this.emit('open'); };
     ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.receive(JSON.parse(e.data)); };
     ws.onclose = () => this.lost(ws);
     if (this.tick) return;
     this.tick = steady(); setInterval(() => this.watch(), 1000);
-    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && this.ws?.readyState === 1 && steady() - this.heard > DOUBT) this.answers().catch(() => this.drop()); });
+    // (somebody looks at the page again: an attempt that hangs is given up, and the next one comes in a second)
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (document.hidden || steady() - this.heard < DOUBT) return;
+      if (this.ws?.readyState === 1) this.answers().catch(() => this.drop()); else if (this.ws?.readyState === 0) { this.retry = 0; this.drop(); }
+    });
   }
   lost(ws) {
     if (ws !== this.ws) return;
@@ -55,10 +59,12 @@ export class Moonraker {
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
     setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));
   }
-  drop() { const ws = this.ws; if (ws?.readyState !== 1 || steady() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
+  drop() { const ws = this.ws; if (!ws || ws.readyState > 1 || steady() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
   watch() {
     // (slept: this page was put aside, as on a phone.  Then nothing was heard because nobody listened)
     const now = steady(), slept = now - this.tick > 5000; this.tick = now;
+    // (an attempt that the network has accepted and nobody answers: the browser waits minutes for it, and there is no other one meanwhile)
+    if (this.ws?.readyState === 0 && now - this.heard >= ANSWER) return this.drop();
     if (this.ws?.readyState !== 1 || now - this.heard < QUIET) { this.asked = 0; return; }
     if (!this.asked || slept) { this.asked = now; this.send('server.info', {}).catch(() => {}); } else if (now - this.asked >= ANSWER) this.drop();
   }

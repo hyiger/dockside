@@ -128,7 +128,8 @@ Placeholder:
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
   shows the old readings as old, and sends nothing but STOP. A connection that is there but says nothing is
-  asked after 8 seconds, and is over after 8 more. A command that is pressed after 3 seconds of silence goes out
+  asked after 8 seconds, and is over after 8 more. An attempt to connect that nobody answers is given up after 8
+  seconds, too, or when somebody comes back to the page, and the next one follows. A command that is pressed after 3 seconds of silence goes out
   only when the printer answers. Otherwise it could be carried out much later, when nobody expects it. What was sent
   and never confirmed is said, such as "Print not canceled".
 - **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
