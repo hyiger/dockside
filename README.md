@@ -22,11 +22,14 @@ This is a **prototype**, and advice is what it is here for:
 **[give feedback](https://github.com/hyiger/dockside/issues/new?template=feedback.yml)**. What did you
 look for and not find? What is in the way? Is it right for a printer with 4 tools, or 5?
 
-It is in use on one real printer, on the display and in a browser, with 8 tools and PLA. From it, that
-printer has homed, moved the head, changed tools, loaded filament, cleaned a nozzle, measured its tool
-offsets and printed: with tools mapped to other docks, with a spool that took over from another, and
-with a print that started later (2026-12-17 to 23). Much of the rest has only run against the simulated
-printer, so be at the printer when you try something for the first time.
+**What has run on a real printer.** It is in use on one, on the display and in a browser, with 8 tools and
+PLA. From it, that printer has homed, moved the head, changed tools, loaded filament, cleaned a nozzle,
+measured its tool offsets and printed: with tools mapped to other docks, with a spool that took over from
+another, and with a print that started later (2026-12-17 to 23). By the record of the Klipper port, a spool
+of Filament DB and one at the NFC reader have been chosen in it, too (2026-12-25). All of that was Dockside
+0.2 as it was on those days. The commits weren't noted, so nothing that came later counts as tried there.
+Much of the rest has only run against the simulated printer, so be at the printer when you try something
+for the first time.
 
 "Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 

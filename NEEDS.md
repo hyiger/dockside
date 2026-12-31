@@ -3,14 +3,16 @@
 The screen does not change the printer's macros or [the port](https://github.com/hyiger/coreone-indx-klipper).
 This is what it wants from them, in the order of how much it matters.
 
-**Where it stands on 2026-12-18.** Items 1, 7, 25, 26 and 27 are installed on the printer since
-2026-12-16 (`coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). Of them, `SCREEN_HOME`,
-`SCREEN_MOVE` and `SCREEN_PICK` have run on the real printer, sent by this screen in a browser on
-2026-12-17: a home, two moves and six tool changes, without an error. **Everything else is tested in the
-simulated machine only.** The screen has not been on the display yet.
+**What has run on a real printer** is in [README.md](README.md#tell-me-what-you-think), with the dates. Here an item
+says only what is still to be tried, and *to be tried* or *not tried* means that nobody has noted it since.
 
-**On 2026-12-27.** Items 39 to 43 are in the port, and installed on the printer together with this version of Dockside.
-The printer has reported their fields to the screen. None of their commands has been tried on it yet.
+**On 2026-12-18.** Items 1, 7, 25, 26 and 27 are installed on the printer since
+2026-12-16 (`coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). Of them, `SCREEN_HOME`,
+`SCREEN_MOVE` and `SCREEN_PICK` ran there first, sent by this screen in a browser on
+2026-12-17: a home, two moves and six tool changes, without an error.
+
+**On 2026-12-27.** Items 39 to 43 are in the port, and installed on the printer together with the Dockside of that day.
+The printer has reported their fields to the screen. None of their commands had been tried on it then.
 
 **On 2026-12-31.** Read in the port as it is on that day (hyiger/coreone-indx-klipper `03464385`), and not run: items 44 to
 54 are in it as well. An item or a part of one that the port has says so, with the pull request of the port that brought it.
@@ -49,7 +51,7 @@ somebody at the printer.
    changes, purges and the wipe tower stay right when an object is left out.
 4. **The calibrations** are the port's own commands. All that move begin with one of the macros
    above (`SCREEN_HOME`, `SCREEN_PICK`), which the printer has now. To try with somebody at the
-   printer: each of the nine once from this screen, the docks and the bin first.
+   printer: each of the nine once from this screen, the docks and the bin first. The tool offsets have been measured from it.
 5. **The heater test** needs `[indx_heater_selftest]`. *In the port's configuration since 2026-12-17
    (hyiger/coreone-indx-klipper#149).* For a printer without it the screen says "Unavailable on this printer".
 6. **Cleaning the nozzle** (Care, Upkeep) sends `SCREEN_PICK TOOL=<n>`,
@@ -304,7 +306,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     has a buzzer, and hyiger/coreone-indx-klipper#422 lets the printer beep when it needs somebody:
     `[indx_beeper]`, `BEEPER ENABLE=<0|1>` and `TEST=1`. The printer decides when, so it also beeps with the screen
     off, and it keeps the switch itself. Dockside only shows `indx_beeper.enabled` as a switch in Settings, if the
-    printer has that object. Written from the code, tried in the simulator (`?beeper=1`). Nobody has heard it yet.
+    printer has that object. The beeps were heard on the printer on 2026-12-25 ("Beeper" in the port's `coreone/docs/INDX.md`). The
+    switch is tried in the simulator only (`?beeper=1`).
 
 ## The tag of a spool
 
@@ -315,8 +318,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     `filament_stock.reader`. A tag gets its number when it is read, and its scan can come seconds later
     (`scan.last`, #451). So a page takes only a scan that is numbered after the last tag that was read when it opened,
     and the page for the printer's own question goes by the number that `AUTOLOAD` has noted for that question. A
-    printer from before #451 counts a scan when it comes. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
-    held a real spool to it with Dockside yet.
+    printer from before #451 counts a scan when it comes. By the port's README a spool was scanned at the printer for a load from
+    Dockside on 2026-12-25. Everything else is tried in the simulator only (`?port=next&fdb=on&reader=1`).
 
 ## What the printer notes in a pause
 
@@ -637,13 +640,13 @@ hyiger/coreone-indx-klipper#523 (both). The simulator has them at `?port=fan`.*
     Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
     connected nobody does.
 
-## For the Pi, when the display is there
+## For the Pi's display
 
-*Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*
+*In use on the display of the real printer (`pi/`). What is still to be looked at says so.*
 
 20. **Chromium as a kiosk**, in landscape, with the touch turned too and its own pinch zoom off.
-    `pi/install.sh`; `--turn 270` if the picture is upside down. To look at: that a tap lands where the
-    finger is, and that two fingers zoom.
+    `pi/install.sh`; `--turn 270` if the picture is upside down, as on the first printer. A tap lands where the
+    finger is there. To look at: that two fingers zoom.
 21. **The page served from the Pi**, on `http://127.0.0.1:8127`. It only looks until
     `pi/install.sh --control`.
 22. **Moonraker** accepts the page from `127.0.0.1` as it is set up now (asked on the printer on

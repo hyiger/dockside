@@ -8110,6 +8110,16 @@ await test('393: a tool change that failed is as the tutorial says, step by step
   await sleep(300); await p.tap('Pause'); await p.ready('Resume', 9000); await page.look(); eq(['Turn off nozzle heater', 'Try again', 'Printhead is out', 'Later', 'Finish tool change'].filter((x) => !quoted393('**A tool change failed.**', '**No connection').includes(x)), [], 'not in the tutorial'); eq(page.lacks(quoted393('**A tool change failed.**', '**No connection')), [], 'not on the pages');
 });
 
+// (a run is written down by these numbers: one that stands for two cases says of neither whether it was tried)
+await test('423: a number of the test plan or of NEEDS.md stands for one thing, and what names one finds it', '', async () => {
+  const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), all = (t, re) => [...t.matchAll(re)].map((m) => m[1]), twice = (l) => l.filter((x, i) => l.indexOf(x) !== i);
+  const files = ['README.md', 'NEEDS.md', 'docs/SAFETY.md', 'docs/TEST_PLAN.md', 'docs/TUTORIAL.md', 'pi/README.md'].map((f) => [f, text(f)]), plan = text('docs/TEST_PLAN.md'), cases = all(plan, /^\| ([A-Z]+-\d+) /gm), items = all(text('NEEDS.md'), /^(\d+)\. /gm);
+  eq([cases.length > 200, twice(cases), items.length > 50, twice(items)], [true, [], true, []], 'a number of its own');
+  const kinds = [...new Set(cases.map((x) => x.split('-')[0]))].join('|');
+  for (const [f, t] of files) eq([all(t, new RegExp(`\\b((?:${kinds})-\\d+)\\b`, 'g')).filter((x) => !cases.includes(x)), [...t.matchAll(/NEEDS\.md`?,? (?:items? )?(\d+)(?: (?:to|and) (\d+))?/g)].flatMap((m) => m.slice(1)).filter((x) => x && !items.includes(x))], [[], []], `${f} names`);
+  eq(JSON.parse(text('package.json')).scripts['test:newest'], `PRINTER=${PRINTERS.at(-1)} node test/all.mjs run`, 'the script for the newest printer');
+});
+
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;
 if (only.ran) console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));

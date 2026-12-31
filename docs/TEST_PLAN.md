@@ -9,9 +9,10 @@ something.
 - [#249](https://github.com/hyiger/dockside/issues/249) says when Dockside counts as stable. This plan supplies
   its hardware part and its record.
 
-**Where it stands (2026-12-25).** On a real printer, from a browser, Dockside has homed once, moved the head twice
-and changed tools six times (2026-12-17). It has also been on the Raspberry Pi's display. No print, filament
-change or calibration has been run from it on a printer. Everything else is known from the simulator only.
+**Where it stands (2026-12-31).** [README.md](../README.md#tell-me-what-you-think) says what has run on a real
+printer, when, and with which version: Dockside is in use on one, on the display and in a browser. None of that was
+noted by the cases of this plan, and no session is recorded in the form of part 9 yet. So every case at a printer
+is still to be done, also one that has worked in everyday use.
 
 ## Contents
 
@@ -34,7 +35,7 @@ change or calibration has been run from it on a printer. Everything else is know
 | **L** | printer, looking only | `/app/?printer=<host>:7125` | that Dockside reads this printer correctly. Sends nothing that changes something |
 | **R** | printer, from a browser | the same with `&control=1`, or `http://<printer>.local/dockside/` | that the commands do what the page says |
 | **D** | printer, on the display | the Raspberry Pi's screen | touch, light, sleep, load on the processor |
-| **P** | phone | the [public demo](https://hyiger.github.io/dockside/app/), then `http://<printer>.local/dockside/` | one column, a real finger, a real phone browser |
+| **P** | phone | the [public demo with `?narrow`](https://hyiger.github.io/dockside/app/?narrow), then `http://<printer>.local/dockside/` | one column, a real finger, a real phone browser |
 
 In the tables of part 5, *Where* lists every place where the case has to pass. **R** can be done at the display
 (**D**) instead, but not the other way round.
@@ -55,8 +56,9 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
-Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print`. The buttons
-under *Things to try*, below the simulated screen, cause the faults.
+Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print` (a print runs), and
+`?narrow`, which gives the simulated printer the layout of a phone in a small window. Without it a phone shows the whole
+display, shrunk. The buttons under *Simulate an event*, below the simulated screen, cause the faults. With `?narrow` they aren't there.
 
 ## 2. Order, and when to stop
 
@@ -123,6 +125,8 @@ The browser tests can be added there once they pass reliably on GitHub's compute
 
 For a version to be released, also:
 
+- [ ] `npm run test:newest`: `test/run.mjs` once more, with the newest printer (`PRINTER=fan`). A test that names no printer runs with
+      the one from before #414 otherwise ([SAFETY.md](SAFETY.md), "What the port closes by itself"). `PARTS=4` does it in four parts.
 - [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next`, `--needs`, `--asks` and `--fan`.
 - [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
 
@@ -172,8 +176,8 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | TOOL-2 | *Hold* **Park tool** | The tool is in its own dock, the head is empty | S R | `tool sheet` |
 | TOOL-3 | Set another nozzle under **Nozzle**, and hardened. Look in Mainsail. Set it back | The printer has size, kind and hardness. **Check offsets** appears where it should | S R | `79:` |
 | TOOL-4 | **Mark as empty** on a tool that has a name but no filament | The card is striped. Nothing moved or heated | S R | `a tool with no filament in it is marked as empty` |
-| TOOL-9 | Select three empty tools, **Load**. Choose another filament for each at the top. Change one of them again on the overview. *Hold* **Load 3 tools** | One command. The printer asks for the right material at each tool, and each card has its own filament afterwards | S R | `each:` |
-| TOOL-8 | Tap **Filament** on a loaded tool, choose another color, **Save**. Then another material, and back | The card has the new color, and Mainsail the new material. Nothing moved or heated | S R | `name:` |
+| TOOL-10 | Select three empty tools, **Load**. Choose another filament for each at the top. Change one of them again on the overview. *Hold* **Load 3 tools** | One command. The printer asks for the right material at each tool, and each card has its own filament afterwards | S R | `each:` |
+| TOOL-11 | Tap **Filament** on a loaded tool, choose another color, **Save**. Then another material, and back | The card has the new color, and Mainsail the new material. Nothing moved or heated | S R | `name:` |
 | TOOL-5 | **Manual feed** cold, then hot: **Extrude** and **Retract** at 2, 5 and 10 mm | Cold: refused, with the reason. Hot: this length, this way (mark the filament) | S R | `feed by hand` |
 | TOOL-6 | **Offsets** of a measured tool | The numbers of the printer's saved values | S L | `calibration: list, offsets, save` |
 | TOOL-7 | **Control**, **Extruder**: *hold* **Retract** at 60 mm with the nozzle hot | The filament comes back 60 mm. The tool is recorded as empty, and **Retract** still works. **Extrude** is gray above 10 mm | S R | `extruder: 60 mm back` |
@@ -250,9 +254,9 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
 | LATE-8 | Hold a file that needs PETG in the list while its tool has PLA, tap **Start later** and schedule it. Then look at Home, at its details and at a second screen. Then load PETG, and PLA again. Once more with another tool chosen for it, and with a nozzle of another size | It says what the tool needs and what it has (“T0 needs PETG · PLA loaded”), and with another tool which file tool that is for. Home keeps that in a quiet line on every screen, without an alarm, until the tool is right, and says it again when it isn't | S R | `331:` |
-| LATE-9 | Set the clock of a phone two hours ahead and schedule a print from it in 1 h. Look at the display, and load the display's page anew. Then put another material into one of its tools and wait | Each screen names a start that is 1 h ahead of its own clock. Home says what doesn't fit, and a minute and a half before the start the print is canceled | S R | `350:` |
-| LATE-10 | Let the head move for a while (**Home** in Mainsail, say), schedule a print meanwhile and close the page at once. Look at the display. Then put another material into one of its tools | The display names the start, and says what doesn't fit. A print that is scheduled in a console says *Scheduled outside Dockside* in its details | S R | `370:` |
-| LATE-11 | Schedule a print on a phone, look at it on the display too, and turn the phone's screen off. Start another print, and let the time of the first one come. Then open the phone. Once more with no screen on at all, and once with **Restart Klipper** before the phone is opened | The display says *Scheduled print didn't start* with the reason of the printer. The phone says it once when it is back, also when its page was loaded anew. It says nothing of a print that began, waits for the plate or was canceled by hand | S R | `371:` |
+| LATE-9 | Set the clock of a phone two hours ahead and schedule a print from it in 1 h. Look at the display, and load the display's page anew. Then put another material into one of its tools and wait | Each screen names a start that is 1 h ahead of its own clock. Home says what doesn't fit, and a minute and a half before the start the print is canceled | S R | in `test/socket.mjs`: `350:` |
+| LATE-10 | Let the head move for a while (**Home** in Mainsail, say), schedule a print meanwhile and close the page at once. Look at the display. Then put another material into one of its tools | The display names the start, and says what doesn't fit. A print that is scheduled in a console says *Scheduled outside Dockside* in its details | S R | in `test/socket.mjs`: `370:` |
+| LATE-11 | Schedule a print on a phone, look at it on the display too, and turn the phone's screen off. Start another print, and let the time of the first one come. Then open the phone. Once more with no screen on at all, and once with **Restart Klipper** before the phone is opened | The display says *Scheduled print didn't start* with the reason of the printer. The phone says it once when it is back, also when its page was loaded anew. It says nothing of a print that began, waits for the plate or was canceled by hand | S R | in `test/socket.mjs`: `371:` |
 
 ### Printing
 
@@ -263,7 +267,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer. A finish on another day names the day, as *05:00 tomorrow* | L R | `71:` `426:` |
 | PRN-18 | Tap the time left. Then set the speed to 150 %, skip an object, and **Pause** and **Resume** with it open. Then let the print end | The same time left as on Home, and in words where it comes from: the slicer, the speed, the skipped objects. No finish time in the pause. It closes when the print ends, and **STOP** is there all the time | S R D | `time:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
-| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow`; in `test/socket.mjs`: `310:` `372:` |
+| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow` `372:`; in `test/socket.mjs`: `310:` |
 | PRN-16 | **Adjust**, **Nozzle height** in the first layer: 0.05 lower, then higher, then **0 mm**. Set it once while the bed still heats. Then **Pause** and **Resume**. Then start the next print | The lines get flatter and rounder. The change comes when the heating is over. It is the same after the pause, and 0 in the next print. Below −0.15 mm the button asks for a hold and says why | S R | `height:` `317:` |
 | PRN-19 | Two screens, one print, **Adjust** open on both. Set the **Nozzle height** on one. Then, on the other, tap **+0.01** | Both show the same height before the tap, and the step goes on from it. If both are tapped in the same moment, both end up with the height that the printer has. A screen whose step came to nothing says that the height was changed somewhere else, if it has seen the other one | R | in `test/socket.mjs`: `304:` |
 | PRN-20 | A print with a backup. While it runs, set another material for the backup tool, or pull its filament out of the inlet | The top of the page says which backup to check and what happens if the tool runs out. A tap opens that tool. It goes when the filament is right again | S | `backup:` |
@@ -302,7 +306,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
 | CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
-| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull` `349:` |
+| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull`; in `test/socket.mjs`: `349:` |
 | CTL-8 | Tap an arrow several times in a row, with 1 mm | Each tap moves, without a wait in between | S R | `368: an arrow is tapped` |
 
 ### Maintenance
