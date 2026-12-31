@@ -32,8 +32,10 @@ export function chosen(words) {
     unknown: (file, more = '') => { for (const x of left) console.log(`\nNo test of ${file} has "${x}" in its name${more}`); return left.size; } };
   return it;
 }
-// The versions of the simulated printer that the app knows (?port=, in app.js).  One that it doesn't know is the oldest, and nobody would see that
-export const PRINTERS = ['414', '415', 'next', 'needs', 'asks', 'fan', 'old'];
+// The versions of the simulated printer that all tests can be run with (PRINTER=, and --fan of order.mjs), as the app has them (?port=, in
+// app.js).  One that it doesn't know is the one without them, and nobody would see that.  ?port=old is only for the tests that name it: its
+// safety check knows prints of a file alone, and its questions have no numbers
+export const PRINTERS = ['414', '415', 'next', 'needs', 'asks', 'fan'];
 
 // Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
 // beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)

@@ -58,6 +58,8 @@ const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = sp
     await is(`${file}: the control`, 0, /^$/, [file, one[file]], { ...other, PRINTER: 'fan' });
   }
   await is('a printer that is not there', 1, /^There is no PRINTER=fam\. +There are: 414, 415, next, needs, asks, fan, /, [run, one[run]], { ...other, PRINTER: 'fam' });
+  // (?port=old is for the tests that name it: the others go by numbers that it doesn't have)
+  await is('the one that only some tests are about', 1, /^There is no PRINTER=old\. /, [run, one[run]], { ...other, PRINTER: 'old' });
   await is('... for the order of events', 1, /^There is no --fam\./, ['test/order.mjs', '1'], { PRINTER: 'fam' }); await is('a word for it that is no seed', 1, /^There is no a push\./, ['test/order.mjs', 'a push']);
   if (bad === was) console.log('ok     425: a test, a printer or a seed that is not there is an error'); }
 // The runner of all suites, with stand-ins for them: one that fails doesn't keep the next one from its turn, and each has its line
@@ -72,9 +74,9 @@ const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = sp
   // in parts: each has its own, and ports of its own, and one that fails is one of the suite
   const part = { long: true, cmd: ['node', '-e', `const { PART, PORTS } = process.env; console.log('ok     part ' + PART + ' at ' + PORTS); if (PART === '2/3') { console.log('FAILED in the second'); process.exitCode = 1; }`] };
   r = await all({ part, last }, 3); const at = +(process.env.PORTS || 0); check(r.code === 1, 'one part fails'); has(r, 'in parts', ...[0, 1, 2].map((i) => new RegExp(`^ok +part ${i + 1}/3 at ${at + 100 * i}$`, 'm')), /^failed +part +1 failure, /m, /^passed +last /m);
-  for (const x of ['stamp', 'rules', 'driver', 'run', 'order', 'socket', 'cache', 'kiosk']) check(SUITES[x], `${x} is one of the suites`);
-  if (bad === was) console.log('ok     424: every suite is started, and at the end each has a line'); }
   // the program of the display is in Python, which has other words for it
   const three = 'import unittest, sys\nclass T(unittest.TestCase):\n def test_a(self): self.fail()\n def test_b(self): self.fail()\n def test_c(self): raise OSError\n def test_d(self): pass\nunittest.main(argv=["x"])';
   r = await all({ python: { cmd: ['python3', '-c', three] }, last }); check(r.code === 1, 'python: one that fails'); has(r, 'python: each by its name', /^failed +python +3 failures, \d+ s$/m, /^python: FAIL: test_a \(/m, /^python: FAIL: test_b \(/m, /^python: ERROR: test_c \(/m); check(!/^python: FAILED/m.test(r.out), 'python: and not its closing line');
+  for (const x of ['stamp', 'rules', 'driver', 'run', 'order', 'socket', 'cache', 'kiosk']) check(SUITES[x], `${x} is one of the suites`);
+  if (bad === was) console.log('ok     424: every suite is started, and at the end each has a line'); }
 process.exit(bad ? 1 : 0);

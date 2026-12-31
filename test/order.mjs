@@ -27,7 +27,7 @@
 // that also knows in which dock the head was left, and whose tools it has.  And two that came later, for some more: the
 // newest one is among them.
 import { pathToFileURL } from 'node:url';
-import { open, sleep, myPart } from './drive.mjs';
+import { open, sleep, myPart, PRINTERS } from './drive.mjs';
 import { SILENT } from '../app/api/moonraker.js';
 
 // What it has found, as the fewest events that show it (each fails in Dockside 01f58f9, unless it says another), and
@@ -83,10 +83,10 @@ const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5
 // (test/run.mjs has the judge from here, and is not told what to run with these words)
 const main = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 const args = main ? process.argv.slice(2) : [], at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
-const short = args.includes('--short'), PORTS = ['next', 'needs', 'asks', 'fan', '415', '414'], ahead = PORTS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
+const short = args.includes('--short'), ahead = PRINTERS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
 // (a printer that is not known would be the old one, and what is no seed would be all of them, and nobody would see that)
-const odd = main && [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => !/^\d+(\.\.\d+)?$/.test(x) && !['--short', ...PORTS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: 4711 (a seed), 100..160, --events, --short, ${PORTS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }
+const odd = main && [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => !/^\d+(\.\.\d+)?$/.test(x) && !['--short', ...PRINTERS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: 4711 (a seed), 100..160, --events, --short, ${PRINTERS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }
 
 // (mulberry32: the same numbers for the same seed, on every machine)
 const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
