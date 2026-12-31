@@ -178,7 +178,9 @@ STOP and the way out of a lost nozzle don't go through any of these checks.
 when it comes back, perhaps minutes later. So after 3 seconds without a word from the printer, a command goes out only
 when the printer has answered a question. If it doesn't within 3 seconds, nothing is sent, and the page says so. After 16
 seconds of silence the connection counts as lost. STOP is sent at once, always. How old an answer is never goes by the
-clock of the screen's device alone, which can be set back in that time.
+clock of the screen's device alone, which can be set back in that time. And what has to last for a while before it
+counts, such as a second without a movement before a page asks for a hand, never goes by that clock, which can be put
+forward in that time.
 
 In the first 3 seconds nobody can tell that a connection has gone silent. What is pressed then goes out at once, and can
 still arrive when the connection comes back, for up to some 25 seconds as Moonraker closes it by itself. The printer can't
@@ -332,7 +334,7 @@ A printer with both of them refuses that print by itself, and says why.
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`). What Dockside knows of it is noted before it is sent (#370), so the other screens have its time, its file and its tools also when the page that sent it is closed before the answer. Until it has a number it is known by the look at the file that is sent with it (`SEEN`), or by how long it waits | another one, also of the same file. The printer refused it, or never got it: the note goes. A screen that has been there all the time finds it too, as it reads the notes again after a refusal. A print that comes more than 15 minutes later isn't taken for the noted one by how long it waits |
-| The time of a scheduled print | noted with it by the printer's own clocks (`by` in `plate.js`): the one that Klipper counts by, which nobody sets and which goes on over a restart of Klipper, and the time of day there, for when the printer's computer was started anew. So the start that a screen shows, its last look, the message after a restart and the wait that *Plate is clear* sends are for the same moment, whatever the clock of that screen says | nothing: a clock that is put right changes only how the time is shown. Noted by an older version of Dockside: the clock of the screen counts, unless it was connected when the print was scheduled |
+| The time of a scheduled print | noted with it by the printer's own clocks (`by` in `plate.js`): the one that Klipper counts by, which nobody sets and which goes on over a restart of Klipper, and the time of day there, for when the printer's computer was started anew. So the start that a screen shows, its last look, the message after a restart and the wait that *Plate is clear* sends are for the same moment, whatever the clock of that screen says | nothing: a clock that is put right changes only how the time is shown. Noted by an older version of Dockside: the clock of the screen counts, unless it was connected when the print was scheduled. The same where that part of the note can't be read, except that a screen that wasn't connected then takes the last look at once. Without any time that can be read, the message after a restart and *Plate is clear* say so |
 | The filament of a scheduled print | what was in each of its tools when it was scheduled, also when it prints as it was sliced: the material, the filament and, with Filament DB, the roll. It goes with it to the other screens, and while it waits for the plate | another filament or another roll in one of them, or one that was known then and that nobody knows any more: said at once, and canceled shortly before its time. Another name for the same one changes nothing, and neither does a name for one that nobody knew. A tool that is being loaded is not looked at until that load is over |
 | The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). A printer before #414 says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
@@ -348,7 +350,12 @@ and the filament change of a print have their own line there.
 
 **A scheduled print that isn't ready yet.** What a tool doesn't have yet, and somebody has seen and accepted while scheduling,
 doesn't stop the print. *Home* keeps saying it in a quiet line until the tool is right. What nobody has seen is an alarm, and
-the print is canceled shortly before its time.
+the print is canceled shortly before its time. The same goes for what can't be read any more in Dockside's note of that print, as
+after a script or a damaged backup has written it: which filament was in a tool, or which tools were chosen. If it no longer
+says which version of the file was looked at, the print is canceled at once, as for a file that was replaced. And where
+the note can't be read at all, the print is canceled shortly before its time too, if the printer says that Dockside has set it
+(`SEEN` in `PRINT_AFTER`). A printer that doesn't say so can have it from somewhere else, so the print stays: *Home* says that
+its note can't be read, and which tool doesn't fit the file, but nobody checks it before it starts.
 
 **The large pictures of a print.** The camera, the preview and the bed that were opened from a print go along with the print
 that runs, and say so when a new one has begun. A preview that was opened from *Files* stays with its file. What is wrong with

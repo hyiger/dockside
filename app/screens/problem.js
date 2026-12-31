@@ -33,7 +33,7 @@ export function fatal() {
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : `${doubt ? `<p class="why">${esc(doubt.title)}\n${esc(doubt.text)}</p>` : ''}<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>`, s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') {
-    from ||= steady(); if (steady() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
+    from ||= performance.now(); if (performance.now() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
     return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }));
   }
   from = 0;
@@ -91,7 +91,7 @@ function still(now) {
   // (whatever says that it can move, the status too, begins the second anew)
   const of = session(), same = win?.about === now && win.of === of;
   if (!same || runsOn() || half() || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, of, at: steady(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
+    win = { about: now, of, at: 0, pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
   if (!eye) eye = setTimeout(lookAgain, 0);
   return win.sure && steady() - win.last < FRESH && win.saw?.working === false && p.idle_timeout?.state !== 'Printing';
 }
@@ -103,14 +103,14 @@ function lookAgain() {
   eye = setTimeout(lookAgain, w.sure ? 500 : 300); if (asks < (w.heard ? 3 : 1)) hear(w);
 }
 async function hear(w) {
-  const asked = steady(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
+  const asked = steady(), began = performance.now(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
   const p = steady() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
   // (a later question can be answered first: what comes after that is older, and says nothing any more)
   if (win === w && w.of === session() && asked >= w.heard) {
     const was = `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`; w.heard = asked; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (steady() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
-    else if (!w.pos) { w.pos = at; w.at = steady(); }
-    else if (asked - w.at >= 1000) w.sure = true;
+    else if (!w.pos) { w.pos = at; w.at = performance.now(); }
+    else if (began - w.at >= 1000) w.sure = true;
     if (was !== `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`) set({});
   }
 }

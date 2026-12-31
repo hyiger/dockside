@@ -3,12 +3,17 @@
 import { LOOK_ONLY, unwrap } from './api/moonraker.js';
 import { spoolKey, spoolNote, spoolBy, harmless, statusIn, finite, tint } from './rules.js';
 
-// A clock that only goes forward, in milliseconds: for how old something is, how long something waits, and which of two
-// answers is the newer one.  The clock of the device can be set back.  What was heard before that is then still to come, so
-// it would stay new for as long as that step was.  And performance.now() can stand still while the screen sleeps: what was
-// heard before the sleep would be new after it.  So this one goes on with that one, and takes along what the clock of the
-// device is ahead of it by more than a moment.  (It begins with the time of the device, and is no time of the day.  That, and
-// what is kept or compared with another screen, is Date.now())
+// Two clocks, in milliseconds, and neither is a time of the day (that, and what is kept or compared with another screen, is
+// Date.now()).  Which one it is goes by the question, so that a clock of the device that is put right errs to the safe side:
+//   steady(): is this too old, does it still hold, and which of two answers is the newer one?  It only goes forward.  The clock
+// of the device can be set back.  What was heard before that is then still to come, so it would stay new for as long as that
+// step was.  And performance.now() can stand still while the screen sleeps: what was heard before the sleep would be new after
+// it.  So this one goes on with that one, and takes along what the clock of the device is ahead of it by more than a moment.
+// (It begins with the time of the device)
+//   performance.now(): has this lasted long enough?  A second without a movement before a hand goes in, some seconds in which a
+// scheduled print doesn't fit its tools.  For that steady() is wrong: where the clock of the device is put forward in that
+// moment, as at a Raspberry Pi that gets the time after its start, it would all be over at once.  A sleep of the screen only
+// makes such a wait longer.  Never compare a time of one of them with the other one
 const MOMENT = 250; let ahead = Date.now() - performance.now(), back = 0;   // ahead: how far the clock of the device is ahead of the other one now.  back: how far it was set back so far
 export const steady = () => {
   const run = performance.now(), by = Date.now() - run - ahead; if (Math.abs(by) > MOMENT) { ahead += by; if (by < 0) back -= by; }
@@ -346,7 +351,7 @@ export function addError(text, title, heard = false) {
 // takes only what that page has said itself, as its last word, for a second, and what came of a button that was pressed
 // there (tried): what the printer has refused, and these headings.  That is over with the next try, and with the page
 const NOT_SENT = 'Command not sent', TRIED = [NOT_SENT, 'Motors weren’t turned off', 'Printhead not moved', 'Filament change not continued', 'Print not canceled', 'Print not paused'];
-const tried = (e) => !e.title || TRIED.includes(e.title), shown = (e) => steady() - e.seen > 1000, waits = (e) => !tried(e) && !shown(e), show = (e) => { if (e) e.seen ??= steady(); return e; };
+const tried = (e) => !e.title || TRIED.includes(e.title), shown = (e) => performance.now() - e.seen > 1000, waits = (e) => !tried(e) && !shown(e), show = (e) => { if (e) e.seen ??= performance.now(); return e; };
 export const lastMessage = () => show(s.errors.at(-1)), refused = () => show(s.errors.filter(tried).at(-1));
 // (its heading where it has one: it can be about something else than the page.  That a command was not sent, its words say)
 export const headed = (e) => (e?.title && e.title !== NOT_SENT ? `${e.title}. ` : '');
@@ -459,7 +464,7 @@ export async function gcode(script, still, how) {
 // again for some seconds what it does, still() says whether all goes on as before, and then that is said
 export function afterCut(still, text, title) {
   let from = 0;
-  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= steady(); if (steady() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
+  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= performance.now(); if (performance.now() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
 }
 export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
@@ -945,8 +950,30 @@ export const spoolIn = (v) => { const x = sound(v); return hasName(x) && x.color
 export const ownIn = (v) => { const x = sound(v); return x && { ...x, type: x.type || '', name: hasName(x) ? x.name : 'No color set', vendor: x.vendor || '', color: x.color || '#8d9399' }; };
 const PREF = { bright: (v) => isNum(v) && v > 0 && v <= 100, sleep: (v) => isNum(v) && v >= 0, print: (v) => ['show', 'dark', 'on'].includes(v), h24: (v) => typeof v === 'boolean', autoload: (v) => typeof v === 'boolean' };
 export const prefsIn = (v) => Object.fromEntries(Object.entries(plain(v) || {}).filter(([k, x]) => Object.hasOwn(PREF, k) && PREF[k](x)));
+// What is noted of a print that starts later (due), that waits for the plate (wait), or that was canceled (dropped).  The first
+// one starts by itself, so nothing that it is held against is left out as if nobody had noted it: that print would start
+// unchecked.  What can't be read of that stays as something that nothing is equal to, and the last look before the start cancels
+// the print for it, and says so: a filament or all of them (null), the tools that were chosen (to: null), the version of the
+// file ('' is none, and a number is a time that the file has or not: outdated in plate.js), and what the file needs, which
+// stays as it is.  The rest counts as not set.  Without it more is looked at and not less: at once instead of right before the
+// start (at), for every print of that file (id, delay).  Is it only the clock that at goes by (by: null), the time is said all the
+// same, by the clock of this screen, and only the look doesn't wait for it: lookIn in plate.js
+const isNo = (v) => Number.isInteger(v) && v >= 0, listOf = (v, is) => Array.isArray(v) && v.every(is), unset = (x) => x == null;
+const NOTE = { id: isNum, at: isNum, delay: isNum, looked: isNum, by: (v) => isNum(plain(v)?.up) && (unset(v.time) || isNum(v.time)) && (unset(v.id) || isNum(v.id) || isText(v.id)), seen: (v) => listOf(v, isText), sizes: (v) => listOf(v, (x) => isNum(x) && x > 0), mark: (v) => !!plain(v), what: isText, then: isText, said: isText };
+const toolIn = (v) => (isText(plain(v)?.type) && ['id', 'roll', 'look'].every((k) => unset(v[k]) || isText(v[k])) ? v : null), hadIn = (v) => plain(v) && Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toolIn(x)]));
+const planIn = (v) => { const x = plain(v), ok = listOf(x?.to, isNo) && (unset(x.join) || (!!plain(x.join) && Object.entries(x.join).every(([a, b]) => /^\d+$/.test(a) && isNo(b)))); return { ...x, ...(ok ? {} : { to: null, join: {} }), ...(unset(x?.has) ? {} : { has: hadIn(x.has) }) }; };
+// (starts: by itself.  For one that waits somebody can have noted no version, and it isn't set again then)
+const noteIn = (v, starts) => {
+  if (!isText(plain(v)?.file)) return null;
+  const x = Object.fromEntries(Object.entries(v).filter(([k, y]) => unset(y) || !Object.hasOwn(NOTE, k) || NOTE[k](y)));
+  if (!isNum(x.at)) { x.at = null; delete x.by; } else if (!unset(v.by) && !x.by) x.by = null;
+  if (unset(x.rev) ? starts : !isText(x.rev) && !isNum(x.rev)) x.rev = '';   // (a number: one of before the size was noted, too)
+  return { ...x, ...('has' in x ? { has: hadIn(x.has) } : {}), ...(unset(x.plan) ? {} : { plan: planIn(x.plan) }) };
+};
 // (whether the plate is clear is not known then, and that is not clear.  A dock with the head in it stays one, whatever its number is)
-export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x && !isText(plain(x[k])?.file)) x[k] = null; if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x) x[k] = noteIn(x[k], k === 'due'); if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+// ... and a note of a scheduled print of which not even the file can be read: is there one, that is no print of somewhere else
+let noteOdd = false; export const oddNote = () => noteOdd && !s.plate?.due;
 
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
@@ -1374,7 +1401,7 @@ let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
   dockOf = turn;
   // (nothing was ever kept, or not of the plate: nobody has said that it is clear, and a print of before can be on it)
-  const kept = { ...plateIn(value) };
+  const kept = plateIn(value), due = plain(value) ? value.due : value; noteOdd = !unset(due) && !kept.due;
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   // (tight dock screws win, too: another dock can have been measured since)
   if (first && kept.screws && toKeep.get('screws') === null && looseSaid !== turn) letGo('screws');
@@ -1402,10 +1429,12 @@ export function savePlate() {
   return mine.done = (async () => {
     while (toKeep.size) {
       const [k, v] = [...toKeep].sort((a, b) => turnOf(a) - turnOf(b))[0];
-      const only = onlyFor.get(k), now = only ? await stored(`plate.${k}`) : null;
+      // (read as above, or what is held against it would never be the same, and the damaged one would be back on the page.
+      // none: there is nothing, also nothing that can't be read)
+      const only = onlyFor.get(k), got = only ? await stored(`plate.${k}`) : null, none = unset(got?.value), now = got && { read: got.read, value: none ? null : plateIn({ [k]: got.value })[k] };
       if (mine.t !== turn) return end(false);
       if (now && (onlyFor.get(k) !== only || !toKeep.has(k))) continue;   // (something else was said here meanwhile)
-      if (now?.read && v === null && now.value === null) { letGo(k); continue; }
+      if (now?.read && v === null && none) { letGo(k); continue; }
       if (now?.read && !only(now.value)) { letGo(k); s.plate = { ...s.plate, [k]: now.value }; plateEdits++; changed('ui'); continue; }
       const ok = (!now || now.read) && await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `plate.${k}`, value: v }), 10000).then(() => true, () => false);
       if (mine.t !== turn) return end(false);   // (a new connection reads first, and then keeps what is here)
@@ -1414,7 +1443,7 @@ export function savePlate() {
         setTimeout(() => mine.t === turn && savePlate(), 3000);
         return end(false);
       }
-      plateKept++; if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
+      plateKept++; if (k === 'due') noteOdd = false; if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
     }
     return end(true);
   })();

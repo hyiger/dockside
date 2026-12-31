@@ -331,11 +331,12 @@ let homedAt = 0, homedIn = '';
 export function homeDone() {
   if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
   if (lostHome()) { homedAt = 0; return false; }
-  if (!homedAt) { homedAt = steady(); setTimeout(() => set({}), 1600); }
-  return steady() - homedAt > (atWork() ? 90000 : 1500);
+  if (!homedAt) { homedAt = performance.now(); setTimeout(() => set({}), 1600); }
+  return performance.now() - homedAt > (atWork() ? 90000 : 1500);
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
+// (a label and a text can hold what the printer says itself, as of a lost nozzle: a page writes them with esc())
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
   nozzle: () => [faultText(), `${faultText()}. Recover it first.`],

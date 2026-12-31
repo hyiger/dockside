@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent } from '../store.js';
+import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueFirst, dueBtn } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
@@ -93,8 +93,8 @@ let alone = 0;
 function ended() {
   const lf = macro('LOAD_FILAMENT'), q = macro('_FILAMENT_QUEUE');
   if (ui.flow || !['load', 'change'].includes(kept?.kind) || s.prompt || atWork() || lf.waiting || lf.check || lf.active || q.waiting || q.loads?.length || macro('CHANGE_FILAMENT').waiting) { alone = 0; return; }
-  if (!alone) { alone = steady(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (steady() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
+  if (!alone) { alone = performance.now(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (performance.now() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
 }
 // A tool of a load that was begun here, and the load ended while this screen was away.  What was chosen for it is not written
 // then: somebody can have put something else in, or have given it up.  So if nobody has named it either, that is said.  And so it
@@ -147,6 +147,7 @@ export function followPrompt() {
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: steady() };
   quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
+  newly();   // (one that is asked again right here is there from now on, and not only from the next word of the printer)
   const k = known(s.prompt);
   if (k) {
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
@@ -181,8 +182,8 @@ export function followPrompt() {
 let idle = 0;
 function quiet() {
   const f = ui.flow; if (f?.state !== 'work' || f.kind === 'cold' || s.prompt || atWork()) { idle = 0; return; }
-  if (!idle) { idle = steady(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (steady() - idle < SILENT) return;
+  if (!idle) { idle = performance.now(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (performance.now() - idle < SILENT) return;
   idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: steady() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
   ui.flow = { ...f, state: 'failed', note: takeRefusal() || 'The printer stopped before this was done.' };
 }
@@ -191,8 +192,8 @@ function quiet() {
 let late600 = 0;
 function overThen() {
   if (known(s.prompt)?.[0] !== 'm600' || (occupied() && macro('M600').step !== '')) { late600 = 0; return false; }
-  if (!late600) { late600 = steady(); setTimeout(() => set({}), 1550); }
-  if (steady() - late600 < 1500) return false;
+  if (!late600) { late600 = performance.now(); setTimeout(() => set({}), 1550); }
+  if (performance.now() - late600 < 1500) return false;
   late600 = 0; return true;
 }
 // The question was taken: the step that the answer begins runs, or the flow
@@ -220,7 +221,7 @@ const SILENT = 3000; let silent = 0, silentOf = '';
 const pullStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none');
 const asks = () => (s.prompt ? '' : pullStep() ? 'pull' : lostAsk()?.lines.join() || '');
 const openStep = () => (s.running || s.p.idle_timeout?.state === 'Printing' ? '' : asks());
-const long = () => silent && silentOf === openStep() && steady() - silent >= SILENT;
+const long = () => silent && silentOf === openStep() && performance.now() - silent >= SILENT;
 // (what was found to be gone stays gone while something else runs for a moment, as the light: until the printer waits for
 // something else, or asks.  A load and a change say so when they go on, a cold pull only at the end of its step)
 let gone = ''; export const askGone = () => !!gone && gone === asks();
@@ -243,7 +244,7 @@ acts.askagain = () => { const q = askOpen(); if (q) for (const l of q.lines) pro
 export function watchPull() {
   if (long()) gone = silentOf; else if (gone !== asks()) gone = '';
   const now = openStep(); if (!now) { silent = 0; return; }
-  if (!silent || silentOf !== now) { silent = steady(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
+  if (!silent || silentOf !== now) { silent = performance.now(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
   else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
 }
 // (that one: the printer refuses the number of an earlier one)
@@ -387,7 +388,7 @@ let loads = -1, rests = 0;
 function watchLoads() {
   const lf = macro('LOAD_FILAMENT');
   if (lf.waiting || lf.check || (lf.active && atWork())) { loads = lf.tool; rests = 0; } else if (loads < 0 || atWork()) rests = 0;
-  else if (!rests) { rests = steady(); setTimeout(() => set({}), SILENT + 50); } else if (steady() - rests >= SILENT) loads = -1;
+  else if (!rests) { rests = performance.now(); setTimeout(() => set({}), SILENT + 50); } else if (performance.now() - rests >= SILENT) loads = -1;
 }
 export const loadsNow = (n) => loads === n;
 let lastLoad, lastFed, lastSlots, load = false, era;   // load: this screen has seen one begin
@@ -564,12 +565,17 @@ const FETCHES = /^\s*(_CAL_(TOOLS_\w+|(HEIGHT|BIN|OFFSETS|BED|SHAPER)_RUN)\b|_ST
 const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets, cmd === '_PRINT_AFTER_CLEAR') || (sets && FETCHES.test(g) ? ofScrews() : null) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
-// that just came up
+// that just came up.  For how long it has been there is counted here, by the clock that nobody sets, and not from its time
+// (at, that is of steady(), see store.js): a clock that is put forward would end that half second at once.  A question that
+// comes back, whoever brings it, gets another time, and so another half second
+const since = new WeakMap();
+const newly = () => { const p = s.prompt; if (p && since.get(p)?.at !== p.at) since.set(p, { at: p.at, t: performance.now() }); return !!p && performance.now() - since.get(p).t < 500; };
+onChange(newly);
 const ON_FAN = { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' };
 let fanSaid = null;   // { at, fine }: the question at which somebody has said so, and for which stall of the fan
 const fanFine = (shown) => !fanStopped() || (fanSaid?.at === shown && fanSaid.fine());
 acts.prompt = async (g) => {
-  const shown = s.prompt; if (!shown || shown.sent || steady() - shown.at < 500) return;
+  const shown = s.prompt; if (!shown || newly() || shown.sent) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
