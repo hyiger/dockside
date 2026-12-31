@@ -6624,8 +6624,8 @@ await test('428: ... and on the display, beside the line about the reader', EACH
   await picksE(p, 'load', ...EIGHT); await sleep(200); eq([await cut348(p, 'header h1,header .sub'), await lines()], [[], 2], 'eight'); await fits(p, 'pick-eight-reader');
 });
 await test('428: the lengths of the extruder are in the window on every phone, on its page and in Manual feed', FED60 + '&page&narrow', async (p) => {
-  await p.see('Ready'); await p.size(390, 844); await openFeed(p); await p.see('Retract'); const bad = []; for (const where of ['page', 'dialog']) { if (where === 'dialog') { await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); }
-    for (const z of PHONES) { await sizeOf(p, z); const in_ = where === 'dialog' ? '.dlg ' : '', no = [...await lost348(p, `${in_}[data-act="feedmm"],${in_}[data-act="feedgo"]`), ...await cut348(p, `${in_}[data-act="feedmm"]`)]; if (no.length) bad.push(`${where} at ${z[0]}: ${no.join(', ')}`); } }
+  await p.see('Ready'); await p.size(390, 844); await openFeed(p); await p.see('Retract'); const bad = []; eq(await p.js(`document.querySelectorAll('.feedp h2 small').length`), 1, 'the name of its filament'); for (const where of ['page', 'dialog']) { if (where === 'dialog') { await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); }
+    for (const z of PHONES) { await sizeOf(p, z); const in_ = where === 'dialog' ? '.dlg ' : '', no = [...await lost348(p, `${in_}[data-act="feedmm"],${in_}[data-act="feedgo"]`), ...await cut348(p, `${in_}[data-act="feedmm"]${where === 'page' ? ',.feedp h2 small' : ''}`)]; if (no.length) bad.push(`${where} at ${z[0]}: ${no.join(', ')}`); } }
   eq(bad, [], 'the lengths'); for (const z of [[320, 568], [568, 320]]) { await sizeOf(p, z); await sized(p, `narrow-ext-dialog-${z[0]}`); await p.js('dockside.set({sheet:null})'); await sized(p, `narrow-ext-${z[0]}`); await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); } await p.js('dockside.set({sheet:null})');
   // and they work there
   await sizeOf(p, [320, 568]); await p.tap('60 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '60', '60 mm'); await p.tap('2 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '2', '2 mm');
@@ -6634,8 +6634,14 @@ for (const n of [1, 2, 3, 4, 5]) await test(`428: the filaments on Home have the
   await p.see('Ready'); await sleep(300); const bad = []; eq(await p.js(`document.querySelectorAll('.k').length`), n, 'the tools'); if (n > 2) await p.see('Check offsets');
   for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.k strong,.k .b span'); if (no.length) bad.push(`${z[0]}: ${no.join(', ')}`); } eq(bad, [], 'cut'); await sizeOf(p, [360, 640]); await sized(p, `narrow-home-${n}`);
 });
-await test('428: ... and so have the spools, also with the long name of a maker', 'page&narrow&speed=4&port=asks&fdb=on', async (p) => {
-  await p.see('Ready'); await p.size(390, 844); await p.js('dockside.acts.fils();0'); await p.see('Examplevendor PETG'); const bad = []; for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.sp strong'); if (no.length) bad.push(`${z[0]}: ${no.join(', ')}`); } eq(bad, [], 'cut');
+await test('428: ... and so have the spools, also with the long name of a maker, and their color stays', 'page&narrow&speed=4&port=asks&fdb=on', async (p) => {
+  await p.see('Ready'); await p.js(`sim.fdb.items.find((x)=>x.id==='fdb-petg-1').name='Examplevendor PCTG-CF Anthracite Gray';sim.notify('notify_agent_event',{agent:'filament_db',event:'inventory',data:{filaments:4}});0`); await emptyE(p, 5); const bad = [];
+  for (const [where, go] of [['Filaments', 'dockside.acts.fils();0'], ['the choice', `dockside.acts.filsback();dockside.set({sel:new Set([5])});dockside.acts.pick('load');0`]]) {
+    await p.size(390, 844); await p.js(go); if (where !== 'Filaments') { await p.see('go in tool 5?'); await p.tap('PETG'); } await p.see('PCTG-CF Anthracite Gray');
+    for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.sp strong'), thin = await p.js(`[...document.querySelectorAll('.sp')].filter((e)=>e.querySelector('i').offsetHeight<44||e.scrollHeight>e.clientHeight+1).map((e)=>e.innerText.replace(/\\s+/g,' ').trim()+': '+e.querySelector('i').offsetHeight+' px of color')`); if (no.length || thin.length) bad.push(`${where} at ${z[0]}: ${[...no, ...thin].join(', ')}`); }
+    await sizeOf(p, [390, 844]); await sized(p, `narrow-spools-long-${where === 'Filaments' ? 'list' : 'choice'}`);
+  }
+  eq(bad, [], 'cut, or without its color');
 });
 await test('428: ... and on the display up to four tools keep their large tiles', 'speed=4&tools=4', async (p) => {
   await p.see('Ready'); const size = (sel) => p.js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).fontSize`); eq([await size('.k .sw b'), await size('.k strong'), await cut348(p, '.k strong,.k .b span')], ['68px', '40px', []], 'four'); await p.look('home-four');
