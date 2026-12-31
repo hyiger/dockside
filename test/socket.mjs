@@ -1602,5 +1602,28 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- The simulated printer and the tests themselves ---
 // (tests)
+const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');
+// (a printer that counts its filament changes: the last word on such a change is that of its number)
+for (const another of [false, true]) await test(`407: a screen that was away writes the spool that it has named for a filament change, where the printer counts them${another ? ': not after another change' : ''}`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const sim = s.sim; await p.see('Ready'); await sim.SDCARD_PRINT_FILE({ FILENAME: 'brackets/shelf_bracket_v3.gcode' }); await p.see('Printing', 20000); await till308(() => sim.o.indx_toolchanger.tool >= 0, 'a tool in the head'); const { n, sees } = M600_313(s); sees(true);
+  sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await q.see('55 mm back', 20000); await sleep(600); await q.tap(WHICH308); await q.see('Keep the same material'); await q.js(`dockside.acts.spoolin('dsp-3')`); await q.see('New spool'); sees(false); await p.see('No filament detected at the inlet'); sees(true);
+  const goes = async () => { await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await sleep(600); await p.tap('Resume print'); await p.see('Printing', 20000); };
+  await away308(q, s, async () => { await goes(); await sleep(1000); if (another) { sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await sleep(600); await goes(); await sleep(1000); } });
+  await q.see('Printing', 20000); await sleep(5000); eq([sim.o['gcode_macro M600'].change, sim.o.filaments.slots[n].spool_id ?? null, sim.o.filaments.slots[n].name ?? null], another ? [2, null, null] : [1, 'sp-3', 'Prusament PLA Jungle Green'], 'what the tool has');
+}), { fdb: 'on', before: (sim) => next(sim, true, true, true, true) });
+await test('407: the button of an earlier cold pull, or of a step that is over, pressed on a second page does nothing', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const is = () => { const m = s.sim.o['gcode_macro COLD_PULL']; return [m.step, m.pull]; }, begins = async () => { await p.js('dockside.acts.coldrun(6);0'); await p.see('Have light-colored PLA ready', 20000); await q.see('Have light-colored PLA ready', 20000); await sleep(600); };
+  // the press of one is on its way while the other one stops this cold pull and begins another
+  await begins(); onWay311(s, /^_COLD_PULL_PICK/, async () => { await p.tap('Stop'); await p.gone('Have light-colored PLA ready', 9000); await begins(); }); await q.tap('Continue'); await q.see('This button belongs to an earlier cold pull', 30000); eq([is(), await errs407(p)], [['pick', 2], []], 'the new one still asks, and only that page is told');
+  // ... and while the other one has answered the same question
+  await q.js('dockside.set({errors:[]});dockside.s.errors.length=0;0'); await q.ready('Continue', 9000); onWay311(s, /^_COLD_PULL_PICK/, async () => { await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Press down the blue fitting', 20000); }); await q.tap('Continue'); await till308(() => q.js(`/isn.t the current step of the cold pull/.test(document.getElementById('screen').innerText)`), 'told'); eq([is(), await errs407(p)], [['filament', 2], []], 'one step, and not two');
+  // the button of the question that is up is taken from either
+  await q.js('dockside.s.errors.length=0;dockside.set({});0'); await q.ready('Continue', 9000); await q.tap('Continue'); await p.see('through the top port until', 20000); eq(is(), ['flush', 2], 'and on');
+}), NEWEST407);
+await test('407: Skip pressed on two pages at the same question of the calibration skips one step', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const cal = () => s.sim.o['gcode_macro CALIBRATE_PRINTER'].step; await s.sim.script('CALIBRATE_PRINTER STEP=sensors'); await p.see('teaches the sensors', 20000); await q.see('teaches the sensors', 20000); await sleep(600);
+  onWay311(s, /^_CAL_SKIP/, async () => { await p.tap('Skip'); await p.see('waste bin and nozzle cleaner must be installed', 20000); }); await q.tap('Skip'); await q.see('This button belongs to an earlier calibration prompt', 20000); await sleep(600); eq([cal(), await errs407(p)], ['bin', []], 'the bin was not skipped, and only that page is told');
+  await q.js('dockside.s.errors.length=0;dockside.set({});0'); await q.ready('Skip', 9000); await q.tap('Skip'); await p.see('Bed heater', 20000); eq(cal(), 'bed', 'the question that is up can be');
+}), NEWEST407);
 
 process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);
