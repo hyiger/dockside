@@ -82,6 +82,9 @@ export function changeStep({ live, fresh, same, busy, working, moves, heater, pu
 // What has to be done by hand before anything here moves the head, or lets it be moved later: a print,
 // now or at its time, a tool, a calibration.  '' nothing, or:
 //   measuring  the printer waits for a hand at a dock (waiting)
+//   nozzle     a nozzle is off the head and not back in its dock, or nobody knows which one the head holds (nozzle):
+//              somebody is asked to put it back by hand.  Only for a print (print: does one start by it, now or at
+//              its time?), as the tools that are fetched and put away meanwhile are the way out of it
 //   dock       the head was put into a dock (dock: the record of all screens), and nothing says it is out
 //              (told: the printer keeps that itself, and moves nothing until somebody has told it)
 //   setup      the same, by the printer's own setup (aside)
@@ -90,8 +93,9 @@ export function changeStep({ live, fresh, same, busy, working, moves, heater, pu
 //   record     that record can not be read (read: false), and X and Y are not homed
 //   unsure     the head is no matter, but whether the screws are tight can not be read (noted: false)
 // homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
-export function byHandFirst({ waiting = null, dock = null, told = false, homed, aside, screws, tight, tools = true, read = true, noted = true }) {
+export function byHandFirst({ waiting = null, nozzle = false, print = false, dock = null, told = false, homed, aside, screws, tight, tools = true, read = true, noted = true }) {
   if (waiting !== null) return 'measuring';
+  if (print && nozzle) return 'nozzle';
   if (dock !== null && (told || homed !== true)) return 'dock';
   if (homed !== true && aside) return 'setup';
   if (tools && screws) return 'screws';
@@ -211,3 +215,22 @@ export const boardSays = (state) => (state === 'no_answer' ? 'last' : state === 
 // Is a sample of the nozzle one of what is shown now: of this tool, and with this target?  (a target that
 // is not reported is no other one)
 export const sameHeat = (x, { n, target }) => x.n === n && (x.target ?? null) === (target ?? null);
+
+// --- what others have said -----------------------------------------------
+// The printer's status is numbers, yes or no, and words, and a page writes them as they are.  Nothing sees to it that they are:
+// a variable of a macro takes any text, and so may the next version of a module (hyiger/dockside#366).  So what could begin an
+// element or end an attribute becomes a character that only looks like it, before any page has it.  The value itself stays,
+// and isn't taken for "nothing": a head_in_dock that is no number is still a head in a dock
+const LIKE = { '<': '‹', '>': '›', '"': '”' };
+export const harmless = (v) => (typeof v === 'string' ? v.replace(/[<>"]/g, (c) => LIKE[c]) : Array.isArray(v) ? v.map((x) => harmless(x))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [harmless(k), harmless(x)])) : v);
+// ... but for these: names, messages and what somebody has typed.  They are compared, and said to the printer again, so they
+// have to be to the letter, and it is for the page to write them with esc().  (true: all of that object)
+const TEXTS = { exclude_object: true, filaments: true, filament_stock: true, save_variables: true, configfile: true, webhooks: ['state_message'], print_stats: ['filename', 'message'], virtual_sdcard: ['file_path'],
+  display_status: ['message'], indx_toolchanger: ['notice', 'pause_hint', 'hands_on'], indx_head: ['faults', 'latched_faults'], indx_heater_selftest: ['nozzle_message', 'bed_message'],
+  'gcode_macro PRINT_AFTER': ['file'], 'gcode_macro LOAD_FILAMENT': ['material', 'spool'], 'gcode_macro CHANGE_FILAMENT': ['type', 'nozzle'], 'gcode_macro _FILAMENT_QUEUE': ['loads'], 'gcode_macro CALIBRATE_PRINTER': ['names'] };
+export const statusIn = (st) => st && Object.fromEntries(Object.entries(st).map(([o, said]) => [o, TEXTS[o] === true || !said ? said : Object.fromEntries(Object.entries(said).map(([k, v]) => [k, TEXTS[o]?.includes(k) ? v : harmless(v)]))]));
+// A number, also one that is told as text, or null
+export const finite = (v) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) ? n : null; };
+// A color, by its number or its name, or null.  It goes into a style, where other text could move what it stands on
+export const tint = (v) => /^\s*(#?\w+)\s*$/.exec(typeof v === 'string' ? v : '')?.[1] || null;

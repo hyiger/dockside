@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, chooseAuto, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST, steady } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
@@ -29,7 +29,7 @@ acts.psleep = (v) => setPref({ sleep: +v });
 acts.pprint = (v) => setPref({ print: v });
 acts.ph24 = (v) => setPref({ h24: v === 'true' });
 acts['slide-bright'] = (v) => setPref({ bright: v });
-acts.pauto = (v) => { const on = v === '1'; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
+acts.pauto = (v) => chooseAuto(v === '1');
 // (the printer keeps this one itself.  Switched on, it beeps, so that one hears what to listen for: that does
 // not hold up a print)
 acts.pbeep = (v) => gcode(`BEEPER ENABLE=${v === '1' ? '1 TEST=1' : 0}`);
@@ -38,17 +38,20 @@ const POWER = {
   reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],
   off: ['Shut down the Raspberry Pi?', 'The heaters will turn off and the Raspberry Pi will shut down. Wait for shutdown to finish before disconnecting power. Restore power to restart.', 'Shut down Pi', 'machine.shutdown'],
 };
-acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text: text + lateToo(), yes, no: 'Back', good: k !== 'off', run: async () => {
+acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text: text + lateToo(), yes, no: 'Back', good: k !== 'off', rest: true, run: async () => {
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
   // STOP meanwhile ends it as well: a restart would take the printer out of the stop.
-  const gone = since(), halted = () => { if (gone()) addError(`${STOPPED}Nothing was restarted or shut down.`, 'Restart or shutdown canceled'); return gone(); };
+  const gone = since(), halted = () => { if (gone()) addError(`${gone()}Nothing was restarted or shut down.${gone() === LOST ? ' Try again.' : ''}`, 'Restart or shutdown canceled'); return gone(); };
   const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (halted()) return true; if (runs === null) addError(`Couldn’t check whether a print is active (${why}). ${done}Check the printer or try again.`, 'Restart or shutdown canceled'); else if (runs) toast(text); return runs !== false; };
   if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
     // (not the heaters of a print that has begun in this moment: see turnOff)
-    const no = await turnOff('TURN_OFF_HEATERS'); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    // (a command of another screen can have begun in this moment, and this one waits behind it, for minutes maybe.  Nobody expects
+    // the Pi to go down after that: it stays on, and that is said now)
+    const no = await Promise.race([turnOff('TURN_OFF_HEATERS'), new Promise((r) => { setTimeout(() => r({ late: true }), 5000); })]); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    if (no?.late) return addError('The printer hasn’t turned off the heaters yet. It may be busy with something else. The Raspberry Pi stays on. Try again when the printer is done.', 'Restart or shutdown canceled');
     if (no) return addError(`Couldn’t turn off the heaters. ${no.no || no.why || ''}`.trim(), 'Restart or shutdown canceled');
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }
@@ -58,8 +61,8 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
 } } }); };
 
 // --- the dark screen ---------------------------------------------------
-let touched = Date.now(), was = null;
-export const touch = () => { touched = Date.now(); };
+let touched = steady(), was = null;
+export const touch = () => { touched = steady(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Whatever asks for somebody keeps it awake, or wakes it
@@ -71,7 +74,7 @@ export function nap() {
   if (was === null) was = st;
   if (calls() || st !== was) { was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
   const min = s.prefs.sleep, on = occupied() && s.prefs.print === 'on';
-  if (!ui.sleep && min && !on && Date.now() - touched > min * 60000) set({ sleep: true });
+  if (!ui.sleep && min && !on && steady() - touched > min * 60000) set({ sleep: true });
 }
 const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
 // On the Raspberry Pi the display's own light is set, by pi/kiosk.py (?light=1).

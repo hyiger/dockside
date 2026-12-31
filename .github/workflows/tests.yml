@@ -1,0 +1,69 @@
+# All tests, for each pull request and again for what lands on main: that is the public demo at once, and what a printer's
+# display is installed from.  Each suite reports, whatever the others did (test/all.mjs).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# (a newer push to a pull request ends the run of the one before it.  On main each commit keeps its own)
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # Less than a minute, and no browser.  This is the one that a merge can wait for: that is a rule of the repository, which no
+  # file can set
+  quick:
+    name: Stamp, rules and display program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: node test/all.mjs stamp rules kiosk
+
+  # One after the other these take some hours.  Each job has one part of one suite, and a runner of its own: side by side on one
+  # computer they slow each other down, and some then fail by that
+  browser:
+    name: Browser (${{ matrix.suites }}${{ matrix.part && format(' {0}', matrix.part) }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suites: driver order cache }
+          - { suites: run, part: 1/8 }
+          - { suites: run, part: 2/8 }
+          - { suites: run, part: 3/8 }
+          - { suites: run, part: 4/8 }
+          - { suites: run, part: 5/8 }
+          - { suites: run, part: 6/8 }
+          - { suites: run, part: 7/8 }
+          - { suites: run, part: 8/8 }
+          - { suites: socket, part: 1/3 }
+          - { suites: socket, part: 2/3 }
+          - { suites: socket, part: 3/3 }
+    env:
+      # (the one that is installed there.  Ubuntu keeps one that is only unpacked, such as Chrome for Testing, from starting its sandbox)
+      CHROME: /usr/bin/google-chrome
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: The tests, with the server beside them
+        run: |
+          "$CHROME" --version
+          node serve.mjs &
+          trap 'kill $!' EXIT
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8127/app/
+          node test/all.mjs ${{ matrix.suites }}

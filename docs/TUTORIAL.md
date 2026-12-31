@@ -306,8 +306,8 @@ tomorrow's; the dialog says which day it is.
 
 ![Printing: 42 %, the time left, the temperatures, and the tools](tutorial/print.png)
 
-- The big number is how far it is. Next to it are the time left, when it will be done, and the layer.
-  Tap them to see how long the print has run and how the time left is estimated.
+- The big number is how far it is. Next to it are the time left, when it will be done (with the day, if that
+  isn't today), and the layer. Tap them to see how long the print has run and how the time left is estimated.
 - **Pause** stops the print for a while; **Resume** goes on. If another tool is in the head by then, **hold**
   **Pick up T1** first: a print goes on only with the tool that it was paused with.
 - **Change filament on T1** changes the filament of the tool that prints now, in the middle of the
@@ -466,8 +466,8 @@ Tap **Control** in the bar on the left.
 
 After the printer was switched on, it does not know where its head is. **Hold** **Home** first: the
 head and the bed go to their start position. The bed rises to the nozzle for that, so Dockside asks first
-whether the plate is clear, unless you have said so since the last print. After a start of the printer it
-always asks. Then:
+whether the plate is clear, unless you have said so since the last print. After a start of the printer, and
+the first time you use Dockside with it, it always asks. Then:
 
 - The arrows move the head; the buttons in the middle move the bed up and down. **1**, **10** and
   **50** are how many millimeters each tap moves.
@@ -587,7 +587,7 @@ says what each step does and how long it takes.
 - **About and messages:** about Dockside, and what the printer said lately.
 - On the right is the printer's name and its address in the network, for Mainsail on a computer.
 - **Restart Klipper**, **Restart Pi** and **Shut down Pi**. Shut the Raspberry Pi down before you
-  switch the printer off at the switch.
+  switch the printer off at the switch. While the printer works, the question says so: wait until it's done.
 
 ---
 

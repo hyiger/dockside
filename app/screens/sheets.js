@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, noteRead, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
+import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, noteRead, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, handFirst, headAsks, headHeld, docksLeft, screwsWhy, atWork, worksOn, waitsNow, stillMoves, STILL, WAIT, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -51,7 +51,9 @@ const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm
   return !!o.other;
 };
 const other = (o) => box(o.other, '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
-const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
+// (rest: what is asked would end whatever the printer does, or wait behind it, unseen, and be done when nobody expects it any
+// more.  So it is for a printer at rest, whoever has sent what runs there, and not while a question of the printer waits)
+const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy || (!!o.rest && (atWork() || !!s.prompt)));
 
 // What the printer looks at by itself when a command of this screen arrives (_SCREEN_CHECK), and what that leaves open
 const guarded = () => {
@@ -75,7 +77,7 @@ const SHEETS = {
   screws: () => { watchHand(() => ui.sheet?.k === 'screws' && live()); const left = docksLeft(), why = screwsWhy(), tight = handFirst()?.k === 'tight'; return box('Are the dock screws loosened?', `<p>${tight ? 'Docks are measured with tight screws. With tight screws, a dock can’t give way when a tool comes or goes.' : 'Couldn’t check whether the dock screws are still tight from a calibration.'} Until they’re loose, no tool is picked up or parked, and no print starts.</p>${tight && left.length ? `<p>Docks left to measure: ${left.join(', ')}. To measure them, tap Back and keep the screws tight.</p>` : ''}${why ? `<p class="w">Keep your hands out of the printer. ${HANDS[why]}</p>` : `<p>${tight && left.length ? 'Otherwise, loosen' : 'Loosen'} each silver dock screw exactly one turn, then tap All loosened.</p>`}`, btn('Back', 'sheet') + btn('All loosened', 'loosened', { cls: 'primary', ico: 'check', off: !!why, sub: !why ? '' : why === 'print' ? 'Print in progress' : why === 'moving' ? 'The printer is busy' : 'Waiting for the printer' })); },
   // Before Z is homed (see plateFirst)
   plate: () => { const wait = atWork(); return box('Is the plate clear?', '<p>A print may still be on it. To home, the bed rises until the nozzle touches it, and the printhead crosses the plate. Both can hit a print.</p><p>Check the plate and remove anything on it.</p>', btn('Back', 'sheet') + btn('Plate is clear', 'platego', { cls: 'primary', ico: 'check', hold: true, tag: seen(job()), off: wait, sub: wait ? 'The printer is still moving' : 'Hold to continue' })); },
-  confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
+  confirm: (o) => { const wait = working(o), why = !wait || !o.rest ? '' : s.prompt ? 'The printer is waiting for an answer. Go back and answer it first.' : 'The printer is working. Wait until it’s done.'; return box(esc(o.title), `<p>${esc(o.text)}</p>${why && `<p class="w">${why}</p>`}`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   lfilter: () => filterSheet(box),
   times: () => timesSheet(box),
@@ -100,7 +102,7 @@ const SHEETS = {
     // (a load of a tool: nothing says that it was the same filament before, and the roll that came out can go in again)
     const f = ui.flow; if (!f || !stillAsks(ui.sheet)) return '';
     const m600 = f.kind === 'm600', t = tool(f.tool), type = goesIn(f), old = m600 ? f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t : {}, to = m600 ? f.to : f.said?.[f.tool];
-    const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
+    const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${esc(arg)}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
     // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
     // only that one: the other rolls of the same filament are what most often goes in.  They come
     // first, each with its roll and what is left on it.  "Another roll" is for one that the
@@ -318,7 +320,7 @@ acts.nzset = async () => {
   const say = [...(o.d != null && o.d !== z.diameter ? [`DIAMETER=${o.d}`] : []), ...(o.h != null && o.h !== !!z.high_flow ? [`HIGH_FLOW=${o.h ? 1 : 0}`] : []), ...(o.hard != null && o.hard !== !!z.hardened ? [`HARDENED=${o.hard ? 1 : 0}`] : [])];
   if (!say.length) return set({});
   const gone = since(), { runs, why } = await jobNow(); if (ui.sheet !== o) return;
-  if (gone()) return addError(`${STOPPED}Set the nozzle again if you still want to.`, 'Nozzle settings weren’t updated');
+  if (gone()) return addError(`${gone()}Set the nozzle again if you still want to.`, 'Nozzle settings weren’t updated');
   if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Nozzle settings weren’t updated');
   if (runs || changed(o)) { o.other ||= 'A new print has started'; return set({}); }
   set({ sheet: { k: 'tool', tool: +n } });

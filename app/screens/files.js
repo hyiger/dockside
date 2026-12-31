@@ -1,12 +1,13 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
-import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, worksOn, waitsNow, stillMoves, STILL, byHand, handFirst, headAsks, toHear } from '../ui.js';
-import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, endedBy, LOST, onChange, steady } from '../store.js';
+import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, timeText, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, worksOn, waitsNow, stillMoves, STILL, byHand, handFirst, headAsks, recoverText, toHear } from '../ui.js';
+import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool, harmless } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
 import { loadsNow } from './flow.js';
-import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
+import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime } from './plate.js';
 import { thumb } from './home.js';
+import { morph } from '../morph.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
 // enough the middle goes: the end is what tells two versions apart.
@@ -24,6 +25,40 @@ const short = (p) => { const n = inShort(p), max = ROOM[ui.cols], others = n.len
 const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
 // (lone: in a list of one folder, which says it already)
 const tile = (f, note = '', lone = false) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}${note ? ', ' + note : ''}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong>${lone || !folder(f.path) ? '' : `<small class="in">${esc(folder(f.path, ROOM[ui.cols])).replace(/[_./-]/g, '$&<wbr>')}</small>`}<div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${note ? `<span class="w">${note}</span>` : f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`;
+const shelfTile = ([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`;
+// The list itself.  Of more than MANY only the tiles near the window are there: with thousands of them each drawing would
+// keep a small computer so busy that STOP answers late.  Those above and below are one empty space each, as high as they
+// are (every row has the height that the style says), so the list is as long as it was, and scrolls the same.
+//   parts: [[the files, how one is drawn], ...].  part: which of its tiles are there now, in whole rows
+const MANY = 100, FIRST = 60;
+let all = { key: '', n: 0, at: null }, part = { from: 0, to: FIRST, cols: 0 };
+const space = (key, rows) => (rows > 0 ? `<i data-key="//${key}" aria-hidden="true" style="grid-area:span ${rows}/1/auto/-1"></i>` : '');
+const tiles = () => { const { from, to, cols } = part; return space('above', from / cols) + Array.from({ length: Math.min(to, all.n) - from }, (_, i) => all.at(from + i)).join('') + space('below', Math.ceil(all.n / cols) - Math.ceil(to / cols)); };
+function grid(key, parts, none) {
+  const n = parts.reduce((a, [l]) => a + l.length, 0), many = n > MANY, cols = narrow() && part.cols ? part.cols : ui.cols;
+  // (another list begins at its top.  With another tile size a row begins elsewhere)
+  if (key !== all.key || part.from >= n) part = { from: 0, to: FIRST }; part = { from: part.from - part.from % cols, to: Math.ceil(part.to / cols) * cols, cols };
+  all = { key, n, at: (i) => { for (const [l, draw] of parts) { if (i < l.length) return draw(l[i]); i -= l.length; } } };
+  return `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${key}" ${many ? 'data-part="1"' : ''}>${many ? tiles() : parts.map(([l, draw]) => l.map((x) => draw(x)).join('')).join('') || none}</div>`;
+}
+// Which of them have to be there: more than a screen above and below, chosen anew once less than half of one is left.
+// True if those are others than before.  (A phone's page is drawn smaller than its style says: a tile tells by how much)
+// The first of them in the window, and how far its row is scrolled: with another tile size the same files stay in view then,
+// as the browser sees to it for a list that is whole.  (Not on a phone: there it is the page that scrolls)
+let place = {};
+function keepPlace(el, cols, row, at) {
+  if (place.el !== el) place = { el }; else if (place.cols !== cols) el.scrollTop += (Math.floor(place.i / cols) + place.off - at()) * row;
+  const now = at(), on = Math.max(0, Math.floor(now + .02)); place = { el, cols, i: Math.floor(place.i / cols) === on ? place.i : on * cols, off: now - on };
+}
+function moved(el) {
+  const css = getComputedStyle(el), cols = css.gridTemplateColumns.split(' ').length, high = el.querySelector('.f').getBoundingClientRect().height * (1 + parseFloat(css.rowGap) / parseFloat(css.gridAutoRows)), box = el.getBoundingClientRect(), top = Math.max(0, box.top);
+  const now = () => (top - el.firstElementChild.getBoundingClientRect().top) / high; if (narrow()) place = {}; else keepPlace(el, cols, parseFloat(css.gridAutoRows) + parseFloat(css.rowGap), now);
+  const seen = Math.max(1, (Math.min(innerHeight, box.bottom) - top) / high), at = now(), rows = Math.ceil(all.n / cols);
+  if (cols === part.cols && (!part.from || part.from / cols <= at - seen / 2) && (part.to >= all.n || part.to / cols >= at + seen * 1.5)) return false;
+  part = { from: Math.min(rows - 1, Math.max(0, Math.floor(at - seen * 1.5))) * cols, to: Math.max(1, Math.ceil(at + seen * 2.5)) * cols, cols }; return true;
+}
+const partly = () => document.querySelector('.files[data-part]');
+addEventListener('scroll', () => { const el = partly(); if (el && moved(el)) set({}); }, true);
 // What finds a file among many, at the right of the headline
 const seek = () => `<button class="chip sq" data-act="find" aria-label="Search by name">${icon('search', 30)}</button><button class="chip sq ${ui.only?.type || ui.only?.tools ? 'on' : ''}" data-act="sheet" data-arg="lfilter" aria-label="Filter files by material or number of tools">${icon('filter', 30)}</button>`;
 export function files() {
@@ -33,7 +68,7 @@ export function files() {
   if (ui.lib === 'done') return head('Files', '', tabs) + printed();
   const { dirs, list } = shelf(), dir = ui.lib === 'name' && ui.dir, n = list?.length;
   return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', listed(s.files && `${s.files.length} on printer`), tabs + seek() + size)) +
-    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => tile(f, '', ui.lib === 'name')).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`)}</div>`;
+    grid(`${ui.lib} ${esc(ui.dir)}`, [[dirs, shelfTile], [list || [], (f) => tile(f, '', ui.lib === 'name')]], s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`);
 }
 // (s.listed: has the list been read since the connection?  null: it is being read, false: it could not be.
 // What was read before is still shown, and nothing is said of what is on the printer now)
@@ -56,7 +91,7 @@ function search() {
   const { yes, open } = found(), what = [ui.find && `\u201c${ui.find}\u201d`, ...sayOnly()].filter(Boolean).join(', '), all = s.files?.length ?? 0;
   const size = `<button class="chip" data-act="cols">${icon('grid', 30)}Tile size</button>`;
   return `<header>${back('unfind')}<h1>${esc(what)}</h1><span class="sub">${listed(`${yes.length} of ${all}${open.length ? `, ${open.length} pending` : ''}`)}</span><div class="r">${seek()}${size}</div></header>
-    <div class="files scroll n${ui.cols}" data-grid="1" data-key="find ${esc(what)}">${yes.map((f) => tile(f)).join('')}${open.map((f) => tile(f, 'Details pending')).join('') || (yes.length ? '' : s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}</div>`;
+    ${grid(`find ${esc(what)}`, [[yes, (f) => tile(f)], [open, (f) => tile(f, 'Details pending')]], s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}`;
 }
 acts.find = () => openKeys({ title: 'Search files', value: ui.find, max: 40, plain: true, note: 'Part of a file or folder name. Every word must match.', done: (v) => set({ find: v, libAt: null }) });
 acts.unfind = () => set({ find: '', only: null, libAt: null });
@@ -70,13 +105,20 @@ export function filterSheet(box) {
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
 // Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
-export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; } }
+// (and the tiles that belong there with it, before anybody sees the page: moved)
+export function listAgain() {
+  const near = () => { const el = partly(); if (el && moved(el)) morph(el, tiles()); }, el = document.querySelector('.files.scroll'); near();
+  if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; near(); }
+}
 // "Newest" shows all files, wherever they are.  "A–Z" goes by folder.
+// (put in order once for each list that the printer gives: that takes long with many)
+let shelved = {};
 function shelf() {
   if (!s.files || ui.lib !== 'name') return { dirs: [], list: s.files };
+  if (shelved.of === s.files && shelved.n === s.files.length && shelved.dir === ui.dir) return shelved;
   const at = ui.dir ? ui.dir + '/' : '', dirs = new Map(), list = [], abc = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   for (const f of s.files) if (f.path.startsWith(at)) { const [first, ...rest] = f.path.slice(at.length).split('/'); if (rest.length) dirs.set(at + first, (dirs.get(at + first) || 0) + 1); else list.push(f); }
-  return { dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
+  return shelved = { of: s.files, n: s.files.length, dir: ui.dir, dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
 }
 acts.lib = (k) => { set({ lib: k, dir: '' }); if (k === 'done' && s.history?.failed) loadHistory(); };
 acts.dir = (d) => set({ dir: d });
@@ -129,7 +171,7 @@ const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'los
 const wasIn = (n, was) => { const [vendor, name = ''] = (was.look || '').split('|'); return name || was.type !== tool(n).type ? [vendor, was.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
-export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? { to: d.plan.to, join: d.plan.join || {} } : {}) });
+export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? harmless({ to: d.plan.to, join: d.plan.join || {} }) : {}) });
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
   const p = d?.plan, had = d?.has || p?.has || {};
@@ -373,7 +415,11 @@ const notNow = (f, m) => (!s.listed ? (s.listed === false ? 'File details unavai
 const barStale = (t) => offsetsHold(t.stale, s.stalePolicy) === 'stale';
 const POLICY = { reading: 'Checking the printer’s offset setting', failed: 'Couldn’t read the printer’s offset setting' };
 const policyAsked = (uses) => (uses.some((u) => u.stale || u.jstale || u.t?.stale) ? POLICY[offsetsHold(true, s.stalePolicy)] || '' : '');
-const cannot = (f, m) => byHand() || unready(f, m);
+const cannot = (f, m) => byHand(true, true) || unready(f, m);
+// (a nozzle that came off, or that nobody knows, has a page of its own, which says what to do: who wants to print is
+// brought there, also after "Later".  Everything else is said here)
+const noNozzle = (why) => { const h = handFirst(true, true); return h?.k === 'nozzle' && why === h.label; };
+const refuse = (why) => (noNozzle(why) ? acts.recover() : toast(why));
 function unready(f, m) {
   const uses = check(f, m), dock = uses.find((u) => u.undock), blind = uses.find((u) => u.blind), stale = uses.find((u) => u.t && barStale(u.t));
   return dock ? `T${dock.t.n}’s dock isn’t measured` : blind ? `No reading from T${blind.t.n}’s sensor` : stale ? `T${stale.t.n}’s offsets aren’t measured` : policyAsked(uses);
@@ -402,7 +448,7 @@ async function askAll(p, w = null) {
   const m = (f) => (w && f?.meta ? planMap(f, w) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f));
   const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && differ(fileOf(p)) && readProfiles()]);
   // (the time for the spools counts from here: a slow list of the files takes nothing of it)
-  const till = Date.now() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
+  const till = steady() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
@@ -420,7 +466,7 @@ const NOPLATE = 'Couldn’t check with the printer whether the plate is clear. T
 // fault of the print.  A tool with such a spool shows that there was a bridge to it, also when none answers
 // now.  Is it switched off, or does it answer without that spool, then nothing more will be known)
 // (the same for what is to be done by hand first, and for what the printer has not said yet: it goes on waiting)
-export const unsure = (no) => { const hand = handFirst(); if (no && no === hand?.label) return hand.text; if (Object.values(POLICY).includes(no)) return NOPOLICY; if (no === NOBACKUP) return 'Couldn’t check whether the printer switches to the backup by itself. Try again.'; const n = /^T(\d+): (?:remaining filament unknown|filament amount not up to date)$/.exec(no)?.[1]; return n && tool(+n).away && s.fdb?.enabled !== false ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
+export const unsure = (no) => { const hand = handFirst(true, true); if (no && no === hand?.label) return hand.text; if (Object.values(POLICY).includes(no)) return NOPOLICY; if (no === NOBACKUP) return 'Couldn’t check whether the printer switches to the backup by itself. Try again.'; const n = /^T(\d+): (?:remaining filament unknown|filament amount not up to date)$/.exec(no)?.[1]; return n && tool(+n).away && s.fdb?.enabled !== false ? `Couldn’t check how much filament is left on T${n}. Try again, or cancel the scheduled print and start the file yourself.` : ''; };
 export async function notAgain(w) {
   const sent = sentAgain(w.file), { now, plate, why } = await askAll(w.file, w);
   if (why || !plate) return { blind: why || NOPLATE };
@@ -441,12 +487,15 @@ export const oldAmounts = (f, m = mapOf(f)) => check(f, m).flatMap((u) => (u.t ?
 export const weighing = (w) => { const x = fileOf(w.file); return rolls(x, x?.meta ? planMap(x, w) : undefined) && fdbDue(); };
 // Is that file the one that was looked at then?
 export const sameFile = (w, f) => revOf(f) === w.rev && !(w.need && f.meta && needOf(f.meta) !== w.need);
+export const CHANGED = 'The file has changed since you scheduled it', UNSURE = 'Couldn’t verify whether the file has changed';
 // ... as far as this screen knows by now (sent: how often the file had been sent when it was looked at)
 export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   if (!f) return 'The file was deleted';
   // (one kept before the size was: its time alone does not say it)
-  if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
-  if (!sameFile(w, f) || sentAgain(w.file) !== sent) return 'The file has changed since you scheduled it';
+  if (typeof w.rev !== 'string') return UNSURE;
+  if (!sameFile(w, f) || sentAgain(w.file) !== sent) return CHANGED;
+  // (... and kept before it was noted when somebody looked at it: nobody can tell the printer that then.  Now isn't it)
+  if (!w.looked && looksFor('file')) return UNSURE;
   sizesNoted(f, w.sizes); const m = planMap(f, w), no = notNow(f, m);
   return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
 }
@@ -489,13 +538,13 @@ export const chosen = (f) => !!f?.meta && own(mapOf(f));
 function one(f) {
   if (!f) return `<header>${back('file')}<h1>${fname(ui.file)}</h1></header>${s.files && s.listed ? '<p class="empty">This file is no longer available.</p>' : '<p class="empty">Loading…</p>'}`;
   const unread = !f.meta || !s.listed, failed = s.listed === false || (s.listed && f.failed); readSizes(f);
-  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale || u.jstale), undock = uses.filter((u) => u.undock), unmeasured = uses.filter((u) => u.t && barStale(u.t)), asked = policyAsked(uses), hand = handFirst(), blind = uses.filter((u) => u.blind), names = (l) => l.map((u) => `T${u.t.n}`).join(', '), few = uses.filter((u) => u.short), lost = uses.filter((u) => u.gone && !u.short), vacant = uses.filter((u) => u.vacant), unsize = uses.filter((u) => u.unsized), sizing = uses.filter((u) => u.sizing), mixed = !s.profiles && can('LIST_FILAMENTS') && uses.some(twoNames), odd = bad.length || vacant.length || few.length || lost.length || unsize.length, clear = !unread && !none && !occupied() && !plateClear(), no = notNow(f), later = notLater(f), mine = own(m);
+  const meta = f.meta || {}, m = mapOf(f), uses = check(f, m), bad = uses.filter((u) => u.bad), none = uses.some((u) => u.none), stale = uses.filter((u) => u.stale || u.jstale), undock = uses.filter((u) => u.undock), unmeasured = uses.filter((u) => u.t && barStale(u.t)), asked = policyAsked(uses), hand = handFirst(true, true), blind = uses.filter((u) => u.blind), names = (l) => l.map((u) => `T${u.t.n}`).join(', '), few = uses.filter((u) => u.short), lost = uses.filter((u) => u.gone && !u.short), vacant = uses.filter((u) => u.vacant), unsize = uses.filter((u) => u.unsized), sizing = uses.filter((u) => u.sizing), mixed = !s.profiles && can('LIST_FILAMENTS') && uses.some(twoNames), odd = bad.length || vacant.length || few.length || lost.length || unsize.length, clear = !unread && !none && !occupied() && !plateClear(), no = notNow(f), later = notLater(f), mine = own(m), off = noNozzle(no), go = odd ? 'Print anyway' : 'Start print';
   return `<header>${back('file')}<h1>${fname(f.path)}</h1><div class="r"><button class="chip" data-act="del" data-arg="${esc(f.path)}" ${printing() && s.p.print_stats.filename === f.path ? 'disabled' : ''}>${icon('trash', 30)}Delete</button></div></header><div class="one"><div class="l"><button class="thumb" data-act="view" data-arg="${esc(f.path)}" aria-label="Enlarge preview">${thumb(f)}</button>
    ${allOf(f.path) || f.path.length > 30 ? wholeName(f.path) : ''}<dl class="facts"><div><dt>Estimated time</dt><dd>${meta.estimated_time ? hm(meta.estimated_time) : '--'}</dd></div><div><dt>Filament</dt><dd>${meta.filament_weight_total ? meta.filament_weight_total.toFixed(1) + ' g' : '--'}</dd></div><div><dt>Bed</dt><dd>${meta.first_layer_bed_temp ? meta.first_layer_bed_temp + '°' : '--'}</dd></div></dl></div>
-   <div class="needs"><div class="nhead"><h2>${unread ? (failed ? 'Couldn’t read this file' : 'Reading file…') : bad.length ? `Tool mismatches (${bad.length} of ${uses.length})` : hand ? hand.label : undock.length ? `Dock not measured for ${names(undock)}` : unmeasured.length ? `Offsets not measured for ${names(unmeasured)}` : blind.length ? `No sensor reading for ${names(blind)}` : asked ? asked : vacant.length ? `No filament at the sensor of ${names(vacant)}` : unsize.length ? `Check the nozzle size of ${names(unsize)}` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : lost.length ? `Amount unknown on ${lost.map((u) => `T${u.t.n}`).join(', ')}` : sizing.length ? `Checking the nozzle size for ${names(sizing)}…` : mixed ? (!s.profilesNote || s.profilesNote === 'reading' ? 'Checking materials…' : 'Couldn’t check the materials') : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better(f, uses) ? btn('Match tools', 'mapauto', { arg: f.path, cls: 'slim primary' }) : ['setup', 'screws'].includes(hand?.k) ? btn('Resume setup', 'setup', { arg: 'go', cls: 'slim primary', off: occupied() || s.running > 0 || !!s.prompt }) : ['tight', 'unsure'].includes(hand?.k) ? btn('Check', 'screwask', { cls: 'slim primary', off: occupied() }) : headAsks() ? btn('Check', 'headask', { cls: 'slim primary', off: occupied() }) : hand ? '' : undock.length ? btn('Measure docks', 'cal', { arg: 'docks', cls: 'slim primary', off: occupied() || s.running > 0 }) : unmeasured.length ? btn('Measure offsets', 'cal', { arg: 'offsets', cls: 'slim primary', off: occupied() || s.running > 0 }) : blind.length ? btn('Try again', 'resense', { cls: 'slim primary', off: s.running > 0 }) : mine ? btn('Reset to sliced settings', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
+   <div class="needs"><div class="nhead"><h2>${unread ? (failed ? 'Couldn’t read this file' : 'Reading file…') : bad.length ? `Tool mismatches (${bad.length} of ${uses.length})` : hand ? hand.label : undock.length ? `Dock not measured for ${names(undock)}` : unmeasured.length ? `Offsets not measured for ${names(unmeasured)}` : blind.length ? `No sensor reading for ${names(blind)}` : asked ? asked : vacant.length ? `No filament at the sensor of ${names(vacant)}` : unsize.length ? `Check the nozzle size of ${names(unsize)}` : few.length ? `${few.map((u) => `T${u.t.n}`).join(', ')} ${few.length > 1 ? 'have' : 'has'} too little filament` : lost.length ? `Amount unknown on ${lost.map((u) => `T${u.t.n}`).join(', ')}` : sizing.length ? `Checking the nozzle size for ${names(sizing)}…` : mixed ? (!s.profilesNote || s.profilesNote === 'reading' ? 'Checking materials…' : 'Couldn’t check the materials') : stale.length || clear ? 'Filament matches' : 'Ready to print'}</h2>${failed ? btn('Try again', 'reread', { arg: f.path, cls: 'slim primary' }) : better(f, uses) ? btn('Match tools', 'mapauto', { arg: f.path, cls: 'slim primary' }) : ['setup', 'screws'].includes(hand?.k) ? btn('Resume setup', 'setup', { arg: 'go', cls: 'slim primary', off: occupied() || s.running > 0 || !!s.prompt }) : off ? btn(recoverText(), 'recover', { cls: 'slim primary' }) : ['tight', 'unsure'].includes(hand?.k) ? btn('Check', 'screwask', { cls: 'slim primary', off: occupied() }) : headAsks() ? btn('Check', 'headask', { cls: 'slim primary', off: occupied() }) : hand ? '' : undock.length ? btn('Measure docks', 'cal', { arg: 'docks', cls: 'slim primary', off: occupied() || s.running > 0 }) : unmeasured.length ? btn('Measure offsets', 'cal', { arg: 'offsets', cls: 'slim primary', off: occupied() || s.running > 0 }) : blind.length ? btn('Try again', 'resense', { cls: 'slim primary', off: s.running > 0 }) : mine ? btn('Reset to sliced settings', 'mapreset', { arg: f.path, cls: 'slim' }) : ''}</div>
    <ul class="scroll">${uses.map((u) => `<li><button class="mrow" data-act="maptool" data-arg="${u.tool}" ${u.t && u.bad ? `aria-describedby="needs-${u.tool}"` : ''} ${canMap() && !u.none ? '' : 'disabled'}>${num(u.tool, u.color)}<span>${esc(u.type || 'Any material')}<small>${u.weight ? u.weight.toFixed(1) + ' g' : ''}</small>${u.t && offSize(f, u, u.t) ? `<small>${nozzleOf(f, u.tool)} mm nozzle</small>` : ''}</span>${icon('right', 26)}${u.none ? '<b class="num">?</b>' : num(u.t.n, u.t.color)}<em class="${u.bad || u.undock || u.blind || u.vacant || u.stale || u.short || u.gone || u.unsized || u.sizing ? 'w' : ''}">${u.bad ? icon('warn', 26) + esc(u.bad) : u.undock ? icon('warn', 26) + 'Dock not measured' : u.blind ? icon('warn', 26) + 'No sensor reading' : u.vacant ? icon('warn', 26) + 'No filament at sensor' : u.unsized || u.sizing ? icon('warn', 26) + `${u.t.noz.diameter} mm nozzle?` : u.stale ? icon('warn', 26) + 'Check offsets' : u.short ? icon('warn', 26) + 'Low filament' : u.gone ? icon('warn', 26) + (u.t.away ? 'Filament DB unavailable' : 'Spool not in Filament DB') : esc(u.t.name)}${u.none || u.t.empty ? '' : `<small class="${u.few ? 'w' : ''}">${grams(u.t)}</small>`}${u.chain.length ? `<small class="then ${u.jstale || lacks(u) ? 'w' : ''}">then ${tnames(u.chain, ', ')}${u.jstale ? ', check offsets' : lacks(u) ? ', check nozzle' : u.chain.every((n) => tool(n).left != null) ? `, ${sum(u.chain)} g${u.chain.some((n) => tool(n).away) ? ' when last read' : ''}` : ''}</small>` : ''}${u.t && m.lost[u.t.n] ? `<small class="then w">${esc(m.lost[u.t.n])}</small>` : ''}</em></button>${u.t && u.bad ? `<span id="needs-${u.tool}" hidden>${esc(toHear(needs(f, u)))}</span>` : ''}</li>`).join('')}</ul>
    <p class="dimt">${unread ? (s.listed === false ? 'Dockside can’t start this print without the printer’s file list.' : failed ? 'Dockside can’t start this print because it couldn’t identify the required tools.' : 'You can start the print once the printer reports which tools the file requires.') : none ? `The file uses a tool number this printer doesn’t have. Slice it again for a printer with ${count()} tools.` : unsize.length ? `Dockside couldn’t read which nozzle size the file was sliced for on ${unsize.length > 1 ? 'these tools' : 'this tool'}. ${unsize.map((u) => `T${u.t.n} has a ${u.t.noz.diameter} mm nozzle`).join(', ')}. Check it in your slicer before you print.` : canMap() ? 'File on the left, printer on the right. Tap a row to change it.' : 'This printer doesn’t have [indx_tool_mapping] enabled. Tool assignments are fixed.'}</p></div></div>
-   <div class="acts ${clear ? 'three' : 'two'}">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: atWork(), sub: atWork() ? 'The printer is still moving' : plateSub() || (s.plate?.unread ? 'Plate status unavailable' : 'Previous print removed') }) : ''}${btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later })}${btn(odd ? 'Print anyway' : 'Start print', 'start', { arg: f.path, tag: tagOf(f.path), cls: clear ? '' : odd ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0 || (waitsNow() && worksOn()), sub: no || (worksOn() ? STILL : 'Hold to start') })}</div>`;
+   <div class="acts ${clear ? 'three' : 'two'}">${clear ? btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: atWork(), sub: atWork() ? 'The printer is still moving' : plateSub() || (s.plate?.unread ? 'Plate status unavailable' : 'Previous print removed') }) : ''}${off ? btn('Start later', 'recover', { ico: 'clock', sub: no }) + btn(go, 'recover', { ico: 'play', sub: no }) : btn('Start later', 'later', { arg: f.path, ico: 'clock', off: !!later, sub: later }) + btn(go, 'start', { arg: f.path, tag: tagOf(f.path), cls: clear ? '' : odd ? 'warn' : 'primary', ico: 'play', hold: true, off: !!no || s.running > 0 || (waitsNow() && worksOn()), sub: no || (worksOn() ? STILL : 'Hold to start') })}</div>`;
 }
 const grams = (t) => (t.left == null ? 'Amount unknown' : t.away ? `${t.left} g when last read` : t.weighed ? `${t.left} g at last weighing` : `${t.left} g left`);
 // (of an order of tools: does one of them lack what the first one has, and what they have together)
@@ -582,7 +631,7 @@ export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + 
 // does not go on, and a new start needs a new press
 // (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again.
 // Has the printer itself stopped, then no print goes on)
-const stopped = (e, sent) => { if (s.era === e) return false; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError('The connection was lost while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
+const stopped = (e, sent) => { if (s.era === e) return false; const lost = endedBy(e) === LOST; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError(`${lost ? 'The connection was lost' : 'STOP was pressed'} while the print was being started. The print may be running. Check the printer before you start it again.`, 'Check the print'), true; addError(`${lost ? 'The connection was lost' : 'STOP was pressed or the printer stopped'} before the print started. Start it again if you still want it.`, 'Print didn’t start'); return true; };
 // (one at a time: a second press while the first one is still being checked would find its print running)
 let starting = false;
 acts.start = async (p, o) => {
@@ -591,7 +640,7 @@ acts.start = async (p, o) => {
 };
 async function begin(p, { tag } = {}) {
   // (jobs, at: the plate and the file are looked at from here on.  See samePlate and sameVersion)
-  const e = s.era, jobs = printCount(), no = () => { const why = notNow(fileOf(p)); if (why) toast(why); return why; };
+  const e = s.era, jobs = printCount(), no = () => { const why = notNow(fileOf(p)); if (why) refuse(why); return why; };
   const seen = ui.map, was = says(p), other = () => { if (says(p) === was && ui.map === seen) return false; set({ view: 'files', file: p, sheet: null }); toast('The print settings changed. Review them before continuing.'); return true; };
   if (no() || stillMoves()) return;   // (the button stays on for a second: a hold over a change of the page says that, see settle in gestures.js)
   // (changed while the button was held, and not drawn yet)
@@ -667,7 +716,7 @@ export const PAST = 'That time has passed. Choose another time.';
 export const passed = (at) => at - Date.now() < 5000;
 // (after so many minutes, or 'at': at the time that the dialog shows)
 acts.laterrun = async (m) => {
-  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return toast(why); if (at && passed(at)) return toast(PAST);
+  const o = ui.sheet, f = o.file, why = notLater(fileOf(f)), was = says(f), e = s.era, jobs = printCount(), at = m === 'at' ? o.at : undefined; if (replaced(o)) return set({}); if (why) return refuse(why); if (at && passed(at)) return toast(PAST);
   const looked = await askTime(); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return; if (looked === null && looksFor('file')) return set({ sheet: null }), addError(NOTIME, 'Print wasn’t scheduled');
   const { now, plate, why: blind } = await askAll(f); if (stopped(e)) return set({ sheet: null }); if (ui.sheet !== o) return;
   if (blind || !plate) return set({ sheet: null }), addError(blind || NOPLATE, 'Print wasn’t scheduled');
@@ -678,14 +727,14 @@ acts.laterrun = async (m) => {
   const halt = () => {
     const not = same(fileOf(f), o.rev), no = !not && notLater(fileOf(f));
     if (not) return set({ view: 'files', file: f, sheet: null }), addError(NOT[not], 'Print wasn’t scheduled'), true;
-    if (no) return set(macro('PRINT_AFTER').file ? { view: 'home', file: null, sheet: null } : { sheet: null }), toast(no), true;
+    if (no) return set(macro('PRINT_AFTER').file ? { view: 'home', file: null, sheet: null } : { sheet: null }), refuse(no), true;
     // (what is on the spools has changed, and is on its way: nobody has seen that)
     if (says(f) !== was || (rolls(fileOf(f)) && fdbDue())) return set({ view: 'files', file: f, sheet: null }), toast('The print settings changed. Review them before continuing.'), true;
     return false;
   };
   if (halt()) return;
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs, looked });
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, looked, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs });
   // (not scheduled: its page is there again, with what was chosen for it.  Not where something else is on its way)
   if (ui.map?.file === f && !ui.file) set(d ? { map: null } : ui.view === 'home' && fileOf(f) && !occupied() && !macro('PRINT_AFTER').file ? { view: 'files', file: f } : {});
   // (refused, maybe as its file or the plate is another one by now: its page is there with that)
