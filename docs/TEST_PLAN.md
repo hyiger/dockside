@@ -140,7 +140,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | NAV-2 | Open a window, close it with the ×, by pulling it down, and with a tap beside it | It closes each time, and nothing was sent | S D P | `abort, and back by a flick` |
 | NAV-3 | Pull a window down with a quick flick, and tap a button **right after it**. The same after a drag on the **Brightness** bar | The tap counts. In Chromium 159 on Linux it can get lost for a moment after a drag (see part 4), and the display runs Chromium on Linux | D | – |
 | NAV-4 | Tap a *Hold* button briefly, hold it and slide off, hold it to the end | Only the last one does something, and once | S D P | `every button that is held is tied to what it showed` |
-| NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape | Every button can be reached, the focus is visible, a held Enter is a hold | S | `with the keyboard` |
+| NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape | Every button can be reached, the focus is visible, a held Enter is a hold. After a page opens or the pressed button is gone, a second Enter presses nothing | S | `with the keyboard` `388:` |
 | NAV-6 | Go through **Home**, a load and a print with a screen reader | Names, states and choices are read out. A question is announced, and so is what comes up by itself, once | S | `72:` `heard:` |
 | NAV-7 | Open the look-only address. Try each page and STOP | It says **View only**. Whatever would act is off, STOP too | L | `test/socket.mjs` |
 | NAV-8 | Load the page while the printer is switched off, then switch it on | It says that there is no connection, and goes on by itself when there is one | L D | `test/socket.mjs` |

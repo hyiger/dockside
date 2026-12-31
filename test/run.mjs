@@ -6677,6 +6677,44 @@ await test('387: a connection string that is given up is not sent, and with the 
   await p.tap('Connection string'); await type382(p, text, true); await p.key('Enter'); await p.see('Connection string saved'); eq((await p.js('sent')).length > 0, true, 'Enter with no button sends it');
   await p.js(`dockside.acts.go('home')`); await pad382(p, 'bed', 60); await p.key('9'); await p.focus('.back'); await p.key('Enter'); await sleep(300); eq(await value382(p), 60, 'the target stays');
 });
+// 388: the focus stays on what had it, or goes to the title of what is there instead
+const has388 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':e.tagName+' '+(e.dataset.act||e.textContent).trim()})()`), ears388 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map((e)=>e.textContent)`);
+const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq(await has388(p), `${tag} ${text}`, why); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
+await test('388: a second Enter presses nothing that took the place of the button', 'speed=4', async (p) => {
+  await ear(p); await p.focus('[data-act=select]'); await p.key('Enter'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Select tools is gone'); await sleep(600); await p.key('Enter'); await p.key(' '); await sleep(600); eq([await ran(p, '/./'), await p.js(`sim.o['led chamber_light'].color_data[0][3]`)], [[], 0], 'no light, nor anything else');
+  // the control: a switch that is pressed stays the same button, and the next Enter puts it back
+  await p.focus('[data-act=light]'); for (const on of [true, false]) { await p.key('Enter'); await till(p, `(sim.o['led chamber_light'].color_data[0][3]>0)===${on}`); await sleep(400); eq(await has388(p), 'BUTTON light', 'the light keeps it'); }
+  // Preheat is a dialog: as before
+  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq((await has388(p)).startsWith('H2 Preheat'), true, 'its title'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
+});
+await test('388: a page that opens has the focus at its title, and one that is drawn again leaves it', 'speed=4', async (p) => {
+  await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); await title388(p, 'Files', 'a page at the left'); await p.key('Tab'); eq(await p.js(`!!document.activeElement.closest('main')`), true, 'Tab goes into the page');
+  await p.js(`[...document.querySelectorAll('main [data-act=file]')].find((e)=>e.dataset.arg==='cable_clip_4x.gcode').focus()`); await p.key('Enter'); await p.see('Start later'); await title388(p, 'cable_clip_4x', 'a file'); await p.key('Enter'); await sleep(300); await p.see('Start later');
+  await p.focus('.back'); await p.key('Enter'); await p.gone('Start later'); await title388(p, 'Files', 'and Back from it');
+  await p.focus('nav [data-arg="care"]'); await p.key('Enter'); await title388(p, 'Care', 'Care'); await p.js(`document.querySelector('[data-act=caretab][data-arg=cal]').focus()`); await p.key('Enter'); await p.see('Bed mesh'); await sleep(300); eq(await has388(p), 'BUTTON caretab', 'a tab keeps it');
+  await p.js(`[...document.querySelectorAll('main button')].find((e)=>/Bed mesh/.test(e.textContent)).focus()`); await p.key('Enter'); await p.see('Step'); await title388(p, 'Bed mesh', 'a calibration'); await p.focus('.back'); await p.key('Enter'); await title388(p, 'Care', 'and back');
+  await p.focus('nav [data-arg="settings"]'); await p.key('Enter'); await title388(p, 'Settings', 'Settings'); await p.js(`[...document.querySelectorAll('main button')].find((e)=>/^Filaments/.test(e.textContent.trim())).focus()`); await p.key('Enter'); await title388(p, 'Filaments', 'the filament list');
+  await p.js(`[...document.querySelectorAll('main button')].find((e)=>/Add filament/.test(e.textContent)).focus()`); await p.key('Enter'); await title388(p, 'New filament', 'the editor'); await p.focus('[data-act=filvendor]'); await p.key('Enter'); await title388(p, 'Vendor', 'the keys'); await p.key('a'); await p.key('b'); await p.key('Enter'); await title388(p, 'New filament', 'typed on, and Done'); eq(await p.js('dockside.ui.fil.vendor'), 'ab', 'the vendor');
+  // drawn again and again: a button, a title and STOP keep it.  One that is off for a moment gets it back
+  for (const [at, is] of [['[data-act=filvendor]', 'BUTTON filvendor'], ['.stop', 'BUTTON estop']]) { await p.focus(at); for (let i = 0; i < 4; i++) { await p.js('dockside.set({})'); await sleep(80); } eq(await has388(p), is, `${at} keeps it`); }
+  await p.js(`sim.scenarios.print();dockside.acts.go('home')`); await p.see('Printing'); await sleep(500); eq(await has388(p), 'BUTTON estop', 'nothing takes it from STOP');
+  await p.focus('[data-act=pause]'); await p.js(`(()=>{const b=document.activeElement;dockside.s.running++;dockside.set({})})()`); await sleep(400); await p.js(`dockside.s.running--;dockside.set({})`); await sleep(300); eq(await has388(p), 'BUTTON pause', 'off for a moment');
+});
+// (a second press, 1.5 s after the first, by a key and by a finger, with the wide layout and on a phone.  by: how "Turn motors off" is pressed twice)
+const motors388 = `${SHOWS}={...${SHOWS},stepper_x:true,stepper_y:true};sim.publish()`, twice388 = { 'Enter': async (p, label) => { await p.ready(label); await p.js(`[...document.querySelectorAll('#screen button')].findLast((e)=>e.innerText.startsWith('${label}')).focus()`); await p.key('Enter'); await sleep(1500); await p.key('Enter'); }, 'a finger': async (p, label) => { const b = await p.ready(label); for (const x of [b.x - b.w * .4, b.x, b.x + b.w * .4]) { await p.touch(x, b.y); await sleep(700); } } };
+for (const [how, press] of Object.entries(twice388)) for (const phone of [false, true]) {
+  const where = `${how}${phone ? ', on a phone' : ''}`, addr = `speed=4&page&narrow`, small = async (p) => { if (phone) await p.size(390, 844, true); };
+  await test(`388: "Turn motors off", pressed twice, doesn’t say that the head is out of the dock: ${where}`, addr, async (p) => {
+    await dockHand(p); await p.js(motors388); await p.see('motors are on'); await p.tap('Cancel calibration'); await p.see(AWAY); await small(p); await p.see('The X and Y motors are on'); await p.js(`sim.o.extruder.target=200;sim.publish()`); await p.see('The nozzle heater is on'); await p.ready('Turn off nozzle heater'); if (phone) await fine(p, `dock-aside-hot-phone`);
+    await press(p, 'Turn off nozzle heater'); await sleep(900); await p.see(AWAY); await p.js(motors388); await p.see('The X and Y motors are on'); await p.ready('Turn motors off'); await p.shot(`${phone ? 'narrow-' : ''}dock-aside-on`); await press(p, 'Turn motors off'); await p.see('The X and Y motors are off'); await sleep(800); await p.see(AWAY); await p.shot(`${phone ? 'narrow-' : ''}dock-aside-off`);
+    eq([await p.js('dockside.ui.cal?.state'), await p.js('sim.o.toolhead.homed_axes')], ['aside', ''], 'nobody has said it'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); eq(await p.js('dockside.ui.cal?.state'), 'intro', 'the word itself');
+  });
+  await test(`388: ... nor on the question whether the printhead is clear: ${where}`, `${addr}&port=next`, async (p) => {
+    await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await p.js(`sim.o.extruder.target=200;${motors388}`); await sleep(500); await small(p); await p.js('dockside.acts.headask()'); await p.see('Is the printhead clear of the docks?'); await p.ready('Turn off nozzle heater'); if (phone) await fine(p, 'head-hot-phone');
+    await press(p, 'Turn off nozzle heater'); await p.js(motors388); await p.see('The X and Y motors are on'); await p.ready('Turn motors off'); await p.shot(`${phone ? 'narrow-' : ''}head-on`); await press(p, 'Turn motors off'); await p.see('pull it straight out by hand'); await sleep(800); await p.see('Is the printhead clear of the docks?'); await p.shot(`${phone ? 'narrow-' : ''}head-off`);
+    eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 2, 'nobody has said it'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone('Is the printhead clear'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
+  });
+}
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

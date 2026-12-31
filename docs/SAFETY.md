@@ -67,7 +67,8 @@ within a print don't.
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
 to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
-an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
+an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is offered instead. It has a place
+of its own, so a second press on it doesn't say that the head is out.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
 it, and also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the

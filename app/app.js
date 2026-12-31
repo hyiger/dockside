@@ -138,21 +138,30 @@ function inSight() {
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
-// With a keyboard: a dialog that opens takes the focus to its title, where
-// Enter does nothing, and gives it back when it closes.  The page below is
-// inert meanwhile.  STOP is not, and nothing takes the focus away from it.
-let open = '', opener = null;
-function focusDialog(was) {
-  const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '';
-  if (key === open) return;
-  if (!open && was?.dataset?.act && root.contains(was)) opener = { el: was, act: was.dataset.act, arg: was.dataset.arg };
-  open = key;
-  if (d) {
-    const b = d.querySelector('.body'); if (b) b.scrollTop = 0;   // the one before may have been read to its end
-    if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
-  const o = opener, same = (e) => e?.isConnected && e.dataset.act === o.act && e.dataset.arg === o.arg; opener = null;
-  if (o && document.activeElement === document.body) (same(o.el) ? o.el : [...root.querySelectorAll('[data-act]')].find(same))?.focus({ preventScroll: true });
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const had = focused(); morph(root, view()); shape(); settle(); listAgain(); focusAgain(had); inSight(); tell(); };
+// With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
+// is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
+// of what is there then, where Enter does nothing and which is read out, and so it does with a page or a dialog that opens.  A
+// dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
+//   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
+// says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
+let open = '', opener = null, waits = null, shown = '';
+const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
+const focused = () => { const e = document.activeElement; return e === document.body ? waits : root.contains(e) ? mark(e) : null; };
+function focusAgain(had) {
+  const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
+  if (opens && !open) opener = had;
+  const o = (!d && opener) || had; if (!d) opener = null;
+  open = key; shown = page; waits = null;
+  if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
+  if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
+  // (a switch says in its arg what it would do next)
+  const same = (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
+  const to = asks ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
+  const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
+  if (stays && to === now && !to.disabled) return;
+  now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
+  if (!stays) h.tabIndex = -1; h.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
