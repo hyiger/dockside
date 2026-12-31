@@ -596,7 +596,9 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.jobsRun = jobs; let seen = {}; const begin = sim.begin; sim.isOther = other;
     sim.begin = (f, at) => { if (other(f.path, seen)) throw new Error(`The file ${f.path} has changed since it was checked, so it wasn't printed. Check it again.`); return begin(f, at); };
     sim.SDCARD_PRINT_FILE = async (a) => { seen = a; try { return await starts(a); } finally { seen = {}; } };
-    sim.PRINT_AFTER = async (a) => { const r = await after(a); its = a.CANCEL ? {} : a; return r; };
+    // (which version it was set for is in its status, as in the macro: a screen knows by SEEN which look at the file that was)
+    const told = (a) => ['SIZE', 'MODIFIED', 'SEEN'].filter((k) => a[k] !== undefined).map((k) => ` ${k}=${+a[k]}`).join(''); eachBoot(() => { sim.o['gcode_macro PRINT_AFTER'].seen = ''; });
+    sim.PRINT_AFTER = async (a) => { const r = await after(a); its = a.CANCEL ? {} : a; if (!a.CANCEL) { sim.o['gcode_macro PRINT_AFTER'].seen = told(a); sim.publish(); } return r; };
     const clears = sim._PRINT_AFTER_CLEAR.bind(sim);
     sim._PRINT_AFTER_CLEAR = async (a = {}) => {
       const m = sim.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking || (a.ID !== undefined && +a.ID !== m.id)) return clears(a);

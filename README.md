@@ -393,7 +393,8 @@ Placeholder:
   be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the
   reader before the choice began does not count, also when the printer finds out only later which spool that was.
 - **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
-  and if that does not work either the screen says that the print may still start.
+  and if that does not work either the screen says that the print may still start. What is known of it is
+  noted for every screen before it is sent, as the page that sends it can be closed before the answer.
 - **A schedule keeps the tools that were chosen for it**, and the tools that take over (`plan` in
   `files.js`), where the printer notes them with the print (`INDX_TOOL_MAPPING KEEP=1`). A tap on it on
   Home shows which tool prints what. It is canceled when the printer lost what it had noted, when the

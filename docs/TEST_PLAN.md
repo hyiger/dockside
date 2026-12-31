@@ -244,6 +244,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
 | LATE-8 | Hold a file that needs PETG in the list while its tool has PLA, tap **Start later** and schedule it. Then look at Home, at its details and at a second screen. Then load PETG, and PLA again. Once more with another tool chosen for it, and with a nozzle of another size | It says what the tool needs and what it has (“T0 needs PETG · PLA loaded”), and with another tool which file tool that is for. Home keeps that in a quiet line on every screen, without an alarm, until the tool is right, and says it again when it isn't | S R | `331:` |
 | LATE-9 | Set the clock of a phone two hours ahead and schedule a print from it in 1 h. Look at the display, and load the display's page anew. Then put another material into one of its tools and wait | Each screen names a start that is 1 h ahead of its own clock. Home says what doesn't fit, and a minute and a half before the start the print is canceled | S R | `350:` |
+| LATE-10 | Let the head move for a while (**Home** in Mainsail, say), schedule a print meanwhile and close the page at once. Look at the display. Then put another material into one of its tools | The display names the start, and says what doesn't fit. A print that is scheduled in a console says *Scheduled outside Dockside* in its details | S R | `370:` |
 
 ### Printing
 
