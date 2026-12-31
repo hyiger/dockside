@@ -7542,6 +7542,17 @@ for (const phone of [false, true]) await test(`388: what had the focus and was i
   await p.js(`[...document.querySelectorAll('main button:not(:disabled)')].at(-1).focus();0`); await sleep(300); const was = await has388(p); eq([await y() > 50, await sees()], [true, true], `${was} is far down`); await link388(p, false); await link388(p, true); eq([await has388(p), await sees()], [was, true], 'it is there again');
   await p.js(`for(const e of [document.scrollingElement,...document.querySelectorAll('main,main *')])e.scrollTop=0;0`); await sleep(200); eq(await sees(), false, 'the page is moved away from it'); await link388(p, false); await link388(p, true); eq([await has388(p), await y()], [was, 0], 'and stays there');
 });
+// (what the printer is at takes a button away for a moment.  Once it is on again somebody has moved the page: it stays there)
+await test('388: a button that is off when its page is back moves that page then, and not later', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Control'); await p.see('Not homed'); await p.js(`sim.o.stepper_enable.steppers={...sim.o.stepper_enable.steppers,stepper_x:true};sim.publish();0`); await p.tap('Motors off'); await sleep(500); const y = () => p.js('Math.round(scrollY)'), sees = () => p.js(`(()=>{const e=document.querySelector('main [data-act=motors]'),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3))})()`), busy = (on) => p.js(`sim.o.idle_timeout.state='${on ? 'Printing' : 'Ready'}';sim.publish();0`), off = `document.querySelector('main [data-act=motors]').disabled`;
+  eq([await y() > 10, await sees(), await has388(p)], [true, true, 'BUTTON motors'], 'it is far down');
+  const away = { 'the connection': async () => { await link388(p, false); await busy(true); await link388(p, true); }, 'the dark': async () => { await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await busy(true); await sleep(300); await p.touch(195, 300); await sleep(300); } };
+  for (const [what, go] of Object.entries(away)) {
+    await go(); await till(p, off); const shows = [await y() > 10, await sees()]; await p.fingers([p.line([195, 200], [195, 600])]); await sleep(900); eq(await y(), 0, `${what}: somebody has moved the page`);
+    for (const when of ['on again', 'and after one more time']) { await busy(false); await till(p, `!${off}`); await sleep(500); eq([await y(), await has388(p)], [0, 'BUTTON motors'], `${what}: ${when}`); if (when === 'on again') { await busy(true); await till(p, off); await sleep(300); } }
+    eq(shows, [true, true], `${what}: its page was back, and showed it`); await p.js(`document.querySelector('main [data-act=motors]').scrollIntoView({block:'nearest'});0`); await sleep(300);
+  }
+});
 // (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
 await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
   await runsL(p); await p.js(`(()=>{const c=sim.call.bind(sim);sim.call=(m,...r)=>/emergency/.test(m)?new Promise(()=>{}):c(m,...r)})()`); await p.focus('.stop'); await p.key('Enter'); await sleep(200); await p.key('Enter'); await p.see('STOP sent'); await link388(p, false).catch(() => {}); await till(p, `dockside.ui.halt?.state==='late'`, 6000); await sleep(300); eq((await has388(p)).slice(0, 2), 'H2', 'its title');

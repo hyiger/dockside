@@ -171,7 +171,8 @@ const draw = () => {
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
 //   leave: such a page is drawn anew when it is back, from its top (but for an enlarged one: pageAgain).  So the list of the files is put back to where it was, and what
-// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
+// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is.
+// That is for the drawing in which the page is back, also if that button is off then: later somebody may have moved the page
 //   part: the bar, the page or the dialog.  What does the same in another one of them is another button, and the bar can be reached
 // while a dialog is open
 //   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
@@ -199,7 +200,8 @@ function focusAgain(had) {
   const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   const hid = stays && o.seen && !isSeen(h); if (hid) back = true;
-  now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
+  now.blur(); if (!h || h.closest('.prob')) { waits = o; return; }
+  if (h.disabled) { if (hid) h.scrollIntoView({ block: 'nearest' }); waits = { ...o, el: h, seen: false }; return; }
   if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !hid });
 }
 addEventListener('keydown', (e) => {
