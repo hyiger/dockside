@@ -47,10 +47,12 @@ done
 
 [ "$(id -u)" = 0 ] || die "Run it with sudo: sudo $0"
 
+# The user of the service that is there.  (It names them by number, an older
+# one by name.  An account that is gone is nobody)
+was_user="$(sed -n 's/^User=//p' "$UNIT" 2>/dev/null || true)"
+[ -z "$was_user" ] || was_user="$(id -nu "$was_user" 2>/dev/null || true)"
+
 if [ -n "$remove" ]; then
-    # (the service names the user by number, an older one by name)
-    user="$(sed -n 's/^User=//p' "$UNIT" 2>/dev/null || true)"
-    [ -z "$user" ] || user="$(id -nu "$user" 2>/dev/null || true)"
     systemctl disable --now dockside.service 2>/dev/null || true
     if [ -f "$SLICE" ]; then
         rm -f "$SLICE"
@@ -67,19 +69,24 @@ if [ -n "$remove" ]; then
     for f in /sys/class/backlight/*/brightness; do
         [ ! -e "$f" ] || { chgrp root "$f"; chmod g-w "$f"; }
     done
-    if [ -n "$user" ]; then
-        runuser -u "$user" -- sh -c 'cd && rm -rf .cache/dockside' || true
+    if [ -n "$was_user" ]; then
+        runuser -u "$was_user" -- sh -c 'cd && rm -rf .cache/dockside' || true
     fi
     echo "Dockside is off. The programs stay installed ($PACKAGES)."
     exit 0
 fi
 
-user="${new_user:-${SUDO_USER:-}}"
+# Who calls it counts only the first time: the firmware's installer runs this
+# again for whoever updates the printer, and does not know the user
+user="${new_user:-${was_user:-${SUDO_USER:-}}}"
 [ -n "$user" ] && [ "$user" != root ] \
     || die "Run it with sudo as the user that Klipper runs as, not as root
 (or name that user: --user)"
 uid="$(id -u "$user" 2>/dev/null)" || die "There is no user $user"
 home="$(getent passwd "$user" | cut -d: -f6)"
+runuser -u "$user" -- test -r "$HERE/kiosk.py" \
+    || die "Dockside runs as the user $user, who can not read $HERE/kiosk.py.
+Move Dockside to where $user can read it, or name another user: --user"
 
 # The service names the user by number and its files from the home of that
 # user, where they are in it: an account can get another name (MainsailOS
@@ -247,5 +254,5 @@ if [ "$control" = yes ]; then
 else
     may="It only looks: nothing on it can move, heat or STOP the printer."
 fi
-echo "Dockside is installed. $may"
+echo "Dockside is installed for the user $user. $may"
 echo "It starts with the Raspberry Pi when a display is connected."

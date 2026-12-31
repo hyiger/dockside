@@ -111,7 +111,7 @@ time comes while hands are in the printer, and STOP during a tool change.
 | `test/order.mjs` | what stays true in any order of events, and that the page then has a way on: it is pressed on the page that is there, or on Home, until the printer homes. A failure prints its number, to run it again, and what the printer refused, what it waits for and which buttons there were. One sequence has its way on taken off the page and has to fail |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
 | `test/cache.mjs` | a new version reaches a browser that has the old one |
-| `pi/test_kiosk.py` | the program that runs the display |
+| `pi/test_kiosk.py` | the program that runs the display, and a copy of its installer with stand-ins for the system |
 
 For a version to be released, also:
 

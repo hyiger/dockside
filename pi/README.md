@@ -28,7 +28,7 @@ When picture and touch are right:
 | `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it |
 | `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then. A print that a host sends counts as a print, also paused |
 | `--remove` | takes it off again. The installed programs stay, and the user stays in the groups `video` and `render` |
-| `--user <name>` | for another user than the one that calls it |
+| `--user <name>` | for another user than the one that calls it. Once is enough: the next runs keep that user, whoever calls them. The installer stops when the user can't read Dockside's files |
 | `--image` | in the build of an SD card image: installs and switches the service on, starts nothing and asks no printer |
 
 What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`.

@@ -2,14 +2,18 @@
 import contextlib
 import http.client
 import io
+import http.server
 import json
 import os
+import re
+import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -361,6 +365,29 @@ class ServerTest(Case):
 
 
 
+def moonraker(test, status, code=200):
+    """A Moonraker that answers one thing, whatever it is asked"""
+    class Fake(http.server.BaseHTTPRequestHandler):
+        path_seen = None
+
+        def do_GET(self):
+            Fake.path_seen = self.path
+            body = json.dumps({'result': {'status': status}}).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), Fake)
+    threading.Thread(target=server.serve_forever, args=(.05,), daemon=True).start()
+    test.addCleanup(server.server_close)
+    test.addCleanup(server.shutdown)
+    return '127.0.0.1:%d' % server.server_port, Fake
+
+
 class InstallCheckTest(unittest.TestCase):
     """The check in install.sh of whether a print runs, against a Moonraker
     that answers what each case gives"""
@@ -373,29 +400,10 @@ class InstallCheckTest(unittest.TestCase):
         cls.script = text[text.index('\n', start) + 1:text.index('\nPY\n', start)]
 
     def ask(self, status, code=200):
-        import http.server
-        import subprocess
-        import threading
-
-        class Fake(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                Fake.path_seen = self.path
-                body = json.dumps({'result': {'status': status}}).encode()
-                self.send_response(code)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *a):
-                pass
-
-        server = http.server.HTTPServer(('127.0.0.1', 0), Fake)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        out = subprocess.run([sys.executable, '-I', '-', '127.0.0.1:%d' % server.server_port],
+        address, fake = moonraker(self, status, code)
+        out = subprocess.run([sys.executable, '-I', '-', address],
                              input=self.script, capture_output=True, text=True, timeout=30)
-        self.assertIn('indx_toolchanger=print_active,host_print', Fake.path_seen)
+        self.assertIn('indx_toolchanger=print_active,host_print', fake.path_seen)
         return out.stdout.strip()
 
     def changer(self, **kw):
@@ -430,11 +438,150 @@ class InstallCheckTest(unittest.TestCase):
             text = f.read()
         case = text[text.index('case "${image:+image}${state:-}" in'):]
         case = case[:case.index('\nesac\n') + 6]
-        import subprocess
         for state, refused in (('printing', True), ('paused', True), ('host', True), ('standby', False), ('off', False)):
             r = subprocess.run(['bash', '-c', 'die() { echo "$1"; exit 3; }\nimage=\nunchecked=\nstate=%s\n%s\necho went on' % (state, case)],
                                capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode == 3, refused, (state, r.stdout))
+
+
+class InstallTest(Case):
+    """All of install.sh, in a folder that is its whole computer: a copy that writes to an /etc of its own.
+
+    It finds stand-ins there for what acts on a system, with two accounts: klipper, whose Dockside it is, and admin, who may
+    call sudo.  Nothing else can be run, so nothing of the computer is touched, whoever runs these tests.
+    """
+    FILES = ('dirname', 'readlink', 'sed', 'cut', 'cat', 'mkdir', 'rm', 'rmdir', 'test', 'sh')
+    IDLE = {'print_stats': {'state': 'standby'}, 'indx_toolchanger': {'print_active': False, 'host_print': False}}
+
+    def setUp(self):
+        super().setUp()
+        self.dir = os.path.realpath(self.dir)
+        with open(os.path.join(HERE, 'install.sh')) as f:
+            text, n = re.subn(r'(?m)^(CONF|UNIT|RULES|SLICE)=/etc/', r'\1=%s/etc/' % self.dir, f.read())
+        # (a path that is new there has to be looked at before it is run here)
+        self.assertEqual((n, re.findall(r'(?<!%s)/etc/' % re.escape(self.dir), text)), (4, []))
+        self.home = os.path.join(self.dir, 'home/klipper')
+        self.pi = os.path.join(self.home, 'dockside/pi')
+        self.write('home/klipper/dockside/pi/install.sh', text)
+        shutil.copy(os.path.join(HERE, 'kiosk.py'), self.pi)
+        self.unit = os.path.join(self.dir, 'etc/systemd/system/dockside.service')
+        self.conf = os.path.join(self.dir, 'etc/dockside.conf')
+        for folder in ('etc/systemd/system', 'etc/udev/rules.d', 'bin'):
+            os.makedirs(os.path.join(self.dir, folder))
+        for name in self.FILES:
+            os.symlink(shutil.which(name), os.path.join(self.dir, 'bin', name))
+        for name in ('systemctl', 'udevadm', 'usermod', 'apt-get'):
+            self.program('bin/' + name, '#!/bin/sh\necho "%s $*" >> "%s/called"\n' % (name, self.dir))
+        self.program('bin/python3', '#!/bin/sh\nexec "%s" -B "$@"\n' % sys.executable)
+        self.program('bin/dpkg-query', '#!/bin/sh\necho "install ok installed"\n')
+        # (whom MAY_NOT names can not read the files)
+        self.program('bin/runuser', '#!/bin/sh\n[ "$2" != "$MAY_NOT" ] || exit 1\nshift 3\nexec "$@"\n')
+        self.accounts(klipper=1001, admin=1000)
+        self.moonraker(self.IDLE)
+
+    def accounts(self, **numbers):
+        ids = ''.join('"-u %s"|"-u %d") echo %d ;;\n"-nu %s"|"-nu %d") echo %s ;;\n' % (name, n, n, name, n, name) for name, n in numbers.items())
+        self.program('bin/id', '#!/bin/sh\ncase "$*" in\n-u) echo 0 ;;\n-nG*) echo users ;;\n%s*) exit 1 ;;\nesac\n' % ids)
+        homes = ''.join('%s) echo "%s:x:%d:%d::%s:/bin/sh" ;;\n' % (
+            name, name, n, n, self.home if n == 1001 else os.path.join(self.dir, 'home', name)) for name, n in numbers.items())
+        self.program('bin/getent', '#!/bin/sh\ncase "$2" in\n%s*) exit 2 ;;\nesac\n' % homes)
+
+    def moonraker(self, status):
+        self.write('etc/dockside.conf', '[dockside]\nprinter: %s\n' % moonraker(self, status)[0])
+
+    def install(self, *args, by='admin', may_not=''):
+        env = {'PATH': os.path.join(self.dir, 'bin'), 'SUDO_USER': by, 'MAY_NOT': may_not}
+        r = subprocess.run([shutil.which('bash'), os.path.join(self.pi, 'install.sh'), *args], env=env, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout + r.stderr
+
+    def setting(self, name):
+        with open(self.unit) as f:
+            return re.findall('(?m)^%s=(.*)$' % name, f.read())
+
+    def called(self):
+        path = os.path.join(self.dir, 'called')
+        if not os.path.exists(path):
+            return ''
+        with open(path) as f:
+            return f.read()
+
+    def test_389_first_time(self):
+        # Who calls it, and never root
+        for by in ('', 'root'):
+            code, said = self.install(by=by)
+            self.assertEqual((code, os.path.exists(self.unit), self.called()), (1, False, ''), said)
+            self.assertIn('not as root', said)
+        self.assertEqual(self.install(by='nobody')[0], 1)
+        code, said = self.install()
+        self.assertEqual((code, self.setting('User')), (0, ['1000']), said)
+        self.assertIn('Dockside is installed for the user admin. It only looks', said)
+        self.assertIn('usermod -aG video admin', self.called())
+
+    def test_389_keeps_the_user(self):
+        self.assertEqual(self.install('--user', 'klipper')[0], 0)
+        self.assertEqual(self.setting('User'), ['1001'])
+        for args, by in ((['--control'], 'admin'), (['--unchecked'], 'admin'), ([], ''), (['--turn', '270'], 'root')):
+            code, said = self.install(*args, by=by)
+            self.assertEqual((code, self.setting('User')), (0, ['1001']), said)
+            self.assertIn('installed for the user klipper. It may act', said)
+        self.assertNotIn('admin', self.called())
+        self.assertIn("'exec /usr/bin/python3 \"$$HOME/dockside/pi/kiosk.py\"'", self.setting('ExecStart')[0])
+        # a service from before #60, which has the name
+        with open(self.unit) as f:
+            text = f.read().replace('User=1001', 'User=klipper')
+        self.write('etc/systemd/system/dockside.service', text)
+        self.assertEqual((self.install()[0], self.setting('User')), (0, ['1001']))
+
+    def test_389_another_user(self):
+        self.assertEqual(self.install('--user', 'klipper')[0], 0)
+        code, said = self.install('--user', 'admin', by='klipper')
+        self.assertEqual((code, self.setting('User')), (0, ['1000']), said)
+        self.assertIn('for the user admin', said)
+        # nobody has that account any more: who calls it, and that is said
+        self.accounts(klipper=1001)
+        code, said = self.install(by='klipper')
+        self.assertEqual((code, self.setting('User')), (0, ['1001']), said)
+        self.assertIn('for the user klipper', said)
+
+    def test_389_image_and_renamed(self):
+        # In an image nothing is started and no printer is asked, and its account gets the owner's name later (#60)
+        self.accounts(pi=1001)
+        self.write('etc/dockside.conf', '')
+        code, said = self.install('--image', '--user', 'pi', '--control', by='')
+        self.assertEqual((code, self.setting('User'), self.called().split('\n')[-2:]), (0, ['1001'], ['systemctl enable -q dockside.service', '']), said)
+        self.assertNotIn('restart', self.called())
+        self.accounts(owner=1001, admin=1000)
+        self.moonraker(self.IDLE)
+        code, said = self.install('--control')
+        self.assertEqual((code, self.setting('User')), (0, ['1001']), said)
+        self.assertIn('for the user owner', said)
+        self.assertIn('usermod -aG render owner', self.called())
+
+    def test_389_files_that_the_user_can_not_read(self):
+        code, said = self.install('--user', 'klipper', may_not='klipper')
+        self.assertEqual((code, os.path.exists(self.unit), self.called()), (1, False, ''), said)
+        self.assertIn('klipper, who can not read %s/kiosk.py' % self.pi, said)
+        self.assertNotIn('is installed', said)
+        # ... and one that is installed stays as it is
+        self.assertEqual(self.install('--user', 'klipper')[0], 0)
+        code, said = self.install('--user', 'admin', may_not='admin')
+        self.assertEqual((code, self.setting('User')), (1, ['1001']), said)
+
+    def test_389_taken_off(self):
+        # What the browser has kept is the user's of the service, not of who calls it
+        self.assertEqual(self.install('--user', 'klipper')[0], 0)
+        self.program('bin/runuser', '#!/bin/sh\necho "runuser $*" >> "%s/called"\n' % self.dir)
+        for name in ('chgrp', 'chmod'):
+            self.program('bin/' + name, '#!/bin/sh\n')
+        code, said = self.install('--remove')
+        self.assertEqual((code, os.path.exists(self.unit), os.path.exists(self.conf)), (0, False, False), said)
+        self.assertIn('runuser -u klipper -- sh -c cd && rm -rf .cache/dockside', self.called())
+
+    def test_390_starts_again(self):
+        # What the end with 1 of LoopTest is for: eight times in half an hour, and not when another start is of no use
+        self.assertEqual(self.install()[0], 0)
+        self.assertEqual([self.setting(x) for x in ('Restart', 'RestartPreventExitStatus', 'StartLimitBurst', 'StartLimitIntervalSec')],
+                         [['on-failure'], [str(kiosk.NO_USE)], ['8'], ['1800']])
 
 
 if __name__ == '__main__':
