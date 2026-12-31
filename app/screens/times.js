@@ -3,7 +3,7 @@
 // (app.js), so it is never about the one before.  It says which file it is, too, with all of its name: where the print is shown there
 // is not always room for it, and two files can differ only in their last letters
 import { s, job } from '../store.js';
-import { btn, esc, hm, clock, estimate, leftText, finishText, wholeName, printing } from '../ui.js';
+import { btn, esc, hm, timeCell, estimate, leftText, finishText, wholeName, printing } from '../ui.js';
 
 const share = (x) => `${Math.floor(x * 100)}%`;
 
@@ -28,7 +28,7 @@ export function timesSheet(box) {
   const st = s.p.print_stats || {}, e = estimate(), paused = st.state === 'paused', cell = (what, is, dim) => `<div><dt>${what}</dt><dd class="${dim ? 'dimt' : ''}">${is}</dd></div>`;
   const finish = finishText(e), says = source(e), name = st.filename ? wholeName(st.filename) : '', close = btn('Close', 'sheet', { cls: 'primary' });
   if (!printing()) return box('Print details', `${name}<dl class="facts wrap spent">${cell('Total time', hm(st.total_duration || 0))}${cell('Active printing', hm(e.run))}</dl>`, close, 'wide');
-  return box('Print details', `${name}<dl class="facts wrap spent">${cell('Started', clock(new Date(startedAt(st))))}${cell('Elapsed', hm(st.total_duration || 0))}${e.run > 0 ? cell('Active printing', hm(e.run)) : cell('Active printing', 'Not yet', true)}${e.sec === null ? cell('Time left', 'Unknown', true) : cell('Time left', leftText(e))}${finish ? cell('Estimated finish', finish) : cell('Estimated finish', paused ? 'Paused' : e.nearly ? 'Any moment' : 'Unknown', true)}</dl>
+  return box('Print details', `${name}<dl class="facts wrap spent">${cell('Started', timeCell(startedAt(st)))}${cell('Elapsed', hm(st.total_duration || 0))}${e.run > 0 ? cell('Active printing', hm(e.run)) : cell('Active printing', 'Not yet', true)}${e.sec === null ? cell('Time left', 'Unknown', true) : cell('Time left', leftText(e))}${finish ? cell('Estimated finish', finish) : cell('Estimated finish', paused ? 'Paused' : e.nearly ? 'Any moment' : 'Unknown', true)}</dl>
     <p>Elapsed includes heating and pauses. Active printing leaves them out.</p>
     <h3>How the time left is estimated</h3>${says.map((x) => (Array.isArray(x) ? `<ul class="need">${x.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : `<p>${esc(x)}</p>`)).join('')}
     ${paused ? `<p>The finish time depends on when you resume the print.${e.est && !e.seen ? ' This screen was opened during the pause, so it doesn’t know the print speed. The estimate assumes 100%.' : ''}</p>` : ''}`, close, 'wide');

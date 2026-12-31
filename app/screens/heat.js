@@ -4,7 +4,7 @@
 //
 // One sample every three seconds, two hundred at most.  While the printer is not there nothing is known,
 // and the lines have a gap: what came before is not joined to what comes after.
-import { s, live, onChange } from '../store.js';
+import { s, live, onChange, steady } from '../store.js';
 import { deg, esc, held, icon, fault, faultText } from '../ui.js';
 import { sameHeat } from '../rules.js';
 
@@ -14,7 +14,7 @@ const pair = (o) => (o?.temperature == null ? null : [o.temperature, o.target ??
 const CHAMBER = 'temperature_sensor chamber';
 const has = (o) => !!s.p[o] && (!s.have || s.have.has(o));
 function sample() {
-  const t = Date.now(), last = trail.at(-1);
+  const t = steady(), last = trail.at(-1);
   while (trail.length && trail[0].t < t - SPAN) trail.shift();
   if (!live()) { if (last && !last.gap) trail.push({ t, gap: true }); return; }
   // (a page in the background is called less often: what it did not see is a gap too)
@@ -23,7 +23,7 @@ function sample() {
 }
 setInterval(sample, EVERY);
 // (the end of a connection right away: the next sample may see the new one already)
-onChange((why) => { if ((why === 'link' || why === 'klippy') && !live() && trail.length && !trail.at(-1).gap) trail.push({ t: Date.now(), gap: true }); });
+onChange((why) => { if ((why === 'link' || why === 'klippy') && !live() && trail.length && !trail.at(-1).gap) trail.push({ t: steady(), gap: true }); });
 
 // The samples of one of them that belong together: up to a gap, or for the nozzle to another tool
 function runs(k) {
@@ -57,7 +57,7 @@ function ranges(k, all) {
 }
 const STEPS = [5, 10, 20, 50, 100];
 function chart(k, label, says) {
-  const all = runs(k), v = all.flatMap((r) => r.flatMap((x) => [x[k][0], x[k][1] > 0 ? x[k][1] : x[k][0]])), t1 = Math.floor(Date.now() / EVERY) * EVERY, t0 = t1 - SPAN;   // (the picture moves on with each sample, not with every redraw)
+  const all = runs(k), v = all.flatMap((r) => r.flatMap((x) => [x[k][0], x[k][1] > 0 ? x[k][1] : x[k][0]])), t1 = Math.floor(steady() / EVERY) * EVERY, t0 = t1 - SPAN;   // (the picture moves on with each sample, not with every redraw)
   if (!v.length) return '<div class="hchart"></div>';
   // (never less than ten degrees from top to bottom: the noise of a sensor is not to look like heating)
   const mid = (Math.min(...v) + Math.max(...v)) / 2, a = Math.min(...v, mid - 5), b = Math.max(...v, mid + 5), step = STEPS.find((x) => Math.ceil(b / x) - Math.floor(a / x) <= 3) || 100, lo = Math.floor(a / step) * step, hi = Math.ceil(b / step) * step;

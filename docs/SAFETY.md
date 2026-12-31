@@ -14,7 +14,8 @@ hand at a dock have not.
 as long as it is open, and once more after its last question to the printer. Any other answer than *yes* takes
 the instruction, the arrow in the picture and the button away. While it is open the printer is asked twice a second,
 as a connection that has gone silent looks the same as a printer that stands still. The same goes for a head that has
-to be pulled out of a dock, for the printer's own setup, and for a nozzle that came off.
+to be pulled out of a dock, for the printer's own setup, and for a nozzle that came off. The setup's **It's in the middle**
+can be tapped also while Klipper doesn't say whether a motor is on: where the head is, somebody can see.
 
 | What is so | What the page says | Measure dock |
 | --- | --- | --- |
@@ -27,6 +28,32 @@ to be pulled out of a dock, for the printer's own setup, and for a nozzle that c
 | The printer hasn't answered for 1.5 seconds | Waiting for the printer to say that it's standing still. Keep your hands out | off |
 | The head is measured to move (`motion_report.live_velocity`), whatever the printer says of its commands, or that can't be read | The printer is moving. Keep your hands out | off |
 | No contact with the printer | the connection page | off |
+
+**Whose hand is it?** (`whoseHand`) The printer can't tell its screens apart, and every screen that controls it shows a dock
+that waits. So the screen that begins a dock notes that in the record of all screens (`hand`: the dock, and a name that the
+page has until it is closed). When that can't be kept, nothing is begun. Only that screen asks for the push and can
+measure. The table above holds as well, and STOP and **Cancel calibration** stay on every screen: nothing moves after them.
+
+| What is so | What the page says | Measure dock |
+| --- | --- | --- |
+| This screen began the dock, or took it over at least 5 seconds ago | as in the table above | as in the table above |
+| Another screen or a console began it, or this page was loaded anew since | Dock *n* is being calibrated at another screen. Keep your hands out | off. **Take over**, held, moves nothing |
+| Another screen has taken it over | Another screen has taken over dock *n*. Keep your hands out | off, **Take over** |
+| It was taken over here less than 5 seconds ago | Taking over dock *n*. Keep your hands out | off |
+| The record wasn't read within the last 1.5 seconds | Checking whether another screen is calibrating this dock. Keep your hands out | off |
+
+The record is read twice a second while such a page is open. An answer counts for 1.5 seconds, so whoever had the dock stops
+asking for the hand within that time, also when its connection is silent. The new screen waits longer than that before it
+asks for a hand or moves the head (`HANDOVER`). When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
+one measured says so, and asks for nothing at the docks, as the first screen can go on with the next one at any moment. A page
+that lost only its connection goes on, also when that happened while the head was on its way to the dock.
+
+The dock questions of the printer's own setup follow the same rule, for all docks of that step: **Measure** and **It's in the
+middle** move the head and are for the screen that started the docks, **Skip dock** and **Stop** are for all. The rule isn't used for *It's in the middle* on
+Dockside's own page and after a setup that was stopped, as nothing moves then. Nor for *Try again* and *Printhead is out*
+after a tool change that failed: the printer asks that by itself, so no screen has begun it, and whoever is at the
+printer can use any of them. What can't be ruled out from here: a command of the first screen that is on its way
+for more than 5 seconds, and a screen with an older Dockside. Only the printer could refuse those.
 
 **May a hand go in for a tool change of a print that failed?** (`changeStep`)
 The print is paused for it (#473), so that is no reason here. It goes by the status and by the last answer, and both
@@ -59,22 +86,51 @@ within a print don't.
 | What is so | What is shown | Way out |
 | --- | --- | --- |
 | The printer waits for a hand at a dock | Dock *n* is being calibrated | finish or cancel it |
+| A nozzle came off the head and isn't back, or the head holds one that nobody knows (a print only, now or at its time) | The head lost the nozzle of T*n*, or Unknown nozzle in the printhead | *Recover nozzle*. *Start print* and *Start later* lead there too, and send nothing |
 | A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
 | The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
-| The dock screws are tight (tool changes only) | Dock screws are tight | *Resume setup* |
+| The printer's guided setup left the dock screws tight (tool changes only) | Dock screws are tight | *Resume setup* |
+| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes only) | Dock screws are tight | loosen them, then *All loosened* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
+| Whether the dock screws are tight can't be read (tool changes only) | Are the dock screws loosened? | look at them, then *All loosened* |
+
+A dock is measured with an **empty printhead** (`headEmpty`): the printer would first put the tool away that is in it,
+into a dock whose screw has just been tightened. With a tool or an unknown nozzle in the head, or when that can't be
+read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page names the tool and offers to park
+it. *Start* at the docks of the printer's own setup waits for the same; there the way out is *Stop*, as the printer parks
+nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
+which is what they are tight for.
+
+The printer notes **tight dock screws** only for its own setup. For every other dock calibration Dockside notes them in the
+record of all screens: before the first dock is approached, and when it can't be kept, nothing is begun. Every screen
+that sees a dock wait notes the same. The note outlasts a reload and a restart of Klipper, and only a person takes it
+away: *All loosened* on the page of the last dock, in the question that comes up in front of a tool change, or in the
+printer's own setup. With docks left to measure it stays, and more docks can be measured meanwhile. The docks that are picked
+and not measured yet are kept with it, so that the other screens ask to keep the screws tight between two of them. Whoever says in the
+question that they are loose all the same takes the note away, and the screen that measures then asks to tighten them again
+before the next dock. An *All loosened* that was kept back by a lost connection doesn't take a note away that is there when
+the printer is back: it is asked again. The printer doesn't
+know this note: a scheduled print is canceled for it only while a screen is connected, and a tool change that is typed at
+a console isn't refused.
+
+Tool changes and Home aren't held for a nozzle that came off: picking one up or parking it is the way out, and ends
+the hold.
 
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
-to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
+to the nozzle then. A plate that nobody has said anything of yet, as on a printer that Dockside is new to, isn't known to be
+clear: that is asked once, for these and for every start of a print. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
 an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is offered instead. It has a place
 of its own, so a second press on it doesn't say that the head is out. The nozzle heater comes before the motors, also when
 nobody can read whether it's on.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
-it, and also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
+it, and at once when a nozzle comes off or an unknown one is found, as that page asks for a hand at the docks. It is
+canceled also when the guided setup left the head in a dock, or any dock calibration the screws tight, and it is nearly time. If the
 printer refuses to cancel it, the page says that the print may still start by itself, and tries again for as long
-as that reason holds. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
+as that reason holds. As long as it can start, also on a screen that only looks, nobody is told to put a nozzle back or to look for an
+empty dock: *Keep your hands out of the printer*, with *Cancel scheduled print*. That sentence stays in sight, whatever
+the printer says meanwhile. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
 record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.
 STOP and every *Cancel* stay available in all of these states.
 
@@ -97,21 +153,31 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | *Emptied*, *Go on anyway* and *Extended bin*, while a print is paused for the full waste bin (#469) | held, as they heat the nozzle and go on with the print. With the heat break fan standing still it is asked for first. *Bin emptied* in Care only sets the count | an answer to an earlier question (`WARNING=<n>`), and one while a filament change waits in that pause | a tap: they only set the count then |
 | *Save* for the filament of a loaded tool (`SET_FILAMENT`, `SET_FILAMENT_SPOOL`) | no print, nothing at work, the tool has what it had when it was opened. Not a material that the printer has no temperatures for | `_SCREEN_CHECK` for another material, and where it lists `tool_record` (`NEEDS.md`, 52), another filament or spool in that tool by then, another reading of its sensor, or a load of it. The spool alone changes no heat, and is taken in a print too | asked anew right before. What somebody else has recorded while this one is on its way, a material or that the tool is empty, is overwritten by a printer that doesn't look for it: the page sees that, and says to check the tool |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. Since #415 also another dock than the one that is sent along (`DOCK=<n>`), and motors that are on. Before, the number isn't read | as before |
-| A scheduled print that is due | hands, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
+| A scheduled print that is due | hands, a nozzle that is off or unknown, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
 | Speed, flow, part cooling and heat in a print (`M220`, `M221`, `M106`, `M140`, `SET_INDX_TOOL_TEMPERATURE`) | asked anew each time: still that print. Speed and flow also: not in a pause, as *Resume* brings back what was before it. (After an `M25` they are kept.) Heat for the nozzle in a pause: *Resume* goes back to the target from before the pause if the printer turned the nozzle off in it (idle timeout, heat break fan, waste bin), and after an `M25` to the higher of the two (`heatAfter`, #383). A filament change that isn't finished goes on at the temperature that it noted as it began, and so does the print (`changeHeat`). The sheet says which, before the button is held. Heat for the nozzle also: with the heat break fan standing still somebody says first that it is fixed, as for *Resume*. Heater off and the bed need no such word | where it lists `print_check` (`NEEDS.md`, 45): another print, for speed and flow a pause, and for the nozzle a heat break fan that has stopped since | the print that is on when it arrives takes it. The page looks afterwards, and says which value to check |
 | Part cooling, *Mark as empty* and the nozzle of a tool, without a print (`M106`, `CLEAR_FILAMENT`, `SET_NOZZLE`) | asked anew each time: no print has begun. *Mark as empty* also: the tool has the filament that was shown, and its sensor sees the same | where it lists `print_check`, with `JOB=none`: a print that has begun. *Mark as empty* also, where it lists `tool_record` (`NEEDS.md`, 52): another filament or spool in that tool, another reading of its sensor, or a load of it | same. *Mark as empty* on its way clears whatever the tool has by then |
 | *Extrude* and *Retract* (`SCREEN_FEED`, #453) | asked anew each time: the same tool in the head, with the same material. A tap also: it doesn't bring the filament past 50 mm back. A pull that is held may | a print, a pause, another tool in the head, a nozzle that is too cold, more than its limits. Where it lists `feed_max_back` (`NEEDS.md`, 47): a tap that would bring it past 50 mm, also in a tool that was shown as empty | a tap on its way while another screen pulls can unload the tool |
 | *Unload* for a tool that is recorded as empty (`SET_FILAMENT`, then `UNLOAD_FILAMENT`) | no print, nothing at work | `_SCREEN_CHECK` before the first of the two: the material isn't written into a print. Where it lists `tool_record` (`NEEDS.md`, 52), also another filament in that tool by then, so that it isn't heated for the wrong one | asked anew right before |
 | A place on the map of the bed (`SCREEN_MOVE`) | asked anew each time: the printhead is still where it was when somebody pointed. What goes out is a distance, and from another place it leads elsewhere | a print, a pause, a dock or a load that waits. Not that the head has moved | the command doesn't exist, and nothing moves |
 | Nozzle height in a print (`SCREEN_LIVE_Z`, #463) | the print is still the one it was opened for, no pause (also none of the file alone), within the printer's limits. Asked anew before each step: the height is still the one that the step was made from. If somebody else has set one, nothing is sent, and the page shows that one and says so. What still waits when the print pauses isn't sent. Below −0.15 mm it has to be held | another print than the one it is sent for (`JOB=<n>`), a pause, no print, more than its limits. The next print begins at 0. Where it lists `live_z_from` (`NEEDS.md`, 46): another height than `FROM` | not offered. Without `FROM`, a step on its way overwrites what another screen sets in that moment |
-| Home, tool change, park, move | hands | a print runs, a pause, a dock or a load that waits | the command doesn't exist, and nothing moves |
+| Home, tool change, park, move, feed by hand, load, unload, purge, clean, cold pull, a calibration that moves, *Start print* | hands, and that no other command is at work, whoever sent it (`waitsBehind` in `app/rules.js`). Only an arrow and a feed by hand may follow one that this screen sent within a second, once nothing moves: the printer counts as at work for half a second longer. Where a page reads or saves something first, it looks once more right before it sends. The answers that send a stuck nozzle into its dock, start a print that is due or begin a load that the printer offers wait for the same. The other answers to its questions don't: while a load, a filament change, a cold pull or a step of the setup waits for one, the printer refuses what a screen would begin beside it | a print runs, a pause, a dock or a load that waits. Not a command that is still running: Klipper takes them one after the other, and looks at each only when its turn comes. The head would move as soon as the one before has ended | the command doesn't exist, and nothing moves. If two screens send in the same moment, one command waits behind the other |
 
 STOP and the way out of a lost nozzle don't go through any of these checks.
 
 **When a command arrives late.** A connection can go silent without closing. Whatever is sent into it then arrives
 when it comes back, perhaps minutes later. So after 3 seconds without a word from the printer, a command goes out only
 when the printer has answered a question. If it doesn't within 3 seconds, nothing is sent, and the page says so. After 16
-seconds of silence the connection counts as lost. STOP is sent at once, always.
+seconds of silence the connection counts as lost. STOP is sent at once, always. How old an answer is never goes by the
+clock of the screen's device alone, which can be set back in that time.
+
+In the first 3 seconds nobody can tell that a connection has gone silent. What is pressed then goes out at once, and can
+still arrive when the connection comes back, for up to some 25 seconds as Moonraker closes it by itself. The printer can't
+tell that such a command is late. So when the connection is lost before the printer has confirmed a home, a move, a tool
+change, a calibration, *Measure dock* or heat, the page of the lost connection names it, says that the printer may still do
+it, and to keep your hands out. The same message stays after that until somebody has read it. It comes before the page of
+a dock, a fault or a question of the printer, and until then none of them asks for a hand in the printer. For what has a
+page of its own that comes back, such as loading a filament or *Resume*, it is said only if the printer may not have got
+the command yet.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
 so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For
@@ -180,7 +246,9 @@ same. A hold ends when there is another print, another pause, another filament c
 sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
-by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
+by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when
+the file was looked at, and that time goes with it when it is set again, not the time of that tap: so a file that was replaced while
+the print waited for a clear plate opens its page, and nothing is scheduled (#369). And what a tool holds is looked at once
 more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
 
 **The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
@@ -222,7 +290,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
 `?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan` the one of `NEEDS.md`, 53. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs`, `asks` or `fan`):
+the version before both, or with the one that is named (`PRINTER=414`, `415`, `next`, `needs`, `asks` or `fan`; any other one is refused, `old` too: only the tests that name it are about that one):
 
 ```bash
 PRINTER=fan node --experimental-websocket test/run.mjs
@@ -238,6 +306,8 @@ run with the new version before it goes on a printer.
 
 A printer with both of them refuses that print by itself, and says why.
 
+- A nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled print: it homes and
+  fetches a tool while somebody may be putting the nozzle back (asked for: `NEEDS.md`, 55).
 - Which filament is in the tools of a scheduled print is looked at by the screens only. With none connected it starts with
   what is in them then.
 
@@ -249,7 +319,8 @@ A printer with both of them refuses that print by itself, and says why.
 | The question of a filament change | the print that it belongs to, and which change of it: the printer's number for it (`CHANGE`), or where it gives none, the pause. A spool that was chosen for it is for that change alone | the end of that print, also when it was canceled on another screen. What was chosen is written at the end of its own change, also by a screen that was away for that. One that comes back when the same tool is at a later change asks anew, and if nobody says it, the spool isn't known |
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
-| A scheduled print | the printer's own number for it (`ID`) | another one, also of the same file |
+| A scheduled print | the printer's own number for it (`ID`). What Dockside knows of it is noted before it is sent (#370), so the other screens have its time, its file and its tools also when the page that sent it is closed before the answer. Until it has a number it is known by the look at the file that is sent with it (`SEEN`), or by how long it waits | another one, also of the same file. The printer refused it, or never got it: the note goes. A screen that has been there all the time finds it too, as it reads the notes again after a refusal. A print that comes more than 15 minutes later isn't taken for the noted one by how long it waits |
+| The time of a scheduled print | noted with it by the printer's own clocks (`by` in `plate.js`): the one that Klipper counts by, which nobody sets and which goes on over a restart of Klipper, and the time of day there, for when the printer's computer was started anew. So the start that a screen shows, its last look, the message after a restart and the wait that *Plate is clear* sends are for the same moment, whatever the clock of that screen says | nothing: a clock that is put right changes only how the time is shown. Noted by an older version of Dockside: the clock of the screen counts, unless it was connected when the print was scheduled |
 | The filament of a scheduled print | what was in each of its tools when it was scheduled, also when it prints as it was sliced: the material, the filament and, with Filament DB, the roll. It goes with it to the other screens, and while it waits for the plate | another filament or another roll in one of them, or one that was known then and that nobody knows any more: said at once, and canceled shortly before its time. Another name for the same one changes nothing, and neither does a name for one that nobody knew. A tool that is being loaded is not looked at until that load is over |
 | The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). A printer before #414 says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |
@@ -285,13 +356,28 @@ the print stands there too, and *Pause* and *STOP* keep their place.
 | What the printer does with offsets that aren't measured | *Checking* or *Couldn't read the printer's offset setting* | a start with such a tool, or such a backup |
 | Filament sensors | the board doesn't answer: *Last: filament*. Read only when Klipper started: *At start: filament* | that tool can't hand over to a backup |
 | Which tool has a spool | the page says so. The spool is noted as *maybe* here, and whichever screen can read the record next settles it | the weight isn't tracked until it is known |
+| Whether the plate is clear | nobody has said anything of it yet, or the record of all screens can't be read: that isn't "clear" | a start, now or later, *Home* and a cold pull ask for it. A screen that only looks reads the record again every 10 seconds while it takes the plate for full, and nothing that it has seen counts for another page |
 | Trend of a temperature | *Collecting readings* after a change of tool or target | nothing |
 | Nozzle sizes in a file with several tools | *Checking the nozzle size* while they are being read. If that fails: *Check the nozzle size of T*n, and *Print anyway* | a start that was pressed in the meantime waits for them, and shows the page again if they can't be read. Noted with a scheduled print as something that was seen. One that an older version of Dockside has scheduled isn't canceled for it: nobody could have seen it then |
 
+## What others have said stays text
+
+A page is made of text, and what is markup in it can do all that the page can, also on a screen that only looks. So nothing that
+comes from outside may become markup.
+
+| What | What is done with it |
+| --- | --- |
+| The page that the address names (`view`) | one of the five pages, or it is ignored |
+| Names and messages: files, filaments, objects, questions, errors | written as text, with `esc()` |
+| Any other field of the printer's status (`statusIn`) | `<`, `>` and `"` become characters that only look like them, before a page has it. A new field with a name or a message in it belongs on the list there |
+| The outline and the center of an object | drawn if they are numbers. Otherwise the object is in the list *Position unknown* |
+| What the screens keep at the printer and write as it is: the settings, the dock that the head was put into, the tools of a scheduled print. And the input shaper in the printer's configuration | the same, where it is read (`harmless`). What isn't a number there is still shown, as text, and a dock with such a name still counts as one |
+| Grams, colors, and how many filaments a brand of the catalog has | a number or a color. Otherwise no grams, the usual color, and 0 |
+
 ## The benchmark
 
-One or more tests per bug in `test/run.mjs`, each with a control that has to work. *Before* is Dockside
-`01f58f9`.
+One or more tests per bug in `test/run.mjs`, each with a control that has to work. Those in another
+file come last, behind its name. *Before* is Dockside `01f58f9`.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
@@ -309,53 +395,53 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 | 243 a hold on an object skips another one | `243:` | fails |
 | 244 a trend of another tool | `244:` | fails |
 
-The next ones, from the review of `199cb0b` (#287). *Before* is that version. The tests of the connection are in
-`test/socket.mjs`, with a Moonraker that can fall silent.
+The next ones, from the review of `199cb0b` (#287). *Before* is that version. `test/socket.mjs`
+has the tests of the connection, with a Moonraker that can fall silent.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
-| 270 a command that had to wait goes out after STOP | `270:` | fails |
-| 271 *Cancel print* reaches the next print | `271:` | fails |
-| 272 *Continue change* after another screen has done it | `272:` | fails |
+| 270 a command that had to wait goes out after STOP | in `test/socket.mjs`: `270:` | fails |
+| 271 *Cancel print* reaches the next print | in `test/socket.mjs`: `271:` | fails |
+| 272 *Continue change* after another screen has done it | in `test/socket.mjs`: `272:` | fails |
 | 273 a fan that stands still, unseen | `273:` | fails |
 | 274 nozzle sizes that couldn't be read | `274:` | fails, a match passes |
 | 275 another filament for a print that is scheduled as sliced | `275:` | fails |
 | 276 an older safety check | `276:` | fails, the complete one passes |
 | 277 speed and flow of the newest printer, in the simulator | `277:` | fails, the older one passes |
 | 278 two rolls of the same filament look the same | `278:` | fails |
-| 279 *Cancel print* looks usable at a screen that only looks | `279:` | fails, with control it passes |
+| 279 *Cancel print* looks usable at a screen that only looks | in `test/socket.mjs`: `279:` | fails, with control it passes |
 | 280 a hand at a dock while the connection is silent | `280:` | fails |
-| 282 two screens each skip one of the last two objects | `282:` | fails |
+| 282 two screens each skip one of the last two objects | in `test/socket.mjs`: `282:` | fails |
 | 283 a test that didn't wait for its own first half | `283:`, `232: a dock that is read late` | - |
 | 285 the printer's own words for a dock that wasn't measured | `again: a dock that could not be measured` | fails |
 | 286 the message of a page that didn't load, on a phone or without the style sheet | `test/cache.mjs` | fails |
-| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` | fails |
+| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | in `test/socket.mjs`: `158: both say`, `158: an answer from before` | fails |
 
 The ones after that, from the review of `a36c782` (#318). *Before* is that version. Controls are tests that pass there, too.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
 | 303 a hand is sent to the head while the motors hold it | `303:` in both files | fails |
-| 304 a step of the nozzle height undoes the one of another screen | `304:` in `test/socket.mjs` | fails, controls pass |
-| 305 a short *Retract* that had to wait unloads a tool | `305:` in `test/socket.mjs` | fails, controls pass |
+| 304 a step of the nozzle height undoes the one of another screen | in `test/socket.mjs`: `304:` | fails, controls pass |
+| 305 a short *Retract* that had to wait unloads a tool | in `test/socket.mjs`: `305:` | fails, controls pass |
 | 306 the heat break fan stops while *Resume* waits | `306:` | fails, controls pass |
 | 307 a roll that nobody knows any more passes for the one that was checked | `307:` in both files | fails |
 | 308 a reload in the middle of a load forgets which spools go in | `308:` in both files | fails |
 | 309 more minutes of printing than minutes, in the simulator | `time: elapsed` | fails |
-| 310 speed and flow on their way reach the next print | `310:` in `test/socket.mjs` | fails, controls pass |
-| 311 *Resume* after `M25` starts the next print | `311:` in `test/socket.mjs` | fails, controls pass |
+| 310 speed and flow on their way reach the next print | in `test/socket.mjs`: `310:` | fails, controls pass |
+| 311 *Resume* after `M25` starts the next print | in `test/socket.mjs`: `311:` | fails, controls pass |
 | 312 no warning is taken for a fan that turns | `312:` | fails |
 | 313 *The old filament is still in the tool*, at a screen that didn't see it leave | `313:` | fails |
-| 314 a print says nothing of a backup that doesn't fit | `backup:`, `heard:`, `314:` in `test/socket.mjs` | fails |
+| 314 a print says nothing of a backup that doesn't fit | `backup:`, `heard:`; in `test/socket.mjs`: `314:` | fails |
 | 315 two buttons with the same name | `315:`, `names:` | fails |
-| 316 a picture of a phone that is one of a cropped page | `273: a cancel that waits`, `test/driver.mjs` | fails |
+| 316 a picture of a phone that is one of a cropped page | `273: a cancel that waits`; all of `test/driver.mjs` | fails |
 | 317 why the height needs a hold, and when it goes back to 0 | `317:` | fails |
 | An answer to a question deletes a message that came up behind it, and that nobody has read | `unread:` | fails |
-| How far a canceled print got | `print: a canceled print`, `canceled:` in `test/socket.mjs` | fails |
+| How far a canceled print got | `print: a canceled print`; in `test/socket.mjs`: `canceled:` | fails |
 | Why something didn't happen isn't on the page where it was tried (heater, motors, an unknown nozzle, *Cancel print* and *Continue change* in a filament change), and comes up when it is long over | `said:` | fails |
 | *Repeating the tool change* is called out while nothing is repeated | `said: only what repeats` | fails |
 | *STOP* doesn't take its second tap at its right edge, on a phone held sideways | `said: STOP takes` | fails |
-| A tap on the bar for speed or flow undoes what another screen has set | `318:` in `test/socket.mjs` | fails |
+| A tap on the bar for speed or flow undoes what another screen has set | in `test/socket.mjs`: `318:` | fails |
 | The page of the heat break fan sends a hand to a running print, and says nothing when the printer moves again | `said: the page of`, `heard: the page of` | fails |
 | A message is read twice, or never: a refusal comes up again after its page (*Later*, solved at another screen, Klipper restarted), and one that nobody has read goes with somebody else's answer, such as a scheduled print that didn't start | `once:` | fails |
 | *Cancel calibration* of a dock is refused, and the page says nothing | `once: a calibration of a dock` | fails |
@@ -367,8 +453,10 @@ lets this screen, another screen, a computer, a hand and the connection act in a
 It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for
 a way on: the buttons that are there have to lead to a printer that homes. They are pressed with a finger, on the page
 that is there and then on *Home*, with some seconds without a command in between: the page says that a question is lost
-only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
-has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
+only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. It knows
+that a print that is over is still on the plate until somebody has looked, and in a silence it looks whether a hand is still sent to
+a dock. Three sequences have a page that is made wrong, and have to fail: one without its way on, one that takes the plate for clear, and one for which an
+answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
 `c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.

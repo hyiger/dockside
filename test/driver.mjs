@@ -1,9 +1,11 @@
-// The test driver itself: a page that does not come leaves nothing behind
+// The test driver itself: a page that does not come leaves nothing behind, and no test is left out without a word
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
 import { open, sleep, firstPage, browsers } from './drive.mjs';
+import { SUITES } from './all.mjs';
 
 // The browser that a test has started, and the profile that it was given, is what the driver says as soon as it opens one.
 // (pgrep and ps were asked for it.  Where one of them is refused, as in a sandbox, there was "no browser", and none was left either)
@@ -46,4 +48,35 @@ else { const c = require('child_process').spawn(${JSON.stringify(real)}, process
   check(/didn’t say where it is within 1 s/.test(no) && Date.now() - at < 9000, `given up in time, not after ${Date.now() - at} ms: ${no}`); check(pids().length === 3, `three tries, not ${pids().length}`); check(!pids().some(runs) && !m.browsers().length, 'none of them is left');
   m = await stand(1); no = ''; try { const p = await m.open('', `http://127.0.0.1:${page.address().port}/`, 9000, 5000); check(/STOP/.test(await p.text()), 'the page of the second one'); await p.close(); } catch (e) { no = e.message; } check(!no, `the second one works: ${no}`); check(pids().length === 2 && !pids().some(runs), 'two of them, and both are gone');
   page.closeAllConnections(); page.close(); rmSync(dir, { recursive: true, force: true }); if (bad === was) console.log('ok     a browser that says nothing when it starts is given up in time, and another one gets a try'); }
+// Whether the tests that somebody asks for are run at all.  (No page is opened for this: a test that is another part's is there, and isn't run)
+const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = spawn(process.execPath, args, { cwd: new URL('..', import.meta.url), env: { ...process.env, PART: '', PRINTER: '', ...env }, timeout: 40000 }); for (const from of [c.stdout, c.stderr]) from.on('data', (d) => { out += d; }); c.once('close', (code) => r({ code, out })); });
+{ const was = bad, run = 'test/run.mjs', socket = 'test/socket.mjs', other = { PART: '2/2' }, one = { [run]: '232: no print starts while the head may', [socket]: 'status over the websocket' };
+  const is = async (what, code, re, args, env) => { const r = await says(args, env); check(r.code === code && re.test(r.out), `${what}: ${r.code}, ${r.out.trim() || 'not a word'}`); };
+  for (const file of [run, socket]) {
+    await is(`${file} with a name that no test has`, 1, /^\s*No test of test\/\w+\.mjs has "no such test" in its name[^\n]*\s*$/, [file, 'no such test']);
+    await is(`${file} with one more`, 1, /^\s*No test of test\/\w+\.mjs has "no such test" in its name[^\n]*\s*$/, [file, one[file], 'no such test'], other);
+    await is(`${file}: the control`, 0, /^$/, [file, one[file]], { ...other, PRINTER: 'fan' });
+  }
+  await is('a printer that is not there', 1, /^There is no PRINTER=fam\. +There are: 414, 415, next, needs, asks, fan, /, [run, one[run]], { ...other, PRINTER: 'fam' });
+  // (?port=old is for the tests that name it: the others go by numbers that it doesn't have)
+  await is('the one that only some tests are about', 1, /^There is no PRINTER=old\. /, [run, one[run]], { ...other, PRINTER: 'old' });
+  await is('... for the order of events', 1, /^There is no --fam\./, ['test/order.mjs', '1'], { PRINTER: 'fam' }); await is('a word for it that is no seed', 1, /^There is no a push\./, ['test/order.mjs', 'a push']);
+  if (bad === was) console.log('ok     425: a test, a printer or a seed that is not there is an error'); }
+// The runner of all suites, with stand-ins for them: one that fails doesn't keep the next one from its turn, and each has its line
+{ const was = bad, say = (words, code = 0) => ({ cmd: ['node', '-e', `console.log(${JSON.stringify(words)}); process.exitCode = ${code};`] }), NOTE = '\nLook at:\n  a-picture cut: some words';
+  const all = (suites, parts = 1) => says(['--input-type=module', '-e', `import { all } from './test/all.mjs'; process.exit(await all(${JSON.stringify(suites)}, ${parts}));`], { DOCKSIDE: `http://127.0.0.1:${port}/app/` });
+  const has = (r, what, ...res) => { for (const re of res) check(re.test(r.out), `${what}: ${re} in\n${r.out}`); };
+  const first = say('ok     it runs'), last = say('ok     the last one runs'), middle = say('FAILED one test\n for a reason', 1), note = say(`ok     it runs\n${NOTE}`, 1);
+  let r = await all({ first, middle, note, both: say(`FAILED another\n${NOTE}`, 1), cut: { cmd: ['node', '-e', `process.kill(process.pid, 'SIGTERM'); setTimeout(() => {}, 9000);`] }, gone: { cmd: ['no-such-program'] }, served: { ...first, page: true }, last });
+  check(r.code === 1, `it ends with 1, not with ${r.code}`); check(/\n===\n[^]*\npassed +last +\d+ s\n$/.test(r.out), 'the last one has run, and the lines are the end of it');
+  has(r, 'a line for each', /^passed +first +\d+ s$/m, /^failed +middle +1 failure, \d+ s$/m, /^look at +note +no test failed, 1 note about the layout, /m, /^failed +both +1 failure, and 1 note about the layout, /m, /^failed +cut +it ended with SIGTERM, /m, /^not run +gone +there is no no-such-program on this computer$/m, /^not run +served +there is no page at http:[^ ]+ Start it in another window: node serve\.mjs$/m, /^middle: FAILED one test/m, /^note: look at +a-picture cut: some words$/m);
+  r = await all({ first, last }); check(r.code === 0, `all passed: 0, not ${r.code}`); r = await all({ note }); check(r.code === 1, 'a note alone is not passed'); r = await all({ gone: { cmd: ['no-such-program'] } }); check(r.code === 1, 'nor is one that was not run');
+  // in parts: each has its own, and ports of its own, and one that fails is one of the suite
+  const part = { long: true, cmd: ['node', '-e', `const { PART, PORTS } = process.env; console.log('ok     part ' + PART + ' at ' + PORTS); if (PART === '2/3') { console.log('FAILED in the second'); process.exitCode = 1; }`] };
+  r = await all({ part, last }, 3); const at = +(process.env.PORTS || 0); check(r.code === 1, 'one part fails'); has(r, 'in parts', ...[0, 1, 2].map((i) => new RegExp(`^ok +part ${i + 1}/3 at ${at + 100 * i}$`, 'm')), /^failed +part +1 failure, /m, /^passed +last /m);
+  // the program of the display is in Python, which has other words for it
+  const three = 'import unittest, sys\nclass T(unittest.TestCase):\n def test_a(self): self.fail()\n def test_b(self): self.fail()\n def test_c(self): raise OSError\n def test_d(self): pass\nunittest.main(argv=["x"])';
+  r = await all({ python: { cmd: ['python3', '-c', three] }, last }); check(r.code === 1, 'python: one that fails'); has(r, 'python: each by its name', /^failed +python +3 failures, \d+ s$/m, /^python: FAIL: test_a \(/m, /^python: FAIL: test_b \(/m, /^python: ERROR: test_c \(/m); check(!/^python: FAILED/m.test(r.out), 'python: and not its closing line');
+  for (const x of ['stamp', 'rules', 'driver', 'run', 'order', 'socket', 'cache', 'kiosk']) check(SUITES[x], `${x} is one of the suites`);
+  if (bad === was) console.log('ok     424: every suite is started, and at the end each has a line'); }
 process.exit(bad ? 1 : 0);
