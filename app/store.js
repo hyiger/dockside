@@ -1,7 +1,7 @@
 // What the screens read: the printer's status objects as Moonraker has
 // them, the prompt that a macro shows, errors, and files.
 import { LOOK_ONLY, unwrap } from './api/moonraker.js';
-import { spoolKey, spoolNote, spoolBy } from './rules.js';
+import { spoolKey, spoolNote, spoolBy, harmless, statusIn, finite, tint } from './rules.js';
 
 // A clock that only goes forward, in milliseconds: for how old something is, how long something waits, and which of two
 // answers is the newer one.  The clock of the device can be set back.  What was heard before that is then still to come, so
@@ -131,7 +131,7 @@ async function printerState(old) {
   const have = new Set((await soon(api.call('printer.objects.list'), 10000)).objects); if (old()) return;
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   for (const [o, fields] of Object.entries(PARTS)) if (have.has(o)) want[o] = fields;
-  const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
+  const { status, eventtime } = await soon(api.call('printer.objects.subscribe', { objects: want }), 10000); if (old()) return; const now = statusIn(status); ticks(eventtime);
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
   const lacks = Object.keys(want).filter((o) => !now?.[o]);
@@ -160,7 +160,7 @@ async function printerState(old) {
   loadFiles(); loadHistory(); loadCams();
 }
 function readConfig(cfg) {
-  s.shaper = cfg.input_shaper || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
+  s.shaper = harmless(cfg.input_shaper) || null; s.meshCfg = cfg.bed_mesh || null; s.idle = +cfg.idle_timeout?.timeout || null;
   // (the most that a heater may get: [extruder] and [heater_bed] max_temp.  null: the printer did not say)
   const most = (x) => (Number.isFinite(+x?.max_temp) && +x.max_temp > 0 ? Math.floor(+x.max_temp) : null); s.limits = { nozzle: most(cfg.extruder), bed: most(cfg.heater_bed) }; s.limitsLate = false;
   s.runout = cfg.indx_filament_sensors ? String(cfg.indx_filament_sensors.runout_gcode ?? '') : null;
@@ -180,21 +180,27 @@ export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.lim
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
 let clock = null;
-const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+export const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+// The clock there that nobody sets, in seconds since that computer was started: Klipper counts by it, over a restart of
+// Klipper too, and it comes with everything that Klipper says of its state.  null: nothing was said yet
+let beat = null;
+const ticks = (t) => { if (t > 0) beat = { t, at: performance.now() }; };
+export const upTime = () => (beat ? beat.t + (performance.now() - beat.at) / 1000 : null);
 // ... and asked for where it hasn't been told yet: a start right after a connection needs it, too.  What Moonraker noted last is
 // never later than it is there.  null: no answer, or a printer that has no use for it (sameVersion)
-export const askTime = async () => {
-  if (!looksFor('file')) return null; const c = conn;
+export const askTime = async () => (looksFor('file') ? itsTime() : null);
+export async function itsTime() {
+  const c = conn;
   if (!clock) { const t = (await soon(api.call('machine.proc_stats'), 5000).catch(() => null))?.moonraker_stats?.at?.(-1)?.time; if (c === conn && !clock && t > 0) clock = { t, at: performance.now() }; }
   return printerTime();
-};
+}
 export const NOTIME = 'Couldn’t get the printer’s time. Without it, the printer can’t check that the file is still the one that you reviewed. Try again.';
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
-    if (!s.synced) return;   // a part of something that is not known yet
+    ticks(params[1]); if (!s.synced) return;   // a part of something that is not known yet
     const ran = s.p.print_stats?.state, failed = () => s.p['gcode_macro _AFTER_CANCEL']?.failed === true, had = failed();
-    for (const [k, v] of Object.entries(params[0])) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
+    for (const [k, v] of Object.entries(statusIn(params[0]))) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
     tick++; noteJob(); s.at = steady(); changed('status');
     // (a print that ends with an error by a text of TO_ONE: that is for whoever sent it, and here it was the file.  With the
     // port's cancel.cfg such a print is canceled, and print_stats has no error: failed says it, and the console has said why)
@@ -288,11 +294,21 @@ function line(text) {
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
-    // lost nozzle has a page of its own, from the status)
-    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); if (no === PAUSED) kept = no; }
+    // lost nozzle has a page of its own, from the status.  The printer says it once: plate.js notes it for the screens that are away)
+    if (no !== null) { if (NOT_STARTED.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); if (no === PAUSED) kept = no; }
   }
   for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
+}
+
+// (the printer takes no name with a quotation mark for it, so the name ends there)
+export const NOT_STARTED = /^The delayed print of (.+?) wasn't started\b/;
+// The same from the console that Moonraker keeps, for a screen that was away then.  Only what was said after the last print
+// was scheduled is about that one.  '': it isn't there, or not any more.  null: no answer
+export async function whyNotStarted() {
+  const r = await soon(api.call('server.gcode_store', { count: 1000 }), 5000).catch(() => null); if (!r) return null;
+  const said = (r.gcode_store || []).filter((l) => l.type === 'response').map((l) => (l.message.startsWith('!! ') ? unwrap(l.message.slice(3)) : spoken(l.message)));
+  return said.slice(said.findLastIndex((x) => /^The print of .+ will start in \d+ h\b/.test(x)) + 1).findLast((x) => NOT_STARTED.test(x)) || '';
 }
 
 // What the printer refuses it says on the console, and only then as the answer to who has asked.  Some of what
@@ -418,6 +434,9 @@ export async function quietly(script, still, how) {
   knownNo.push({ text: no, at: steady() });
   return no;
 }
+// Has the printer got to all that it was sent before?  An empty line does nothing and has its turn behind that, so its answer
+// says so.  It can take as long as that takes, and is nothing that a button has to wait for: it isn't counted.  False: no answer
+export const caughtUp = () => api.call('printer.gcode.script', { script: '' }).then(() => true, () => false);
 // Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an
 // answer to that command, and it is no fault.  Nor is a pause that somebody else was a moment faster with (a pause of its own:
 // a macro that is stopped by it has not done what was asked)
@@ -485,7 +504,7 @@ export function asSeen(still) {
 }
 
 // Asked now, and not read from the last status, which can be a moment old
-export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
+export const statusNow = async (objects) => { const { status, eventtime } = await soon(api.call('printer.objects.query', { objects }), 5000); ticks(eventtime); return statusIn(status); };
 // ... for what somebody has pressed, and what only goes out with the answer: until then it counts as a command that runs, so
 // its button is off, and a second press sends nothing.  (it is none that was sent: see commandsOpen)
 export async function askFirst(question) { s.running++; changed('run'); try { return await question; } finally { s.running--; changed('run'); } }
@@ -859,7 +878,7 @@ export async function loadHistory() {
 }
 // PrusaSlicer's lists arrive as JSON in a string
 // (and a number as text, from whatever wrote the file: what is no number is not known)
-const num = (v) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null; };
+const num = (v) => { const n = finite(v); return n >= 0 ? n : null; };
 const NUMBERS = ['filament_weight_total', 'filament_total', 'estimated_time', 'first_layer_bed_temp', 'first_layer_extr_temp', 'layer_height', 'first_layer_height', 'object_height', 'layer_count'];
 function tidy(raw) {
   const meta = { ...raw, ...Object.fromEntries(NUMBERS.filter((k) => raw[k] !== undefined).map((k) => [k, num(raw[k])])) };
@@ -876,7 +895,7 @@ function tidy(raw) {
   // (one tool, as the file says itself, and no weight for it: all that the file needs is for that one.
   // For several of them nobody knows how it is shared out)
   used = [...new Set(used)]; const all = used.length === 1 && (named.length || types.filter(Boolean).length < 2) && weights[used[0]] == null && !weights.some((w) => w > 0) && meta.filament_weight_total > 0 ? meta.filament_weight_total : undefined;
-  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: (same ? ext[t] : colors[t]) || ext[t] || null, weight: weights[t] ?? all })) };
+  return { ...meta, uses: used.map((t) => ({ tool: t, type: types[t] || types[0] || '', color: tint((same ? ext[t] : colors[t]) || ext[t]), weight: weights[t] ?? all })) };
 }
 
 // The temperatures of every material as the printer has them: its own ones,
@@ -1249,7 +1268,7 @@ export async function askFdb(method, args) {
 // one can be changed or deleted at another screen, though: an edit reads it
 // first (ownNow; what is done with that: screens/fils.js).
 // "at" is when one was made: the newest is first.
-const ownOf = (v) => Object.entries(plain(v) || {}).map(([id, x]) => plain(x) && { ...ownIn(x), id }).filter(Boolean).sort((p, q) => (q.at || 0) - (p.at || 0));
+const ownOf = (v) => Object.entries(plain(v) || {}).map(([id, x]) => plain(x) && { ...ownIn(x), color: tint(x.color) || '#8d9399', id }).filter(Boolean).sort((p, q) => (q.at || 0) - (p.at || 0));
 export const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
@@ -1307,6 +1326,11 @@ export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise
 const full = () => `dockside.plate.full ${api.host}`;
 const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
 const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
+// The scheduled print that this screen has shown, for a page that is loaded anew: only who has seen it wants to hear what
+// became of it.  (Also on a screen that only looks: it says nothing of the plate)
+const seenHere = () => `dockside.plate.shown ${api.host}`;
+export const keepShown = (text) => { try { if (api.host) text ? localStorage.setItem(seenHere(), text) : localStorage.removeItem(seenHere()); } catch { /* no place for it */ } };
+export const keptShown = () => { try { return api.host ? JSON.parse(localStorage.getItem(seenHere())) : null; } catch { return null; } };
 // Every field of it is written by itself ("plate.wait"): Moonraker sets one field of a record in one
 // step, so what this screen says of the plate can not put back a delayed print that another screen has
 // canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
@@ -1333,16 +1357,21 @@ async function loadPlate(old, first = true) {
 // It was asked for now, right before a start, and there was no answer: what is known of it does not hold
 // until there is one, or until somebody says that the plate is clear
 export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
+// Was it said to be clear after the last print that there was?  The record has what the printer had counted then.  (A printer
+// that doesn't count, or a record from before there was a mark: that isn't known)
+const saidNow = ({ clear, mark: m }) => { const tc = s.p.indx_toolchanger, n = s.p.print_stats?.job_count; return clear === true && !!m?.id && m.id === tc?.extruded_id && Number.isInteger(n) && m.jobs === n && Number.isInteger(tc.host_prints) && m.hosts === tc.host_prints; };
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
 // plate wins: another screen may know more.  What was said since, while nobody could read it, is the later word)
 let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
   dockOf = turn;
-  const kept = { clear: true, ...plateIn(value) };
+  // (nothing was ever kept, or not of the plate: nobody has said that it is clear, and a print of before can be on it)
+  const kept = { ...plateIn(value) };
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
-  // (noted here as full and not kept yet: unless somebody has said since that it is clear)
+  // (noted here as full and not kept yet: unless somebody has said since that it is clear, here or at another screen)
+  if (marked() && saidNow(kept)) mark(false);
   if (marked() && s.plate.clear !== false && toKeep.get('clear') !== true) return void setPlate({ clear: false, job: null });
   if (toKeep.size) savePlate();
 }
@@ -1387,8 +1416,9 @@ export function setPlate(o, only = null) {
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
-  // (a screen that only looks keeps nothing: what the others say counts when it is read again)
-  if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
+  // (a screen that only looks keeps nothing, and notes nothing in the browser either: the page with control has the same
+  // address, and would take that note for its own.  What the others say counts when it is read again)
+  if (lookOnly()) return Promise.resolve(false);
   for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }
@@ -1400,7 +1430,8 @@ export function setPlate(o, only = null) {
 // printer could do that is asked for as ever
 export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
 export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
-export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
+// (pages write it as it is, and that record can be from anybody who reaches the printer.  Text in it is still a head in a dock)
+export const putIn = () => toldIn() ?? harmless(s.plate?.dock) ?? null;
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
 export const dockRead = () => keepsDock() || dockOf === turn;
@@ -1435,7 +1466,7 @@ async function keepPref(k) {
 async function loadPrefs() {
   const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
-  Object.assign(s.prefs, prefsIn(r.value)); for (const [k, x] of chosen) s.prefs[k] = x.v;
+  Object.assign(s.prefs, prefsIn(harmless(r.value))); for (const [k, x] of chosen) s.prefs[k] = x.v;
   if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)

@@ -51,10 +51,11 @@ async function get(path) {
 // net did not answer.  Without either, the reason it could not be fetched.
 // (a copy with something else in it than what is written here is none: it is fetched again)
 const sane = (x) => !!x && typeof x.name === 'string' && [x.slug, x.type, x.color].every((v) => v == null || typeof v === 'string');
-const memo = new Map();
+// (sure: that copy can be from any page that writes to the printer.  What a page writes as it is, is looked at again)
+const memo = new Map(), sure = (x) => ({ ...x, n: num(x.n) ?? 0, color: colour(x.color) });
 async function load(key, path, each, again) {
   const had = memo.get(key) || (await readKept(key)).value;
-  const have = had && Array.isArray(had.list) && num(had.at) && had.list.every(sane) ? had : null;
+  const have = had && Array.isArray(had.list) && num(had.at) && had.list.every(sane) ? { ...had, list: had.list.map(sure) } : null;
   if (have && !again && Date.now() - have.at < WEEK) { memo.set(key, have); return { ...have, kept: true }; }
   let got;
   try { got = await get(path); }

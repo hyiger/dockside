@@ -158,7 +158,7 @@ acts.huedone = () => { if (!ui.hue || !ui.fil) return; const c = ui.hue.color; s
 function colour() {
   const u = ui.hue, c = now();
   return `<header>${back('hueback')}<h1>Color</h1><span class="sub">${esc(ui.fil.name)}</span><div class="r">${btn('Use this color', 'huedone', { cls: 'slim primary' })}</div></header>
-   <div class="hue"><div class="left"><div class="big" style="background:${c};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Enter hex code', 'huecode')}</div>
+   <div class="hue"><div class="left"><div class="big" style="background:${esc(c)};color:${inkOn(c)}">${esc(c.toUpperCase())}</div>${btn('Enter hex code', 'huecode')}</div>
     <div class="right"><div class="swatches" ${radios('Color')}>${SWATCHES.map((x) => `<button class="${x === u.color ? 'on' : ''}" ${radio(x === u.color)} data-act="swatch" data-arg="${x}" aria-label="Color ${x}" style="background:${x}"></button>`).join('')}</div>
      ${slider('hue', 'Hue', u.h, { max: 355, step: 5, unit: '°' })}${slider('sat', 'Saturation', u.s, { step: 5 })}${slider('lum', 'Lightness', u.l, { step: 5 })}</div></div>`;
 }

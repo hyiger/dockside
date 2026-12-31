@@ -6,6 +6,7 @@ import { s, onChange } from '../store.js';
 import { ui } from '../ui.js';
 import { choices } from './fils.js';
 import { rollIn } from './fdb.js';
+import { tint } from '../rules.js';
 
 const stock = () => s.p.filament_stock || {};
 // The number of the last scan (0: none since Klipper started, or the printer has no reader)
@@ -36,5 +37,5 @@ export function scanned(tools) {
   const at = rollIn(x.spool_id, tools); if (at >= 0) return { note: `That spool is in T${at}. Unload T${at} or mark it as empty first.` };
   const { key, own, ...listed } = (x.spool_id && choices().find((c) => c.db?.spool === x.spool_id)) || {};
   const db = x.filament_id || x.spool_id ? { db: { ...(x.filament_id ? { filament: x.filament_id } : {}), ...(x.spool_id ? { spool: x.spool_id } : {}) } } : {};
-  return { known: !!loadable, spool: key ? { ...listed, type: x.type || listed.type } : { type: x.type || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' ') || 'Scanned filament', vendor: x.vendor || '', color: x.color || '#8fa6ad', left: x.left_g ?? null, ...db } };
+  return { known: !!loadable, spool: key ? { ...listed, type: x.type || listed.type } : { type: x.type || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' ') || 'Scanned filament', vendor: x.vendor || '', color: tint(x.color) || '#8fa6ad', left: x.left_g ?? null, ...db } };
 }

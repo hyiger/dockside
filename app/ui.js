@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, steady, inDoubt } from './store.js';
-import { byHandFirst, motors, handStep } from './rules.js';
+import { byHandFirst, motors, handStep, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -162,8 +162,17 @@ export function estimate() {
 export const timeLeft = () => { const e = estimate(); return e.sec === null ? null : e; };
 export const leftText = (l) => (l ? (l.about && !l.nearly ? 'about ' : '') + hm(l.sec) : '--');
 // When it is done, '' if nobody can say: a pause has no end that anybody knows
-export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + clock(new Date(Date.now() + l.sec * 1000)) : '');
+export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + timeCell(Date.now() + l.sec * 1000) : '');
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+// ... with its day, unless that is today: a moment that is over tells it as well (yesterday), and one that is a week away tells the date,
+// as its weekday is the one of today
+const DAY = 864e5, midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
+export const daysTo = (at) => Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+const dayOf = (at) => { const n = daysTo(at); return { [-1]: 'yesterday', 0: '', 1: 'tomorrow' }[n] ?? `on ${Math.abs(n) < 7 ? weekday(at) : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`; };
+export const timeText = (at) => `${clock(new Date(at))} ${dayOf(at)}`.trim();
+// ... and where it stands beside other times: the day has a line of its own there
+export const timeCell = (at) => `${clock(new Date(at))}${dayOf(at) && ` <small class="day">${dayOf(at)}</small>`}`;
 const bare = (p) => (p || '').split('/').pop().replace(/\.gcode$/i, '');
 export const fname = (p) => esc(bare(p));
 // Files of one name in several folders look the same.  Where there is another one, as much of its folder goes
@@ -209,10 +218,10 @@ export function tool(n) {
   // (away: Filament DB does not answer or is off, or was not read since the connection.  What it said last
   // is shown then as what it is, and nothing if it said nothing)
   const gone = fdb && !db && (away || Array.isArray(s.fdb.items));
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
+  return { n, empty, type: empty ? null : type, color: empty ? null : tint(spool?.color) || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
-    left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
+    left: empty || (fdb && !db) ? null : finite(db ? db.left_g : spool?.left), weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], undocked: undocked(n), active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: sensed(n), sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
@@ -307,6 +316,7 @@ export function homeDone() {
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
+  nozzle: () => [faultText(), `${faultText()}. Recover it first.`],
   dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
@@ -401,14 +411,15 @@ export async function headOut(at) {
 }
 acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
-// tools: is one to be fetched or put away?  null, or { k, label, text }
-export function handFirst(tools = true) {
-  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+// tools: is one to be fetched or put away?  print: does a print start by it, now or later?  (In a print a lost nozzle has
+// its own page, and nothing else starts.)  null, or { k, label, text }
+export function handFirst(tools = true, print = false) {
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, nozzle: !occupied() && !!fault(), print, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
-export const byHand = (tools = true) => handFirst(tools)?.label || '';
+export const byHand = (tools = true, print = false) => handFirst(tools, print)?.label || '';
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
-export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+export const heldUp = (tools = true, print = false) => { const h = handFirst(tools, print); if (!h) return false; if (h.k === 'nozzle') acts.recover(); else if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
 // older one never does, nor one that is paused with M25, or whose last tool change failed)
 export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };
