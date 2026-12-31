@@ -1825,11 +1825,12 @@ await test('371: a page that is loaded anew says that a scheduled print was canc
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)
 // 353: the clock of the device is set back while the page is open.  No age and no order of answers may go by it
-const setBack = (p, secs) => p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()-${secs * 1000}})();0`);
+const setBack = (p, secs) => p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()-(${secs * 1000})})();0`);
 for (const [when, secs] of [['before the silence', 5], ['before the silence', 60], ['while it is silent', 60]]) await test(`353: a hand at a dock is called back in time after the clock was set back by ${secs} s ${when}`, 'control=1', async (p, { s }) => {
   await hand280(p); const got = sentTo(s); if (when !== 'while it is silent') { await setBack(p, secs); for (let i = 0; i < 8; i++) { eq(await asks280(p), [true, true, true], 'the printer answers: asked for all the time'); await sleep(250); } }
   s.quiet(); const from = Date.now(); if (when === 'while it is silent') await setBack(p, secs); s.sim.o.stepper_enable.steppers = { ...s.sim.o.stepper_enable.steppers, stepper_x: true, stepper_y: true };
   while (JSON.stringify(await asks280(p)) !== '[false,false,false]') { if (Date.now() - from > 3000) throw new Error('still asked for after 3 s of silence'); await sleep(60); }
+  await p.see('Waiting for the printer to say that it’s standing still', 1500);   // (by the age of its answer, and not only by that of the note whose hand it is: 355)
   await p.see(OUT280); await p.see('Printer connection lost', 19500 - (Date.now() - from)); eq(got(/DOCK_ACCEPT/), [], 'nothing was sent'); s.back(); await p.see('Don’t push the printhead', 20000);
 });
 await test('353: a nozzle that came off, after the clock was set back', 'control=1', async (p, { s }) => {
@@ -2033,6 +2034,12 @@ await test('355: the second screen can’t measure a dock before it took over, a
   const sent = accepts355(s); await hand280(p); await p.ready('Measure dock'); await q.see(/Dock 2 is being|into dock 2/, 9000); await sleep(1500); await q.js(`dockside.acts.dockin('2');0`); await sleep(1500); eq([sent(), s.sim.o.indx_toolchanger.calibrating], [0, 2], 'nothing is measured'); await q.see(THEIRS355); eq(await asks280(q), [false, false, false], 'no push, no arrow, no button'); eq(await asks280(p), [true, true, true], 'the first one goes on'); await q.shot('two-hand-theirs');
   await q.ready('Take over'); await q.tap('Take over'); await p.see(TAKEN355, 3000); eq([await asks280(p), await asks280(q)], [[false, false, false], [false, false, false]], 'the first one has seen it, and the other one waits still'); await p.shot('two-hand-taken'); await p.js(`dockside.acts.dockin('2');0`); await q.js(`dockside.acts.dockin('2');0`); await sleep(800); eq(sent(), 0, 'nobody measures');
   await q.see(PUSH280, 12000); await q.ready('Measure dock'); eq(await asks280(p), [false, false, false]); await q.tap('Measure dock'); await q.see('1 dock measured', 20000); eq(sent(), 1, 'once'); await p.see('Dock 2 was measured at another screen', 9000); await p.shot('two-hand-measured');
+}));
+// (the wait is for the other screen, which has to see it: a clock that is set in that time makes it neither shorter nor longer)
+for (const [how, secs] of [['forward', -3600], ['back', 3600]]) await test(`355: a take-over waits as long as ever when the clock is set ${how} by an hour in that time`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const sent = accepts355(s), NO = [false, false, false]; await hand280(p); await p.ready('Measure dock'); await q.see(THEIRS355, 9000); await q.ready('Take over'); await q.tap('Take over'); const from = Date.now(); await q.see('Taking over dock 2', 3000); await setBack(q, secs); await p.see(TAKEN355, 3000);
+  while (Date.now() - from < 3500) { eq([await asks280(p), await asks280(q)], [NO, NO], 'nobody is asked for a hand'); await sleep(100); } await q.js(`dockside.acts.dockin('2');0`);
+  await q.see(PUSH280, 5000); await q.ready('Measure dock'); await sleep(1000); eq([await asks280(p), await asks280(q), sent()], [NO, [true, true, true], 0], 'then it is, and nothing was sent before'); await q.tap('Measure dock'); await q.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
 }));
 await test('355: a page that is loaded anew takes its dock over again, and one that lost the printer goes on', 'control=1', async (p, { s }) => {
   const sent = accepts355(s); await hand280(p); await p.ready('Measure dock'); s.cut(); await p.see(PUSH280, 20000); await p.ready('Measure dock'); eq(await asks280(p), [true, true, true], 'after a lost connection');
