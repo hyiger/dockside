@@ -38,6 +38,7 @@ export const s = {
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something
   ended: null,          // the prompt that was closed last
+  ends: 0,              // how many the printer has closed
   running: 0,           // g-code scripts of this screen that have not ended
 };
 

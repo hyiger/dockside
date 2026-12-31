@@ -1618,6 +1618,12 @@ await test('380: a page that is loaded anew has the prompt that was put away, an
   // (a connection that was lost: the same.  And one that is over by then is gone)
   s.cut(); await p.see('Waiting for the chamber', 20000); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); s.sim.end(); await p.gone('Still open'); s.cut(); await p.see('Paused', 20000); await sleep(1500); eq((await p.text()).includes('Chamber preheat'), false, 'over');
 }, NEW310);
+// (what the page is told of the time before it has a prompt in it that is over)
+await test('380: ... also when another prompt has ended before the page was opened', 'control=1', async (p, { s }) => {
+  s.sim.scenarios.print(); await p.see('Printing'); s.sim.prompt('Bed check', ['Look at the bed.'], ['Fine|M400|primary']); await p.see('Look at the bed.'); s.sim.end(); await p.gone('Look at the bed.'); await p.reload(); await p.see('Printing', 20000); await sleep(1500); eq((await p.text()).includes('Bed check'), false, 'over');
+  s.sim.prompt('Chamber preheat', ['Waiting for the chamber to reach 45 C.'], []); await p.see('Waiting for the chamber'); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); await sleep(1000); await p.tap('Show prompt'); await p.see('Waiting for the chamber');
+  await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); s.sim.end(); await p.gone('Still open');
+}, NEW310);
 // 409: a screen that comes in a pause knows why the printer has made it
 for (const [ev, says] of [['tangled', 'T1’s filament is stuck'], ['nofeed', 'T1 isn’t feeding']]) await test(`409: a screen that connects during the pause says why the print waits: ${says}`, 'control=1', async (p, { s }) => {
   s.sim.scenarios.print(); await p.see('Printing'); s.sim.more[ev](); await p.see('Close'); await sleep(600); await p.tap('Close'); await p.see(says); const q = await open(`printer=localhost:${PORT}&control=1&busy=1`);
