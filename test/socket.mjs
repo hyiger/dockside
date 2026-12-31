@@ -1730,8 +1730,21 @@ await test('370: ... and starts as long after that as it was told, however long 
   await passes350(s, 300, p); h.go(); await p.see(/is scheduled for \d+:\d\d/); await till370(() => due370(s)?.id != null, 'its number is noted'); near350(await inMin350(p), 60, 'the start that it names'); await p.reload(); await p.see(/is scheduled for \d+:\d\d/); await p.js(CLOCK350('window.went=300000')); await sleep(300); near350(await inMin350(p), 60, 'a page that is opened later');
 }, ASKS333);
 await test('370: ... also with tools that were chosen for it', 'control=1', async (p, { s }) => {
-  const h = held370(s, true); await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); h.busy(); await p.tap('1 h'); await till370(() => h.sent, 'the command is sent'); await leave370(p, 'reloaded'); await p.see('Ready', 20000); await sleep(1500); await p.js(`window.odd=[];new MutationObserver(()=>{const x=/[^\\n]*(lost its tool|may not have its)[^\\n]*/.exec(document.body.innerText);if(x)odd.push(x[0])}).observe(document.body,{childList:true,subtree:true,characterData:true});0`); h.go();
+  const h = held370(s, true); await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); h.busy(); await p.tap('1 h'); await till370(() => h.sent, 'the command is sent'); await leave370(p, 'reloaded'); await p.see('Ready', 20000); await sleep(1500); await p.js(`window.odd=[];new MutationObserver(()=>{const x=/[^\\n]*(lost its tool|may not have its)[^\\n]*/.exec(document.body.innerText);if(x)odd.push(x[0])}).observe(document.body,{childList:true,subtree:true,characterData:true});0`);
+  // (the printer says that the print is set, and a moment later with which tools)
+  const map = s.sim.M863.bind(s.sim); s.sim.M863 = async (a) => { s.sim.M863 = map; await sleep(400); return map(a); }; h.go();
   await p.see(/is scheduled for \d+:\d\d/, 20000); await till370(() => due370(s)?.id != null && !due370(s).plan?.lost, () => `the printer has these tools, and that is noted: ${JSON.stringify([due370(s), s.sim.o.indx_tool_mapping])}`); await sleep(6500); eq([timer(s).file, due370(s).plan.to[1], await errs(p), await p.js('odd')], [CLIP, 5, [], []], 'it stays, and nothing is said against it');
+}, ASKS333);
+// (wrong: for how long a page names the start as if all was well, in ms, although the printer has said that it keeps no tools any more)
+const WRONG370 = `window.wrong=0;{let from=0;setInterval(()=>{const S=window.dockside?.s,is=!!S?.listed&&!!S.plate?.due&&S.p.indx_tool_mapping?.kept===false&&/is scheduled for/.test(document.body.innerText);from=is?from||performance.now():0;if(is)wrong=Math.max(wrong,performance.now()-from)},20)};0`, LOST370 = 'lost its tool assignments at the printer';
+await test('370: ... and when the printer loses them later, that is said at once, also by a page that is opened after that', 'control=1', async (p, { s }) => {
+  await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); await p.tap('1 h'); await p.see('is scheduled for'); await sleep(1500); const quick = async (what) => { await p.see(LOST370, 20000); const ms = await p.js('wrong'); if (!(ms < 500)) throw new Error(`${what}: only after ${Math.round(ms)} ms`); };
+  // (it can't be canceled, so that it is still there for the page that is opened later)
+  const late = s.sim.PRINT_AFTER.bind(s.sim); s.sim.PRINT_AFTER = async (a) => { if (a.CANCEL) throw new Error('Not now'); return late(a); };
+  await p.js(WRONG370); await s.sim.script('INDX_TOOL_MAPPING RESTORE=1'); s.sim.publish(); await quick('a page that is open');
+  // (nothing is told to the new page before somebody looks)
+  const call = s.sim.call.bind(s.sim); let go; const looks = new Promise((r) => { go = r; }); s.sim.call = async (m, a) => { if (m === 'printer.objects.subscribe') await looks; return call(m, a); };
+  await p.reload(); await till370(() => p.js('!!window.dockside&&!dockside.s.synced').catch(() => false), 'the page is loaded anew'); await p.js(WRONG370); go(); await quick('a page that is opened later'); eq(timer(s).file, CLIP, 'it is set still');
 }, ASKS333);
 await test('370: ... and what was chosen for it is not taken for set when the printer doesn’t have it', 'control=1', async (p, { s }) => {
   const h = held370(s, true); await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); h.busy(); await p.tap('1 h'); await till370(() => h.sent, 'the command is sent'); await leave370(p, 'reloaded'); await sleep(1500);
@@ -1818,9 +1831,11 @@ for (const how of HOW371) {
   for (const [what, then] of [['it had begun', async (s) => { const m = timer(s), f = m.file; m.file = ''; await s.sim.late(f); s.sim.publish(); await sleep(500); eq(s.sim.o.print_stats.filename, CLIP, 'it prints'); }],
     ['another one was scheduled since', async (s) => { await refuse371(s); await s.sim.script('CANCEL_PRINT'); await s.sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=60'); await s.sim.script('PRINT_AFTER CANCEL=1'); await s.sim.script('SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'); }]]) await test(`371: ... and nothing when ${what} before that, with a page that ${how}`, 'control=1', async (p, { s }) => { eq((await anew371(p, s, how, then)).slice(0, 3), [[], 0, null], 'nothing'); }, ASKS333);
 }
+// (its time has come here too, as in anew371: a print that is still to come is canceled by the restart, and the pages rightly say that as well)
 await test('371: ... also after that print, another one and a restart of the printer', 'control=1', async (p, { s }) => two(p, s, async (q) => {
-  await bothShow(p, q); await leaves371(p, s, 'is loaded anew', async () => { await refuse371(s); await q.see('Scheduled print didn’t start'); await sleep(500); await s.sim.script('CANCEL_PRINT'); await more327(s, 'canceled'); await s.sim.call('printer.firmware_restart'); await q.see('Ready', 20000); await sleep(1500); }, q);
-  await p.see('Scheduled print didn’t start', 20000); await sleep(4500); eq(await heard371(p), SAYS371, 'once');
+  const real = Date.now; let by = 0; Date.now = () => real() + by;
+  try { await bothShow(p, q); await leaves371(p, s, 'is loaded anew', async () => { by = 3600000; await passes350(s, 3600, q); await refuse371(s); await q.see('Scheduled print didn’t start'); await sleep(500); await s.sim.script('CANCEL_PRINT'); await more327(s, 'canceled'); await s.sim.call('printer.firmware_restart'); await q.see('Ready', 20000); await sleep(1500); }, q);
+  await p.see('Scheduled print didn’t start', 20000); await sleep(4500); eq(await heard371(p), SAYS371, 'once'); } finally { Date.now = real; }
 }), ASKS333);
 await test('371: a page that is loaded anew says that a scheduled print was canceled meanwhile, and why', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   await bothShow(p, q); await leaves371(p, s, 'is loaded anew', () => dropsAt(q, s), q); await p.see('Scheduled print canceled', 20000); await sleep(4500); eq([await goneAt(p), await goneAt(q)], [[REPLACED], []], 'once');
