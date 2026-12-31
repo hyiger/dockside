@@ -1777,6 +1777,19 @@ for (const how of HOW371) {
     await bothShow(p, q); await leaves371(p, s, how, async () => { await more327(s, 'canceled'); await q.see('needs a clear plate'); await sleep(600); }, q); await p.see('needs a clear plate', 20000); await sleep(5000); eq([await heard371(p), await heard371(q)], [[], []], 'nothing');
   }), ASKS333);
 }
+// ... and Klipper is started anew before the page is there again: it has forgotten the number of that print, and Moonraker keeps the console.
+// (its time comes: both clocks of the printer go on by that hour)
+const anew371 = async (p, s, how, then) => {
+  await inHour(p); await p.see(/for \d+:\d\d/); const id = timer(s).id, real = Date.now; let by = 0; Date.now = () => real() + by;
+  try { await leaves371(p, s, how, async () => { by = 3600000; await passes350(s, 3600); await then(s); await s.sim.script('CANCEL_PRINT'); s.sim.publish(); await sleep(300); s.sim.restart(); await till370(() => s.sim.o.webhooks.state === 'ready', 'Klipper is there again', 15000); await sleep(500); }); await back371(p); await sleep(7000); return [await heard371(p), timer(s).id, s.sim.db.plate.dropped ? [s.sim.db.plate.dropped.id === id, s.sim.db.plate.dropped.said] : null, due370(s)]; } finally { Date.now = real; }
+};
+for (const how of HOW371) {
+  await test(`371: ... also when Klipper was restarted before the page is there again, that ${how}`, 'control=1', async (p, { s }) => {
+    eq(await anew371(p, s, how, refuse371), [SAYS371, 0, [true, NOT371], null], 'once, and noted for the others'); await okAt([p]); await p.reload(); await back371(p); await sleep(4500); eq(await heard371(p), [], 'not again');
+  }, ASKS333);
+  for (const [what, then] of [['it had begun', async (s) => { const m = timer(s), f = m.file; m.file = ''; await s.sim.late(f); s.sim.publish(); await sleep(500); eq(s.sim.o.print_stats.filename, CLIP, 'it prints'); }],
+    ['another one was scheduled since', async (s) => { await refuse371(s); await s.sim.script('CANCEL_PRINT'); await s.sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=60'); await s.sim.script('PRINT_AFTER CANCEL=1'); await s.sim.script('SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'); }]]) await test(`371: ... and nothing when ${what} before that, with a page that ${how}`, 'control=1', async (p, { s }) => { eq((await anew371(p, s, how, then)).slice(0, 3), [[], 0, null], 'nothing'); }, ASKS333);
+}
 await test('371: ... also after that print, another one and a restart of the printer', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   await bothShow(p, q); await leaves371(p, s, 'is loaded anew', async () => { await refuse371(s); await q.see('Scheduled print didn’t start'); await sleep(500); await s.sim.script('CANCEL_PRINT'); await more327(s, 'canceled'); await s.sim.call('printer.firmware_restart'); await q.see('Ready', 20000); await sleep(1500); }, q);
   await p.see('Scheduled print didn’t start', 20000); await sleep(4500); eq(await heard371(p), SAYS371, 'once');

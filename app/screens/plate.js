@@ -261,7 +261,8 @@ function cameOf() {
 }
 // The printer says only once why it didn't start one when its time came, to the screens that are there (that is a message then,
 // see line in store.js).  The others find it here
-const isLast = (x) => { const m = macro('PRINT_AFTER'); return !m.file && x.id != null && m.id === x.id && x.start != null && x.start === mark().id; };
+// (a restart of Klipper since then sets its number to 0.  Another one that was set since shows in the number, or in the console)
+const isLast = (x) => { const m = macro('PRINT_AFTER'); return !m.file && x.id != null && x.start != null && m.id === (x.start === mark().id ? x.id : 0); };
 onLine((text) => {
   const said = text.startsWith('!! ') ? text.slice(3) : '', file = NOT_STARTED.exec(said)?.[1]; if (!file) return;
   const id = macro('PRINT_AFTER').id ?? null, g = { file, id, mark: mark(), said };
@@ -273,7 +274,7 @@ async function missedHere() {
   const x = shown; if (x.searched || x.mine || !isLast(x)) return true;
   const said = await whyNotStarted(); if (said === null) return false; if (shown !== x || !isLast(x)) return true;
   x.searched = true; if (NOT_STARTED.exec(said)?.[1] !== x.file) return true;
-  const g = { file: x.file, id: x.id, mark: mark(), said }; setPlate({ dropped: g }); tell(g); return true;
+  const g = { file: x.file, id: x.id, mark: { ...mark(), id: x.start }, said }; setPlate({ dropped: g }); tell(g); return true;
 }
 // (once for each of them, whoever finds it out first: this screen by itself, or from the record.  The number of one
 // that a restart has canceled is given out again after it)

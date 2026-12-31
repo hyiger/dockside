@@ -378,7 +378,8 @@ Placeholder:
   away for a while or their page is loaded anew: which one a screen has shown is kept in its browser. The same goes for one that
   the printer doesn't start when its time comes, as another print runs by then: the printer says why only once, on its
   console. A screen that hears it notes it for the others, and when none was there, the first one that is back
-  looks for it in the console that Moonraker keeps. Nothing is said when it began, when it waits for the plate, when somebody
+  looks for it in the console that Moonraker keeps, also over a restart of Klipper. Nothing is said when it began, when it
+  waits for the plate, when somebody
   canceled it by hand, or when another one was scheduled since; and where no reason is to be found none is guessed.
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
