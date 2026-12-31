@@ -6584,6 +6584,20 @@ for (const W of [0, 390]) await test(`360: a plain button acts when the finger l
   await p.js('ran.length=0'); const a = await p.ready('Pause'), drag = [['down', a.x, a.y, 60], ...p.line([a.x, a.y], [a.x, a.y - 160], 6).slice(1).map(([x, y]) => ['move', x, y, 30]), ['up', a.x, a.y - 160, 500]]; await p.thumb(drag); eq([await sent('/PAUSE/'), (await p.text()).includes('just changed')], [[], false], 'let go beside it');
   await p.js(`setTimeout(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;sim.publish()},300);0`); await long(p, await p.ready('Pause'), 900); await p.see('This has just changed. Check it, then tap again.'); eq(await sent('/PAUSE/'), [], 'for another print by then');
 });
+// (the browser moves such a finger onto the button, and tells the page where it is all the same)
+for (const W of [0, 390]) await test(`360: a finger that comes down just beside a button presses it, however long, and STOP too${W ? ', on a phone' : ''}`, `speed=5&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  await runsL(p); await p.js('sim.job.next=1e6;0'); if (W) await p.size(390, 844, true); const sent = (re) => ran(p, re), armed = () => p.js('!!dockside.ui.armed');
+  const beside = async (label, dx, dy) => { const b = await p.ready(label), at = { x: b.x + dx * (b.w / 2 + 3), y: b.y + dy * (b.h / 2 + 3) }; eq(await p.js(`document.elementFromPoint(${at.x},${at.y})?.closest('[data-act]')?.dataset.act??null`), null, `beside ${label}`); return at; };
+  for (const ms of [100, 400, 900]) {
+    await p.js('ran.length=0;0'); await long(p, await beside('Pause', 0, -1), ms); await p.see('Paused', 3000); eq(await sent('/PAUSE/'), ['PAUSE JOB=1'], `Pause, ${ms} ms`);
+    await sleep(600); await long(p, await p.ready('Resume'), 900); await p.see('Printing'); await sleep(600);
+    // STOP, on the side where nothing else is.  Then it takes a second tap, and that is not made here
+    await long(p, W ? await beside('STOP', 0, -1) : await beside('STOP', 1, 0), ms); eq(await armed(), true, `STOP, ${ms} ms`); await p.js('dockside.set({armed:0});0'); await sleep(500);
+  }
+  // further away it is beside it, and one that slides off is, too
+  const far = await beside('Pause', 0, -1), up = { x: far.x, y: far.y - 40 }; await p.js('ran.length=0;0'); if (await p.js(`!document.elementFromPoint(${up.x},${up.y})?.closest('[data-act]')`)) for (const ms of [100, 900]) await long(p, up, ms);
+  await p.thumb([['down', far.x, far.y, 60], ...p.line([far.x, far.y], [far.x, far.y - 90], 5).slice(1).map(([x, y]) => ['move', x, y, 60]), ['up', far.x, far.y - 90, 500]]); eq(await sent('/PAUSE/'), [], 'not beside it');
+});
 await test('360: a long press on a move arrow is one move, and the long press on a file and on the bed stay what they are', 'speed=5&port=asks', async (p) => {
   await p.see('Ready'); await ear(p); await tapsOf(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await tapsOf(p); const moves = () => ran(p, '/SCREEN_MOVE/');
   await long(p, await p.find('X plus'), 900); await sleep(300); eq([await moves(), await tapsOf(p)], [['SCREEN_MOVE X=10'], ['contextmenu']], '900 ms'); await p.ready('X plus'); await long(p, await p.find('X plus'), 100); await sleep(300); eq((await moves()).length, 2, '100 ms');

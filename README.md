@@ -126,7 +126,8 @@ Placeholder:
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. Until then
   nothing on the page can be pressed. A
   screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on
-  the glass doesn't keep it from working, also when it scrolls the page, nor does a finger that slips a little.
+  the glass doesn't keep it from working, also when it scrolls the page, nor does a finger that slips a little or comes
+  down just beside it.
   While the page is busy, taps count by when they were made.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
