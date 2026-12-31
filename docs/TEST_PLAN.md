@@ -51,7 +51,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418) |
 | `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48) |
 | `/app/?port=asks` | also looks whether it is still for that plate, that pause, that version of the file and that filament: the port since hyiger/coreone-indx-klipper#509, #510 and #511 (`NEEDS.md`, 49 to 52) |
-| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still (`NEEDS.md`, 53). The newest |
+| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54). The newest |
 | `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 

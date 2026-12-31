@@ -89,7 +89,7 @@ acts.vtab = (tab) => { set({ viewer: { ...ui.viewer, tab }, zoom: flat(), object
 acts.zoomb = (f) => { const z = ui.zoom, n = Math.min(6, Math.max(1, z.k * +f)), b = document.querySelector('.stage'), w = b.clientWidth, h = b.clientHeight, r = n / z.k; set({ zoom: { k: n, x: Math.min(0, Math.max(w - w * n, w / 2 - (w / 2 - z.x) * r)), y: Math.min(0, Math.max(h - h * n, h / 2 - (h / 2 - z.y) * r)) } }); };
 acts.object = (n) => set({ object: ui.object === n ? null : n || null, objectOf: job() });
 // (the printer is asked again as it is sent: this print, this object, not skipped yet, and not the last one.  Two
-// screens can each skip another one in the same moment all the same: see NEEDS.md)
+// screens can each skip another one in the same moment.  A printer that knows the last one refuses it then: see NEEDS.md, 39)
 let skipping = false;
 acts.skip = async (n) => {
   const is = () => printing() && ui.object === n && ui.objectOf === job() && objectsLeft().includes(n), still = () => is() && objectsLeft().length > 1;

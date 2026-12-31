@@ -1,6 +1,6 @@
 // The port after #251 of hyiger/dockside, for the simulated printer.  Written after hyiger/coreone-indx-klipper#414
 // (the prints and their tools: ?port=414) and #415 (the docks, too: ?port=415), both merged on 2026-12-24, and
-// #417 and #418 (loads, on top of both: ?port=next, the newest), merged on 2026-12-25.  Dockside goes by the fields that are there, and by no
+// #417 and #418 (loads, on top of both: ?port=next, with what else came until 2026-12-27), merged on 2026-12-25.  Dockside goes by the fields that are there, and by no
 // version, so the printer without this file is the port before all of them.
 //   #417 and #418:
 //   - what a tool gets is noted when its load feeds, and not when it asks for the filament.  Aborted before that,
@@ -67,7 +67,7 @@ const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
 // In the port since later that day (#509 to #511; NEEDS.md, items 49 to 52), on top of those: only with ?port=asks
 const ASKS = ['jobs', 'pause', 'tool_record', 'file'];
-// The newest, only with ?port=fan, on top of those (NEEDS.md, items 53 and 54): a RESUME that is refused while the heat break fan is
+// The newest, in the port since 2026-12-29 (#523), only with ?port=fan, on top of those (NEEDS.md, items 53 and 54): a RESUME that is refused while the heat break fan is
 // known to stand still, and what is for a tool with the nozzle that somebody saw
 const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';

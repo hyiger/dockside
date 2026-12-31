@@ -46,10 +46,10 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=old` | the macros from before 2026-12-20: their safety check knows only prints of a file |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
-| `/app/?port=next` | the port before that one, up to #474: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
+| `/app/?port=next` | the port of 2026-12-27, up to #491: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
-| `/app/?port=fan` | that port with what Dockside has asked for since (`NEEDS.md`, 53): it also refuses a *Resume* while the fan of the heat break is known to stand still |
+| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
@@ -91,8 +91,8 @@ On the display of a Raspberry Pi: see [`pi/`](pi/README.md).
 Real:
 - The pages, and all the steps and prompts. The wording of the prompts is that of the port's
   `coreone/macros/*.cfg`.
-- The commands it sends and the status objects it reads, as the port has them on 2026-12-25
-  (hyiger/coreone-indx-klipper `42638f51`).
+- The commands it sends and the status objects it reads, as the port has them on 2026-12-31
+  (hyiger/coreone-indx-klipper `03464385`). An older one has fewer of them, and the page goes by those that are there.
 - The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
   with the simulated printer behind it. It connects again by itself.
 
@@ -148,8 +148,10 @@ Placeholder:
   sent yet. Otherwise it could be carried out much later, when nobody expects it. What was sent and never confirmed
   is said, such as "Print not canceled". For what moves or heats that is said at once, with "Printer connection
   lost", since the printer may still do it.
-- **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
-  that it is at has ended. The page says that they wait. STOP is the only way to end it sooner.
+- **Pause and Cancel print while something heats** are sent at once. Since hyiger/coreone-indx-klipper#468 and #470
+  (2026-12-27) a cancel ends a wait for a temperature within about a second, and a pause ends one for the bed or the
+  chamber that is a line of the file by itself. Otherwise, and on an older printer, they have their turn when the step
+  that the printer is at has ended. The page says that they wait. Only STOP ends any step at once.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
   the print takes another one meanwhile, the question is void and has to be asked again. A hold
   ends without doing anything if its button became another one, if a question covers it, or if the
@@ -270,8 +272,8 @@ Placeholder:
   no screen begin anything. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
-  anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
-  when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
+  anything can home. Which dock that is, the printer keeps since #415, also over a restart. With an older one the screens
+  note it next to the plate, as that one forgets it (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
   dock screws are tight, no tool is fetched and no print starts, until somebody says *All loosened*:
   after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
   or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
