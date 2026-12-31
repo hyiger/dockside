@@ -18,6 +18,9 @@
 //     refused with another one in the head, or with none, and a print that had none goes on without
 //   - the small fan of the printhead is watched (indx_heatbreak_fan): a print pauses for it and asks, and without a
 //     print the nozzle goes off
+//   - many refusals have other words (newWords, see word in printer.js), and nothing goes down to the bed while a print is paused.
+//     What the port had before #414, and only ?port=old has not: nothing moves the head while something waits for a hand (gate), and
+//     the buttons of a cold pull, a calibration and a filament change of a print carry the number of their question
 //   - the last question of a load can be aborted, too, and M600 asks the last question of a change again, when what came after it has failed
 //   #453:
 //   - SCREEN_FEED says how far it goes at most (max_push, max_pull) and pulls up to 60 mm back at a time.  Filament
@@ -70,6 +73,8 @@ const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
+// (now, and each time that Klipper starts and makes its status anew)
+function onBoot(sim, f) { const before = sim.boot.bind(sim); sim.boot = () => { before(); f(); }; f(); }
 export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
@@ -78,7 +83,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const plain = () => ({ enabled: false, gcode_to_tool: map().gcode_to_tool.map((_, i) => i), joins: [] });
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
-  if (docks) sim.counts = [];
+  if (docks) sim.counts = []; if (loads) sim.newWords = true;
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
@@ -91,6 +96,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   sim.boot = () => { was('boot'); fields(); };
   if (docks) {
     sim.screenCheck = (lost) => { was('screenCheck', lost); free(); };
+    sim.handWaits = (again) => was('handWaits', again) || (dock === null || tc().calibrating != null ? '' : `t${WAITS(dock)}`);
     for (const k of ['G28', 'pick', 'SDCARD_PRINT_FILE', 'SETUP_PRINTER', '_SETUP_START', 'SELFTEST_PRINTER', '_ST_RUN']) sim[k] = async (...a) => { free(); return was(k, ...a); };
     sim.INDX_DOCK_CALIBRATE = async (a) => { free(); await was('INDX_DOCK_CALIBRATE', a); put(+a.DOCK); };
     sim.INDX_DOCK_ACCEPT = async (a = {}) => {
@@ -117,8 +123,8 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.outAlone = () => dock === null;
     sim.asideAnswer = () => [`It's in the middle|_CAL_CLOSE DOCK=${dock}|primary`];
     sim._CAL_CLOSE = async (a = {}) => {
-      if (a.DOCK !== undefined) { if (+a.DOCK !== dock) throw new Error(`Nothing was done. The head isn't waiting in dock ${a.DOCK}.`); await sim.INDX_DOCK_ASIDE(a); }
-      was('_CAL_CLOSE');
+      if (a.DOCK !== undefined) { if (+a.DOCK !== dock) throw new Error(`Nothing was done. The head isn't waiting in dock ${a.DOCK}.`); sim.ofAsk(a); await sim.INDX_DOCK_ASIDE(a); }
+      was('_CAL_CLOSE', a);
     };
   }
 
@@ -242,7 +248,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const there = (f) => FILES.some((x) => x.path === f) || !!sim.also?.includes(f);   // (also: files that a test has put into the list)
   // (a question about a tool change has a number of its own: each start of Klipper begins at another one)
   let lastNo = null; const changeNo = () => { lastNo ??= 1e9 + Math.floor(Math.random() * (1e12 - 1e9)); return ++lastNo; };
-  const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
+  const eachBoot = (f) => onBoot(sim, f);
   // The tool of a pause
   const alsoOn = (names, first) => { for (const k of names) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { first(k); return before(...a); }; } };
   if (loads) {
@@ -380,7 +386,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   if (loads) {
     let due = null; const tell = () => { tc().change_due = due && { tool: due.to, dock: due.dock, kind: due.kind, number: due.number, motors_off: due.off }; };
     eachBoot(() => { due = null; tell(); });
-    const what = () => `${due.to < 0 ? `tool ${due.dock} isn't parked yet` : `the change to tool ${due.to} isn't finished`}. Answer its prompt, or run INDX_RETRY_CHANGE to try it again`;
+    const what = () => `${due.to < 0 ? `tool ${due.dock} isn't parked yet` : `the change to tool ${due.to} isn't finished`}. Answer its prompt, or run INDX_RETRY_CHANGE to try it again`, waits = sim.handWaits; sim.handWaits = (again) => (due ? what() : waits(again));
     const c = (x) => sim.respond(say(`action:prompt_${x}`)), num = (a) => { if (!due || a.CHANGE === undefined || +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question."); };
     sim._TOOL_CHANGE_ASK = async () => {
       if (!due) return sim.respond('echo: No tool change is waiting to be repeated.'); const { dock: n, kind, number, off } = due, park = kind === 'park';
@@ -540,8 +546,6 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.SET_FILAMENT = (a) => { sets(a); sim.gone.delete(+a.TOOL); if (out(+a.TOOL)) sim.pulled = null; };
     sim.CLEAR_FILAMENT = (a) => { clears(a); sim.slots(); if (out(a.TOOL === undefined ? tc().tool : +a.TOOL)) sim.pulled = null; };
     sim.fed600 = (n) => { if (sim.hasSlots) sim.SET_FILAMENT_SPOOL({ TOOL: `${n}` }); if (out(n)) { sim.gone.delete(n); if (asks && sim.hasSlots) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; } sim.pulled = null; };
-    // (each of its buttons is for one step.  That the sensor sees nothing is said before that)
-    for (const [name, step] of [['_PRINT_CHANGE_LOAD', 'unloaded'], ['_PRINT_CHANGE_PURGE', 'loaded'], ['_PRINT_CHANGE_RESUME', 'loaded']]) { const run = sim[name].bind(sim); sim[name] = async (a = {}) => { const n = m6().tool; if (step === 'unloaded' && n >= 0 && !sim.o.indx_filament_sensors.filament_detected[n]) throw new Error(`The sensor of tool ${n} sees no filament. Push the filament in, then press Continue again.`); sim._PRINT_CHANGE_CHECK({ ...a, STEP: step, PAUSE: a.PAUSE ?? m6().pause }); return run(a); }; }
     sim.undone = (over) => { const x = sim.pulled, f = sim.o.filaments; if (!x || (!over && tc().job_state !== 'none' && tc().job === x.job)) return; f.loaded[x.tool] = '---'; if (f.slots) f.slots[x.tool] = null; sim.slots(); sim.pulled = null; sim.respond(say(`The filament change of tool ${x.tool} wasn't finished, so the tool is now recorded as empty.`)); };
     sim.changerJob = () => { job(); sim.undone(false); };
     // It looks at the sensors every 2 seconds: filament that has left one without a print is forgotten.  What left in a print
@@ -619,4 +623,7 @@ export function old(sim) {
     if (lf.waiting || lf.check) throw new Error(`The load of tool ${lf.tool} waits for an answer: finish or abort it first`);
     if (!['none', '', undefined].includes(sim.o['gcode_macro COLD_PULL'].step)) throw new Error('A cold pull waits for its next step: finish or abort it first');
   };
+  // (nothing looks which command may run, and the questions of a cold pull, a calibration and a filament change have no numbers)
+  sim.gate = () => {}; sim.calNo = () => ''; for (const k of ['pullNo', 'no600']) Object.defineProperty(sim, k, { value: '' });
+  onBoot(sim, () => Object.defineProperty(sim.o['gcode_macro COLD_PULL'], 'pull', { get() {}, set() {} }));
 }
