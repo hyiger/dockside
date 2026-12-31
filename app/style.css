@@ -130,7 +130,7 @@ dl{display:grid;gap:8px}dl div{display:flex;justify-content:space-between;gap:26
 #screen{touch-action:none}.scroll{touch-action:pan-y}#screen img{pointer-events:none}
 .k,.f,.map{transition:transform .18s}.k[data-held],.f[data-held]{transform:scale(.95)}
 .chip{display:flex;align-items:center;justify-content:center;gap:10px}.chip:disabled{opacity:.35}.chip.sq{width:72px;padding:0;font-size:34px}
-.slider{position:relative;height:88px;border-radius:var(--r);background:var(--up);overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 26px;touch-action:none;cursor:ew-resize}
+.slider{position:relative;height:88px;border-radius:var(--r);background:var(--up);overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 26px;cursor:ew-resize}
 .slider::before{content:"";position:absolute;inset:0;background:#3b7482;transform-origin:0 0;transform:scaleX(var(--v))}
 .slider::after{content:"";position:absolute;top:18px;bottom:18px;width:6px;border-radius:3px;background:var(--ink);left:clamp(8px,calc(var(--v)*100% - 14px),calc(100% - 14px))}
 .slider>*{position:relative;z-index:1}.slider span{font-size:26px;font-weight:600}.slider output{font-size:36px;font-weight:600}.slider.off{opacity:.4}
@@ -150,7 +150,7 @@ header .tabs{width:470px}header .tabs button{min-height:64px}header .tabs{paddin
 .care{grid-template:1fr 1fr/repeat(6,1fr)}.cc{grid-column:span 2}.cc:nth-child(n+4){grid-column:span 3}
 .thumb{width:100%;position:relative}.shot{position:relative;display:grid;min-width:0;min-height:0}.shot:has(.objb) .thumb{padding-bottom:82px}.objb{position:absolute;left:10px;bottom:10px;min-height:68px;background:var(--bg);border-radius:14px;padding:0 18px;font-size:22px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:10px}.objb:active{background:var(--up)}.chip.alarm{white-space:nowrap;background:var(--hot);color:#3a2000;font-weight:700}
 .move{grid-template-columns:490px 160px 1fr}.move .side{padding:16px;gap:14px;justify-content:space-between}.move .pad{padding:0;background:none;flex:1;gap:10px}.move .stepr{display:grid;grid-template-columns:1fr 150px;gap:10px}.move .stepr .chip{background:var(--bg);padding:0 8px;font-size:21px;min-height:76px}.move .jog{min-height:0}.homeb{min-height:0;padding:4px}
-.map{background:var(--card);border-radius:var(--r);padding:12px 12px 10px;display:flex;flex-direction:column;min-height:0;touch-action:none}.map svg{flex:1;min-height:0;width:100%}.map p{text-align:center;color:var(--dim);font-size:21px}.map[data-long]{cursor:crosshair}
+.map{background:var(--card);border-radius:var(--r);padding:12px 12px 10px;display:flex;flex-direction:column;min-height:0}.map svg{flex:1;min-height:0;width:100%}.map p{text-align:center;color:var(--dim);font-size:21px}.map[data-long]{cursor:crosshair}
 .bed .plate{fill:#1b3038;stroke:#35535f;stroke-width:1.5}.bed .lines{stroke:#2a4550;stroke-width:.8;fill:none}.bed .area{fill:none;stroke:#4a7380;stroke-width:1;stroke-dasharray:4 4}.bed .binbox{fill:#26424d}.bed text{font-size:11px;font-weight:700;text-anchor:middle;pointer-events:none}.obj text{fill:#e6f0f2}
 .headm circle{stroke:#fff;stroke-width:2}.headm path{stroke:#fff;stroke-width:1.6}.headm{pointer-events:none}.aim{fill:none;stroke:var(--hot);stroke-width:2.5}
 .obj polygon{fill:#3b7482;stroke:#6fd0e0;stroke-width:1.2}.obj.cur polygon{fill:#4f97a8}.obj.on:not(.gone) polygon{fill:var(--hot);stroke:#fff;stroke-width:2}.obj.on:not(.gone) text{fill:#3a2000}.obj.gone polygon{fill:none;stroke:#e8505b;stroke-dasharray:4 3}.obj.gone text{fill:#ff9aa1;font-size:8px}.obj{cursor:pointer}
@@ -276,7 +276,8 @@ html.narrow .dlg,html.narrow .dlg.wide{width:100%;padding:22px 20px 22px;border-
 html.narrow .arm,html.narrow .toast{position:fixed;left:12px;right:12px;bottom:calc(108px + env(safe-area-inset-bottom));top:auto;transform:none;text-align:center}
 html.narrow main .scroll{overflow:visible}
 /* (the page itself is what a finger scrolls: up and down is the browser's, as in a list of the wide
-   screen.  A bar, the large picture and a sheet that is dragged keep the finger to themselves) */
+   screen, also from a bar or from the drawing of the bed in Control.  The large picture and a sheet that
+   is dragged keep the finger to themselves) */
 html.narrow #screen{touch-action:pan-y}
 /* Home */
 html.narrow .home{display:flex;flex-direction:column;gap:14px;flex:none}

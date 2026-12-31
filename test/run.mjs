@@ -6733,6 +6733,37 @@ await test('356 to 410: what a drawing has moved under the finger is new there t
   await change(true); await sleep(600); await quick(p, [x, y], 1); await till(p, 'ran.some((l)=>/PAUSE/.test(l))');
 });
 
+// (a bar: where it is, what it says and where its knob is)
+const barOf = (p, n) => p.js(`(()=>{const e=document.querySelector('[data-slide="${n}"]'),r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,left:r.x,says:[e.querySelector('output').textContent,e.ariaValueText,e.ariaValueNow,getComputedStyle(e).getPropertyValue('--v').trim()]}})()`);
+await test('363: on a phone a finger that swipes up from a bar scrolls, and sends nothing', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(844, 390); await p.js('dockside.acts.adjust();0'); await p.see('Nozzle height'); await sleep(600);
+  const sent = async () => { await sleep(500); const l = (await ran(p, '/M220|M221|M106|SET_FAN_SPEED|SET_LED/')).flatMap((x) => x.split('\n')).filter((x) => /^(M|SET)/.test(x)); await p.js('ran.length=0;0'); return l; }, body = `document.querySelector('.dlg .body')`, up = async (n, dx, dy = -120) => { const b = await barOf(p, n); await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + dy])], 300); return b.says; }; await sent();
+  // the dialog: straight up, and with a thumb that drifts
+  for (const n of ['speed', 'flow', 'fan']) for (const dx of [0, 30, -30]) { await p.js(`${body}.scrollTop=0;0`); await sleep(200); const was = await up(n, dx), far = await p.js(`${body}.scrollTop`); if (far < 100) throw new Error(`${n}, ${dx} px aside: scrolled by ${far} px`); eq([(await barOf(p, n)).says, await sent()], [was, []], `${n}, ${dx} px aside`); }
+  // (the bar has steps of 5, and that is not one of them)
+  await p.js(`${body}.scrollTop=0;sim.script('M220 S103');0`); await p.see('103%'); await sent(); await up('speed', 30); eq([(await barOf(p, 'speed')).says[0], await sent()], ['103%', []], '103%'); await p.js(`sim.script('M220 S100');${body}.scrollTop=0;0`); await p.see('100%'); await sleep(300); await sent();
+  // sideways it is a slide as ever, also with a drift, a touch is one step, and so is an arrow key
+  await p.slide('speed', .2); eq(await sent(), ['M220 S120'], 'a slide'); let b = await barOf(p, 'speed'); await p.fingers([p.line([b.x, b.y], [b.x + b.w * .1, b.y + 30])], 300); eq(await sent(), ['M220 S130'], 'a slide with a drift'); await p.touch(b.left + 20, b.y); eq(await sent(), ['M220 S125'], 'a touch'); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); await sleep(400); eq(await sent(), ['M220 S130'], 'a key');
+  // where all of it fits there is nothing to scroll, and it means no value all the same
+  await p.size(390, 844); await sleep(400); eq(await p.js(`${body}.scrollHeight-${body}.clientHeight<2`), true, 'all of it is there'); for (const dx of [0, 40]) { const was = await up('speed', dx, -150); eq([(await barOf(p, 'speed')).says, await sent()], [was, []], `nothing to scroll, ${dx} px aside`); }
+  // the page of the fans
+  await p.js(`dockside.set({sheet:null});dockside.acts.go('control');dockside.acts.ctab('air');0`); await p.see('Part cooling'); await p.size(844, 390); await sleep(500); await sent();
+  for (const [n, dx] of [['fan', 0], ['fan', 30], ['chamber', 30]]) { await p.js('scrollTo(0,0)'); await sleep(200); const was = await up(n, dx, -80), y = await p.js('scrollY'); if (y < 40) throw new Error(`${n}: the page moved by ${y} px`); eq([(await barOf(p, n)).says, await sent()], [was, []], `${n} on its page`); }
+  await p.js('scrollTo(0,0)'); await sleep(300); await p.slide('chamber', .3); eq((await sent()).map((x) => x.split(' ')[1]), ['FAN=chamber_fans'], 'slid there');
+});
+await test('363: on the display a finger that goes up or down on a bar sends nothing', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(300); const sent = async () => { await sleep(500); return (await ran(p, '/M220/')).map((x) => x.split('\n').at(-1)); }, b = await barOf(p, 'speed');
+  for (const dx of [0, 30]) await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + 100])], 300); eq([(await barOf(p, 'speed')).says, await sent()], [b.says, []], 'down'); await p.fingers([[...p.line([b.x, b.y], [b.x, b.y + 20], 4), ...p.line([b.x, b.y + 20], [b.x + b.w * .2, b.y + 20], 8)]], 400); eq(await sent(), ['M220 S120'], 'down a little, and then sideways');
+});
+await test('433: on a phone a finger that begins on the drawing of the bed scrolls the page', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 664); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const far = (sel, [dx, dy]) => (async () => { await p.js('scrollTo(0,0)'); await sleep(300); const b = await placeOf(p, sel); await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + dy])], 300); await sleep(400); return p.js('Math.round(scrollY)'); })();
+  const all = async (what, least) => { for (const sel of ['.map svg', '.map p']) for (const dx of [0, 25]) { const y = await far(sel, [dx, -200]); if (y < least) throw new Error(`${what}, ${sel}: the page moved by ${y} px`); } eq(await ran(p, '/MOVE/'), [], `${what}: nothing moves`); };
+  await all('not homed', 150); await p.js('scrollTo(0,0)'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.see('Touch and hold'); await all('homed', 150);
+  // and what a finger does there is as ever: a hold sends the head, a flick changes the tab
+  await p.js('scrollTo(0,0)'); await sleep(400); const m = await placeOf(p, '.bed .area'); await p.touch(m.x - 30, m.y - 20, 700); await till(p, 'ran.some((l)=>/SCREEN_MOVE/.test(l))'); eq((await ran(p, '/MOVE/')).length, 1, 'held'); await sleep(500); await p.fingers([p.line([m.x + 90, m.y], [m.x - 80, m.y])], 200); eq(await p.js('dockside.ui.control'), 'feed', 'a flick sideways');
+  await p.js(`dockside.acts.ctab('move');0`); await p.size(844, 390); await sleep(400); await p.js('ran.length=0;0'); await all('held sideways', 15);
+});
+
 // --- The dark screen ---
 // (dark)
 

@@ -4,7 +4,7 @@
 //   tap               data-act                    when the finger lifts, however long it was down
 //   hold a button     data-act with data-hold     0.6 s, starts what moves or heats.  What can't be a hold is told how
 //   long press        data-long                   0.5 s, the action gets the place
-//   slide             data-slide                  relative: a touch alone changes one step
+//   slide             data-slide                  sideways, relative: a touch alone changes one step
 //   pinch, drag       data-zoom, data-grid        zoom and pan; pictures per row
 //   drag down         data-drag                   puts a sheet away
 //   flick sideways    anywhere else               back, or the next tab
@@ -127,9 +127,11 @@ function drop() {
   if (!g) return;
   clearTimeout(g.timer); if (g.el) delete g.el.dataset.held;
   if (g.sheet) { g.sheet.style.transform = ''; delete g.sheet.dataset.moving; }
-  if (g.kind === 'slide') ui.slide = null;
+  if (g.kind === 'slide') unslide();
   g = null;
 }
+// (a bar that sends nothing shows again what it had before the finger)
+const unslide = () => { if (ui.slide) { ui.slide = null; set({}); } };
 export const zoomStyle = () => `transform:translate(${ui.zoom.x.toFixed(1)}px,${ui.zoom.y.toFixed(1)}px) scale(${ui.zoom.k.toFixed(3)})`;
 // A picture that is enlarged, and has another size now (a warning came, or the buttons of an object): what was in its middle stays there
 let size = null;   // { box, w, h }
@@ -244,8 +246,11 @@ export function listen(root, fresh) {
       if (g.zoom) { const c = inside(g.zoom, mid); zoomTo(g.zoom, g.k * d / g.d, c.x, c.y, mid.x - g.mid.x, mid.y - g.mid.y); g.mid = mid; g.d = d; g.k = ui.zoom.k; }
       else { const n = Math.min(6, Math.max(2, Math.round(g.cols * g.d / d))); if (n !== ui.cols) set({ cols: n }); }
     } else if (g.kind === 'slide') {
+      // (one that goes more up or down than sideways is there to scroll, whether there is something to scroll or not.  It means no
+      // other value, so the bar shows what it had)
       if (far > 8) g.moved = true;
-      if (g.moved) { const r = g.el.clientWidth, { min, max } = g.el.dataset; g.now = slideTo(g.el, g.v + dx / r * (max - min)); }
+      g.side = Math.abs(dx) > Math.abs(dy);
+      if (!g.side) unslide(); else if (g.moved) { const r = g.el.clientWidth, { min, max } = g.el.dataset; g.now = slideTo(g.el, g.v + dx / r * (max - min)); }
     } else if (g.kind === 'hold') { if (far > 60) drop(), spent = true; }
     else if (g.kind === 'long') { if (far > 14) { const q = g; drop(); g = { kind: 'free', p: q.p, t: q.t, can: null }; } }
     else if (g.kind === 'pan') { if (far > 8) { spent = true; zoomTo(g.zoom, ui.zoom.k, 0, 0, p.x - g.last.x, p.y - g.last.y); } g.last = p; }
@@ -259,10 +264,11 @@ export function listen(root, fresh) {
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
+    const sends = !cancelled && q.kind === 'slide' && (!q.moved || q.side); if (sends) ui.slide = null;   // (it goes on showing what goes out)
     drop();
     if (cancelled) return;
     if (q.kind === 'slide') {
-      spent = true;
+      spent = true; if (!sends) return;
       // a touch that does not slide: one step towards the finger
       if (!q.moved) { const r = q.el.getBoundingClientRect(), { min, max, step } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()); q.now = slideTo(q.el, q.v + (x > (q.v - min) / (max - min) ? 1 : -1) * step); ui.slide = null; }
       // (nor does one that slips a little and ends where it began)

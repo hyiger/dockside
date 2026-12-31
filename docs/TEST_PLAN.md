@@ -410,7 +410,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | --- | --- | --- | --- | --- |
 | PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` `sizes:` |
 | PHO-2 | A load, a print and a calibration step from the phone | What the hands have to do comes first. Every button can be reached | P | `66: on a phone the steps of a load` |
-| PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed. Then flick the page, and stop it with a finger on each of them that rests there for a second | It scrolls, and nothing starts | P | `66: on a phone a finger scrolls the page` `359:` |
+| PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed. Then flick the page, and stop it with a finger on each of them that rests there for a second | It scrolls, nothing starts, and the bar keeps its value | P | `66: on a phone a finger scrolls the page` `359:` `363:` `433:` |
 | PHO-4 | Lock the phone for 10 minutes during a print, unlock it | The numbers are those of now, or it says that it is connecting | P | – |
 
 ### On the Raspberry Pi's display
