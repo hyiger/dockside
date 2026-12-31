@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, job, jobSince, quote, asSeen, live, addError, thisJob } from '../store.js';
-import { ui, set, acts, icon, btn, esc, printFile, printName, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, printFile, printName, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock, daysTo } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb, printThere, standing, freshNote, warnLine, pauseBtn } from './home.js';
@@ -13,8 +13,10 @@ const W = 250, D = 206;
 export const AREA = { X: [5, 240], Y: [10, 200], Z: [2, 265] };
 const pos = () => s.p.motion_report?.live_position || s.p.gcode_move?.position || [0, 0, 0];
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
-// (the printer takes an object by its name alone: where it lies is known only if the file said so)
-const placed = (o) => !!(o.polygon?.length || o.center);
+// (the printer takes an object by its name alone: where it lies is known only if the file said so, and in numbers.  Klipper
+// keeps whatever stands there, also text, and what is drawn from it would be markup)
+const none = (v) => v == null || v.length === 0, spot = (c) => Array.isArray(c) && c.length > 1 && c.every(Number.isFinite);
+const placed = (o) => !(none(o.polygon) && none(o.center)) && (none(o.polygon) || (Array.isArray(o.polygon) && o.polygon.every(spot))) && (none(o.center) || spot(o.center));
 
 export function bedSvg({ objects = false, target = null, area = false } = {}) {
   const [x, y] = pos(), known = homed('x') && homed('y'), n = held(), t = n >= 0 ? tool(n) : null, ex = s.p.exclude_object || {}, gone = new Set(ex.excluded_objects || []);
@@ -22,7 +24,7 @@ export function bedSvg({ objects = false, target = null, area = false } = {}) {
   let grid = ''; for (let i = 50; i < W; i += 50) grid += `<path d="M${i} 0V${D}"/>`; for (let i = 50; i < D; i += 50) grid += `<path d="M0 ${D - i}H${W}"/>`;
   const obj = !objects ? '' : (ex.objects || []).map((o) => {
     const p = !placed(o) ? null : o.polygon?.length ? o.polygon : o.center ? [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([a, b]) => [o.center[0] + a, o.center[1] + b]) : null; if (!p) return '';
-    const c = o.center || p[0], no = gone.has(o.name), cls = `${no ? 'gone' : ''} ${o.name === ex.current_object ? 'cur' : ''} ${ui.object === o.name ? 'on' : ''}`;
+    const c = none(o.center) ? p[0] : o.center, no = gone.has(o.name), cls = `${no ? 'gone' : ''} ${o.name === ex.current_object ? 'cur' : ''} ${ui.object === o.name ? 'on' : ''}`;
     return `<g class="obj ${cls}" data-act="object" data-arg="${esc(o.name)}" data-key="${esc(o.name)}" tabindex="0" role="button" aria-pressed="${ui.object === o.name}" aria-label="Object ${ex.objects.indexOf(o) + 1}${no ? ', skipped' : o.name === ex.current_object ? ', printing now' : ''}"><polygon points="${p.map(([a, b]) => `${a},${D - b}`).join(' ')}"/><text x="${c[0]}" y="${D - c[1] + 3}">${no ? 'skipped' : (ex.objects.indexOf(o) + 1)}</text></g>`;
   }).join('');
   return `<svg class="bed" viewBox="-6 -6 278 250" preserveAspectRatio="xMidYMid meet"><rect class="plate" width="${W}" height="${D}" rx="5"/><g class="lines">${grid}</g>${area ? `<rect class="area" x="${AREA.X[0]}" y="${D - AREA.Y[1]}" width="${AREA.X[1] - AREA.X[0]}" height="${AREA.Y[1] - AREA.Y[0]}" rx="4"/>` : ''}
@@ -43,10 +45,12 @@ export function placeOf(el, p) {
 //   (turned: has a print begun or ended since?  fresh: what is said of one that has begun since, for as long as it runs and this
 // is open.  The same file once more looks the same but for that, so it has its time)
 const along = (tab) => ({ file: printThere() ? s.p.print_stats.filename : '', print: true, tab, turned: jobSince(), fresh: '' });
+// (on another day with its date.  A phone held sideways has no room for "started" and a day beside its buttons)
+const begun = (at) => `New print, ${daysTo(at) ? new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'started'} ${clock(new Date(at))}`;
 // (looked at before every drawing, also while the screen is dark)
 export function watchViewer() {
   const v = ui.viewer, st = s.p.print_stats || {}, host = hostJob() && !!s.p.indx_toolchanger?.host_print; if (!v) return;
-  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${clock(new Date(Date.now() - (host ? 0 : st.total_duration || 0) * 1000))}` : ''; if (v.print) ui.zoom = flat(); }
+  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? begun(Date.now() - (host ? 0 : st.total_duration || 0) * 1000) : ''; if (v.print) ui.zoom = flat(); }
   if (!v.print) return;
   // (closed since, or one of a computer, which has no file here: then the camera is alone.  A picture that is looked at stays)
   if (printThere()) v.file = st.filename; else if (v.tab === 'cam') v.file = '';

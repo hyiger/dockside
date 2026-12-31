@@ -13,7 +13,7 @@
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
 import { ui, set, acts, toast, looks, LOOK, HOLD, scale, commands } from './ui.js';
-import { standsOn } from './store.js';
+import { standsOn, steady } from './store.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
@@ -206,7 +206,7 @@ const STEP = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 
 // sent.  That is for this bar only, and over once it shows another value.
 let typed = null;              // { el, id, v, seen, timer, t }: t is when it was sent
 const value = (el) => +el.dataset.value;
-const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (Date.now() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
+const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (steady() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
 function slideKey(el, key) {
   const { min, max } = el.dataset, was = pending(el), v = was ? was.v : value(el), to = key === 'Home' ? +min : key === 'End' ? +max : stepOf(el, v, STEP[key]);
   if (to === null) return beyond(el, v);
@@ -219,7 +219,7 @@ function rest() {
   if (there(typed.el, typed.id)) send(typed); else typed = null;
 }
 function send(q) {
-  typed = q; q.t = Date.now(); q.seen.add(q.v);
+  typed = q; q.t = steady(); q.seen.add(q.v);
   Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v, q.step && q.seen)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
 }
 
@@ -301,7 +301,7 @@ export function listen(root, fresh) {
   });
 
   const end = (e, cancelled) => {
-    if (cancelled) down = null; else if (down) down.till = Date.now() + 700;
+    if (cancelled) down = null; else if (down) down.till = performance.now() + 700;
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
@@ -331,7 +331,7 @@ export function listen(root, fresh) {
   // hold a button that way: that is said, or it would look broken)
   // (beside: it was let go next to its button, on what that lies on, as to call the tap off)
   // (early: it had only just come up when the finger came down, and nobody has seen it.  What is there now says that itself)
-  const other = (el, d) => (!d || !el || d.till < Date.now() || isStop(el) ? '' : d.early ? 'early' : d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed');
+  const other = (el, d) => (!d || !el || d.till < performance.now() || isStop(el) ? '' : d.early ? 'early' : d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed');
   const press = (el, d, t) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el?.dataset.hold) return void (d || toast(HOLD)); if (el) tap(el, t); };
   root.addEventListener('click', (e) => {
     if (e.detail && took.has(e.pointerId ?? last)) return;

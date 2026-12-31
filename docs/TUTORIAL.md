@@ -61,7 +61,8 @@ The bar on the left goes to the five pages: **Home**, **Files**, **Control**, **
 
 ![Home: temperatures on the left, a card for each tool on the right](tutorial/home.png)
 
-- **At the top:** what the printer is doing (*Ready*) and which tool is in the printhead. On the
+- **At the top:** what the printer is doing (*Ready*) and which tool is in the printhead. While it says
+  *Working*, also because of another screen, keep your hands out of the printer. On the
   right: the light bulb switches the chamber light on and off, then the clock. A printer with a
   camera also has a camera button there.
 - **On the left:** the temperatures of the nozzle, the bed and the chamber. **Preheat** and
@@ -191,7 +192,8 @@ nozzle has not been measured yet, Dockside says so: **Measure offsets** does it,
 ![Tool 4 is loaded](tutorial/change-done.png)
 
 **Abort** ends the change, while the printer waits for the filament and when it asks what came out of the nozzle.
-(In a print there is no **Abort**: a filament change that has begun is finished, or the print is canceled.)
+(In a print there is no **Abort**: a filament change that has begun is finished, or the print is canceled with
+**Cancel print**.)
 
 ## Several tools at once
 
@@ -305,10 +307,13 @@ tomorrow's; the dialog says which day it is.
 
 ![Printing: 42 %, the time left, the temperatures, and the tools](tutorial/print.png)
 
-- The big number is how far it is. Next to it are the time left, when it will be done, and the layer.
-  Tap them to see how long the print has run and how the time left is estimated.
+- The big number is how far it is. Next to it are the time left, when it will be done (with the day, if that
+  isn't today), and the layer. Tap them to see how long the print has run and how the time left is estimated.
 - **Pause** stops the print for a while; **Resume** goes on. If another tool is in the head by then, **hold**
-  **Pick up T1** first: a print goes on only with the tool that it was paused with.
+  **Pick up T1** first: a print goes on only with the tool that it was paused with. You can tap the nozzle and set
+  another temperature in the pause. The page that opens says whether **Resume** keeps it. After about ten minutes the
+  printer turns the nozzle off, and **Resume** then goes back to the temperature from before the pause: set the new one
+  after you resume.
 - **Change filament on T1** changes the filament of the tool that prints now, in the middle of the
   print. The steps are those of a [filament change](#change-the-filament-of-a-tool).
 - **Adjust** changes the speed, the flow and the part cooling of this print:
@@ -355,12 +360,15 @@ Tap **Which spool are you loading?** if it is another spool than before, or hold
 A screen that was opened after the old filament came out can't tell the new one from the old one. It says
 **There’s filament at the inlet. Make sure it’s the new one.**
 
+No spool to go on with? **Cancel print** ends the print. It asks first, as on the page of the print.
+
 **The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
 the filament breaks:
 
 ![Tool 1's filament is stuck. The print is paused](tutorial/pause-stuck.png)
 
-Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**.
+Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**. Until then the page of
+the print says why it waits, on every screen.
 
 **A tool feeds nothing.** Its extruder turned, but there was no filament to pull: it broke, was worn away
 at the gears, or was never pushed in far enough.
@@ -368,7 +376,8 @@ at the gears, or was never pushed in far enough.
 ![Tool 1 isn't feeding. Close or Load again](tutorial/pause-empty.png)
 
 **Hold** **Load again**: the printer takes the filament out and asks for it again, as above. Cut off a worn
-end first. **Close** leaves the print paused, for example to look at the tool.
+end first. **Close** leaves the print paused, for example to look at the tool. **Change filament** on the page of the
+print is the same as **Load again**.
 
 **A change stops in the middle.** If the printer reports an error during a filament change, check what it says
 and look at the printer. Then **hold** **Continue change**, there or on the page of the print: it goes on where it
@@ -453,9 +462,12 @@ So that it does not happen by accident, tap **STOP** and then, within 4 seconds,
 
 ![Emergency stop. Heaters and motors are off](tutorial/stop-done.png)
 
-A print that was running has ended, and cannot be continued. Look at the printer and take away
-whatever was in the way. Then **hold** **Restart firmware**. The printer is ready again a few seconds
-later.
+A print that was running has ended, and cannot be continued. **The nozzle and the bed may still be
+hot**: only the heating is off. Look at the printer and take away whatever was in the way. Then **hold**
+**Restart firmware**. The printer is ready again a few seconds later.
+
+If the page says **Klipper couldn't start** instead, nothing was in the way: it says what is missing or
+wrong, such as a board that is not connected. Put that right first, then **hold** **Restart firmware**.
 
 ## Moving the head, the extruder, fans and light
 
@@ -465,8 +477,8 @@ Tap **Control** in the bar on the left.
 
 After the printer was switched on, it does not know where its head is. **Hold** **Home** first: the
 head and the bed go to their start position. The bed rises to the nozzle for that, so Dockside asks first
-whether the plate is clear, unless you have said so since the last print. After a start of the printer it
-always asks. Then:
+whether the plate is clear, unless you have said so since the last print. After a start of the printer, and
+the first time you use Dockside with it, it always asks. Then:
 
 - The arrows move the head; the buttons in the middle move the bed up and down. **1**, **10** and
   **50** are how many millimeters each tap moves.
@@ -586,7 +598,7 @@ says what each step does and how long it takes.
 - **About and messages:** about Dockside, and what the printer said lately.
 - On the right is the printer's name and its address in the network, for Mainsail on a computer.
 - **Restart Klipper**, **Restart Pi** and **Shut down Pi**. Shut the Raspberry Pi down before you
-  switch the printer off at the switch.
+  switch the printer off at the switch. While the printer works, the question says so: wait until it's done.
 
 ---
 
