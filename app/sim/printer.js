@@ -712,7 +712,7 @@ export class SimPrinter {
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = this.machine(), w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
-    ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
+    ex.current_object = cur?.name || null; const [cx, cy] = cur?.center?.length > 1 && cur.center.every(Number.isFinite) ? cur.center : g;   // (the center is what the file says, and that can be no number)
     o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : this.creeps || 0;   // (creeps: it moves, and no command says so)
     if (!j || !this.printing || !on) return;
     const prints = o.print_stats.state === 'printing'; this.goesOn(dt * FAST * this.speed, prints && j.warm); if (!prints) return;

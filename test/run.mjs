@@ -608,6 +608,12 @@ await test('names from the printer stay text', 'speed=4', async (p) => {
   for (const v of ['home', 'files', 'control', 'care', 'settings']) { await p.js(`dockside.acts.go('${v}')`); await clean(p, v); }
   await p.js(`dockside.acts.go('home');dockside.acts.tool(3)`); await clean(p, 'a tool'); await p.js(`dockside.acts.sheet('about')`); await clean(p, 'about'); await p.js(`dockside.acts.sheet('');sim.respond('!! '+${E})`); await p.see('Printer rejected the command'); await clean(p, 'an error'); await p.tap('OK');
   await p.js(`sim.prompt(${E},[${E}],[${E}+'|X|primary'],[${E}+'|Y'])`); await p.see('onerror'); await clean(p, 'a question');
+  // ... and where the objects of a print lie, which the printer takes from the file as it is (365)
+  await p.js(`sim.respond('// action:prompt_end')`); await p.sim('print'); await p.see('4 objects'); await p.js(`window.all=sim.o.exclude_object.objects;dockside.acts.viewbed()`); await p.see('loose object');
+  for (const n of [4, 1]) for (const bad of ['polygon', 'center']) {
+    await p.js(`(()=>{const c=(a)=>[${E},a[1]];sim.o.exclude_object={...sim.o.exclude_object,objects:all.slice(0,${n}).map((o,i)=>i?o:{...o,polygon:o.polygon.map((a,j)=>j||${bad === 'center'}?a:c(a)),center:${bad === 'center'}?c(o.center):o.center})};sim.publish()})()`);
+    await sleep(300); await clean(p, `${n} objects, the ${bad}`); await p.see('Position unknown');
+  }
 });
 await test('a question that was open when a print began', 'speed=4', async (p) => {
   await p.js(`window.calls=[];(()=>{const c=sim.call.bind(sim);sim.call=(m,q)=>{calls.push(q?.script||m);return c(m,q)}})()`); const sent = () => p.js(`calls.filter(c=>/machine|restart|SAVE_CONFIG|HEATERS|delete|print\\.cancel/i.test(c))`);
@@ -6527,6 +6533,24 @@ await test('364: what the address says of the page is one of the five, or nothin
   for (const [v, page, says] of [['nothing', 'home', 'T3 in printhead'], ['toString', 'home', 'T3 in printhead'], ['', 'home', 'T3 in printhead'], ['home', 'home', 'T3 in printhead'], ['files', 'files', 'cable_clip'], ['control', 'control', 'Fans and light'], ['care', 'care', 'Tool changer'], ['settings', 'settings', 'Brightness']]) {
     await to(v); await p.see(says); eq(await page364(p), as364(page), `view=${v}`);
   }
+});
+
+// (whatever isn't a number is no place: text, a number in quotes, nothing, half a point, and what isn't a list)
+await test('365: only an object whose outline and center are numbers is drawn, the others are listed', 'speed=4&scene=print', async (p) => {
+  await p.see('4 objects'); await p.js(`window.all=sim.o.exclude_object.objects;window.put=(o)=>{sim.o.exclude_object={...sim.o.exclude_object,objects:all.map((x,i)=>i===1?{...x,...o}:x)};sim.publish()};dockside.acts.viewbed()`); await p.see('loose object');
+  const M = JSON.stringify(MARK), at = () => p.js(`[document.querySelectorAll('#screen .obj').length,document.querySelectorAll('#screen .olist button').length,document.querySelectorAll('#screen i.mark').length,/NaN|undefined|null/.test(document.querySelector('#screen svg.bed').outerHTML)]`);
+  eq(await at(), [4, 0, 0, false], 'all of them have a place');
+  for (const bad of [`polygon:[[${M},10],[20,10],[20,20]]`, `polygon:[[20,10],[20,${M}],[20,20]]`, `center:[${M},10]`, `center:[10,${M}]`, `polygon:${M}`, `polygon:[${M}]`, 'polygon:{}', 'polygon:[[10],[20,10],[20,20]]', 'polygon:[["10",10],[20,10],[20,20]]', 'center:[null,10]', 'center:[[10,10]]', `polygon:undefined,center:[10,${M}]`, 'polygon:undefined,center:undefined']) {
+    await p.js(`put({${bad}})`); await sleep(350); eq(await at(), [3, 1, 0, false], bad); await p.js('put({})'); await p.gone('Position unknown');
+  }
+  // (either of the two is enough, and an empty one says nothing)
+  for (const good of ['center:undefined', 'polygon:undefined', 'center:[]', 'polygon:[]']) { await p.js(`put({${good}})`); await sleep(350); eq(await at(), [4, 0, 0, false], good); }
+  // the one that has no place is chosen by its name, and its neighbors on the bed as ever
+  await p.js(`put({center:[10,${M}]})`); await p.see('Position unknown'); await p.tap('3'); await p.see('Object 3'); await p.tap('Skip this object'); await p.see('skipped'); eq(await p.js('sim.o.exclude_object.excluded_objects'), ['CABLE_CLIP_ID_0_COPY_2'], 'the one on the bed');
+  await p.tap('Close'); await p.js(`document.querySelector('.olist button').click()`); await p.see('Object 2'); await p.ready('Skip this object'); await p.tap('Skip this object'); await till(p, 'sim.o.exclude_object.excluded_objects.length===2'); eq(await p.js('sim.o.exclude_object.excluded_objects[1]'), 'CABLE_CLIP_ID_0_COPY_1', 'the one in the list'); eq(await at(), [3, 1, 0, false], 'as before');
+  // (one object alone)
+  await p.js(`sim.o.exclude_object={objects:[{...all[0],center:[${M},1]}],excluded_objects:[],current_object:null};sim.publish()`); await p.see('Position unknown for all objects'); eq(await at(), [0, 1, 0, false], 'one alone');
+  await p.js(`sim.o.exclude_object={...sim.o.exclude_object,objects:[all[0]]};sim.publish()`); await p.see('One object on the plate'); await p.gone('Position unknown'); eq(await at(), [1, 0, 0, false], 'and with its place');
 });
 
 // --- The plate, and prints that are scheduled ---
