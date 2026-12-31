@@ -2,11 +2,11 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain, steady } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
-import { pullOpen, askOpen, askGone, binBack, binAway, askAway, titleOf } from './flow.js';
+import { pullOpen, askOpen, askGone, binBack, binAway, askAway, calAway, titleOf } from './flow.js';
 import { cams } from './cam.js';
 import { reached, printFile, printName, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, worksOn, workLine, KEEP_OUT, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
@@ -51,8 +51,8 @@ export const fansRun = () => (hostJob() ? !!s.p.indx_toolchanger?.host_print : s
 export function watchFans() {
   const of = `${session()} ${job()}`;
   if (!fansRun()) stretch = null;
-  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: steady(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
-  if (fansOut().length) warned = stretch && steady() - stretch.at > SETTLED ? stretch : null;
+  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: performance.now(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
+  if (fansOut().length) warned = stretch && performance.now() - stretch.at > SETTLED ? stretch : null;
   else if (!fansTold() || warned !== stretch) warned = null;
 }
 export const fansTurn = () => fansTold() && !fansOut().length && !!warned && warned === stretch;
@@ -187,7 +187,7 @@ export function home() {
   if (ui.picker) return filling();
   const list = tools(), many = ui.selecting, busy = atWork(), host = hostJob(), up = setupSays(), fresh = up.k === 'new', held = host && loosePause();
   // (a printer that is not set up is not "Ready": the word is for one that can print, and nobody's command is at work there)
-  return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="askback">Continue print</button>' : askChip()) + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (askOpen() ? '<button class="chip alarm" data-act="askagain">Show prompt</button>' : '') + (up.label && !fresh && !askOpen() ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + `<button class="chip" data-act="unwait" data-tag="${esc(plateTag())}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
+  return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="askback">Continue print</button>' : askChip()) + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (askOpen() ? '<button class="chip alarm" data-act="askagain">Show prompt</button>' : '') + (up.label && !fresh && !askOpen() && !(up.k === 'waits' && calAway()) ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + `<button class="chip" data-act="unwait" data-tag="${esc(plateTag())}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + topRight()) +
     `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
@@ -211,7 +211,7 @@ const queues = (k) => { const n = s.p.pause_resume?.[`${k}_job`]; return Number.
 const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } finally { sent[k]--; set({}); } };
 const IS = { pause: /^PAUSE\b|\.pause$/, cancel: /^CANCEL_PRINT\b|\.cancel$/ }, gone = (k) => commandsOpen(IS[k]) || queues(k);
 // (what is over in a second is not worth a word)
-const began = {}, lasts = (k, is) => { if (!is) { began[k] = 0; return false; } if (!began[k]) { began[k] = steady(); setTimeout(() => set({}), 1300); } return steady() - began[k] >= 1200; };
+const began = {}, lasts = (k, is) => { if (!is) { began[k] = 0; return false; } if (!began[k]) { began[k] = performance.now(); setTimeout(() => set({}), 1300); } return performance.now() - began[k] >= 1200; };
 function waits() {
   const st = s.p.print_stats?.state, here = st === 'printing' || (st === 'paused' && asked('cancel'));   // (Resume heats up first, and it is a pause until then)
   const open = lasts('open', here && (commandsOpen() || queues('cancel') || queues('pause'))), held = lasts('held', here && (commandsHeld() || ['cancel', 'pause'].some((k) => asked(k) && !gone(k))));

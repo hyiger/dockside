@@ -74,12 +74,13 @@ acts.dark = () => { fresh(); set({ sleep: true }); };
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Any key wakes it as well, and does nothing else.  It is still down when the page comes up and what had the focus has it again:
 // so nothing of it gets there until it lifts, neither its repeats nor the lift, which is what presses a button with the space bar.
-// (A repeat wakes nothing: Enter on "Sleep now" can still be down.  ui.woke: keys.js hears the keys before this)
+// (A repeat wakes nothing: Enter on "Sleep now" can still be down.  ui.woke: keys.js hears the keys before this.  True: this one has woken it)
 export function wakeKey(e) {
   if (e.type === 'keydown' && !e.repeat) ui.woke = ui.sleep;
   if (!ui.woke) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  if (ui.sleep) acts.wake(); else if (e.type === 'keyup') ui.woke = false;
+  if (ui.sleep) { acts.wake(); return true; }
+  if (e.type === 'keyup') ui.woke = false;
 }
 // Whatever asks for somebody keeps it awake, or wakes it
 const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['head', 'screws'].includes(ui.sheet?.k) || ['run', 'hand', 'next', 'aside', 'temp'].includes(ui.cal?.state) || failedChange() || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
