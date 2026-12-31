@@ -283,7 +283,7 @@ export function watchFan() {
 }
 // (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
 // would go on with a cold nozzle)
-acts.nozoff = () => { clearErrors(); return forPrint('M104 S0', () => !runsOn() || 'The print is running again.', { state: 'PAUSE,M25', other: 'Another print started just as the nozzle heater was turned off. Check its nozzle temperature.' }); };
+acts.nozoff = async () => { clearErrors(); const o = ui.sheet, ok = await forPrint('M104 S0', () => !runsOn() || 'The print is running again.', { state: 'PAUSE,M25', other: 'Another print started just as the nozzle heater was turned off. Check its nozzle temperature.' }); if (ok && o?.k === 'head') { o.cold = true; set({}); } return ok; };
 // (a dock that was tapped is the answer to that question, and to none that comes after it)
 const question = () => { const { print, pause } = standsOn(); return `${session()} ${fault() || ''} ${occupied() ? print + pause : ''}`; };
 acts.guess = (n) => set({ guess: +n, guessOf: question() });

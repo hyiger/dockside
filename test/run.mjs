@@ -6704,6 +6704,11 @@ await test('388: a page that opens has the focus at its title, and one that is d
   await p.js(`sim.scenarios.print();dockside.acts.go('home')`); await p.see('Printing'); await sleep(500); eq(await has388(p), 'BUTTON estop', 'nothing takes it from STOP');
   await p.focus('[data-act=pause]'); await p.js(`(()=>{const b=document.activeElement;dockside.s.running++;dockside.set({})})()`); await sleep(400); await p.js(`dockside.s.running--;dockside.set({})`); await sleep(300); eq(await has388(p), 'BUTTON pause', 'off for a moment');
 });
+// (the number keys are a page between two dialogs: Back brings the first one back, and what opens from there is a page again)
+await test('388: ... also the second time that it opens from a dialog, and what is typed there counts', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.js(`document.querySelector('[data-act=heat]').focus()`); await p.key('Enter'); await p.see('Enter temperature'); const keys = async () => { await p.focus('[data-act=hkeys]'); await p.key('Enter'); await p.see('0 turns it off'); await sleep(300); };
+  for (const v of ['240', '55', '80']) { await keys(); eq((await has388(p)).slice(0, 7), 'H1 Heat', `its title, before ${v}`); await p.focus('.back'); await p.key('Enter'); await p.see('Enter temperature'); await sleep(300); await keys(); eq((await has388(p)).slice(0, 7), 'H1 Heat', `and again, before ${v}`); await type382(p, v, true); eq(await line382(p), `${v}°`, 'typed'); await p.key('Enter'); await p.see(`Heat to ${v} °C`); eq(await value382(p), +v, 'taken'); }
+});
 // (a second press, 1.5 s after the first, by a key and by a finger, with the wide layout and on a phone.  by: how "Turn motors off" is pressed twice)
 const motors388 = `${SHOWS}={...${SHOWS},stepper_x:true,stepper_y:true};sim.publish()`, twice388 = { 'Enter': async (p, label) => { await p.ready(label); await p.js(`[...document.querySelectorAll('#screen button')].findLast((e)=>e.innerText.startsWith('${label}')).focus()`); await p.key('Enter'); await sleep(1500); await p.key('Enter'); }, 'a finger': async (p, label) => { const b = await p.ready(label); for (const x of [b.x - b.w * .4, b.x, b.x + b.w * .4]) { await p.touch(x, b.y); await sleep(700); } } };
 for (const [how, press] of Object.entries(twice388)) for (const phone of [false, true]) {
@@ -6719,6 +6724,13 @@ for (const [how, press] of Object.entries(twice388)) for (const phone of [false,
     eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 2, 'nobody has said it'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone('Is the printhead clear'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
   });
 }
+// (what can't be read may be on: the heater comes before the motors.  And when it can't be read after that either, nobody is stuck)
+await test('388: ... and there a heater that can’t be read is turned off before the motors', 'speed=4&page&narrow&port=next', async (p) => {
+  await dockHand(p); await p.tap('Cancel calibration'); await p.see(AWAY); await ear(p); await p.js(`${motors388};Object.defineProperty(sim.o.extruder,'target',{get:()=>undefined,set:()=>{},enumerable:true,configurable:true});delete dockside.s.p.extruder.target;dockside.acts.headask()`);
+  await p.see('Couldn’t read whether the nozzle heater is on.'); await p.see('turn the heater off first'); await p.ready('Turn off nozzle heater'); eq((await p.text()).includes('Turn motors off'), false, 'one after the other'); await fits(p, 'head-heat-unread'); await p.size(390, 844, true); await fine(p, 'head-heat-unread-phone'); await p.size(1280, 720, false);
+  await p.tap('Turn off nozzle heater'); await p.see('Turn them off next.'); eq((await ran(p, '/^M104/')), ['M104 S0'], 'sent'); await fits(p, 'head-heat-unread-next'); await twice388['a finger'](p, 'Turn motors off'); await p.gone('Turn them off next.'); await sleep(600); await p.see('Is the printhead clear of the docks?'); await p.see('turn the heater off first'); await p.ready('Turn off nozzle heater');
+  eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 2, 'nobody has said it'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone('Is the printhead clear'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

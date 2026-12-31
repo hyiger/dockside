@@ -151,7 +151,7 @@ const focused = () => { const e = document.activeElement; return e === document.
 function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
-  const o = (!d && opener) || had; if (!d) opener = null;
+  const o = (!d && !turns && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
   if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
