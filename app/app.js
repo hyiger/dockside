@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
+import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -39,9 +39,9 @@ function view() {
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
   if ((ui.sheet?.of !== undefined && ui.sheet.of !== job()) || (ui.sheet?.asks && ui.sheet.asks !== s.prompt)) ui.sheet = null;
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
-  // (a question that was asked before a failed tool change had its own, such as "Cancel this print?": it would come up
-  // again under the finger once that change is repeated)
-  const due = failedChange() ? fault() : null; if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
+  // (a question that was asked before a failed tool change had its own, or before a nozzle was lost, such as "Cancel this print?":
+  // it would come up again under the finger once that is put right or put away, and "It's fixed, resume" was about the fan alone)
+  const due = fault(); if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
   const dead = fatal(); safely(freshGuess);
   if (!dead) safely(followDock);
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)

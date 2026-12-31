@@ -6529,6 +6529,19 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Filament changes, faults and typing ---
 // (flow)
+// 373: what the printer has said of a lost nozzle is its word, and only it takes it back
+const lost373 = async (p) => { await runsL(p); await p.sim('fan'); await p.see('The print is paused', 15000); await p.tap('Close'); await p.ready('Resume', 9000); await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); };
+for (const port of ['asks', 'fan']) await test(`373: a nozzle that is lost while the page asks about the fan is still said to be lost, and Resume waits for it (${port})`, `speed=6&scene=print&port=${port}`, async (p) => {
+  await lost373(p); await p.sim('lost'); await p.see('fell off the head', 9000); await p.ready('Later'); await sleep(600); await p.tap('Later'); await sleep(600); eq(await dlg$(p), '', 'the question about the fan was about the fan alone');
+  await p.see('The head lost the nozzle of T1'); await p.find('Recover nozzle'); await p.js('dockside.acts.resume();0'); await p.see('fell off the head'); eq([await ran(p, '/^(RESUME|M24)/'), await p.js('dockside.s.p.indx_toolchanger.notice===sim.o.indx_toolchanger.notice')], [[], true], 'nothing goes on without its nozzle');
+  // (and once it is in the head again the printer takes that back, and the print goes on: with the question about the fan, and without)
+  await p.ready('Pick up T1'); await sleep(600); await p.tap('Pick up T1'); await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('It’s fixed, pick up'); await till(p, 'sim.o.indx_toolchanger.tool===1', 15000); await p.gone('The head lost the nozzle of T1'); await p.ready('Resume', 9000);
+  if (port === 'fan') { await p.js('sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:false};sim.publish();0'); await sleep(500); } await p.tap('Resume'); if (port === 'asks') { await p.see('Is the heat break fan fixed?'); await sleep(600); await p.tap('It’s fixed, resume'); } await p.see('Printing', 15000); eq((await ran(p, '/^RESUME/')).length, 1, 'then');
+});
+// (the printer's answer is waited for while the nozzle falls off)
+await test('373: a nozzle that is lost while Resume waits for an answer', LATE, async (p) => {
+  await runsL(p); await pause306(p); await holdBack(p, ASK306); await p.ready('Resume'); await p.tap('Resume'); await holds(p); await p.sim('lost'); await p.see('fell off the head', 9000); await p.js('letGo()'); await sleep(900); eq([await ran(p, '/^(RESUME|M24)/'), (await state$(p))[0], await p.js('dockside.s.p.indx_toolchanger.notice===sim.o.indx_toolchanger.notice')], [[], 'paused', true], 'not sent'); await p.ready('Later'); await sleep(600); await p.tap('Later'); await p.find('Recover nozzle');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
