@@ -1540,7 +1540,7 @@ const away332 = (s) => s.sim.respond('// action:prompt_end'), waits332 = (s) => 
 const homes332 = async (s) => { try { await s.sim.script('SCREEN_HOME AXES=XY'); return 'homes'; } catch (e) { return e.message.replace(/^[^]*CommandError: /, '').trim(); } }, REST332 = [false, false, false, false];
 for (const [what, printer] of [[', the simulated printer as it is', {}], ...all333.slice(0, 2)]) {
   await test(`332: a load whose question is gone is asked again from Home${what}`, 'control=1', async (p, { s }) => {
-    await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); eq(await homes332(s), 'The load of tool 6 is waiting for an answer. Finish or abort it first.', 'the printer waits'); await p.tap('OK'); await sleep(1000); await p.see('The load of T6 isn’t finished', 20000);   // (a command has run: some seconds without one, and it's there again)
+    await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); eq(await homes332(s), 'The load of tool 6 is waiting for an answer. Finish or abort it first.', 'the printer waits'); await p.ready('OK'); await p.tap('OK'); await sleep(1000); await p.see('The load of T6 isn’t finished', 20000);   // (a command has run: some seconds without one, and it's there again)
     // what is asked again is the question itself: its first answer goes on with the load
     const got = sentTo(s); await p.tap('Show prompt'); await p.see('Push the filament into the tool until it reaches the drive gears'); await sleep(600); s.sim.o.indx_filament_sensors.filament_detected[6] = true; s.sim.publish(); await p.ready('Continue'); await p.tap('Continue'); await p.see('Did filament come out of the nozzle', 20000);
     // ... and the same for the second one, with no connection for a moment instead of a new page
@@ -1878,6 +1878,11 @@ for (const [what, press, name, is, did] of DOES374) {
     s.back(); await p.see('Ready', 20000); await p.see(HANDS); await sleep(1500); eq(got(is).length, 1, 'it was carried out late');
   });
 }
+await test('374: a load that has arrived after all is in doubt no more, and one that has not still is', 'control=1', async (p, { s }) => {
+  const LOAD = 'confirmed this: Load.', load = async () => { await p.see('Ready', 9000); await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); };
+  const as = swallows(s, /^LOAD_/); await load(); await p.see('Printer connection lost'); await p.see(LOAD); as(); await p.gone('Printer connection lost', 9000); await sleep(4000); await p.see(LOAD); await p.tap('OK'); await p.gone(LOAD);
+  await load(); await sleep(300); s.cut(); await p.see('Printer connection lost'); await p.see(LOAD); await p.see('Filament detected', 20000); await p.gone(LOAD); await p.ready('Continue', 9000); eq(await errs(p), [], 'the printer asks its next question');
+});
 await test('374: what goes with one connection is one message, and what has words of its own keeps them', 'control=1', async (p, { s }) => {
   await p.see('Ready'); s.quiet(); await p.js(`dockside.acts.home();dockside.acts.jog('X1');dockside.acts.jog('X1');dockside.acts.sheet('heat');dockside.set({sheet:{k:'heat',what:'bed',value:60}});dockside.acts.hgo();dockside.acts.light('1');0`); await sleep(300);
   s.cut(); await p.see('Printer connection lost'); await p.see('confirmed this: '); const said = /confirmed this: ([^.]*)\./.exec(await p.text())[1]; eq([said.includes('Home'), said.includes('Heat bed to 60 °C'), said.split('Move').length <= 2, /light|LED/.test(said)], [true, true, true, false], said); eq((await errs(p)).length, 1, 'one'); s.back(); await p.see('Ready', 9000); await p.tap('OK'); await p.gone(HANDS);

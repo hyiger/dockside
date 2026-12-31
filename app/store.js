@@ -282,9 +282,14 @@ export const inDoubt = () => s.errors.find((e) => e.names);
 function nowInDoubt(what, there) {
   const names = doubtful(what, there); if (!names.length) return;
   let e = inDoubt(); if (!e) s.errors.push(e = { title: 'Keep your hands out of the printer', names, heard: false, at: steady() });
-  e.names = [...new Set([...e.names, ...names])];   // (all that was lost with it is one message)
-  e.text = `The connection was lost before the printer confirmed this: ${e.names.join(', ')}. The printer may still do it, even after the connection is back. Check it before you reach in.`;
+  sayDoubt(e, [...new Set([...e.names, ...names])]);   // (all that was lost with it is one message)
   changed('error');
+}
+const sayDoubt = (e, names) => Object.assign(e, { names, text: `The connection was lost before the printer confirmed this: ${names.join(', ')}. The printer may still do it, even after the connection is back. Check it before you reach in.` });
+// ... and what is seen to have arrived is in doubt no more: the printer is at it, and asks its next question on its own page
+export function noDoubt(...arrived) {
+  const e = inDoubt(), left = e?.names.filter((x) => !arrived.includes(x)); if (!e || left.length === e.names.length) return;
+  if (left.length) sayDoubt(e, left); else s.errors = s.errors.filter((x) => x !== e);
 }
 // A Klipper that has stopped says so for every command that was running or waiting, too.  It has a page of its own for that
 const itsStop = (no) => ['shutdown', 'error'].includes(s.klippy) && (/^(?:Printer is|(?:Homing|Probing) failed due to printer) shutdown$/.test(no) || (!!s.klippyMessage && oneError(s.klippyMessage.trim(), no)));
