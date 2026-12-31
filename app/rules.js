@@ -46,6 +46,24 @@ export function handStep(n, { live, fresh, printing, waiting, busy, working, mov
   if (moves !== false) return 'quiet';
   return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
 }
+// Whose hand is it?  The printer can't tell its screens apart: while a dock waits for the push, each of them could measure it,
+// also one in another room.  So the screen that begins that step notes it in the record of all screens, and only that one
+// asks for the push and can measure.  Another one, also the same after it was loaded anew, takes over first, and that is a
+// note as well.  Who has it reads the record all the time, and an answer counts for a moment only: so the new one waits
+// for longer than that before it asks for a hand or moves anything.  By then the first one has seen it, or can't read it
+// and moves nothing either.
+//   dock    the dock that waits, or 'setup' for those of the printer's own setup
+//   note    { dock, by } of the record
+//   me      this screen, where it began that step or took it over, otherwise null
+//   fresh   was the record read a moment ago?
+//   since   ms since it was taken over here (null: begun here)
+// '' it is this screen's, 'theirs', 'soon' (just taken over), 'unread'
+export const HANDOVER = 5000;
+export function whoseHand({ dock, note = null, me = null, fresh, since = null }) {
+  if (fresh !== true) return 'unread';
+  if (me === null || note?.by !== me || note.dock !== dock) return 'theirs';
+  return since !== null && !(since >= HANDOVER) ? 'soon' : '';
+}
 // May a hand go in for a tool change of a print that failed?  '' yes, or why not:
 //   contact, quiet   as above                    other   it is not known to be about that change (same) any more
 //   moving           something moves, or is about to

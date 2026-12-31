@@ -29,6 +29,31 @@ can be tapped also while Klipper doesn't say whether a motor is on: where the he
 | The head is measured to move (`motion_report.live_velocity`), whatever the printer says of its commands, or that can't be read | The printer is moving. Keep your hands out | off |
 | No contact with the printer | the connection page | off |
 
+**Whose hand is it?** (`whoseHand`) The printer can't tell its screens apart, and every screen that controls it shows a dock
+that waits. So the screen that begins a dock notes that in the record of all screens (`hand`: the dock, and a name that the
+page has until it is closed). When that can't be kept, nothing is begun. Only that screen asks for the push and can
+measure. The table above holds as well, and STOP and **Cancel calibration** stay on every screen: nothing moves after them.
+
+| What is so | What the page says | Measure dock |
+| --- | --- | --- |
+| This screen began the dock, or took it over at least 5 seconds ago | as in the table above | as in the table above |
+| Another screen or a console began it, or this page was loaded anew since | Dock *n* is being calibrated at another screen. Keep your hands out | off. **Take over**, held, moves nothing |
+| Another screen has taken it over | Another screen has taken over dock *n*. Keep your hands out | off, **Take over** |
+| It was taken over here less than 5 seconds ago | Taking over dock *n*. Keep your hands out | off |
+| The record wasn't read within the last 1.5 seconds | Checking whether another screen is calibrating this dock. Keep your hands out | off |
+
+The record is read twice a second while such a page is open. An answer counts for 1.5 seconds, so whoever had the dock stops
+asking for the hand within that time, also when its connection is silent. The new screen waits longer than that before it
+asks for a hand or moves the head (`HANDOVER`). When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
+one measured says so. A page that lost only its connection goes on.
+
+The dock questions of the printer's own setup follow the same rule, for all docks of that step: **Measure** and **It's in the
+middle** move the head and are for the screen that started the docks, **Skip dock** and **Stop** are for all. The rule isn't used for *It's in the middle* on
+Dockside's own page and after a setup that was stopped, as nothing moves then. Nor for *Try again* and *Printhead is out*
+after a tool change that failed: the printer asks that by itself, so no screen has begun it, and whoever is at the
+printer can use any of them. What can't be ruled out from here: a command of the first screen that is on its way
+for more than 5 seconds, and a screen with an older Dockside. Only the printer could refuse those.
+
 **May a hand go in for a tool change of a print that failed?** (`changeStep`)
 The print is paused for it (#473), so that is no reason here. It goes by the status and by the last answer, and both
 have to say it. What the printer noted when it asked (`change_due.motors_off`) says how the motors were then, and not

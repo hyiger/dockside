@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteTight, tightNoted, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
-import { byHandFirst, headEmpty, motors, handStep } from './rules.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteTight, tightNoted, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand } from './store.js';
+import { byHandFirst, headEmpty, motors, handStep, whoseHand } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -355,11 +355,41 @@ export function restWhy() {
 // (by itself, and not by the drawings of the page, which come often or not at all.  still: is that page open?)
 export function watchHand(still) {
   if (eye) return; let was = '', asks = 0;
-  const ask = async () => { asks++; try { await askNow(); } finally { asks--; } const now = `${handWhy()} ${restWhy()} ${heatNow()} ${heard?.p.indx_toolchanger?.calibrating}`; if (now !== was) { was = now; set({}); } };
+  const ask = async () => { asks++; try { await Promise.all([askNow(), handDock() !== null && askWhose()]); } finally { asks--; } const now = `${handWhy()} ${restWhy()} ${heatNow()} ${heard?.p.indx_toolchanger?.calibrating} ${whose(handDock())}`; if (now !== was) { was = now; set({}); } };
   // (the next question doesn't wait for the answer: with a slow connection there would be a gap after each)
   const round = () => { if (!still()) { eye = 0; return; } eye = setTimeout(round, 500); if (asks < 3) ask(); };
   eye = setTimeout(round, 0);
 }
+// Whose step at a dock it is (whoseHand in rules.js): the note of all screens, and what was done here.  This page has a name
+// for as long as it is open: it is kept nowhere, as a tab that is copied would take it along.
+//   Times are taken by two clocks: one can be set meanwhile, and the other can stand still while a computer sleeps.  The
+// note is as old as the older says, and the wait after a take-over as short as the shorter
+const ME = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, clocks = () => [Date.now(), performance.now()], ages = (at) => clocks().map((t, i) => t - at[i]);
+let holds = null, noted = null, lapse = 0;   // holds: { dock, from, took, seen, lost }, begun or taken over (took) here.  noted: { of, at, note }, the last answer
+const young = (at) => ages(at).every((x) => x >= 0 && x < FRESH);
+export const handDock = () => { const step = s.p['gcode_macro CALIBRATE_PRINTER']?.step; return step && step !== 'none' ? 'setup' : s.p.indx_toolchanger?.calibrating ?? null; };
+export function whose(dock) { const mine = holds?.dock === dock, fresh = !!noted && noted.of === session() && young(noted.at); return whoseHand({ dock, note: noted?.note, me: mine ? ME : null, fresh, since: mine && holds.took ? Math.min(...ages(holds.took)) : null }); }
+export const handLost = (dock) => holds?.dock === dock && whose(dock) === 'theirs';
+export async function askWhose() {
+  const of = session(), at = clocks(), r = await readHand(); if (!r.read || of !== session() || !young(at) || (noted?.of === of && noted.at[1] > at[1])) return;
+  if (holds && at[1] < holds.from) return;   // (asked before this screen had it)
+  // (it was gone from here, and is back: a take-over that the printer has kept late, after this page had said that it didn't.
+  // Another screen may have a hand in there by now, so the wait begins then)
+  if (holds && r.value?.by !== ME) holds.lost = true; else if (holds?.lost) Object.assign(holds, { took: clocks(), lost: false });
+  noted = { of, at, note: r.value }; clearTimeout(lapse); lapse = setTimeout(() => set({}), FRESH - Math.max(...ages(at)) + 20);
+}
+// (took: over from another screen.  False: the printer didn't keep it, and all is as it was)
+export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, from: performance.now(), took: took ? clocks() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
+// (done with, once the printer has waited for that dock and does no longer.  The next one that waits can have been begun
+// anywhere)
+export const dropHand = () => { holds = null; };
+export function followHand() { if (!holds || !live()) return; if (handDock() === holds.dock) holds.seen = true; else if (holds.seen) holds = null; }
+export const TAKE = 'Take over only if nobody else is at the printer, for example after this page was loaded again.';
+export const WHOSE = { unread: 'Checking whether another screen is calibrating this dock.', theirs: 'This dock is being calibrated at another screen.', soon: 'Taking over. The other screen has to see that first.' };
+acts.docktake = async (a) => {
+  const dock = a === 'setup' ? a : +a; if (occupied()) return toast('Print in progress'); if (handDock() !== dock || whose(dock) !== 'theirs') return set({});
+  if (!(await takeHand(dock))) toast('The printer didn’t save that. Nothing has changed. Try again.');
+};
 // What is said about it, and what a command that was not sent for it says
 export const HANDS = {
   contact: 'The printer isn’t answering.', quiet: 'Waiting for the printer to say that it’s standing still.', print: 'Print in progress.', job: 'Couldn’t check whether a print is active.',
@@ -369,7 +399,7 @@ export const HANDS = {
 // Push it straight out of the dock ..., then run INDX_DOCK_ASIDE").  Such a message is kept until somebody reads it, by then
 // the head may move, and in a print a hand has nothing to do there but what the page itself says.  So every page shows kept
 // words through this: that sentence only while the printer still waits for a hand and says that it stands still with its
-// motors and the heater of its nozzle off.  What went wrong is always said, and so is what Dockside has put behind it, as the
+// motors and the heater of its nozzle off, and at the screen whose hand it is.  What went wrong is always said, and so is what Dockside has put behind it, as the
 // printer's words often end without a period.  (it goes by the direction, and not by the name of the command: "Dock 3 is
 // being calibrated by hand. Run INDX_DOCK_ACCEPT or INDX_DOCK_ABORT first." asks for no hand)
 const HANDWORK = /\bpush (it|the head)\b/i, STEP = /\s*(?:They're off now\.\s*)?\bpush (?:it|the head)\b[^.\n]*?(?:\bINDX_\w+(?: \([^)\n]*\))?\.?|\.|(?=\n|$))/gi;
@@ -377,7 +407,7 @@ export function messageOf(text) {
   if (!HANDWORK.test(text || '')) return text || '';
   const waits = () => live() && !occupied() && (toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null), kept = () => [...s.errors.map((e) => e.text), s.prompt?.why, ui.flow?.note, ui.cal?.note].some((x) => HANDWORK.test(x || ''));
   if (waits()) watchHand(() => waits() && kept());
-  return waits() && handWhy() === '' && heatNow() === 0 ? text : text.replace(STEP, '');
+  return waits() && handWhy() === '' && heatNow() === 0 && (handDock() === null || !whose(handDock())) ? text : text.replace(STEP, '');
 }
 // (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
 // printer open they stay on, and it says which: see turnOff)

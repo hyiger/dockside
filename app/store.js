@@ -1336,6 +1336,10 @@ export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
 // (kept: true when the record has it.  Nothing is begun before)
 export const tightNoted = () => !!s.plate?.screws;
 export const noteTight = (on) => setPlate({ screws: on || null });
+// Which screen has its hand at a dock (whoseHand in rules.js).  It is written once and not tried again: late, it would take
+// that dock from a screen that has got it since.  True: the printer has it
+export const readHand = () => readKept('hand');
+export const keepHand = (value) => (s.link !== 'up' || lookOnly() ? Promise.resolve(false) : soon(api.call('server.database.post_item', { namespace: 'dockside', key: 'hand', value }), 3000).then(() => true, () => false));
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
 export const noteRead = () => dockOf === turn;

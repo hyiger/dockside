@@ -326,6 +326,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | CAL-13 | Stop a calibration in the middle, with **Stop** and once with STOP | It ends. No heat stays on | S R | `calibration: stop in the middle` `126:` |
 | CAL-14 ◆ | **Repeat setup** from the start to the end | Self-test, then nine steps. **Skip**, **Stop** and **Resume setup** do what they say, also after a restart in between | S R | `74:` |
 | CAL-15 | **New, uncalibrated printer** in the simulator, or a printer without saved values | It offers the setup by itself, and starts no print before it | S | `214:` |
+| CAL-16 ◆ | **Docks**, one dock, up to the push. Look at a second screen that may control the printer. Then **Take over** there, and look at the first one | The second one says that the dock is being calibrated at another screen, and can't measure. After the take-over the first one says so and asks for no push any more, and some seconds later the second one can measure. The first one says that the dock was measured there | S R | `355:` |
 
 ### When something goes wrong
 

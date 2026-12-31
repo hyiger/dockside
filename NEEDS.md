@@ -262,6 +262,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself.
    - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
      Y is on. Without a number it measures whichever dock waits by then.
+   - **Open:** whose hand it is. The screens settle that among themselves (`whoseHand`), but a command that was sent before another
+     screen took the dock over, and arrives after it, is measured. With a word of the screen that has the dock, such as
+     `INDX_DOCK_ACCEPT DOCK=<n> BY=<name>`, the printer could refuse it.
    - **Open:** turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a
      load waits, too, so the screen asks a second time and sends `TURN_OFF_HEATERS` without a check.
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if

@@ -5,7 +5,7 @@ import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError,
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
@@ -548,7 +548,11 @@ const DOCKHAND = /^\s*(_CAL_DOCK_(MEASURE|ASIDE)\b|_CAL_CLOSE\b.*\bDOCK=\d)/i, a
 const DOCKS = /^\s*_CAL_DOCKS_START\b/i;
 // (motors that can't be read: nobody can say that the head went into the dock, so it isn't measured.  That it is out of it, somebody can)
 const KEEP = 'Keep your hands out of the printer. ';
-const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+// (the answers after which the head moves are for the screen whose hand it is, as on Dockside's own page: see whoseHand in
+// rules.js.  The one that begins the docks has it for all of them.  Nothing moves after the others)
+const MOVES = /^\s*_CAL_DOCK_(MEASURE|ASIDE)\b/i, byHand = (p) => buttons(p).some((b) => MOVES.test(b.gcode)), notMine = (p) => (byHand(p) && !occupied() ? whose('setup') : '');
+const BEGINS = /^\s*_CAL_(DOCKS_START|AGAIN|SKIP|GO)\b/i, leads = (g) => BEGINS.test(g) && (DOCKS.test(g) || /\bSTEP=docks\b/i.test(g) || inDock() || s.p['gcode_macro CALIBRATE_PRINTER']?.step === 'docks') && (s.p.indx_toolchanger?.calibrating ?? null) === null;
+const barred = (p, g) => { const cmd = word(g); if (MOVES.test(g) && notMine(p)) return `${KEEP}${WHOSE[notMine(p)]}${notMine(p) === 'theirs' ? ` ${TAKE}` : ''}`; if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
 // (it doesn't know of docks that were calibrated from Care, see tightNoted: its steps that fetch a tool wait for that, too)
@@ -587,6 +591,11 @@ acts.prompt = async (g) => {
   // (the printer looks once more itself: at the fan, for what heats the nozzle in a print or lets it go on, and for a print that is
   // due, at the spools that it was scheduled with)
   const checks = cmd === '_PRINT_AFTER_CLEAR' ? dueSpools() : occupied() && (/^(M600|_PRINT_CHANGE_(LOAD|PURGE|RESUME))$/.test(cmd) || binGoes(g)) ? fanLine(fanStopped()) : '';
+  // (which screen begins the docks is kept first, or they don't begin.  For the others it is as good as they can)
+  if (leads(g)) {
+    shown.sent = Date.now(); set({}); const kept = await takeHand('setup', false); shown.sent = 0; if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.');
+    if (!kept && DOCKS.test(g)) { set({}); return toast('The printer didn’t save that a dock calibration begins, so nothing was sent. Try again.'); } if (barred(shown, g)) return set({});
+  }
   clearErrors();
   if (ui.flow?.state === 'ask' && known(shown) && (k || abort)) {
     const mine = () => ui.flow?.state === 'ask' && ui.flow.shown === shown;
@@ -736,11 +745,11 @@ acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 
 // (a hand at a dock is asked for only while handStep says yes, as on Dockside's own page: see watchHand.  In a print the
 // answer is no without asking)
-const unsafe = (p) => { if (!atDock(p)) return false; watchHand(() => live() && !occupied() && atDock(s.prompt)); return occupied() || handWhy() !== ''; };
+const unsafe = (p) => { if (!atDock(p)) return false; watchHand(() => live() && !occupied() && atDock(s.prompt)); return occupied() || handWhy() !== '' || notMine(p) !== ''; };
 // (its title is part of what it asks for)
 const titleOf = (p) => (unsafe(p) ? p.title.replace(/\bpush the head into dock (\d+)/i, 'Dock $1').replace(/\bpush the head\b.*/i, 'Printhead position') : p.title);
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(titleOf(p))}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(titleOf(p))}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${notMine(p) === 'theirs' ? `<div class="group">${btn('Take over', 'docktake', { arg: 'setup', tag: seen(p.at), hold: true, off: !!p.sent, sub: 'Hold' })}</div>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

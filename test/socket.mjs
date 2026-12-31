@@ -429,12 +429,12 @@ await test('74: a new printer over the websocket, its question after a restart, 
 // --- 78: a screen that only looks may see the camera ----------------------------
 const PICTURE = (process.env.DOCKSIDE || 'http://localhost:8127/app/') + 'sim/camera.svg';
 await test('again: a dock that the head was put into is not forgotten when the page is loaded anew, until it is homed', 'control=1', async (p, { s }) => {
-  const away = () => p.see('to the middle of the bed', 20000); await p.see('Print a file'); s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Push the printhead into dock 3', 20000); await p.js('dockside.acts.dockabort()'); await away(); await p.reload(); await away(); s.sim.restart(); await sleep(400); await away();
+  const away = () => p.see('to the middle of the bed', 20000); await p.see('Print a file'); s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Dock 3 is being calibrated at another screen', 20000); await p.js('dockside.acts.dockabort()'); await away(); await p.reload(); await away(); s.sim.restart(); await sleep(400); await away();
   await s.sim.script('SCREEN_HOME AXES=XY'); await p.gone('to the middle of the bed'); await sleep(300); await p.reload(); await p.see('STOP'); await sleep(1500); eq([(await p.text()).includes('to the middle of the bed'), s.sim.db.plate.dock], [false, null], 'over, and no note is left');
 });
 await test('again: a screen that only looks is not held on the page of a dock', '', async (p, { s }) => {
   await p.see('View only'); s.sim.db.plate = { ...s.sim.db.plate, dock: 3 }; s.sim.restart(); await sleep(2500); await p.see('Print a file'); eq((await p.text()).includes('Move the printhead away'), false, 'no takeover');
-  s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Push the printhead into dock 3', 20000); s.sim.script('INDX_DOCK_ABORT'); await sleep(1200); await p.tap('Home'); await p.see('Print a file'); await sleep(600); await p.see('Print a file');
+  s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Dock 3 is being calibrated at another screen', 20000); s.sim.script('INDX_DOCK_ABORT'); await sleep(1200); await p.tap('Home'); await p.see('Print a file'); await sleep(600); await p.see('Print a file');
 });
 await test('78: a camera over the websocket, for a screen that only looks too', '', async (p, { s }) => { const sent = sendsOf(s);
   await p.see('View only'); await p.see('Printing'); await p.ready('Camera', 8000); eq(await p.js('dockside.s.cams.length'), 1, 'the camera is known without control'); await p.tap('Camera'); await p.see('Snapshot every 2 s', 10000);
@@ -667,7 +667,7 @@ await test('280: a slow connection still says when the printer stands still', 'c
   const got = sentTo(s); await p.js('dockside.acts.dockin(2);0'); await p.see('1 dock measured', 25000); eq(got(/DOCK_ACCEPT/).length, 1, 'measured');
 });
 await test('279: a dock that another screen gives up, at a screen that only looks', '', async (p, { s }) => {
-  await p.see('Ready'); const sent = sendsOf(s); void s.sim.script('INDX_DOCK_CALIBRATE DOCK=2').catch(() => {}); await p.see(PUSH280, 20000); await sleep(600); await s.sim.script('INDX_DOCK_ABORT'); await p.see('Move the printhead away', 9000); sent.n = 0;
+  await p.see('Ready'); const sent = sendsOf(s); void s.sim.script('INDX_DOCK_CALIBRATE DOCK=2').catch(() => {}); await p.see('Dock 2 is being calibrated at another screen', 20000); await sleep(600); await s.sim.script('INDX_DOCK_ABORT'); await p.see('Move the printhead away', 9000); sent.n = 0;
   eq(await p.js(`[...document.querySelectorAll('[data-act="dockaside"]')].map(x=>x.dataset.look??null)`), ['1'], 'marked'); await p.shot('aside-look-only'); await p.tap('It’s in the middle'); await p.see(LOOKS); eq(sent.n, 0, 'nothing was sent'); await p.see('Move the printhead away');
 }, { before: (sim) => next(sim, true, true) });
 // (two screens at one plate, at the same moment.  The one is still looking at the files when the other one has set the print
@@ -1589,6 +1589,18 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
+// 355: two screens that may both write, and one hand in the printer
+const THEIRS355 = 'Dock 2 is being calibrated at another screen', TAKEN355 = 'Another screen has taken over dock 2', accepts355 = (s) => { const got = sentTo(s); return () => got(/INDX_DOCK_ACCEPT/).length; };
+await test('355: the second screen can’t measure a dock before it took over, and the first one learns of it before anything moves', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const sent = accepts355(s); await hand280(p); await p.ready('Measure dock'); await q.see(/Dock 2 is being|into dock 2/, 9000); await sleep(1500); await q.js(`dockside.acts.dockin('2');0`); await sleep(1500); eq([sent(), s.sim.o.indx_toolchanger.calibrating], [0, 2], 'nothing is measured'); await q.see(THEIRS355); eq(await asks280(q), [false, false, false], 'no push, no arrow, no button'); eq(await asks280(p), [true, true, true], 'the first one goes on'); await q.shot('two-hand-theirs');
+  await q.ready('Take over'); await q.tap('Take over'); await p.see(TAKEN355, 3000); eq([await asks280(p), await asks280(q)], [[false, false, false], [false, false, false]], 'the first one has seen it, and the other one waits still'); await p.shot('two-hand-taken'); await p.js(`dockside.acts.dockin('2');0`); await q.js(`dockside.acts.dockin('2');0`); await sleep(800); eq(sent(), 0, 'nobody measures');
+  await q.see(PUSH280, 12000); await q.ready('Measure dock'); eq(await asks280(p), [false, false, false]); await q.tap('Measure dock'); await q.see('1 dock measured', 20000); eq(sent(), 1, 'once'); await p.see('Dock 2 was measured at another screen', 9000); await p.shot('two-hand-measured');
+}));
+await test('355: a page that is loaded anew takes its dock over again, and one that lost the printer goes on', 'control=1', async (p, { s }) => {
+  const sent = accepts355(s); await hand280(p); await p.ready('Measure dock'); s.cut(); await p.see(PUSH280, 20000); await p.ready('Measure dock'); eq(await asks280(p), [true, true, true], 'after a lost connection');
+  await p.reload(); await p.see(THEIRS355, 20000); await p.see('after this page was loaded again'); await p.ready('Cancel calibration'); await p.ready('Take over'); await p.tap('Take over'); await p.see(PUSH280, 12000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
+  await p.ready('All loosened'); await p.tap('All loosened'); await p.js(`dockside.acts.go('home');0`); await hand280(p); await p.reload(); await p.see(THEIRS355, 20000); await p.ready('Cancel calibration'); await p.tap('Cancel calibration'); await p.see('Move the printhead away', 9000); eq([sent(), s.sim.o.indx_toolchanger.calibrating], [1, null], 'canceled');
+});
 await test('378: tight dock screws hold back the tools at every screen, also after a reload, until one says that they are loose', 'control=1', async (p, { s }) => two(p, s, async (q) => {
   const LOOSE = 'Are the dock screws loosened?', got = sentTo(s), picks = () => got(/SCREEN_PICK/).length, TIGHT = 'The dock screws are still tight';
   await q.js(`dockside.acts.pickup(3);0`); await sleep(500); eq(picks(), 1, 'before it, a tool can be fetched'); await hand280(p); eq(s.sim.db.plate.screws, true, 'kept before a hand is asked for'); await p.ready('Measure dock'); await p.js(`dockside.acts.dockin('2');0`); await p.see('1 dock measured', 20000);

@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, whoseHand, HANDOVER } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -23,6 +23,14 @@ is('hand: dock 0 is one', handStep(0, { ...FINE, waiting: 0 }), '');
 // every combination: "yes" for that one only
 let yes = 0; for (const live of [true, false]) for (const fresh of [true, false]) for (const moves of [true, false, null]) for (const printing of [true, false, undefined]) for (const waiting of [2, 3, null]) for (const busy of [true, false, undefined]) for (const working of [true, false]) for (const m of ['on', 'off', 'unknown']) if (handStep(2, { live, fresh, moves, printing, waiting, busy, working, motors: m }) === '') yes++;
 is('hand: one combination of 1944', yes, 1);
+// (whose hand it is: every value of each fact, and only with all of them right it is this screen's)
+{
+  const OURS = { dock: 2, note: { dock: 2, by: 'a' }, me: 'a', fresh: true, since: null }, of = (o) => whoseHand({ ...OURS, ...o });
+  is('whose: begun here', of({}), ''); is('whose: dock 0', of({ dock: 0, note: { dock: 0, by: 'a' } }), ''); is('whose: the setup', of({ dock: 'setup', note: { dock: 'setup', by: 'a' } }), '');
+  for (const [what, o, want] of [['nobody has noted it', { note: null }, 'theirs'], ['another screen', { note: { dock: 2, by: 'b' } }, 'theirs'], ['another dock', { note: { dock: 5, by: 'a' } }, 'theirs'], ['a dock of the setup', { note: { dock: 'setup', by: 'a' } }, 'theirs'], ['not begun here', { me: null }, 'theirs'], ['neither has a name', { me: null, note: { dock: 2, by: null } }, 'theirs'], ['nor a note', { me: undefined, note: { dock: 2 } }, 'theirs'],
+    ['not read', { fresh: false }, 'unread'], ['nothing said of that', { fresh: undefined }, 'unread'], ['just taken over', { since: 0 }, 'soon'], ['a moment too early', { since: HANDOVER - 1 }, 'soon'], ['a clock that went back', { since: -9000 }, 'soon'], ['no time', { since: NaN }, 'soon'], ['long enough ago', { since: HANDOVER }, '']]) is(`whose: ${what}`, of(o), want);
+  is('whose: the wait is longer than an answer counts', HANDOVER > 2 * 1500, true);
+}
 is('hand: about no dock', [handStep(undefined, { ...FINE, waiting: null }), handStep(undefined, { ...FINE, waiting: undefined, moves: true })].join(), ',moving');
 
 // --- what a hand has to do first

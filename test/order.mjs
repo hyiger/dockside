@@ -57,7 +57,7 @@ const STORIES = [
   ...[['a load', 'load asks', ['Show prompt', 'Abort'], '_LOAD_FILAMENT_ABORT'], ['a filament change', 'change asks', ['Show prompt', 'Abort'], '_CHANGE_FILAMENT_ABORT'], ['a cold pull', 'cold pull asks', ['End cold pull', 'End cold pull'], '_COLD_PULL_ABORT PULL=1'], ['a setup', 'setup asks', ['Show prompt', 'Stop'], '_CAL_STOP']]
     .map(([what, asks, by, sent]) => [`${what} whose question is gone, after a print that is still on Home`, 1, `other prints 800ms,other ends 1200ms,${asks} 900ms,prompt closed 900ms,lost 1500ms`, 'needs', { by: [...by, 'Close', 'home'], sent }]),
   ['a setup whose question is gone', 1, 'setup asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'home'], sent: '_CAL_STOP' }],
-  ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
+  ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,take over 7000ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
   ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],
   ['a failed tool change whose question is gone', 1, 'print runs 800ms,tool change fails 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Try again', 'home'], sent: 'INDX_RETRY_CHANGE' }],
   ['a head that nobody knows the place of', 1, 'print runs 800ms,head gets stuck 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Printhead is out', 'home'], sent: 'INDX_RETRY_CHANGE' }],
@@ -157,6 +157,8 @@ const EVENTS = {
   // (with an empty printhead: a tool in it is parked first)
   'dock 2': [6, REACH, `if(${AT_REST}){sim.hold(-1);sim.publish()}dockside.acts.cal('docks');dockside.acts.calpick('2');setTimeout(()=>dockside.acts.calrun(),300)`],
   measure: [3, ...tap('Measure dock')], abort: [5, ...tap('Cancel calibration')], 'motors off': [2, ...tap('Turn motors off')],
+  // (a dock that another screen has begun, and the screws that were tightened for it: until somebody says so no print starts)
+  'take over': [3, ...tap('Take over')], 'all loosened': [6, ...tap('All loosened')],
   // (whoever says so has looked, and has moved it)
   'in the middle': [3, tap('It’s in the middle')[0], `truth.head=null;${tap('It’s in the middle')[1]}`], clear: [3, tap('It’s clear')[0], `truth.head=null;${tap('It’s clear')[1]}`],
   start: [4, REACH, `dockside.acts.go('files');dockside.acts.fopen('${FILE}');setTimeout(()=>{const b=${button('Start print')};if(b)dockside.acts.start('${FILE}',{tag:b.dataset.tag})},350)`],
