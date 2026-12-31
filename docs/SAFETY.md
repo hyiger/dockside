@@ -182,6 +182,15 @@ aside. So the plate is never said to be clear of a print that nobody has looked 
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
 more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
 
+**What has only just come under a finger isn't pressed** (hyiger/dockside#356, #358, #361, #410). The second of two quick taps
+lands on what the first one has brought up or uncovered: the answer to a question, a move arrow below *Retry STOP*, *Pause* on a
+display that was dark. A finger presses only what was there, in that place, for the half second before it came down, and after the
+dark for 0.8 seconds. That goes by what was drawn, so it holds for everything that can come up, and also for what a longer text has
+pushed under the finger. It is one rule, `early` in `app/gestures.js`. *STOP* and *Retry STOP* come before it and are never held up.
+While the printer has not confirmed a STOP, nothing else on the page can be pressed. The rule is about fingers and a mouse. With the
+keyboard a dialog that opens has the focus on its title, where Enter does nothing. In a dialog all of its buttons wait, *Close* too.
+Elsewhere what only leads to another page waits only where the last tap was, and so does what is held or dragged.
+
 **The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
 `_PRINT_CHECK JOB=<n> FAN=0`, and `RESUME … FAN=0` where the printer lists `resume_fan` (#344, `NEEDS.md`, 53). When somebody has just
 said that it is fixed, that isn't sent, as the fan only turns when the nozzle is hot. A printer without `resume_fan` runs a *Resume* that

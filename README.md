@@ -114,12 +114,16 @@ Placeholder:
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
   The long press on the map counts as that. The move arrows and the answers to a prompt are
   plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
-  are held too. A prompt takes no answer
-  in its first half second, so that a tap meant for the page below does not answer it. A plain button acts
+  are held too. A plain button acts
   when the finger lifts from it, however long it was down.
+- **What has only just come under a finger takes no tap** for its first half second: a dialog or a prompt, what
+  was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
+  question that nobody has read. The same button again, the keys, the steps and the arrows are as quick as ever,
+  and *STOP* never waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
-  or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
+  or does not say within 2.5 seconds that it stopped, the screen says so over everything else. Until then
+  nothing on the page can be pressed. A
   screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on
   the glass doesn't keep it from working, also when it scrolls the page, nor does a finger that slips a little.
   While the page is busy, taps count by when they were made.
@@ -411,7 +415,7 @@ Placeholder:
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the printer's beeper (if it has one that Dockside can
   switch: `NEEDS.md`, 36), the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
-  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
+  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

@@ -263,7 +263,7 @@ const seen = (p) => p.js(`(!sim.up||dockside.s.link!=='up'||!dockside.s.synced||
 const QUIET = 7000;
 async function wayOn(p, js, did) {
   const get = (x) => p.js(`JSON.stringify(${x})`).then((r) => (r ? JSON.parse(r) : null)), from = await p.js('sim.store.length'), before = await p.js('truth.homes'), there = {}, tried = {}; let vain = 0, quiet = 0, note = '';
-  const press = async (q, label = '') => { const at = await get(`spot(${JSON.stringify(q)},${JSON.stringify(label)})`); if (!at) return false; await p.touch(at.x, at.y, at.hold ? 760 : 60); return true; };
+  const press = async (q, label = '') => { const at = await get(`spot(${JSON.stringify(q)},${JSON.stringify(label)})`); if (!at) return false; await p.js('dockside.seen?.()'); await p.touch(at.x, at.y, at.hold ? 760 : 60); return true; };   // (a hand that takes its time)
   const home = async () => {   // (its button is on the page Control)
     if (!(await press('nav button[data-arg="control"]'))) return false;
     if (!(await until(p, `!!spot('[data-act="home"]')`, 1500)) && !(await press('[data-act="ctab"][data-arg="move"]'))) return false;

@@ -101,9 +101,10 @@ async function start(own, close, query, base, ms, silent) {
       for (;;) { const t = await p.text().catch(() => ''); if (words instanceof RegExp ? words.test(t) : t.includes(words)) return t; if (Date.now() > end) throw new Error(`Not seen: ${words}\n--- screen ---\n${t}`); await sleep(60); }
     },
     async gone(words, ms = 15000) { const end = Date.now() + ms; while ((await p.text()).includes(words)) { if (Date.now() > end) throw new Error('Still there: ' + words); await sleep(60); } },
+    // (the page takes no tap on what has only just come up, and a hand is there later than a test: so what is found has been looked at.  seen in gestures.js)
     async find(label) {
       const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button, #screen [data-act]')].filter(b=>!b.disabled&&(b.innerText??b.textContent).replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
-        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y)))return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}return null})()`);
+        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y))){dockside.seen?.();return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}}return null})()`);
       if (!at) throw new Error(`No button "${label}" that can be pressed\n--- screen ---\n${await p.text()}`);
       return at;
     },
