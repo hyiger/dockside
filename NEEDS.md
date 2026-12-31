@@ -389,7 +389,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
    warning went while the same print ran on.
    And why it has paused a print whose filament doesn't come, since 2026-12-25: **`indx_stuck_filament.stuck_tool`**,
-   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. The page of the print
+   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. It looks for that only when
+   somebody has switched it on (`enable: True` in `[indx_stuck_filament]`), and then the page of the print
    says it for that long, also when the printer's message is closed. Without them that message is all there is.
 
 ## A backup that doesn't fit any more, in a print

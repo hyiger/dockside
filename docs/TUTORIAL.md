@@ -375,8 +375,9 @@ A screen that was opened after the old filament came out can't tell the new one 
 
 No spool to go on with? **Cancel print** ends the print. It asks first, as on the page of the print.
 
-**The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
-the filament breaks:
+**The spool is tangled.** The check for this one and the check for the next one are off until
+[you switch them on](#switch-on-the-checks-for-the-filament). With them on, the printer feels that the extruder pulls and
+nothing follows. It pauses before the filament breaks:
 
 ![Tool 1's filament is stuck. The print is paused](tutorial/pause-stuck.png)
 
@@ -397,6 +398,21 @@ and look at the printer. Then **hold** **Continue change**, there or on the page
 stopped. If the nozzle came off the head, put it back into its dock first, then hold **Pick up T1 from its dock**.
 
 Your printer needs a version of its software from December 25, 2026, or later for the last three.
+
+### Switch on the checks for the filament
+
+After the installation of the printer's software, the checks for a tangled spool and for a tool that feeds nothing are
+**both off**, as they have only been used with a few filaments. Until you switch them on, the printer doesn't pause for
+either: it goes on printing in the air. The demo has both on.
+
+Open `printer.cfg` in Mainsail (**Machine**), and add this below the lines that begin with `[include`:
+
+    [indx_stuck_filament]
+    enable: True
+
+Then save it and restart Klipper, while nothing prints. The
+[page on filaments](https://github.com/hyiger/coreone-indx-klipper/blob/main/coreone/docs/FILAMENTS.md#switch-these-two-checks-on)
+of the printer's software says more.
 
 ## When the fan on the printhead stops
 
