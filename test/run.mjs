@@ -7928,8 +7928,8 @@ await test('416: ... and one that can be pressed is as clear as before', 'speed=
 });
 await test('416: ... also for a length, an empty tool and a calibration that this printer has not', 'speed=4&port=asks', async (p) => {
   await p.see('Ready'); await p.tap('Control'); await p.tap('Extruder'); await p.js('dockside.acts.feedmm(30);0'); await p.see('Up to 10 mm'); await sleep(200); await legible(p, 'Up to 10 mm'); await faint(p, 'Extrude');
-  // how to hold it is no reason: that doesn't get clearer on a button that is off
-  await p.js(`dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
+  // how to hold it is no reason: that doesn't get clearer on a button that is off.  (with an empty printhead: else "Park T3" is in its place, #354)
+  await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
   await p.js(`dockside.acts.cal('pa');0`); await p.see('Empty'); await sleep(200); await legible(p, 'Empty');
   await p.js(`dockside.acts.uncal();0`); await p.js(`dockside.s.have.delete('indx_nozzle_cleaner');dockside.set({});0`); await p.see('Unavailable on this printer'); const n = await p.js(`document.querySelectorAll('.cal.off').length`); await legible(p, 'Unavailable on this printer', n); eq(n > 0, true, 'some of them'); await faint(p, 'Bin position');
 });
