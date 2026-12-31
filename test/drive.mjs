@@ -16,6 +16,8 @@ export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applicati
 // The page that is tested: that of serve.mjs, if no other one is named
 export const PAGE = process.env.DOCKSIDE || 'http://localhost:8127/app/';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// (after a drag Chromium on Linux takes no tap for a moment, whatever is on the page: docs/TEST_PLAN.md, "On Linux")
+const AFTER_DRAG = process.platform === 'linux' ? 1000 : 250;
 // Several runs at the same time, on one computer: each has ports of its own (PORTS=100 adds that to every one), and takes
 // its part of the tests (PART=2/8: every eighth, from the second one on)
 export const PORT = (n) => n + +(process.env.PORTS || 0);
@@ -131,7 +133,7 @@ async function start(own, close, query, base, ms, silent) {
       await touch('Start', at(0).slice(0, 1), 0);
       if (paths.length > 1) await touch('Start', at(0), 0);
       for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
-      await touch('End', [], n - 1); await sleep(250);
+      await touch('End', [], n - 1); await sleep(AFTER_DRAG);
     },
     // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
     async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },

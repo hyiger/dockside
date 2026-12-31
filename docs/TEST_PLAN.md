@@ -106,6 +106,10 @@ Every part is started, whatever the one before it did. At the end each has a lin
 failed, but something on a picture is cut or too small) or *not run*, and why. It ends with 0 only when all have run and
 passed. `PARTS=4 npm test` does the long ones in four parts side by side, and `node test/all.mjs rules cache` only those two.
 
+GitHub runs all of it for each pull request and for `main` ([.github/workflows/tests.yml](../.github/workflows/tests.yml)), on
+Linux. *Stamp, rules and display program* is the check that a merge can be made to wait for, in the repository's settings.
+The browser tests can be added there once they pass reliably on GitHub's computers.
+
 | Part | What it holds |
 | --- | --- |
 | `node stamp.mjs --check` | every file of the app has the stamp of this version |
@@ -124,12 +128,8 @@ For a version to be released, also:
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
 
-**Known on Linux** (Chrome for Testing 159, 2026-12-25). These fail there now and then, or always:
-
-| Test | Why |
-| --- | --- |
-| `tool sheet: pick up, nozzle, drag down`, `settings`, `abort, and back by a flick` | The browser drops a tap that comes about a quarter of a second after a drag. With one second between them, all three pass. NAV-3 shows whether a person notices it |
-| `test/socket.mjs`: `again: a dock that the head was put into is not forgotten` | The page is loaded anew 0.3 seconds after the home, and sometimes the note of the dock is still kept then. With 3 seconds it passed each time |
+**On Linux** (Chrome for Testing 159, 2026-12-25) the browser drops a tap that comes about a quarter of a second after a
+drag. So the test driver waits for a second there after each drag. NAV-3 shows whether a person notices it.
 
 ## 5. Test cases
 
