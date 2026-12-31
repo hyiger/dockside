@@ -1648,6 +1648,13 @@ await test('408: pressure advance of several tools on a page that is loaded anew
   // parked from there: the page stays with what is left, until somebody leaves it
   await p.tap('Park T1'); await p.gone('T1 is in the printhead', 20000); eq(s.sim.o.indx_toolchanger.tool, -1, 'parked'); await p.see('Not measured: T2, T3.'); await p.reload(); await p.see('Not measured: T2, T3.', 20000); await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(500); await p.reload(); await p.see('Ready', 20000); await sleep(800); eq((await p.text()).includes('interrupted'), false, 'read, and gone');
 });
+await test('408: a copied tab says nothing of a row that goes on in the first one', 'control=1', async (p, { s }) => {
+  const r = await row408(p, s), kept = await p.js('JSON.stringify({...sessionStorage})'); eq(/dockside\.row/.test(kept), true, 'noted');
+  // (a frame has the storage of its tab, as a copy has when it is made)
+  await p.js(`(()=>{const f=document.createElement('iframe');f.id='copy';f.style.cssText='position:fixed;left:0;top:0;width:1280px;height:720px;opacity:0;pointer-events:none';f.src=location.href;document.body.append(f)})();0`); const copy = (js) => p.js(`(()=>{const w=document.getElementById('copy').contentWindow;return w.dockside?w.eval(${JSON.stringify(js)}):null})()`);
+  for (let i = 0; i < 200 && !(await copy('!!dockside.s.synced')); i++) await sleep(100); await sleep(2000); eq(await copy(`[document.body.innerText.includes('interrupted'),document.body.innerText.includes('Measure 2 tools')]`), [false, false], 'nothing is interrupted'); await p.js(`document.getElementById('copy').remove();0`);
+  await p.js(`for(const [k,v] of Object.entries(${kept}))if(/dockside.row/.test(k))sessionStorage.setItem(k,v);0`); await p.reload(); await left408(p, s, r, 'This page was loaded again during the calibration.');
+});
 await test('408: a print that has begun meanwhile has the page', 'control=1', async (p, { s }) => {
   const r = await row408(p, s); await p.reload(); r.go(); await p.see('Not measured: T2, T3.', 30000); await p.js(`dockside.s.running;0`); await s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Print in progress', 9000); await p.js(`dockside.acts.go('home');0`); await p.see('Printing'); await p.reload(); await p.see('Printing', 20000); await sleep(600); eq((await p.text()).includes('interrupted'), false, 'not over a print');
 });

@@ -304,13 +304,15 @@ acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp' && !stillMoves(
 //   This page leads that row, so it ends with the tool that is being measured when the page loses the printer or is loaded
 // anew: nobody goes on with the others then, or parks that one.  So the row is noted, also where the browser keeps it over a
 // reload, for this tab alone: at any other one it would look interrupted while it goes on here.  followRow says it, once.
-// { pick, was: what the printer had for each tool before, got: measured in it, skipped }
-let row = null, rowOf = null, anew = false, shown = false;
-const rowKey = () => `dockside.row ${host()}`;
+// A tab that is copied takes the note along, though.  So who finds one asks the other tabs first, and who leads that row answers
+// { id, pick, was: what the printer had for each tool before, got: measured in it, skipped }
+let row = null, rowOf = null, anew = false, shown = false, asked = 0;   // (asked: when the other tabs were)
+const rowKey = () => `dockside.row ${host()}`, tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dockside.row') : null, ANSWER = 500;
+if (tabs) tabs.onmessage = ({ data: { asks, led } }) => { if (asks && row?.id === asks && ui.cal?.k === 'pa' && busy()) tabs.postMessage({ led: asks }); if (led && anew && row?.id === led) { noteRow(null); set({}); } };
 const noteRow = (o) => { row = o; rowOf = host(); anew = false; try { if (host()) o ? sessionStorage.setItem(rowKey(), JSON.stringify(o)) : sessionStorage.removeItem(rowKey()); } catch { /* no place for it */ } };
 const rowNow = () => {
-  if (host() && rowOf !== host()) { rowOf = host(); try { const o = JSON.parse(sessionStorage.getItem(rowKey())); row = ['pick', 'was', 'got', 'skipped'].every((k) => Array.isArray(o?.[k])) ? o : null; anew = !!row; } catch { row = null; } }
-  return row;
+  if (host() && rowOf !== host()) { rowOf = host(); try { const o = JSON.parse(sessionStorage.getItem(rowKey())); row = ['pick', 'was', 'got', 'skipped'].every((k) => Array.isArray(o?.[k])) ? o : null; anew = !!row; } catch { row = null; } if (anew && tabs) { asked = performance.now(); tabs.postMessage({ asks: row.id }); setTimeout(() => set({}), ANSWER + 20); } }
+  return asked && performance.now() - asked < ANSWER ? null : row;
 };
 // (the tool that was being measured is measured to its end: then the printer has another number for it than before.  And
 // what it has forgotten since, as Klipper was restarted, is not measured)
@@ -338,7 +340,7 @@ function rowSays() {
 async function pressure() {
   // (me: another page of a calibration can be here by the time that an answer comes)
   const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }, me = {}, mine = () => ui.cal?.me === me; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '', me, cut: false });
-  noteRow({ pick: queue, was: [...(s.p.indx_pressure_advance?.results || [])], got: [], skipped: [] });
+  noteRow({ id: Math.random().toString(36).slice(2), pick: queue, was: [...(s.p.indx_pressure_advance?.results || [])], got: [], skipped: [] });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
   while (queue.length && mine() && !ui.cal.stop) {
     if (gone()) return interrupted(before); if (begun()) return taken();
