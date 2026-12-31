@@ -166,12 +166,13 @@ const draw = () => {
 // Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
 //   slept: the dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again, and is
 // brought into sight, as Enter would press it.  (undefined: it isn't dark, null: nothing had it)
-//   nth: which one it is of those that do the same: Home has two ways to the files
+//   part: the bar, the page or the dialog.  What does the same in another one of them is another button, and the bar can be reached
+// while a dialog is open.  nth: which one it is of those there that do the same: a page can have two ways to the times
 let open = '', opener = null, waits = null, shown = '', slept;
-const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
-const same = (o) => (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
-const like = (o) => [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]'));
-const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: o.act ? like(o).indexOf(e) : -1 }; };
+const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg, part: e.closest('nav,main,.over')?.localName });
+const same = (o) => (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
+const like = (o) => (!o?.act ? [] : [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]')));
+const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: like(o).indexOf(e) }; };
 function focusAgain(had, woke) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
@@ -179,7 +180,7 @@ function focusAgain(had, woke) {
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
   if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
-  const all = !o?.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop')), is = o && o.el.isConnected && same(o)(o.el) ? o.el : all[o?.nth] || all[0];
+  const all = like(o), is = o?.el.isConnected && same(o)(o.el) ? o.el : all[o?.nth] || all[0];
   const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }

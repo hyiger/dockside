@@ -7825,6 +7825,13 @@ await test('414: what does the same as something else has the focus again, and n
   // a question that came in the dark has covered it
   await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.js(`document.activeElement.matches('.over .dlg h2')`), true, 'the title of the question'); await sleep(550); await p.tap('Not now'); await sleep(300); eq(await p.at(), 'Print a file', 'when it is answered');
 });
+// (the bar at the left can be reached with Tab while a dialog is open)
+await test('414: a button of the bar has the focus again while a dialog is open, and STOP whatever has happened in the dark', 'port=asks&scene=print', async (p) => {
+  await runsL(p); await p.focus('[data-act=adjust]'); await p.key('Enter'); await p.see('Adjust this print'); for (const v of ['home', 'files', 'care', 'settings']) { await p.focus(`nav [data-arg=${v}]`); await again414(p, { home: 'Print', files: 'Files', care: 'Care', settings: 'Settings' }[v]); } eq(await dlg$(p), 'Adjust this print', 'which is still open');
+  await p.focus('.stop'); await again414(p, 'STOP'); await p.key('Escape'); await p.gone('Adjust this print'); await sleep(200); eq(await p.at(), 'STOP', 'and Escape leaves it there');
+  // the print ends in the dark, and wakes the screen with another page
+  await night(p); await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await p.see('Finished'); await sleep(300); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'STOP'], 'another page'); await p.focus('nav [data-arg=care]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'Files', 'the control: any other button of the bar leaves it to the title'); eq(await p.js(`document.activeElement.tagName`), 'H1', 'which it is');
+});
 // What is wrong with a print that goes on.  woke: how often the screen came up by itself since it was dark.  lit: what kiosk.py is told
 const warns384 = async (p) => { await p.js(`window.lit=[];window.fetch=async(u,o)=>{lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}};window.woke=0;(()=>{let was=false;setInterval(()=>{const is=!!document.querySelector('.night');if(was&&!is)woke++;was=is},40)})()`); },
   dark384 = async (p) => { await night(p); await p.js('window.woke=0'); }, dims384 = async (p, l) => { await till(p, `lit.at(-1)===${l}`, 4000).catch(() => { throw new Error(`the light isn't at ${l}`); }); },
