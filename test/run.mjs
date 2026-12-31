@@ -24,10 +24,12 @@ async function test(name, query, fn) {
 }
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 
-// The clock of the page goes on by that many seconds.  (What is due is counted from when it was set, by this clock)
-const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch, or the display goes dark)
+// (and at the printer, which counts by a clock of its own: so many seconds after when this was asked first)
+const PASSED = (secs) => `sim.passed=(window.up0??=sim.passed)+${secs};sim.notify('notify_status_update',{},sim.uptime?.())`;
+// The clock of the page goes on by that many seconds
+const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;${PASSED(`${secs}`)};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch, or the display goes dark)
 // ... until a scheduled print is that many milliseconds ahead
-const TILL = (p, ms) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);const on=(window.clockOn||0)+dockside.s.plate.due.at-Date.now()-${ms};window.clockOn=on;Date.now=()=>clock0()+on;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
+const TILL = (p, ms) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);const on=(window.clockOn||0)+dockside.s.plate.due.at-Date.now()-${ms};window.clockOn=on;Date.now=()=>clock0()+on;${PASSED('on/1000')};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
 await test('home, 8 and 4 tools', 'tools=8', async (p) => { await p.see('Galaxy Black'); await p.look('home-8'); });
 await test('home with 4 tools', 'tools=4', async (p) => { await p.see('Galaxy Black'); await p.look('home-4'); eq(await p.js(`document.querySelectorAll('.k').length`), 4, 'cards'); });
 
@@ -2066,7 +2068,8 @@ await test('174: a video stream is not called live, and can be asked for anew', 
 });
 // --- a delayed start: after a while, or at a time ----------------------------
 // (the page has the time zone and the clock that are given, and the clock runs on from there)
-const clockIs = async (p, zone, local) => { await p.zone(zone); await p.js(`(()=>{const R=window.RealDate||=Date,by=new R('${local}').getTime()-R.now();window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}};dockside.s.prefs.sleep=0;dockside.set({})})()`); await sleep(150); };
+// (what lies in between has passed at the printer too, if it is later than it was)
+const clockIs = async (p, zone, local) => { await p.zone(zone); await p.js(`(()=>{const was=Date.now(),R=window.RealDate||=Date,by=new R('${local}').getTime()-R.now();window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}};const on=Date.now()-was;if(on>0){sim.passed+=on/1000;sim.notify('notify_status_update',{},sim.uptime?.())}dockside.s.prefs.sleep=0;dockside.set({})})()`); await sleep(150); };
 const when = (p) => p.js(`(()=>{const [a,b]=document.querySelector('.when').children;return [a.innerText,b.innerText]})()`), waitSent = async (p) => { const l = (await ran(p, '/PRINT_AFTER FILE/')).at(-1), n = (k) => +(new RegExp(`${k}=(\\d+)`).exec(l)?.[1] || 0); return n('MINUTES') * 60 + n('SECONDS'); };
 const toLater = async (p) => { await p.js(`dockside.acts.go('files')`); await p.tap('m600_test, 9 min'); await p.tap('Start later'); await p.see('Clear the plate before scheduling'); }, steps = async (p, ...list) => { for (const x of list) await p.tap(x); await sleep(100); };
 await test('start later: short waits as well', 'speed=4', async (p) => {

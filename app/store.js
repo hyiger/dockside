@@ -118,7 +118,7 @@ async function printerState(old) {
   const have = new Set((await soon(api.call('printer.objects.list'), 10000)).objects); if (old()) return;
   const want = Object.fromEntries(OBJECTS.filter((o) => have.has(o)).map((o) => [o, null]));
   for (const [o, fields] of Object.entries(PARTS)) if (have.has(o)) want[o] = fields;
-  const now = (await soon(api.call('printer.objects.subscribe', { objects: want }), 10000)).status; if (old()) return;
+  const { status: now, eventtime } = await soon(api.call('printer.objects.subscribe', { objects: want }), 10000); if (old()) return; ticks(eventtime);
   // (Klipper answers for every object that is asked for and that it has.  One that is missing is not "this
   // printer has none": no sensors, no docks and no nozzles would all be fine)
   const lacks = Object.keys(want).filter((o) => !now?.[o]);
@@ -166,19 +166,25 @@ export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.lim
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
 let clock = null;
-const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+export const printerTime = () => (clock ? clock.t + (performance.now() - clock.at) / 1000 : null);
+// The clock there that nobody sets, in seconds since that computer was started: Klipper counts by it, over a restart of
+// Klipper too, and it comes with everything that Klipper says of its state.  null: nothing was said yet
+let beat = null;
+const ticks = (t) => { if (t > 0) beat = { t, at: performance.now() }; };
+export const upTime = () => (beat ? beat.t + (performance.now() - beat.at) / 1000 : null);
 // ... and asked for where it hasn't been told yet: a start right after a connection needs it, too.  What Moonraker noted last is
 // never later than it is there.  null: no answer, or a printer that has no use for it (sameVersion)
-export const askTime = async () => {
-  if (!looksFor('file')) return null; const c = conn;
+export const askTime = async () => (looksFor('file') ? itsTime() : null);
+export async function itsTime() {
+  const c = conn;
   if (!clock) { const t = (await soon(api.call('machine.proc_stats'), 5000).catch(() => null))?.moonraker_stats?.at?.(-1)?.time; if (c === conn && !clock && t > 0) clock = { t, at: performance.now() }; }
   return printerTime();
-};
+}
 export const NOTIME = 'Couldn’t get the printer’s time. Without it, the printer can’t check that the file is still the one that you reviewed. Try again.';
 
 function notify(method, params) {
   if (method === 'notify_status_update') {
-    if (!s.synced) return;   // a part of something that is not known yet
+    ticks(params[1]); if (!s.synced) return;   // a part of something that is not known yet
     const ran = s.p.print_stats?.state, failed = () => s.p['gcode_macro _AFTER_CANCEL']?.failed === true, had = failed();
     for (const [k, v] of Object.entries(params[0])) { s.p[k] = { ...s.p[k], ...v }; for (const f of Object.keys(v || {})) news.set(`${k} ${f}`, tick + 1); }
     tick++; noteJob(); s.at = Date.now(); changed('status');
@@ -441,7 +447,7 @@ export function asSeen(still) {
 }
 
 // Asked now, and not read from the last status, which can be a moment old
-export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
+export const statusNow = async (objects) => { const { status, eventtime } = await soon(api.call('printer.objects.query', { objects }), 5000); ticks(eventtime); return status; };
 // A print of a file, or one that a host streams (print_stats stays at
 // standby for it) or a pause with no print: those the changer says.
 const HOST = ['print_active', 'host_print'];

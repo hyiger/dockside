@@ -1129,6 +1129,9 @@ for (const away of [true, false]) await test(`canceled: how far a print got, ${a
 const goneAt = (w) => w.js(`dockside.s.errors.filter((e)=>e.title==='Scheduled print canceled').map((e)=>e.text)`), behind = (w, ms = 900) => w.js(`(()=>{const f=WebSocket.prototype.send;WebSocket.prototype.send=function(x){if(/get_item/.test(x)&&/"key":"plate"/.test(x))setTimeout(()=>f.call(this,x),${ms});else f.call(this,x)}})();0`);
 const wasGone = (what, then = '', f = 'cable_clip_4x') => `${f} ${what}, so the scheduled print was canceled.${then}`, REPLACED = wasGone('was replaced after it was scheduled', ' Review the new file, then schedule it again.');
 // (each says it, with the same words, and once: also when all of it is read some times more)
+// (so many seconds go by, for the printer and for these screens.  And: the clock of a screen is wrong by so many minutes, from now on)
+const passes350 = async (s, secs, ...pages) => { s.sim.passed += secs; s.sim.notify('notify_status_update', {}, s.sim.uptime()); for (const w of pages) await w.js(CLOCK350(`window.went=(window.went||0)+${secs}*1000`)); };
+const CLOCK350 = (set) => `(()=>{window.clock0||=Date.now.bind(Date);${set};Date.now=()=>clock0()+(window.off||0)+(window.went||0);dockside.s.prefs.sleep=0;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`, off350 = (w, min) => w.js(CLOCK350(`window.off=${min}*60000`));
 const allSay = async (pages, text, ms = 12000) => { for (const end = Date.now() + ms; (await Promise.all(pages.map(goneAt))).some((l) => !l.length) && Date.now() < end;) await sleep(50); await sleep(4200); const l = await Promise.all(pages.map(goneAt)); eq(l, pages.map(() => [text ?? l[0][0]]), 'said once at each'); return l[0][0]; };
 const noneSay = async (pages, what) => { await sleep(4600); eq(await Promise.all(pages.map(goneAt)), pages.map(() => []), what); };
 const bothShow = async (p, q) => { await inHour(p); for (const w of [p, q]) { await w.js(`dockside.acts.go('home')`); await w.see(/for \d+:\d\d/); } }, okAt = async (pages) => { for (const w of pages) await w.js(`dockside.s.errors=[];dockside.set({sheet:null,flow:null,cal:null});dockside.acts.go('home');0`); };
@@ -1145,8 +1148,8 @@ await elsewhere('closed at once, it does not come again', async (p, q, s) => {
 });
 await elsewhere('a file that was deleted', async (p, q, s) => { await bothShow(p, q); await behind(q); await s.sim.call('server.files.delete_file', { path: `gcodes/${CLIP}` }); await allSay([p, q], wasGone('was deleted after it was scheduled')); });
 await elsewhere('its tools do not match any more', async (p, q, s) => {
-  // (a minute before its time at the one screen, and for the other one there is still time to put it right)
-  await bothShow(p, q); for (const [w, sec] of [[p, 3540], [q, 3480]]) await w.js(`(()=>{const now=Date.now.bind(Date);Date.now=()=>now()+${sec}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
+  // (a minute before its time, which is the same moment at both)
+  await bothShow(p, q); await passes350(s, 3540, p, q);
   s.sim.o.filaments.loaded[1] = 'ASA'; s.sim.publish(); await allSay([p, q], wasGone('no longer matches the tools (T1 needs PLA · ASA loaded)', ' Check the tools, then schedule it again.'));
 });
 await elsewhere('the printhead was left in a dock', async (p, q, s) => {
@@ -1620,6 +1623,33 @@ await test('351: a note that an older version has left in the browser is over on
 await test('351: a page that only looks hears that the plate was confirmed at another screen', '', async (a, { s }) => { const b = await open(`printer=127.0.0.1:${PORT}&control=1`); try {
   await printed351(a, b, s); await a.see('The plate is clear', 14000);
 } finally { await b.close(); } }, { at: '127.0.0.1' });
+// What is said of the time of a scheduled print at a screen: in how many minutes that is, by the clock of that screen
+const inMin350 = async (w, re = /for (\d+):(\d\d)/) => { const m = re.exec(await w.text()), now = m && await w.js(`(()=>{const d=new Date(Date.now());return d.getHours()*60+d.getMinutes()})()`); return m ? (+m[1] * 60 + +m[2] - now + 2880) % 1440 : null; };
+const near350 = (x, want, what) => { if (!(x != null && Math.abs(x - want) <= 1.5)) throw new Error(`${what}: ${x} min, not ${want}`); }, sent350 = (sent) => { const l = sent.filter((x) => /FILE/.test(x)), n = (k) => +(new RegExp(`${k}=(\\d+)`).exec(l[0])?.[1] || 0); return l.length === 1 ? n('MINUTES') + n('SECONDS') / 60 : null; };
+const BY350 = [['the same', 0], ['2 h ahead', 120], ['30 min behind', -30], ['2 h behind', -120]], abs350 = async (p, s) => { s.sim.o.filaments.loaded[1] = 'ABS'; s.sim.publish(); await p.see('scheduled, but T1 needs PLA · ABS loaded'); };
+for (const [name, min] of BY350) await test(`350: “Plate is clear” sets a print again for the moment that was chosen, with the clock of the screen that chose it ${name}`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await off350(q, min); await waits158(p, q, s); for (const w of [p, q]) near350(await inMin350(w, /due (\d+):(\d\d)/), 60, 'while it waits'); const sent = cmds(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent'); await q.see('is scheduled for'); for (const w of [p, q]) near350(await inMin350(w), 60, 'set again');
+}));
+for (const [name, min] of [['3 h back', -180], ['10 h forward', 600]]) await test(`350: a clock that is set ${name} while a print waits for the plate changes nothing of its time`, 'control=1', async (p, { s }) => {
+  await inHour(p); s.sim.scenarios.print(); await p.see('Printing'); await s.sim.script('CANCEL_PRINT'); await p.see('Canceled'); await sleep(900); await p.tap('Close'); await p.see('needs a clear plate'); await off350(p, min); await sleep(300); near350(await inMin350(p, /due (\d+):(\d\d)/), 60, 'while it waits');
+  const sent = cmds(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent'); near350(await inMin350(p), 60, 'set again');
+});
+// (a filament that doesn't fit can be put right until a minute and a half before.  105 s before, and then 80 s)
+const soon350 = async (p, s) => { await passes350(s, 3600 - 105 - (Date.now() - set350) / 1000, p); await sleep(6500); eq(timer(s).file, CLIP, 'it can still be put right'); await passes350(s, 25, p); await p.see('Scheduled print canceled', 15000); eq([timer(s).file, (await p.text()).includes('no longer matches the tools (T1 needs PLA · ABS loaded)')], ['', true], 'canceled in time'); }; let set350 = 0;
+for (const [name, min] of [['the same', 0], ['10 min ahead', 10], ['10 min behind', -10]]) await test(`350: a page that is opened later cancels a print with a wrong filament shortly before its time, with the clock of the screen that chose it ${name}`, 'control=1', async (p, { s }) => {
+  await two(p, s, async (q) => { await off350(q, min); set350 = Date.now(); await inHour(q); await sleep(800); }); await p.reload(); await p.see('is scheduled for'); near350(await inMin350(p), 60, 'the start that it names'); await abs350(p, s); await soon350(p, s);
+});
+for (const [name, min] of [['3 h back', -180], ['10 h forward', 600]]) await test(`350: a clock that is set ${name} cancels no print too early or too late`, 'control=1', async (p, { s }) => {
+  set350 = Date.now(); await inHour(p); await p.js(`dockside.acts.go('home')`); await p.see('is scheduled for'); await off350(p, min); await sleep(300); near350(await inMin350(p), 60, 'the start that it names'); await abs350(p, s); await soon350(p, s);
+});
+await test('350: a restart of Klipper is said to cancel a print that was scheduled by a screen whose clock is behind', 'control=1', async (p, { s }) => {
+  await two(p, s, async (q) => { await off350(q, -120); await inHour(q); await sleep(800); }); await p.reload(); await p.see('is scheduled for'); s.sim.restart(); await p.see('Scheduled print canceled', 15000); near350(await inMin350(p, /was scheduled for (\d+):(\d\d)/), 60, 'its time');
+});
+await test('350: a print that waits for the plate keeps its time when the computer of the printer is started anew', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  // (its clock that nobody sets begins at nothing then.  The time of day goes on)
+  await off350(q, 120); await waits158(p, q, s); s.sim.passed = 20 - performance.now() / 1000; s.sim.o.indx_toolchanger.extruded_id = 'anew350'; s.sim.publish(); await p.reload(); await p.see('needs a clear plate'); await sleep(1500); near350(await inMin350(p, /due (\d+):(\d\d)/), 60, 'while it waits');
+  const sent = cmds(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent');
+}));
 await test('348: a screen that only looks asks for no hand while a scheduled print can start', '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');

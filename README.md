@@ -226,7 +226,9 @@ Placeholder:
   that goes on for another, when its dock was never measured, its sensor gives no reading, or the
   printer declines offsets that are not measured. A delayed print is looked at until its time: when its
   tools are not any more what somebody saw, Home says so, and in the last minute and a half it is
-  canceled. Too little filament does not cancel it, as that ends in a pause.
+  canceled. Too little filament does not cancel it, as that ends in a pause. Its time is counted by a
+  clock of the printer that nobody sets. So every screen goes by the same moment, also one whose own
+  clock is wrong or is put right meanwhile.
 - **What is for a printer at rest is refused by the printer in a print.** A print that somebody else
   sends can begin in the moment of a tap. So what heats, moves, starts or closes something without a
   print goes behind `_SCREEN_CHECK` of the port in one script (`atRest` in `ui.js`), and the printer
