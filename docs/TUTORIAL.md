@@ -586,7 +586,7 @@ says what each step does and how long it takes.
 - **About and messages:** about Dockside, and what the printer said lately.
 - On the right is the printer's name and its address in the network, for Mainsail on a computer.
 - **Restart Klipper**, **Restart Pi** and **Shut down Pi**. Shut the Raspberry Pi down before you
-  switch the printer off at the switch.
+  switch the printer off at the switch. While the printer works, the question says so: wait until it's done.
 
 ---
 

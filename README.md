@@ -333,7 +333,10 @@ Placeholder:
   is heating, cooling or steady. The page notes them itself while it is open, and a lost connection
   is a gap in the line.
 - **Switching off, restarting and saving** ask the printer first whether a print runs, and do
-  nothing if it does not answer. Switching off also needs the heaters to go off.
+  nothing if it does not answer. Switching off also needs the heaters to go off. All of them are for a
+  printer at rest: while it works, also for another screen or Mainsail, or waits for an answer, the
+  question says so and can't be confirmed. If something begins in just that moment and the heaters
+  aren't off within 5 seconds, the Raspberry Pi stays on, and the page says so.
 - **A print that a host sends** (streamed to Klipper, so `print_stats` stays at `standby`) counts
   as a print, as does a pause with no print that still holds its place: the changer says both
   (`print_active`, `host_print`). Then, as in any print, nothing moves, homes, calibrates, loads or

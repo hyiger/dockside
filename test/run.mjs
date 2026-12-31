@@ -6543,6 +6543,26 @@ await test('406: a valid address that nobody answers is a lost connection, and i
 await test('406: a page over https says that this copy can’t reach the printer, and where one is that can', 'speed=4', async (p) => {
   await p.js(`sim.up=false;sim.emit('close');dockside.s.barred={why:'https',host:'192.0.2.7:7125'};dockside.set({})`); await p.see('This copy of Dockside can’t reach the printer'); await p.see('192.0.2.7:7125'); await p.see('http://192.0.2.7/dockside/'); await p.look('address-https');
 });
+// 430: a shutdown or restart does not wait unseen behind a command of another screen, and ends none
+const calls430 = (p) => p.js(`window.sent=[];(()=>{const c=sim.call.bind(sim);sim.call=(m,q)=>{if(/script|restart|reboot|shutdown/.test(m))sent.push(q?.script||m);return c(m,q)}})();0`), mesh430 = (p, then = '') => p.js(`window.mesh=null;sim.script('SCREEN_HOME\\nBED_MESH_CALIBRATE').then(()=>{mesh='done'},(e)=>{mesh=e.message});${then};0`);
+for (const [k, label, is] of [['off', 'Shut down Pi', /TURN_OFF_HEATERS|shutdown/], ['reboot', 'Restart Pi', /reboot/], ['klipper', 'Restart Klipper', /restart/]]) await test(`430: ${label} during the bed mesh of another screen says that the printer is busy, and does nothing`, 'speed=1&port=asks', async (p) => {
+  await p.see('Ready'); await calls430(p); await p.tap('Settings'); await mesh430(p); await sleep(1500); await p.tap(label); await sleep(150); await p.js('dockside.acts.yes();0'); await sleep(700);
+  const t = await p.text(); eq([t.includes('The printer is busy'), t.includes('The printer is working. Wait until it’s done.')], [true, true], 'said within a second'); eq(await p.js('sent'), [], 'nothing went out'); await p.look(`busy-${k}`);
+  for (let i = 0; i < 300 && !await p.js('mesh'); i++) await sleep(100); await sleep(1200); eq([await p.js('mesh'), await p.js('sent')], ['done', []], 'the mesh ended by itself, and nothing goes out after it'); eq((await p.text()).includes('The printer is busy'), false, 'at rest');
+  // the control: at rest it goes out at once, the heaters first
+  const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await sleep(900); eq(await p.js('sent.map((x)=>x.split("\\n").at(-1))'), { off: ['TURN_OFF_HEATERS', 'machine.shutdown'], reboot: ['machine.reboot'], klipper: ['printer.firmware_restart'] }[k], 'at once');
+});
+await test('430: a command of another screen that begins just as Shut down Pi is confirmed: the Pi stays on, and that is said', 'speed=1&port=asks', async (p) => {
+  await p.see('Ready'); await calls430(p); await p.tap('Settings'); await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await sleep(300); await mesh430(p, 'dockside.acts.yes()');
+  await p.see('The printer hasn’t turned off the heaters yet', 7000); await p.see('The Raspberry Pi stays on'); await p.look('shutdown-held-up'); await p.tap('OK'); for (let i = 0; i < 300 && !await p.js('mesh'); i++) await sleep(100); await sleep(2500); eq([await p.js('mesh'), await p.js(`sent.filter((x)=>/machine/.test(x))`), await p.js('dockside.s.errors.length')], ['done', [], 0], 'it doesn’t go down later'); await p.see('Sleep now');
+});
+await test('430: the question about a restart waits while the printer waits for an answer', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await calls430(p); await p.tap('Settings'); await p.tap('Restart Klipper'); await p.see('Restart Klipper?'); await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});0`); await p.see('The printer is waiting for an answer. Go back and answer it first.'); await p.js('dockside.acts.yes();0'); await sleep(400); eq(await p.js('sent'), [], 'nothing went out');
+  await p.tap('Back'); await p.see('Push the filament into the tool'); await sleep(600); await p.tap('Abort'); await p.gone('Push the filament into the tool'); eq(await p.js(`sent.filter((x)=>/restart/.test(x))`), [], 'nor later');
+});
+await test('430: the results of a calibration are not saved behind a command of another screen', 'speed=1&port=asks', async (p) => {
+  await p.see('Ready'); await calls430(p); await p.js(`sim.pend?.('extruder','x',1);dockside.acts.calsave();0`); await p.see('Save the results?'); await mesh430(p); await p.see('The printer is working. Wait until it’s done.', 3000); await p.js('dockside.acts.yes();0'); await sleep(500); eq(await p.js(`sent.filter((x)=>/SAVE_CONFIG/.test(x))`), [], 'not sent');
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

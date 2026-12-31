@@ -38,7 +38,7 @@ const POWER = {
   reboot: ['Restart the Raspberry Pi?', 'The printer and screen should be ready again in about a minute.', 'Restart Pi', 'machine.reboot'],
   off: ['Shut down the Raspberry Pi?', 'The heaters will turn off and the Raspberry Pi will shut down. Wait for shutdown to finish before disconnecting power. Restore power to restart.', 'Shut down Pi', 'machine.shutdown'],
 };
-acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text: text + lateToo(), yes, no: 'Back', good: k !== 'off', run: async () => {
+acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: { k: 'confirm', title, text: text + lateToo(), yes, no: 'Back', good: k !== 'off', rest: true, run: async () => {
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
   // STOP meanwhile ends it as well: a restart would take the printer out of the stop.
@@ -48,7 +48,10 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
   // (a Klipper that has stopped has no heater on, and takes no command)
   if (k === 'off' && s.klippy === 'ready') {
     // (not the heaters of a print that has begun in this moment: see turnOff)
-    const no = await turnOff('TURN_OFF_HEATERS'); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    // (a command of another screen can have begun in this moment, and this one waits behind it, for minutes maybe.  Nobody expects
+    // the Pi to go down after that: it stays on, and that is said now)
+    const no = await Promise.race([turnOff('TURN_OFF_HEATERS'), new Promise((r) => { setTimeout(() => r({ late: true }), 5000); })]); if (halted()) return; if (no?.runs) return toast('Print in progress. Restart or shutdown canceled.');
+    if (no?.late) return addError('The printer hasn’t turned off the heaters yet. It may be busy with something else. The Raspberry Pi stays on. Try again when the printer is done.', 'Restart or shutdown canceled');
     if (no) return addError(`Couldn’t turn off the heaters. ${no.no || no.why || ''}`.trim(), 'Restart or shutdown canceled');
     if (await stop('A print started after the heaters turned off. Shutdown canceled. Check the printer now.', 'The heaters were turned off. ')) return;
   }

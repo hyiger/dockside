@@ -371,7 +371,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
 | SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
 | SET-7 | The address at the right, typed into a computer | Mainsail opens | L | `a network address that was not read is not` |
-| SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle | Each asks first and does that. The display comes back by itself | R D | `160:` `127:` |
+| SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle. Open each question once more during a bed mesh that Mainsail has started | Each asks first and does that. The display comes back by itself. During the bed mesh each question says that the printer is busy and can't be confirmed, and nothing happens when the mesh is over | S R D | `160:` `127:` `430:` |
 | SET-9 | The same while a print runs | Not possible | S R | `160:` |
 | SET-10 | Change settings, restart the Raspberry Pi | They are kept | D | `185:` |
 | SET-11 | **Beep when the printer needs you** off, on, and Klipper restarted (`?beeper=1`, or a printer that has it) | Off is silent. On beeps three times, in a print too, and the print goes on. It stays as chosen after the restart. Without a beeper there is no switch | S R | `beeper:` |
