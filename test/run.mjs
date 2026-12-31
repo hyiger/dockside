@@ -7568,6 +7568,36 @@ await test('388: ... and there a heater that can’t be read is turned off befor
   await p.tap('Turn off nozzle heater'); await p.see('Turn them off next.'); eq((await ran(p, '/^M104/')), ['M104 S0'], 'sent'); await fits(p, 'head-heat-unread-next'); await twice388['a finger'](p, 'Turn motors off'); await p.gone('Turn them off next.'); await sleep(600); await p.see('Is the printhead clear of the docks?'); await p.see('turn the heater off first'); await p.ready('Turn off nozzle heater');
   eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 2, 'nobody has said it'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone('Is the printhead clear'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
 });
+// What cancels a scheduled print is gone once that is through, and the text above the buttons gets shorter: the second press comes to
+// whatever is there by then.  SAYS: what says that somebody has looked.  None of it is pressed, and none is in line with that button, neither
+// before nor after it: then it doesn't matter how far the row moves.  (heard: pressed, and not done, so that all of the places are
+// looked at.  And the printer takes a moment for the cancel)
+const SAYS388 = ['headclear', 'dockaside', 'loosened', 'plateok', 'platego', 'calrun'], SIZES388 = [[1280, 720], [360, 740], [390, 844], [320, 568], [568, 320]], over388 = `!!document.querySelector('.over')`, arm388 = (p) => p.js(`void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=5').catch(()=>{});0`);
+const heard388 = (p) => p.js(`window.did=[];window.real388={...dockside.acts};for(const k of ${JSON.stringify(SAYS388)})dockside.acts[k]=()=>{did.push(k)};window.after388=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)await sim.wait(2);return after388.call(sim,a)};0`), line388 = (p, b) => p.js(`[...document.querySelectorAll('#screen button')].filter((e)=>${JSON.stringify(SAYS388)}.includes(e.dataset.act)&&(!document.querySelector('.over')||e.closest('.over'))).filter((e)=>{const r=e.getBoundingClientRect();return Math.min(r.right,${b.x + b.w / 2})-Math.max(r.left,${b.x - b.w / 2})>1}).map((e)=>e.dataset.act)`);
+const off388 = async (p, how) => {
+  const b = await p.ready('Cancel scheduled print', 9000), l = await line388(p, b), over = await p.js(over388); await p.js('did.length=0;0'); if (how === 'Enter') { await p.js(`[...document.querySelectorAll('#screen button')].findLast((e)=>e.dataset.act==='unlater').focus()`); await p.key('Enter'); } else await p.touch(b.x, b.y);
+  await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.gone('Cancel scheduled print'); await sleep(150); if (over && !(await p.js(over388))) l.push('the question is gone'); l.push(...await line388(p, b)); if (how === 'Enter') { await sleep(300); await p.key('Enter'); await sleep(700); await p.key('Enter'); } else for (const k of [-.4, 0, .4]) { await sleep(320); if (over && !(await p.js(over388))) break; await p.touch(b.x + k * b.w, b.y); }   // (a dialog that got shorter: the press was beside it and closed it)
+  return [...new Set([...l, ...(await p.js('did')).map((k) => `${k} pressed`)])];
+};
+for (const [w, h] of SIZES388) {
+  const wide = w === 1280, addr = `speed=4&port=before${wide ? '' : '&page&narrow'}`, size = async (p) => { if (!wide) await p.size(w, h); };
+  await test(`388: "Cancel scheduled print", pressed twice, says nothing about the head, the screws, the plate or the tools (${w} x ${h})`, addr, async (p) => {
+    await size(p); await p.sim('print'); await p.see('Printing'); await p.js(`sim.finish('complete');sim.publish();0`); await p.see('Remove the print from the plate', 15000); await p.tap('Plate is clear'); await p.see('The plate is clear'); await noPlate378(p); await p.js(`sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();0`); await heard388(p); const out = {};
+    for (const how of wide ? ['a finger', 'Enter'] : ['a finger']) for (const [k, title, open] of Object.entries({ row: ['Keep your hands out of the printer', `dockside.acts.go('home')`], head: [CLEAR, `dockside.set({sheet:{k:'head'}})`], screws: [LOOSE378, `dockside.set({sheet:{k:'screws'}})`], plate: ['Is the plate clear?', `dockside.set({sheet:{k:'plate'}})`], sensors: ['All tools loaded', `dockside.acts.cal('sensors')`] }).map(([k, x]) => [k, ...x])) {
+      await p.js(`dockside.set({sheet:null,cal:null});dockside.s.errors=[];0`); await arm388(p); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file`); await p.js(`sim.o.toolhead.homed_axes='${k === 'screws' ? 'xyz' : ''}';sim.publish();0`); await sleep(k === 'screws' ? 2000 : 300);   // (homed for a moment: the head is in no dock, and the question is about the screws)
+      await p.js(`${k === 'row' ? '' : `dockside.acts.go('home');`}dockside.set({sheet:null});${open};0`); await p.see(title);
+      const l = await off388(p, how); if (l.length) out[`${k}, ${how}`] = l; await p.shot(`388-off-${k}-${w}`);
+    }
+    eq(out, {}, 'said by a second press');
+  });
+  await test(`388: ... nor that it is in the middle, or that the screws are loose (${w} x ${h})`, addr, async (p) => {
+    await size(p); await p.see('Ready'); await sched157(p); await calDocks(p); await p.js(`dockside.acts.calpick(2);dockside.acts.calrun();0`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(300); await p.js(BUSY348); await p.tap('Cancel calibration'); await p.see(AWAY, 9000); await till(p, 'dockside.s.errors.length>0'); await soonDue(p, 300000); await sleep(5600); await p.js(`dockside.s.errors=[];sim.PRINT_AFTER=real;dockside.set({});0`); await p.see(CAN348); await heard388(p);
+    const out = {}, one = async (k, how) => { const l = await off388(p, how); if (l.length) out[`${k}, ${how}`] = l; await p.shot(`388-off-${k}-${w}`); };
+    await one('aside', 'a finger'); eq(await p.js('dockside.ui.cal?.state'), 'aside', 'nobody has said it'); if (wide) { await arm388(p); await p.see(CAN348); await one('aside', 'Enter'); eq(await p.js('dockside.ui.cal?.state'), 'aside', 'nor with Enter'); }
+    await p.js('dockside.acts.dockaside=real388.dockaside;0'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await p.js(`dockside.s.plate.screws=true;sim.db.plate={...sim.db.plate,screws:true};dockside.set({cal:{...dockside.ui.cal,state:'result',results:{2:1}}});0`); await p.see('Loosen each silver dock screw'); await arm388(p); await p.see(CAN348); await one('done', 'a finger'); if (await p.js(`dockside.ui.cal?.state`) !== 'result') out.done = ['the page is gone'];
+    await p.js(`dockside.set({cal:null,sheet:{k:'screws'}});0`); await p.see(LOOSE378); await arm388(p); await p.see(CAN348); await one('tight', 'a finger'); eq(out, {}, 'said by a second press'); eq(await p.js('dockside.s.plate.screws'), true, 'they are tight');
+  });
+}
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

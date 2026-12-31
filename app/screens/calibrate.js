@@ -9,7 +9,7 @@ import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, 
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
-import { lateToo, MOVES, startsSoon, dueFirst, dueBtn } from './plate.js';
+import { lateToo, MOVES, startsSoon, dueFirst, dueSlot } from './plate.js';
 
 const has = (o) => s.have?.has(o);
 const docks = () => s.p.indx_toolchanger?.docks || [];
@@ -470,7 +470,7 @@ export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
   const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k) || (c.k === 'docks' && held() >= 0)) : null, full = c.k === 'docks' && st === 'intro' && !first ? headFull() : '';
-  const due = ['intro', 'aside'].includes(st) || (st === 'result' && BY_HAND[c.k]?.(c)) ? startsSoon() : null, main = due ? '' : 'primary';
+  const due = ['intro', 'aside'].includes(st) || (st === 'result' && BY_HAND[c.k]?.(c)) ? startsSoon() : null, slot = dueSlot(due, c, st), main = due ? '' : 'primary';
   const go = (label, o = {}) => btn(label, 'calrun', { cls: main, hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && !ASKED.includes(first.k)) || waitsNow(), sub: !occupied() && worksOn() ? STILL : 'Hold to start', ...o });
   let say = '', foot = ''; const none = c.cut ? 'The calibration was interrupted' : 'No result';
   if (st === 'intro') {
@@ -479,8 +479,8 @@ export function calibrate() {
     foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: main, off })
       : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : main }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
       : c.k === 'docks' ? btn('All docks', 'calall', { off }) + ((full && parkFirst()) || go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks'))
-      : c.k === 'pa' ? btn('All loaded tools', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'T' + c.pick[0] : c.pick.length + ' tools'}` : 'Select tools') : `${c.k === 'bed' && !c.bed && s.p.heater_bed?.target > 0 ? btn('Turn off bed heater', 'bedoff', { off }) : due ? '' : '<i></i>'}${go('Start')}`;
-    if (due) foot = dueBtn(due) + foot;
+      : c.k === 'pa' ? btn('All loaded tools', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'T' + c.pick[0] : c.pick.length + ' tools'}` : 'Select tools') : `${c.k === 'bed' && !c.bed && s.p.heater_bed?.target > 0 ? btn('Turn off bed heater', 'bedoff', { off }) : slot ? '' : '<i></i>'}${go('Start')}`;
+    foot = slot + foot;
   } else if (st === 'run') {
     const msg = s.p.display_status?.message, probes = c.grid?.length;
     say = `<h2>${esc(c.k === 'bed' && probes ? `Probe point ${probes} of ${meshCfg().nx * meshCfg().ny}` : c.k === 'shaper' && c.axis ? (c.axes[c.axis].now ? `${c.axis.toUpperCase()} at ${c.axes[c.axis].now} Hz` : 'Calculating') : c.k === 'docks' ? (c.note === 'in' ? `Measuring dock ${c.at}` : msg || `Moving to dock ${c.at}`) : msg || WORK[c.k])}</h2>${c.k === 'offsets' ? table(c) : probes ? '' : `<p>${esc(plain(c.lines.at(-1) || ''))}</p>`}<p class="dimt">Keep your hands out of the printer.</p>`;
@@ -505,8 +505,8 @@ export function calibrate() {
     say = `<h2>Move the printhead away from dock ${c.at}</h2>${dockNote(c)}${due ? dueFirst(due, 'move the printhead') : hot ? `<p class="w err">${icon('warn', 30)}<span>${heat > 0 ? `The nozzle heater is on, set to ${deg(heat)}.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle or the printhead.</span></p><p>Turn the heater off before you move the printhead.</p>` : !moves && !wait && temp > 50 ? `<p class="w err">${icon('warn', 30)}<span>The nozzle is still at ${deg(temp)}. Don’t touch it.</span></p>` : ''}${due || hot ? '' : moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : wait ? `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p><p>${HANDS[why]}</p>` : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : ask ? '<p>Couldn’t read whether the X and Y motors are off. Turn them off before you touch the printhead. This page says what to do by hand when the printer reports that they’re off.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
     // (what turns something off has the left place and the word that the head is out the right one, also while the other isn't there: a
     // second press on the first one must not say the second, as nobody has moved the head by then.  Before both, in a place of its
-    // own, what cancels a scheduled print that can start by itself)
-    foot = `${due ? dueBtn(due) : ''}${hot ? btn('Turn off nozzle heater', 'nozoff', { cls: main, off }) : on || ask || (wait && m === 'unknown') ? free : '<i></i>'}${hot || on ? '<i></i>' : out}`;
+    // own, what cancels a scheduled print that can start by itself, see dueSlot)
+    foot = `${slot}${hot ? btn('Turn off nozzle heater', 'nozoff', { cls: main, off }) : on || ask || (wait && m === 'unknown') ? free : '<i></i>'}${hot || on ? '<i></i>' : out}`;
   } else if (st === 'next') {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>${dockFull()}`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off: off || waitsNow(), sub: occupied() ? 'Print in progress' : 'Hold' });
@@ -522,14 +522,14 @@ export function calibrate() {
     const [title, ...rest] = OUT[c.k](c, due); say = `<h2>${title}</h2>${due ? dueFirst(due, BY_HAND[c.k](c)) : keep ? `<p class="w err${worksOn() ? ' out' : ''}">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>` : ''}${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
     // (no Repeat then: four of them don't fit a phone, and the page before this one does the same.  Nor Save now while the scheduled print
     // has to be canceled first: that is there again after it)
-    foot = (due ? dueBtn(due) : loosen ? '' : btn('Repeat', 'calredo', { off })) + (unsaved().length && !(due && loosen) ? btn('Save now', 'calsave', { off }) : '') + (loosen ? btn('Done', 'uncal') + btn('All loosened', 'loosened', { cls: main, ico: due || unsaved().length ? '' : 'check', off: off || !!keep }) : btn('Done', 'uncal', { cls: main }));
+    foot = (due || (loosen && !unsaved().length) ? slot : loosen ? '' : btn('Repeat', 'calredo', { off })) + (unsaved().length && !(due && loosen) ? btn('Save now', 'calsave', { off }) : '') + (loosen ? btn('Done', 'uncal') + btn('All loosened', 'loosened', { cls: main, ico: due || unsaved().length ? '' : 'check', off: off || !!keep }) : btn('Done', 'uncal', { cls: main }));
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
   const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
   if (occupied() && st === 'failed') say = `<h2>${none}</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
   else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
-   <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? `intro${due ? ' due' : ''}` : ''}">${say}</div></div><div class="acts ${st === 'aside' ? `slots${due ? ' due' : ''}` : (foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
+   <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? `intro${due ? ' due' : ''}` : ''}">${say}</div></div><div class="acts ${st === 'aside' || slot ? 'slots' : (foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
 }
 acts.calredo = () => { const { k, pick, bed, state } = ui.cal, left = k === 'pa' && state === 'failed' ? missing() : []; set({ cal: { ...fresh(k), pick: left.length ? left : pick, bed } }); if (k === 'pa' && !s.profiles) readProfiles(); };
 acts.dockdone = () => up({ state: 'result', queue: [] });

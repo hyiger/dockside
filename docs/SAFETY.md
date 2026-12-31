@@ -148,6 +148,10 @@ somebody reads it, and that can be right before that print or while it runs. So 
 that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
 STOP and every *Cancel* stay available in all of these states.
 
+A double tap on *Cancel scheduled print* does nothing more than one. The place of that button stays empty after the cancel
+(`dueSlot`), and what says that somebody has looked is never above, below or in that place: *It's clear*, *It's in the middle*,
+*All loosened*, *Plate is clear*, *All tools empty*. The text above gets shorter by the cancel and moves the row.
+
 ## Commands, and who can still refuse them
 
 A page can only check before it sends. Something else can begin in between, so whatever must not reach a print
