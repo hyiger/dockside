@@ -225,8 +225,10 @@ export function listen(root, fresh) {
   };
   addEventListener('pointerup', (e) => { if (wakes(e)) return; pressStop(e); end(e, false); });
   addEventListener('pointercancel', (e) => { if (wakes(e)) return; stops.delete(e.pointerId); end(e, true); });
-  // (a browser makes a mouse of the finger once it is up, which would take the focus to what has come up under it)
-  root.addEventListener('touchend', (e) => { if (woke && e.cancelable) e.preventDefault(); });
+  // (a browser makes a mouse of the finger once it is up, which would take the focus to what has come up under it.  So
+  // there is no tap of it either, nor of one that has slipped: the next one is that of a screen reader, and counts.  Not while more of the
+  // hand is on the glass)
+  root.addEventListener('touchend', (e) => { if (!woke) return; if (e.cancelable) e.preventDefault(); if (!e.touches.length) spent = false; });
 
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
   // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being

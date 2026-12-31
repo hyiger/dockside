@@ -6555,8 +6555,19 @@ await test('362: a finger beside a hand that stays on the dark glass, and a slip
   await night(p); await p.hands([['Start', [[700, 330, 1]], 200]]); eq((await state362(p))[0], true, 'the hand lies there'); await second(); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger beside it'); await second(); await p.see('AGAIN'); await sleep(200); await second(); await p.see('Emergency stop activated'); await p.hands([['End', [], 200]]);
   await p.tap('Restart firmware'); await p.see('Ready'); await sleep(1500); await p.size(390, 844);   // (that the print is over wakes it, too)
   for (const [what, from, to] of [['up', [195, 600], [195, 300]], ['a little', [195, 600], [195, 630]], ['sideways', [60, 400], [330, 400]]]) { await night(p); await p.fingers([p.line(from, to)], 200); eq(await state362(p), [false, false, 'ready'], what); }
+  // (the page that comes up is longer than the window: on the lit screen the same finger scrolls it)
+  for (const v of ['settings', 'control', 'home']) { await p.js(`dockside.acts.go('${v}');0`); await sleep(300); const up = () => p.fingers([p.line([195, 600], [195, 200])], 300); await night(p); await up(); eq(await p.js('[dockside.ui.sleep,scrollY]'), [false, 0], `${v} is at its top`); await sleep(800); await up(); eq(await p.js('scrollY>20'), true, `${v}, on the lit screen`); }
+  // the phone itself takes the finger, as from the edge of its glass
+  await night(p); await p.js(`(async()=>{for(const n of ['pointerdown','pointercancel']){document.querySelector('.night').dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:78,isPrimary:true,clientX:5,clientY:400}));await new Promise((f)=>setTimeout(f,80))}})()`); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger that the phone takes');
 });
 // The page behind the dark is the one that was left
+await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
+  await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
+  for (const what of ['a clean tap', 'the heel of the hand', 'a finger that slips']) {
+    await p.js(`dockside.acts.go('home');0`); const nav = await p.js(`(()=>{const r=document.querySelector('nav [data-arg=files]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await night(p); await HANDS362[what](p, ...nav); await sleep(900); eq([await p.js('dockside.ui.sleep'), await view()], [false, 'home'], `${what} itself does nothing else`);
+    await click('nav [data-arg=control]'); await sleep(150); eq(await view(), 'control', `${what}, then a screen reader`); await night(p); await HANDS362[what](p, 640, 360); await night(p); await click('.night'); await sleep(150); eq(await p.js('dockside.ui.sleep'), false, `${what}, and dark again`);
+  }
+});
 await test('413: a swipe on the dark screen wakes it, and the page behind it is as it was', 'speed=4', async (p) => {
   const right = () => p.fingers([p.line([500, 45], [900, 45])], 200), left = () => p.fingers([p.line([900, 45], [500, 45])], 200), at = () => p.js('[dockside.ui.sleep,dockside.ui.file,dockside.ui.control,!!dockside.ui.picker,[...dockside.ui.sel]]');
   await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.see('Start print'); const file = await p.js('dockside.ui.file');
