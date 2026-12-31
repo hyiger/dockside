@@ -677,10 +677,10 @@ function wayOut(f, p) {
 // the printer goes on asking until it says that it is over (s.ends), and the page names it for that long.  (The guided steps
 // have ways out of their own)
 let away = null; const SOON = 5000, awayOf = (bin) => `${session()}${bin ? ` ${job()}` : ''}`;
-const putAway = (p, bin) => { away = { p, bin, of: awayOf(bin), at: steady(), told: false, ends: s.ends }; s.prompt = null; };
+const putAway = (p, bin) => { away = { p, bin, of: awayOf(bin), at: performance.now(), told: false, ends: s.ends }; s.prompt = null; };
 export const askAway = () => {
   if (away?.bin && binAsks()) away.told = true;
-  if (away && (s.prompt || away.of !== awayOf(away.bin) || (away.bin ? !binAsks() && (away.told || steady() - away.at > SOON) : away.ends !== s.ends))) away = null;
+  if (away && (s.prompt || away.of !== awayOf(away.bin) || (away.bin ? !binAsks() && (away.told || performance.now() - away.at > SOON) : away.ends !== s.ends))) away = null;
   return away?.p || null;
 };
 export const binAway = () => (askAway() && away.bin ? away.p : null);
