@@ -239,7 +239,7 @@ async function dock(n, queue) {
   const was = ui.cal, gone = since(), begun = jobSince(); ended = found = null; due = queue; up({ state: 'run', at: n, queue, note: '', seen: false });
   // (that the screws are tight by now, and whose hand it is, is known to every screen before anything moves: see tightNoted
   // and whoseHand)
-  const kept = await noteTight(queue) && await takeHand(n, false); if (!ui.cal) return; if (gone()) return interrupted(); if (begun() || occupied()) { dropHand(); return taken(); }
+  const kept = await noteTight(queue) && await takeHand(n, false); if (!ui.cal) return; if (gone()) return interrupted(undefined, gone()); if (begun() || occupied()) { dropHand(); return taken(); }
   if (!kept) { due = picked(was); noteTight(due); set({ cal: was }); return addError('The printer didn’t save that a dock calibration begins, so nothing was sent. Try again.', `Dock ${n} wasn’t measured`); }
   // (that can have taken its time.  So it is looked at once more, and the printer is asked right before: is a tool in the head
   // by now, or on its way there, or does something else work?)
