@@ -904,7 +904,9 @@ await test('304, 305, 310: an answer that leaves out what the command goes by', 
 // (a printer without that count: its own limit is 10 mm, and no pull of it unloads a tool.  And one that pulls further and says
 // no count: each pull is held)
 for (const [what, before] of [['the port before it', (sim) => next(sim, true)], ['an old one', () => {}]]) await test(`305: a printer that doesn’t count how far the filament is back: ${what}`, 'control=1', async (p, { s }) => {
-  const o = s.sim.o; await p.see('Ready'); o.filaments.loaded[3] = 'PETG'; o.extruder.temperature = o.extruder.target = 230; s.sim.publish(); await sleep(400); await p.js(`dockside.acts.go('control');dockside.acts.ctab('feed');0`); await p.see('Watch the nozzle while feeding'); await p.ready('Retract'); const got = sentTo(s);
+  const o = s.sim.o; await p.see('Ready'); o.filaments.loaded[3] = 'PETG'; o.extruder.temperature = o.extruder.target = 230; s.sim.publish(); await sleep(400); await p.js(`dockside.acts.go('control');dockside.acts.ctab('feed');0`); await p.see('Watch the nozzle while feeding');
+  // (the page asks for the temperatures of the materials as it opens.  The printer works for that moment, and nothing is fed behind it: 368)
+  for (let i = 0; i < 100 && !await p.js('!!dockside.s.profiles'); i++) await sleep(50); await sleep(500); await p.ready('Retract'); const got = sentTo(s);
   eq(await hold305(p), false, 'a tap'); s.quiet(); await sleep(1200); await p.tap('Retract'); await s.sim.script('SCREEN_FEED TOOL=3 LENGTH=-10'); s.back(); await p.see('5 mm retracted so far'); await sleep(1500); eq([got(/FEED/), o.filaments.loaded[3], await errs(p)], [['SCREEN_FEED TOOL=3 LENGTH=-5'], 'PETG', []], 'pulled, as before');
 }, { speed: 3, before });
 await test('305: a printer that pulls further and doesn’t say how far it is back: each pull is held', 'control=1', async (p, { s }) => {
@@ -1703,6 +1705,8 @@ await test('369: with a printer that can’t look for that, a print is set again
 // --- 370: the page that schedules a print is gone before the printer answers ---
 // (held: the command is on its way.  first: it waits behind another one of the printer, or else the printer has done it and only the answer is held back.  go: on with it)
 const held370 = (s, first) => { const call = s.sim.call.bind(s.sim), h = { sent: false, set: false }; const free = new Promise((r) => { h.go = r; }); s.sim.WAIT_HERE = () => free; h.busy = () => first && void s.sim.script('WAIT_HERE'); s.sim.call = async (m, a) => { if (h.sent || !/PRINT_AFTER FILE/.test(a?.script || '')) return call(m, a); h.sent = true; const r = await call(m, a).finally(() => { h.set = true; s.sim.publish(); }); if (!first) await free; return r; }; return h; };
+// (loaded anew: the printer is at work for the command before, and Home is headed with that, 352)
+const works370 = (q) => q.see('Working', 20000);
 const till370 = async (is, what, ms = 9000) => { for (const end = Date.now() + ms; !(await is());) { if (Date.now() > end) throw new Error(`Not: ${typeof what === "function" ? what() : what}`); await sleep(50); } };
 const tap370 = async (q, h) => { await q.js(`dockside.acts.go('files');0`); await q.tap('cable_clip_4x'); await q.ready('Start later'); await sleep(700); await q.tap('Start later'); await q.ready('1 h'); await sleep(400); h.busy(); await q.tap('1 h'); await till370(() => h.sent, 'the command is sent'); };
 const leave370 = async (q, how) => { const url = await q.js('location.href'); await q.js(`setTimeout(()=>{location.href='about:blank'});0`); await sleep(700); if (how === 'reloaded') await q.js(`setTimeout(()=>{location.href=${JSON.stringify(url)}});0`).catch(() => {}); };
@@ -1724,7 +1728,7 @@ await test('370: ... and starts as long after that as it was told, however long 
   await passes350(s, 300, p); h.go(); await p.see(/is scheduled for \d+:\d\d/); await till370(() => due370(s)?.id != null, 'its number is noted'); near350(await inMin350(p), 60, 'the start that it names'); await p.reload(); await p.see(/is scheduled for \d+:\d\d/); await p.js(CLOCK350('window.went=300000')); await sleep(300); near350(await inMin350(p), 60, 'a page that is opened later');
 }, ASKS333);
 await test('370: ... also with tools that were chosen for it', 'control=1', async (p, { s }) => {
-  const h = held370(s, true); await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); h.busy(); await p.tap('1 h'); await till370(() => h.sent, 'the command is sent'); await leave370(p, 'reloaded'); await p.see('Ready', 20000); await sleep(1500); await p.js(`window.odd=[];new MutationObserver(()=>{const x=/[^\\n]*(lost its tool|may not have its)[^\\n]*/.exec(document.body.innerText);if(x)odd.push(x[0])}).observe(document.body,{childList:true,subtree:true,characterData:true});0`); h.go();
+  const h = held370(s, true); await s.sim.script('SET_FILAMENT TOOL=5 TYPE=PLA'); s.sim.publish(); await own328(p); await p.tap('Start later'); await p.ready('1 h'); await sleep(400); h.busy(); await p.tap('1 h'); await till370(() => h.sent, 'the command is sent'); await leave370(p, 'reloaded'); await works370(p); await sleep(1500); await p.js(`window.odd=[];new MutationObserver(()=>{const x=/[^\\n]*(lost its tool|may not have its)[^\\n]*/.exec(document.body.innerText);if(x)odd.push(x[0])}).observe(document.body,{childList:true,subtree:true,characterData:true});0`);  h.go();
   await p.see(/is scheduled for \d+:\d\d/, 20000); await till370(() => due370(s)?.id != null && !due370(s).plan?.lost, () => `the printer has these tools, and that is noted: ${JSON.stringify([due370(s), s.sim.o.indx_tool_mapping])}`); await sleep(6500); eq([timer(s).file, due370(s).plan.to[1], await errs(p), await p.js('odd')], [CLIP, 5, [], []], 'it stays, and nothing is said against it');
 }, ASKS333);
 await test('370: ... and what was chosen for it is not taken for set when the printer doesn’t have it', 'control=1', async (p, { s }) => {
@@ -1734,7 +1738,7 @@ await test('370: ... and what was chosen for it is not taken for set when the pr
 for (const how of ['left open', 'reloaded']) await test(`370: a schedule that the printer refuses leaves no note, with its page ${how}`, 'control=1', async (p, { s }) => {
   const h = held370(s, true); await tap370(p, h); eq([due370(s)?.file, due370(s)?.id ?? null, due370(s)?.delay], [CLIP, null, 3600], 'noted before'); if (how === 'reloaded') await leave370(p, how); else await sleep(700);
   // (as long as the printer hasn't got to it, it can still be set)
-  if (how === 'reloaded') { await p.see('Ready', 20000); await sleep(12000); eq(due370(s)?.file, CLIP, 'it stays while the command waits'); }
+  if (how === 'reloaded') { await works370(p); await sleep(12000); eq(due370(s)?.file, CLIP, 'it stays while the command waits'); }
   hot369(s); h.go(); if (how === 'left open') await p.see('has changed since it was checked'); await till370(() => due370(s) === null, 'the note is gone', 14000); eq([timer(s).file, s.sim.db.plate.wait ?? null], ['', null], 'nothing is set');
 }, ASKS333);
 // (a display that is there all the time has never read that note, and a print that waits as long comes from a console after it, for the file as it is by then)
@@ -1752,8 +1756,9 @@ await test('370: a print that has waited behind another command is the one that 
   s.sim.call = (m, a) => (/PRINT_AFTER FILE/.test(a?.script || '') && !lost++ ? new Promise(() => {}) : call(m, a)); await goes370(await page(), { get sent() { return lost > 0; }, busy() {} }); eq([due370(s)?.file, await p.js('dockside.s.plate.due??null')], [CLIP, null], 'noted, and not known at the display'); await passes350(s, 1200, p); await console370(p, s); await till370(() => due370(s) === null, 'the note is gone', 14000);
 }, NEW310);
 await test('370: to find out about a note that is left turns no button off while the printer works for somebody else', 'control=1', async (p, { s }) => {
-  const h = held370(s, true); await tap370(p, h); await leave370(p, 'reloaded'); await p.see('Ready', 20000); const got = sentTo(s), empty = () => s.sim.asked370; s.sim.asked370 = 0; const call = s.sim.call; s.sim.call = (m, a) => { if (a?.script === '') s.sim.asked370++; return call(m, a); };
-  await till370(empty, 'the empty line is sent', 20000); await sleep(400); eq([await p.js('dockside.s.running'), await p.js(`[...document.querySelectorAll('[data-act=preheat]')].map((b)=>b.disabled)`), (await p.text()).includes('Working'), got(/PRINT_AFTER/)], [0, [false], false, []], 'nothing is off'); eq(due370(s)?.file, CLIP, 'the note stays as long as the command waits');
+  const h = held370(s, true); await tap370(p, h); await leave370(p, 'reloaded'); await works370(p); const got = sentTo(s), off = () => p.js(`[...document.querySelectorAll('button')].filter((b)=>b.disabled).map((b)=>b.innerText)`), empty = () => s.sim.asked370; s.sim.asked370 = 0; const call = s.sim.call; s.sim.call = (m, a) => { if (a?.script === '') s.sim.asked370++; return call(m, a); };
+  // (what the work of the other one turns off is off before that line and after it)
+  await sleep(1500); eq(s.sim.asked370, 0, 'not sent yet'); const was = await off(); await till370(empty, 'the empty line is sent', 20000); await sleep(400); eq([await p.js('dockside.s.running'), await p.js(`[...document.querySelectorAll('[data-act=preheat]')].map((b)=>b.disabled)`), await off(), got(/PRINT_AFTER/)], [0, [false], was, []], 'nothing more is off'); eq(due370(s)?.file, CLIP, 'the note stays as long as the command waits');
   h.go(); await till370(() => timer(s).file, 'it is set'); await till370(() => due370(s)?.id === timer(s).id, 'its number is noted');
 }, ASKS333);
 await test('370: a print from a console isn’t taken for the one that a page wanted to schedule', 'control=1', async (p, { s }) => {
