@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted, noteRead, steady, askFirst, notSent } from '../store.js';
+import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted, noteRead, steady, askFirst, notSent, endedBy, STOPPED } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, macro, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, onlyAlone, byHand, STILL, WAIT, docksLeft, looseNow, screwsWhy } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -324,7 +324,7 @@ acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp' && !stillMoves(
 // anew: nobody goes on with the others then, or parks that one.  So the row is noted, also where the browser keeps it over a
 // reload, for this tab alone: at any other one it would look interrupted while it goes on here.  followRow says it, once.
 // A tab that is copied takes the note along, though.  So who finds one asks the other tabs first, and who leads that row answers
-// { id, pick, was: what the printer had for each tool before, got: measured in it, skipped }
+// { era: what has ended since is said by it (endedBy), id, pick, was: what the printer had for each tool before, got: measured in it, skipped }
 let row = null, rowOf = null, anew = false, shown = false, asked = 0;   // (asked: when the other tabs were)
 const rowKey = () => `dockside.row ${host()}`, tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dockside.row') : null, ANSWER = 500;
 if (tabs) tabs.onmessage = ({ data: { asks, led } }) => { if (asks && row?.id === asks && ui.cal?.k === 'pa' && busy()) tabs.postMessage({ led: asks }); if (led && anew && row?.id === led) { noteRow(null); set({}); } };
@@ -348,7 +348,7 @@ export function followRow(dead) {
   if (c?.k === 'pa' || shown) return noteRow(null);   // (done, begun anew, or read and left)
   if ([c, s.prompt, ui.flow, ui.picker, ui.sheet, ui.fils, ui.fil, ui.readings].some(Boolean) || s.running > 0 || lookOnly() || !Array.isArray(s.p.indx_pressure_advance?.results)) return;
   if (!missing().length && (atWork() || held() < 0)) return atWork() ? undefined : noteRow(null);   // (it was at its end)
-  Object.assign(ui, { view: 'care', care: 'cal', viewer: null, cal: { ...fresh('pa'), pick: row.pick, state: 'failed', cut: true, note: `${anew ? 'This page was loaded again' : 'The connection to the printer was lost'} during the calibration. No more commands were sent.` } });
+  Object.assign(ui, { view: 'care', care: 'cal', viewer: null, cal: { ...fresh('pa'), pick: row.pick, state: 'failed', cut: true, note: `${anew ? 'This page was loaded again' : endedBy(row.era) === STOPPED ? 'The printer was stopped or restarted' : 'The connection to the printer was lost'} during the calibration. No more commands were sent.` } });
   followRow();
 }
 // What is left of it, on the page of a row that has stopped
@@ -359,7 +359,7 @@ function rowSays() {
 async function pressure() {
   // (me: another page of a calibration can be here by the time that an answer comes)
   const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }, me = {}, mine = () => ui.cal?.me === me; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '', me, cut: false });
-  noteRow({ id: Math.random().toString(36).slice(2), pick: queue, was: [...(s.p.indx_pressure_advance?.results || [])], got: [], skipped: [] });
+  noteRow({ era: s.era, id: Math.random().toString(36).slice(2), pick: queue, was: [...(s.p.indx_pressure_advance?.results || [])], got: [], skipped: [] });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
   while (queue.length && mine() && !ui.cal.stop) {
     if (gone()) return interrupted(before, gone()); if (begun()) return taken();

@@ -2149,6 +2149,10 @@ await test('408: pressure advance of several tools on a page that is loaded anew
   // parked from there: the page stays with what is left, until somebody leaves it
   await p.tap('Park T1'); await p.gone('T1 is in the printhead', 20000); eq(s.sim.o.indx_toolchanger.tool, -1, 'parked'); await p.see('Not measured: T2, T3.'); await p.reload(); await p.see('Not measured: T2, T3.', 20000); await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(500); await p.reload(); await p.see('Ready', 20000); await sleep(800); eq((await p.text()).includes('interrupted'), false, 'read, and gone');
 });
+// (the connection stays open all the time: Klipper alone was restarted, and nothing was lost)
+for (const how of ['firmware_restart', 'restart']) await test(`408: pressure advance of several tools when another screen restarts Klipper (${how})`, 'control=1', async (p, { s }) => {
+  const r = await row408(p, s), opened = s.tries(); s.sim.call(`printer.${how}`).catch(() => {}); await sleep(300); r.go(); await p.see('The calibration was interrupted', 20000); await p.see('The printer was stopped or restarted during the calibration. No more commands were sent.'); eq([(await p.text()).includes('connection to the printer was lost'), s.tries() - opened], [false, 0], 'and not the connection'); await p.shot('408-restarted'); await sleep(1500); eq(r.sent().slice(r.n), [], 'nothing more was sent');
+});
 await test('408: a copied tab says nothing of a row that goes on in the first one', 'control=1', async (p, { s }) => {
   const r = await row408(p, s), kept = await p.js('JSON.stringify({...sessionStorage})'); eq(/dockside\.row/.test(kept), true, 'noted');
   // (a frame has the storage of its tab, as a copy has when it is made)
