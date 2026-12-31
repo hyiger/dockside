@@ -338,8 +338,8 @@ and the filament change of a print have their own line there.
 **A question that can't be answered here.** A prompt of a macro of your own can have no button, or only one that the printer
 refuses. The whole page waited behind it, and a print that runs could only be stopped. Such a dialog has *Later* (and Escape). That
 is no answer and nothing is sent: *Pause*, *Resume*, *Cancel print* and the pages are there again, the page says "Still open" with
-the name of the prompt, and *Show prompt* brings it back until the printer says that it is over. Loading the page again, or a lost
-connection, asks it anew. A dialog that can be answered has no such way out, and a tap beside it does nothing.
+the name of the prompt (the setup of the printer names its step), and *Show prompt* brings it back until the printer says that it is
+over. Loading the page again, or a lost connection, asks it anew. A dialog that can be answered has no such way out, and a tap beside it does nothing.
 
 **A scheduled print that isn't ready yet.** What a tool doesn't have yet, and somebody has seen and accepted while scheduling,
 doesn't stop the print. *Home* keeps saying it in a quiet line until the tool is right. What nobody has seen is an alarm, and
