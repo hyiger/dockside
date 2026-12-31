@@ -104,8 +104,8 @@ export function filterSheet(box) {
     ${unread ? `<p class="dimt">${unread} file${unread === 1 ? ' has' : 's have'} no details yet. ${unread === 1 ? 'It stays' : 'They stay'} visible until the printer reports which materials and tools ${unread === 1 ? 'it requires' : 'they require'}.</p>` : ''}`, btn('Done', 'sheet', { cls: 'primary' }), 'wide');
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
-// Back from a file, or from the dark screen, to where the list was.  (The list is drawn anew: the place is put back after it.)
-// (and the tiles that belong there with it, before anybody sees the page: moved.  What had the focus is looked for after that)
+// Back from a file, from the dark screen, or once the connection is back, to where the list was.  (The list is drawn anew: the place is put
+// back after it, and the tiles that belong there with it, before anybody sees the page: moved.  What had the focus is looked for after that)
 const listAt = () => (narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null);
 export const keepAt = () => { if (document.querySelector('.files.scroll')) ui.libAt = listAt(); };
 export function listAgain() {

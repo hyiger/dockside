@@ -7318,6 +7318,9 @@ await test('388: a page that opens has the focus at its title, and one that is d
   await p.js(`sim.scenarios.print();dockside.acts.go('home')`); await p.see('Printing'); await sleep(500); eq(await has388(p), 'BUTTON estop', 'nothing takes it from STOP');
   await p.focus('[data-act=pause]'); await p.js(`(()=>{const b=document.activeElement;dockside.s.running++;dockside.set({})})()`); await sleep(400); await p.js(`dockside.s.running--;dockside.set({})`); await sleep(300); eq(await has388(p), 'BUTTON pause', 'off for a moment');
 });
+await test('388: a button of the page that is gone doesn’t hand the focus to one at the left that does the same', 'speed=4', async (p) => {
+  await p.see('Print a file'); await p.focus('main [data-act=go][data-arg=files]'); await p.js('dockside.set({});0'); await sleep(200); eq(await has388(p), 'BUTTON go', 'it has it'); await p.js('dockside.set({selecting:true});0'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Print a file is gone');
+});
 // (the number keys are a page between two dialogs: Back brings the first one back, and what opens from there is a page again)
 await test('388: ... also the second time that it opens from a dialog, and what is typed there counts', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`document.querySelector('[data-act=heat]').focus()`); await p.key('Enter'); await p.see('Enter temperature'); const keys = async () => { await p.focus('[data-act=hkeys]'); await p.key('Enter'); await p.see('0 turns it off'); await sleep(300); };
@@ -7339,6 +7342,22 @@ await test('388: STOP has the focus again once the connection is back, whatever 
   // the print has ended meanwhile: another page
   await link388(p, false); await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await link388(p, true); await p.see('Finished'); await sleep(300); eq(await has388(p), 'BUTTON estop', 'another page');
   await p.key('Enter'); await p.see('AGAIN'); eq(await p.js('sim.o.webhooks.state'), 'ready', 'the first press'); await p.key('Enter'); await p.see('Emergency stop activated');
+});
+// (the page of the lost connection takes the place of the list.  Of more than a hundred files only those near the window are there, of ten
+// all are: the control)
+const tile388 = (p) => p.js(`(()=>{const b=[...document.querySelectorAll('.files .f[data-act=file]')].filter((e)=>{const r=e.getBoundingClientRect(),x=r.x+r.width/2;return e.contains(document.elementFromPoint(x,r.y+r.height/2))}).find((e,i,all)=>i===all.length-1||e.getBoundingClientRect().top>95);b.focus({preventScroll:true});return b.dataset.arg})()`), on388 = (p) => p.js(`[document.activeElement.dataset.arg??document.activeElement.textContent.trim(),Math.round(document.documentElement.classList.contains('narrow')?scrollY:document.querySelector('.files.scroll').scrollTop)]`);
+for (const [n, y] of [[10, 150], [310, 5000]]) for (const [where, size] of [['', null], [', on a phone', [390, 844]], [', on a phone held sideways', [844, 390]]]) await test(`388: a file has the focus again after a lost connection, where it was in a list of ${n}${where}`, 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); if (size) await p.size(...size); await p.tap('Files'); await p.see('on printer'); if (n > 10) await many398(p, n - 10); await p.js(size ? `scrollTo(0,${y})` : `document.querySelector('.files.scroll').scrollTop=${y}`); await sleep(300);
+  const file = await tile388(p), [is, at] = await on388(p); eq([is, at >= y * .6], [file, true], `it has it, at ${at}`); for (let i = 0; i < 2; i++) { await link388(p, false); await link388(p, true); const [has, now] = await on388(p); eq([has, Math.abs(now - at) < 3], [file, true], `at ${at}: at ${now} now`); }
+  await cutOff(p); await p.see('Printer connection lost'); await again(p); const [has, now] = await on388(p); eq([has, Math.abs(now - at) < 3], [file, true], `the connection itself: at ${now}`);
+  // another page begins at its top, as ever
+  await link388(p, false); await link388(p, true); await p.tap('Care'); await p.tap('Files'); await p.see('on printer'); await sleep(300); eq((await on388(p))[1], 0, 'from another page');
+});
+// (the next Enter would press it.  But a page that was moved away from it stays where it is)
+for (const phone of [false, true]) await test(`388: what had the focus and was in sight is in sight again after a lost connection${phone ? ', on a phone' : ''}`, 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); if (phone) await p.size(390, 844); if (phone) { await p.tap('Settings'); await p.see('Sleep now'); } else { await p.tap('Files'); await p.tap('History'); await p.see('Finished'); } const y = () => p.js(`Math.round([document.scrollingElement,...document.querySelectorAll('main,main *')].reduce((a,e)=>a+e.scrollTop,0))`), sees = () => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`);
+  await p.js(`[...document.querySelectorAll('main button:not(:disabled)')].at(-1).focus();0`); await sleep(300); const was = await has388(p); eq([await y() > 50, await sees()], [true, true], `${was} is far down`); await link388(p, false); await link388(p, true); eq([await has388(p), await sees()], [was, true], 'it is there again');
+  await p.js(`for(const e of [document.scrollingElement,...document.querySelectorAll('main,main *')])e.scrollTop=0;0`); await sleep(200); eq(await sees(), false, 'the page is moved away from it'); await link388(p, false); await link388(p, true); eq([await has388(p), await y()], [was, 0], 'and stays there');
 });
 // (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
 await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
