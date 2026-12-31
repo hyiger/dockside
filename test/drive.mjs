@@ -161,8 +161,8 @@ async function start(own, close, query, base, ms, silent) {
     slow: (rate) => send('Emulation.setCPUThrottlingRate', { rate }),   // a computer that is so many times slower
     // Another window.  In one of a phone's size the page has to have a phone's layout: else what is looked at then is the
     // left edge of the wide screen, and says nothing about a phone.  A real printer's page has it by itself, the simulated one
-    // with &page&narrow.  is: 'wide' for what keeps the whole screen in every window (the display's page, the prototype
-    // with its list), 'any' where the page is not there at all
+    // with &page&narrow.  is: 'wide' for what keeps the whole screen in every window (?kiosk, the prototype with its
+    // list), 'any' where the page is not there at all
     async size(width, height, touch = true, is = width < 900 || height < 500 ? 'narrow' : 'wide') {
       await send('Emulation.setTouchEmulationEnabled', { enabled: touch }); await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); shape = is;
       for (const end = Date.now() + 5000; ; await sleep(30)) {

@@ -433,7 +433,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | PI-1 | Install as [pi/README.md](../pi/README.md) says, without `--control` | The page comes up and only looks | D | `pi/test_kiosk.py` |
-| PI-2 | `--turn` as the display is mounted. Tap all four corners | The picture is upright, and the taps land where the finger is | D | – |
+| PI-2 | `--turn` as the display is mounted. Tap all four corners | The picture is upright, and the taps land where the finger is. On a display that is mounted upright the page has the phone layout | D | – |
 | PI-3 | `--control`, then `--look-only`, then `--control` | It changes with the next start of the page | D | – |
 | PI-4 | Install during a print, a paused print, a print from a computer, and after `PAUSE` with nothing printing | It refuses, and says which of them it is. For the last one it says what ends the pause | D | `pi/test_kiosk.py` |
 | PI-5 | Start the Raspberry Pi with and without the display. With it, rename `~/dockside` and `sudo systemctl restart dockside`. A minute later give it its name back, then `sudo systemctl reset-failed dockside` and `sudo systemctl start dockside` | With: the page comes by itself. Without: no failed service. Renamed: after that minute `systemctl --failed` names `dockside`. At the end the page is back | D | – |

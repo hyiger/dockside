@@ -25,7 +25,7 @@ When picture and touch are right:
 | | |
 |---|---|
 | `--control`, `--look-only` | may the screen act on the printer |
-| `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it |
+| `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it. 0 and 180 are for a display that is mounted upright: Dockside then has its layout for a phone, one column that is scrolled |
 | `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then. A print that a host sends counts as a print, also paused. So does a pause without a print, with or without this: `CANCEL_PRINT` or `CLEAR_PAUSE` in the console ends that |
 | `--remove` | takes it off again. The installed programs stay, and the user stays in the groups `video` and `render` |
 | `--user <name>` | for another user than the one that calls it. Once is enough: the next runs keep that user, whoever calls them. The installer stops when the user can't read Dockside's files |

@@ -2605,7 +2605,7 @@ await test('sizes: a backup is in its tile, and the camera and the objects are b
   const inks = `[...document.querySelectorAll('.cell')].filter((c)=>{const g=document.createRange();g.selectNodeContents(c.querySelector('span'));const r=g.getBoundingClientRect(),s=c.querySelector('.sw').getBoundingClientRect(),q=c.getBoundingClientRect();return r.top<s.bottom-1||r.bottom>q.bottom+1||s.height<24}).map((c)=>c.innerText)`;
   for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); eq(await p.js(over), [], `${z[0]}: over the picture`); eq(await p.js(inks), [], `${z[0]}: on the color of the tile`); }
 });
-await test('66: the display itself is never narrow', 'speed=4', async (p) => {
+await test('66: ?kiosk is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
 });
 // --- the things to try below the screen of the prototype ------------------------------

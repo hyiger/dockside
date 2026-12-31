@@ -51,12 +51,17 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
-| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`. With anything else it is Home |
+| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
+| `/app/?slots=0` | a printer from before the port kept a spool for each tool (`SET_FILAMENT_SPOOL`). Made for the tests |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
 | `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (`NEEDS.md`): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
+
+`light=1` is no option for an address of your own. `pi/kiosk.py` adds it for the display of the Raspberry Pi: the page then
+sends the brightness to that program, and shows no mouse arrow until a mouse moves. With any other server the brightness
+in Settings does nothing then.
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
 hosted page talk to a printer in your network, and that page says so. An address that can't be one,
@@ -182,7 +187,9 @@ Placeholder:
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
   Down to 320 px wide the words stay in their boxes, however long a print takes, and each of eight
   tools can be tapped.
-  The display itself (`?kiosk`) is never narrow.
+  The page on the Raspberry Pi's display goes by the same rule. It is wide because that display is 1280 x 720. Mounted
+  upright, or on a smaller display, it has the phone layout. Only `?kiosk` ignores the window: it stays 1280 x 720, and
+  what doesn't fit is outside.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
   space bar on a button that has to be held starts nothing, and the page says how to press it.
