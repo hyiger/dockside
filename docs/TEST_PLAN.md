@@ -331,7 +331,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
-| FLT-1 | **STOP**, then **AGAIN**, idle and cold | Klipper is shut down. The page says so only when the printer has confirmed it | S R D | `faults: shutdown, stop, connection` |
+| FLT-1 | **STOP**, then **AGAIN**, idle and cold | Klipper is shut down. The page says so only when the printer has confirmed it, and that the nozzle and the bed may still be hot | S R D | `faults: shutdown, stop, connection` |
 | FLT-2 | STOP once, and wait 5 seconds. STOP, and tap somewhere else | Nothing stops | S D P | `STOP with a key: held is one, twice is two` |
 | FLT-3 | STOP while something heats | All targets off, and the temperature falls | R | `111:` |
 | FLT-4 | STOP from the dark display | The first tap wakes it, the next two stop | D | `dark screen: sleeps, wakes` |

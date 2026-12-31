@@ -185,9 +185,9 @@ await test('faults: lost and unknown nozzle', 'speed=3&scene=print', async (p) =
   await p.tap('Cancel print'); await p.tap('Cancel print'); await p.see('Canceled'); await sleep(400); await p.tap('Close'); await p.sim('unknown'); await p.see('Which nozzle'); await p.tap('3'); await p.ready('Park in dock 3'); await p.look('fault-unknown'); await p.tap('Park in dock 3'); await p.see('No tool in printhead');
 });
 await test('faults: shutdown, stop, connection', 'speed=3&scene=print', async (p) => {
-  await p.see('Printing'); await p.sim('shutdown'); await p.see('Timer too close'); await p.look('fault-shutdown'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready');
+  await p.see('Printing'); await p.sim('shutdown'); await p.see('Timer too close'); await p.see('The nozzle and the bed may still be hot'); await p.look('fault-shutdown'); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready');
   await p.tap('STOP'); await p.see('Tap again within 4 seconds'); await p.look('stop-armed'); await p.see('STOP'); await sleep(4200); eq(await p.js('sim.o.webhooks.state'), 'ready', 'one tap must not stop');
-  await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.look('stop-done'); await p.tap('Restart firmware'); await p.see('Ready');
+  await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop activated'); await p.see('The nozzle and the bed may still be hot'); await p.look('stop-done'); await p.tap('Restart firmware'); await p.see('Ready');
   await p.sim('offline'); await p.see('Printer connection lost'); await p.look('fault-offline'); await p.see('Ready');
 });
 // A hand in a hurry: what a browser makes no tap of is a press of STOP all the same
@@ -6541,6 +6541,19 @@ for (const port of ['asks', 'fan']) await test(`373: a nozzle that is lost while
 // (the printer's answer is waited for while the nozzle falls off)
 await test('373: a nozzle that is lost while Resume waits for an answer', LATE, async (p) => {
   await runsL(p); await pause306(p); await holdBack(p, ASK306); await p.ready('Resume'); await p.tap('Resume'); await holds(p); await p.sim('lost'); await p.see('fell off the head', 9000); await p.js('letGo()'); await sleep(900); eq([await ran(p, '/^(RESUME|M24)/'), (await state$(p))[0], await p.js('dockside.s.p.indx_toolchanger.notice===sim.o.indx_toolchanger.notice')], [[], 'paused', true], 'not sent'); await p.ready('Later'); await sleep(600); await p.tap('Later'); await p.find('Recover nozzle');
+});
+// 379: what was hot a moment ago still is, and that is said before a hand is sent to the printer
+const HOT379 = 'The nozzle and the bed may still be hot.', first379 = async (p, a, b) => { const t = await p.text(), i = t.indexOf(a), k = t.indexOf(b); eq([i >= 0, k > i], [true, true], `“${a}” comes before “${b}”\n${t}`); };
+for (const how of ['STOP', 'a shutdown']) await test(`379: after ${how} the page says that nozzle and bed may still be hot, before anybody looks at the printer`, 'speed=4&scene=print&page&narrow', async (p) => {
+  await p.see('Printing'); if (how === 'STOP') { await p.tap('STOP'); await p.tap('AGAIN'); } else await p.js(`sim.shutdown("Lost communication with MCU 'indx'");0`); await p.see(how === 'STOP' ? 'Emergency stop activated. Heaters and motors are off.' : 'Lost communication with MCU ‘indx’'.replace(/[‘’]/g, "'"));
+  await first379(p, HOT379, 'Check the printer and clear any obstructions'); await p.find('Last readings'); await p.ready('Restart firmware'); await p.look(`hot-${how === 'STOP' ? 'stop' : 'shutdown'}`); await p.size(390, 844, true); await sleep(500); await fine(p, `hot-${how === 'STOP' ? 'stop' : 'shutdown'}`); await p.find('Last readings'); await p.ready('Restart firmware'); await p.size(1280, 720, false);
+  // (and without any reading)
+  await p.js('dockside.s.p={};dockside.set({});0'); await sleep(300); await first379(p, HOT379, 'Check the printer'); await p.tap('Restart firmware'); await p.see('Ready', 20000);
+});
+await test('379: a Klipper that can’t start has a page of its own: no print that ended, and nothing in the way', 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); await p.js(`Object.assign(sim.o.webhooks,{state:'error',state_message:"mcu 'indx': Unable to connect\\nOnce the underlying issue is corrected, use the \\"FIRMWARE_RESTART\\"\\ncommand to reset the firmware, reload the config, and restart the\\nhost software.\\nPrinter is halted\\n"});sim.notify('notify_klippy_disconnected');0`);
+  await p.see('Klipper couldn’t start'); await p.see("mcu 'indx': Unable to connect"); const t = await p.text(); eq([/print has ended|obstruction|shut down/i.test(t), t.includes('the nozzle and the bed may still be hot')], [false, true], t); await first379(p, 'may still be hot', 'then restart the firmware');
+  await p.look('cannot-start'); await p.size(390, 844, true); await sleep(500); await fine(p, 'cannot-start'); await p.find('Last readings'); await p.ready('Restart firmware'); await p.size(1280, 720, false); await sleep(400); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready', 20000);
 });
 
 // --- Fingers: STOP, second taps, long presses and bars ---

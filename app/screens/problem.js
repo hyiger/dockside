@@ -30,8 +30,12 @@ export function fatal() {
     return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }));
   }
   from = 0;
-  const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || '');
-  return page('red', 'stop', webhook ? 'Emergency stop' : 'Printer shut down', `<p class="why">${webhook ? 'Emergency stop activated. Heaters and motors are off.' : esc(lines[0] || 'No reason reported')}</p><p>${webhook ? 'Any active print has ended and can’t be resumed.' : 'Heaters and motors are off. Any active print has ended and can’t be resumed.'} Check the printer and clear any obstructions before restarting.</p>`, btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart firmware', 'restart', { cls: 'primary', hold: true, tag: seen(s.klippy, s.klippyMessage), sub: 'Hold' }));
+  // (a start that failed has no print that it ended and nothing in its way: its reason says what to put right.  All of them send
+  // a hand to the printer, and what was hot a moment ago still is: that comes first, and no reading is needed for it)
+  const lines = s.klippyMessage.split('\n').filter(Boolean), webhook = /webhooks request/.test(lines[0] || ''), why = `<p class="why">${webhook ? 'Emergency stop activated. Heaters and motors are off.' : esc(lines[0] || 'No reason reported')}</p>`;
+  const foot = btn('Last readings', 'readings', { ico: 'eye' }) + btn('Restart firmware', 'restart', { cls: 'primary', hold: true, tag: seen(s.klippy, s.klippyMessage), sub: 'Hold' });
+  if (s.klippy === 'error') return page('red', 'warn', 'Klipper couldn’t start', `${why}<p>Klipper is the software that controls the printer. Nothing can heat or move until it starts.</p><p class="w">If the printer was in use, the nozzle and the bed may still be hot.</p><p>Fix what the message says, then restart the firmware. If that doesn’t help, turn the printer off and on again.</p>`, foot);
+  return page('red', 'stop', webhook ? 'Emergency stop' : 'Printer shut down', `${why}<p class="w">The nozzle and the bed may still be hot.</p><p>${webhook ? '' : 'Heaters and motors are off. '}Any active print has ended and can’t be resumed. Check the printer and clear any obstructions before restarting.</p>`, foot);
 }
 // (only while it is stopped: the button can be held over the moment in which it is ready again)
 acts.restart = () => (s.link === 'up' && s.klippy !== 'ready' ? rpc('printer.firmware_restart') : set({}));
@@ -273,7 +277,7 @@ export function watchChamber() {
 let stood = null;
 export function watchFan() {
   const now = s.p.indx_heatbreak_fan?.stalled ?? null, was = stood; stood = now;
-  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. Check the fan for debris, then check its wiring.', 'Heat break fan stopped');
+  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. The nozzle may still be hot. Check the fan for debris, then check its wiring.', 'Heat break fan stopped');
 }
 // (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
 // would go on with a cold nozzle)

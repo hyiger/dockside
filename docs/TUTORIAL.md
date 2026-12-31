@@ -453,9 +453,12 @@ So that it does not happen by accident, tap **STOP** and then, within 4 seconds,
 
 ![Emergency stop. Heaters and motors are off](tutorial/stop-done.png)
 
-A print that was running has ended, and cannot be continued. Look at the printer and take away
-whatever was in the way. Then **hold** **Restart firmware**. The printer is ready again a few seconds
-later.
+A print that was running has ended, and cannot be continued. **The nozzle and the bed may still be
+hot**: only the heating is off. Look at the printer and take away whatever was in the way. Then **hold**
+**Restart firmware**. The printer is ready again a few seconds later.
+
+If the page says **Klipper couldn't start** instead, nothing was in the way: it says what is missing or
+wrong, such as a board that is not connected. Put that right first, then **hold** **Restart firmware**.
 
 ## Moving the head, the extruder, fans and light
 
