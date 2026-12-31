@@ -6570,6 +6570,27 @@ await test('415: ... on the colors of a filament', 'speed=4&scene=print', async 
 await test('415: ... on the spools for a filament change', 'speed=4&scene=print', async (p) => {
   await p.see('Printing'); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 30000); await p.tap('Which spool are you loading?'); await p.see('Which spool are you loading into tool'); await p.js(`document.querySelectorAll('.spin button')[1].click();0`); await sleep(400); await p.tap('New spool'); await sleep(400); eq(await mark415(p, '.spin .on'), [ACC, 3], 'the spool that was chosen'); await tabs415(p, 'the spools', '.spin .on', '.spin button:not(.on)');
 });
+// The contrast of the words in these, with every opacity over them: what is painted is mixed as the browser does it, from the page up
+const RATIO416 = `window.ratio=(e)=>{const rgba=(s)=>{const m=s.match(/[\\d.]+/g).map(Number);return m.length>3?m:[...m,1]},over=(c,b)=>[0,1,2].map((i)=>c[i]*c[3]+b[i]*(1-c[3])),mix=(b,x,o)=>x.map((v,i)=>v*o+b[i]*(1-o)),up=[];for(let a=e;a;a=a.parentElement)up.unshift(getComputedStyle(a));
+  const paint=(i,b,words)=>{const c=up[i],g=over(rgba(c.backgroundColor),b);return mix(b,i<up.length-1?paint(i+1,g,words):words?over(rgba(c.color),g):g,+c.opacity)},lum=(c)=>{const [r,g,b]=c.map((v)=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b},[x,y]=[lum(paint(0,[255,255,255],1)),lum(paint(0,[255,255,255],0))];return +((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(2)}`;
+const ratios = (p, sel, words) => p.js(`${RATIO416};[...document.querySelectorAll(${JSON.stringify(sel)})].flatMap((b)=>[b,...b.querySelectorAll('*')]).filter((e)=>[...e.childNodes].some((n)=>n.nodeType===3&&n.data.includes(${JSON.stringify(words)}))).map(ratio)`);
+// (n: how many of them there are, and each has at least, or at most, that contrast)
+const legible = async (p, words, n = 1, sel = 'button:disabled') => { const r = await ratios(p, sel, words); if (r.length !== n || r.some((x) => x < 4.5)) throw new Error(`"${words}" has a contrast of ${r}, for ${n} of at least 4.5`); };
+const faint = async (p, words, n = 1) => { const r = await ratios(p, 'button:disabled', words); if (r.length !== n || r.some((x) => x > 3.5)) throw new Error(`"${words}" has a contrast of ${r}: it has to look off`); };
+for (const [Q, on] of [['speed=1&scene=print', ''], ['page&narrow&speed=1&scene=print', ', on a phone']]) await test(`416: why a button is off can be read, and the button looks off${on}`, Q, async (p) => {
+  await p.see('Printing'); if (on) await p.size(390, 844); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Print in progress'); await sleep(300); await legible(p, 'Print in progress', 2); await faint(p, 'Start print'); await faint(p, 'Start later'); await p.shot(on ? 'narrow-off-file' : 'off-file');
+  await p.tap('Back'); await p.tap('runout_test'); await p.see('Print anyway'); await sleep(300); await legible(p, 'Print in progress', 2); await faint(p, 'Print anyway');
+});
+await test('416: ... and one that can be pressed is as clear as before', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Start print'); await sleep(500); for (const words of ['Start print', 'Hold to start']) await legible(p, words, 1, 'button:not(:disabled)');
+});
+await test('416: ... also for a length, an empty tool and a calibration that this printer has not', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.tap('Control'); await p.tap('Extruder'); await p.js('dockside.acts.feedmm(30);0'); await p.see('Up to 10 mm'); await sleep(200); await legible(p, 'Up to 10 mm'); await faint(p, 'Extrude');
+  // how to hold it is no reason: that doesn't get clearer on a button that is off
+  await p.js(`dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
+  await p.js(`dockside.acts.cal('pa');0`); await p.see('Empty'); await sleep(200); await legible(p, 'Empty');
+  await p.js(`dockside.acts.uncal();0`); await p.js(`dockside.s.have.delete('indx_nozzle_cleaner');dockside.set({});0`); await p.see('Unavailable on this printer'); const n = await p.js(`document.querySelectorAll('.cal.off').length`); await legible(p, 'Unavailable on this printer', n); eq(n > 0, true, 'some of them'); await faint(p, 'Bin position');
+});
 
 // --- The simulated printer and the tests themselves ---
 // (tests)
