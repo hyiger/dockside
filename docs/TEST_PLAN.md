@@ -338,7 +338,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-5 | STOP on every page, in every window and with the keyboard open | It can be seen and pressed everywhere | S D P | `stop works inside a flow` |
 | FLT-6 | *Hold* **Restart firmware** after a STOP | Ready in some seconds. Nothing moves or heats. The print of before is over | S R | `faults: shutdown, stop, connection` |
 | FLT-7 ◆ | **Nozzle falls off**, idle and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work | S | `faults: lost and unknown nozzle` `44:` |
-| FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free | S | `home: an unknown nozzle stays in sight` |
+| FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free. In a print it has **Pause the print**, and parks nothing before that | S | `home: an unknown nozzle stays in sight` `412:` |
 | FLT-9 | **Connection lost**, on each page | It says so and shows no old number as live. It comes back by itself | S | `56:` `162:` |
 | FLT-10 | Idle: restart Moonraker. Then take the network off for a minute | The same, and nothing is sent twice after it | R D | `test/socket.mjs` |
 | FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` `answer: what a macro refuses` `answer: what another screen` |

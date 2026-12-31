@@ -6594,6 +6594,12 @@ await test('409: once that tool gets another filament, the pause is about that',
 await test('409: a printer that doesn’t say so looks as before', LATE, async (p) => {
   await runsL(p); await p.sim('nofeed'); await p.see("isn't feeding"); await sleep(600); await p.tap('Close'); await p.see('T1 isn’t feeding'); await p.js(`delete dockside.s.p.indx_stuck_filament;dockside.set({});0`); await p.gone('T1 isn’t feeding'); eq(await first409(p), ['Resume'], 'Resume first');
 });
+// 412: a page that says to pause the print has the button for it
+await test('412: the page of an unknown nozzle pauses a print that runs, and parks nothing before it stands still', 'speed=4&scene=print&page&narrow', async (p) => {
+  await runsL(p); await p.js(`(()=>{const P=sim.PAUSE.bind(sim);window.ok=false;sim.PAUSE=async()=>{if(!window.ok)throw new Error('Pause failed');await P()}})()`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead?'); await p.see('The print is still running.'); await p.ready('Pause the print');
+  const t = await p.text(); eq([t.includes('should pause automatically'), t.includes('Pause the print here or use STOP on the left.')], [false, true], 'the printer doesn’t pause for one that is there'); await p.tap('Dock 1'); await dead(p, 'Park in dock 1'); await p.look('unknown-runs'); await p.size(390, 844, true); await fine(p, 'unknown-runs'); await p.find('Pause the print'); await p.size(1280, 720, false); await sleep(400);
+  await p.tap('Pause the print'); await p.see('Pause failed'); await p.js('window.ok=true;0'); await p.ready('Pause the print'); await p.tap('Pause the print'); await till(p, `sim.o.print_stats.state==='paused'&&sim.o.pause_resume.is_paused`); await p.see('Which nozzle is in the printhead?'); await p.gone('The print is still running'); eq((await p.text()).includes('Pause the print'), false, 'and then no more'); await p.tap('Dock 1'); await p.ready('Park in dock 1', 9000);
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
