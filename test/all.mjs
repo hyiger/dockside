@@ -35,6 +35,8 @@ const start = ({ cmd: [exe, ...args] }, i, n) => new Promise((done) => {
   c.once('close', (code, signal) => { going.delete(c); process.stdout.write(rest); done({ code: code ?? signal, out }); });
 });
 
+// A test that failed, by its line.  (Python's unittest has "FAIL: " or "ERROR: " for each, and closes with "FAILED (failures=3)", which is none)
+const LOST = /^(?:FAILED (?!\([\w ]+=\d)|(?:FAIL|ERROR): \w+ \().*/gm;
 const there = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
 const long = (ms) => (ms < 90000 ? `${Math.ceil(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
 const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -48,7 +50,7 @@ export async function all(suites, parts = 1) {
     // (asked each time: it can end in the middle, and each test would wait for it)
     if (suite.page && !(await there(PAGE))) { line('not run', `there is no page at ${PAGE}. Start it in another window: node serve.mjs`); continue; }
     const r = await Promise.all(Array.from({ length: n }, (_, i) => start(suite, i, n))), no = r.find((x) => x.why); if (no) { line('not run', no.why); continue; }
-    const failed = r.flatMap((x) => x.out.match(/^FAILED .*/gm) || []), look = r.flatMap((x) => x.out.match(/\nLook at:\n((?: {2}.*\n)+)/)?.[1].trimEnd().split('\n') || []), codes = r.map((x) => x.code).filter((x) => x !== 0);
+    const failed = r.flatMap((x) => x.out.match(LOST) || []), look = r.flatMap((x) => x.out.match(/\nLook at:\n((?: {2}.*\n)+)/)?.[1].trimEnd().split('\n') || []), codes = r.map((x) => x.code).filter((x) => x !== 0);
     const took = long(Date.now() - at), note = look.length ? `${count(look.length, 'note')} about the layout` : '';
     found.push(...failed.map((x) => `${name}: ${x}`), ...look.map((x) => `${name}: look at${x}`));
     if (!codes.length) line('passed', took); else if (note && !failed.length) line('look at', `no test failed, ${note}, ${took}`);
