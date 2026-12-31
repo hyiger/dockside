@@ -283,7 +283,7 @@ Placeholder:
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
   usual materials and a bar in steps of 5. Between them the number itself can be tapped to type it
-  on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
+  on a pad of digits, where the first digit takes the place of the old number, and "−" and "+" change it by one. It goes no higher than the printer allows
   (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
   In a pause the sheet of the nozzle says what *Resume* does with the temperature. The printer notes the
   one that it paused with, and *Resume* goes back to it once the printer has turned the nozzle off in

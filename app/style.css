@@ -227,7 +227,7 @@ header .tabs.lib{width:400px}.f.dir .ico{color:var(--dim);width:auto;height:70%;
 .heats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.heats .chip{padding:0}
 /* Typing on the screen: one line, and the keys */
 .typed{flex:none;display:flex;align-items:center;justify-content:space-between;gap:20px;background:var(--card);border-radius:var(--r);min-height:92px;padding:0 26px}
-.typed b{font-size:40px;font-weight:600;white-space:pre;overflow:hidden;display:flex;align-items:center;min-width:0}.typed span{color:var(--dim);font-size:22px;flex:none}
+.typed b{font-size:40px;font-weight:600;white-space:pre;overflow:hidden;display:flex;align-items:center;min-width:0}.typed mark{background:var(--acc);color:var(--acc-ink);border-radius:6px;padding:0 6px}.typed span{color:var(--dim);font-size:22px;flex:none}
 .caret{display:inline-block;width:3px;height:46px;margin-left:4px;background:var(--acc);border-radius:2px;animation:caret 1.1s steps(1) infinite}@keyframes caret{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.caret{animation:none}}
 .hints{flex:none;display:flex;flex-wrap:wrap;gap:10px;min-height:64px;max-height:138px;overflow:hidden}.hints .chip{flex:none;padding:0 20px}

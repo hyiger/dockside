@@ -129,7 +129,7 @@ acts['slide-hue'] = (v) => tone({ h: +v });
 acts['slide-sat'] = (v) => tone({ s: +v });
 acts['slide-lum'] = (v) => tone({ l: +v });
 acts.swatch = (c) => ui.hue && set({ hue: { color: c, ...hsl(c) } });
-acts.huecode = () => ui.hue && openKeys({ title: 'Hex color code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, only: /[0-9A-F]/, note: 'Enter six characters using 0–9 and A–F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('Enter a six-digit hex color code')) });
+acts.huecode = () => ui.hue && openKeys({ title: 'Hex color code', value: ui.hue.color.slice(1).toUpperCase(), max: 6, upper: true, over: true, only: /[0-9A-F]/, note: 'Enter six characters using 0–9 and A–F', done: (v) => (valid(`#${v}`) ? acts.swatch(`#${v.toLowerCase()}`) : toast('Enter a six-digit hex color code')) });
 acts.hueback = () => set({ hue: null });
 acts.huedone = () => { if (!ui.hue || !ui.fil) return; const c = ui.hue.color; set({ hue: null, fil: { ...ui.fil, color: c } }); };
 function colour() {

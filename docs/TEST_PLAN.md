@@ -210,7 +210,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | HEAT-1 | **Preheat**, **Bed only**. Then the bed and a tool | The temperatures shown are those of the printer for this material, and are what Mainsail then shows. **Bed only** fetches no tool | S R | `preheat` |
-| HEAT-2 | Set the nozzle and the bed with the slider, ±1 and the keypad | The target is the number shown. Nothing heats before the hold | S R D | `77:` |
+| HEAT-2 | Set the nozzle and the bed with the slider, ±1 and the keypad. Then type another number over a target that is set | The target is the number shown, and on the keypad the one that you typed. Nothing heats before the hold | S R D | `77:` `382:` |
 | HEAT-3 | Type more than the printer allows | Not possible, and the limit is the one in the printer's configuration | S R | `142:` |
 | HEAT-4 | **Cool down** | All targets are 0, in Mainsail too | S R | `234:` |
 | HEAT-5 | Heat, then touch nothing for 10 minutes | The printer switches the heaters off, and the page shows it | R | – |

@@ -6635,6 +6635,28 @@ await test('383: a full waste bin and a fan that stopped turn the nozzle off as 
   await p.see('Printing'); await p.sim('binfull'); await p.see('The waste bin is full'); await p.ready('Later'); await p.tap('Later'); await set383(p, 'Resume heats the nozzle back to 215 °C'); await p.tap('Back'); await p.js(`sim.script('RESUME')`); await p.see('Printing', 9000); eq(await target383(p), 215, 'after the bin');
   await p.sim('fan'); await p.see('Close'); await p.ready('Close'); await p.tap('Close'); await p.see('Paused'); await set383(p, 'Resume heats the nozzle back to 215 °C'); await p.js(`delete sim.o['gcode_macro RESUME'].last_extruder_temp;dockside.s.p['gcode_macro RESUME']={};dockside.set({});0`); await p.see('Resume can go back to the temperature from before the pause.');
 });
+// 382: a number that is typed on the pad takes the place of the one that is there.  (target, what is typed, the line, the button)
+const pad382 = async (p, what, target) => { await p.js(`sim.script('${what === 'bed' ? 'M140' : 'M104'} S${target}');0`); await till(p, `(dockside.s.p.${what === 'bed' ? 'heater_bed' : 'extruder'}.target||0)===${target}`); await p.js(`dockside.acts.heat('${what}')`); await p.tap(`Enter a temperature. Current target is ${target ? `${target} degrees` : 'off'}.`); await p.see('0 turns it off'); };
+const line382 = (p) => p.js(`document.querySelector('.typed b').textContent`), value382 = (p) => p.js('dockside.ui.sheet?.value'), type382 = async (p, v, key) => { for (const c of v) await (key ? p.key(c) : p.tap(c)); };
+const paste382 = (p, text) => p.js(`(()=>{const d=new DataTransfer();d.setData('text','${text}');window.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return 0})()`);
+for (const what of ['nozzle', 'bed']) await test(`382: a temperature is typed over the old one, not behind it: ${what}`, 'speed=4', async (p) => {
+  await p.see('Ready');
+  for (const [target, v] of what === 'bed' ? [[60, '50'], [100, '80'], [0, '50']] : [[60, '80'], [215, '180'], [0, '215']]) for (const key of [false, true]) {
+    await pad382(p, what, target); eq(await line382(p), `${target || ''}°`, 'the old one is there'); if (key) await p.key('x'); await type382(p, v, key); if (target === 60 && !key) await p.shot(`pad-over-${what}`); eq(await line382(p), `${v}°`, `${v} over ${target}`); await (key ? p.key('Enter') : p.tap('Done')); await p.see(`Heat to ${v} °C`); eq((await p.text()).includes('The maximum setting'), false, 'nothing was cut');
+  }
+  // pasted; and what has no digit in it leaves the old one
+  await pad382(p, what, 60); await paste382(p, 'warm'); eq(await line382(p), '60°', 'no number'); await paste382(p, '75 °C'); eq(await line382(p), '75°', 'pasted'); await p.tap('Done'); await p.see('Heat to 75 °C');
+  // Delete corrects the old one, Done keeps it, Back and Escape leave it
+  await pad382(p, what, 60); await p.tap('Delete'); eq(await line382(p), '6°', 'corrected'); await p.tap('5'); eq(await line382(p), '65°', '... and goes on from there'); await p.tap('Done'); eq(await value382(p), 65, 'corrected');
+  await pad382(p, what, 60); await p.shot(`pad-old-${what}`); await p.tap('Done'); eq(await value382(p), 60, 'nothing typed'); await pad382(p, what, 60); await p.tap('9'); await p.tap('Back'); eq(await value382(p), 60, 'Back'); await pad382(p, what, 60); await p.key('9'); await p.key('Escape'); eq([await value382(p), await p.js(`(sim.o.${what === 'bed' ? 'heater_bed' : 'extruder'}.target)`)], [60, 60], 'Escape');
+  // a digit too many is said, and one that is too much is cut and said
+  await pad382(p, what, 60); await type382(p, '100'); await p.gone('Up to 3 digits'); await p.tap('5'); await p.see('Up to 3 digits'); eq(await line382(p), '100°', 'no fourth one'); await p.shot(`pad-full-${what}`); await p.tap('Delete'); await p.gone('Up to 3 digits'); await type382(p, '55'); await p.see('Up to 3 digits'); await p.tap('Done'); eq(await value382(p), 105, 'and it can be put right');
+  await pad382(p, what, 60); await type382(p, '999'); await p.see('Maximum is'); await p.tap('Done'); await p.see('The maximum setting for this heater'); eq(await value382(p), what === 'bed' ? 120 : 290, 'the most');
+});
+await test('382: a color code is typed over the old one, and a name keeps its text', 'speed=4', async (p) => {
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.see('New filament'); await p.tap('Name'); await type382(p, 'Sky', true); await p.key('Enter'); await p.see('Sky'); await p.tap('Name'); await type382(p, 'x', true); eq(await line382(p), 'Skyx', 'words go on'); await p.key('Escape');
+  await p.tap('Color'); await p.tap('Enter hex code'); await p.see('6 of 6'); await type382(p, '12ab34', true); eq(await line382(p), '12AB34', 'the code'); await p.key('Enter'); await p.see('#12AB34'); await p.tap('Enter hex code'); await p.key('Backspace'); await p.key('f'); eq(await line382(p), '12AB3F', 'corrected');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
