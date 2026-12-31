@@ -608,8 +608,18 @@ await test('names from the printer stay text', 'speed=4', async (p) => {
   for (const v of ['home', 'files', 'control', 'care', 'settings']) { await p.js(`dockside.acts.go('${v}')`); await clean(p, v); }
   await p.js(`dockside.acts.go('home');dockside.acts.tool(3)`); await clean(p, 'a tool'); await p.js(`dockside.acts.sheet('about')`); await clean(p, 'about'); await p.js(`dockside.acts.sheet('');sim.respond('!! '+${E})`); await p.see('Printer rejected the command'); await clean(p, 'an error'); await p.tap('OK');
   await p.js(`sim.prompt(${E},[${E}],[${E}+'|X|primary'],[${E}+'|Y'])`); await p.see('onerror'); await clean(p, 'a question');
+  // ... and what is a number, or is meant to be one: Klipper takes any text for a variable of a macro (366)
+  await p.js(`sim.respond('// action:prompt_end');window.tells=(o)=>sim.notify('notify_status_update',o,0);dockside.acts.go('home');0`); await p.see('Ready');
+  const tells = async (what, o, ...pages) => { await p.js(`tells(${JSON.stringify(o)});0`); for (const [how, says] of pages) { await p.js(`${how};0`); if (says) await p.see(says, 9000); await clean(p, `${what}: ${how}`); } await p.js(`dockside.acts.sheet('');dockside.acts.go('home')`); }, open = (macro, o) => ({ [`gcode_macro ${macro}`]: o });
+  await tells('the counts of the changer', { indx_toolchanger: { stats: { changes: EVIL, failed_changes: EVIL, park_retries: EVIL, pickup_retries: EVIL, lost_nozzles: EVIL } } }, [`dockside.acts.go('care')`, 'nozzle drops'], [`dockside.acts.sheet('changer')`, 'Supply voltage']);
+  await tells('the tool in the printhead', { indx_toolchanger: { tool: EVIL } }, [`dockside.acts.go('control');dockside.acts.ctab('feed')`, 'Extruder'], [`dockside.acts.sheet('clean')`, 'Clean the nozzle']); await p.js('tells({indx_toolchanger:{tool:3}})');
+  await tells('a cold pull', open('COLD_PULL', { tool: EVIL, step: 'filament', pull: 4 }), ['0', 'isn’t finished'], [`dockside.acts.go('care')`, 'isn’t finished'], [`dockside.acts.sheet('pullopen')`, 'its question is no longer available']); await p.js(`tells(${JSON.stringify(open('COLD_PULL', { tool: -1, step: 'none' }))})`);
+  await tells('a load', open('LOAD_FILAMENT', { tool: EVIL, waiting: true, load: 4 }), ['0', 'The load of T']); await p.js(`tells(${JSON.stringify(open('LOAD_FILAMENT', { tool: -1, waiting: false }))})`);
+  await tells('a filament change', open('CHANGE_FILAMENT', { tool: EVIL, waiting: true }), ['0', 'The filament change of T']); await p.js(`tells(${JSON.stringify(open('CHANGE_FILAMENT', { tool: -1, waiting: false }))})`);
+  await p.js(`dockside.s.spools=dockside.s.spools.map((x)=>({...x,name:'Red',left:${E}}));0`); await tells('the grams of a spool', {}, ['dockside.acts.tool(3)', 'Red'], [`dockside.acts.go('files')`]);
   // ... and where the objects of a print lie, which the printer takes from the file as it is (365)
-  await p.js(`sim.respond('// action:prompt_end')`); await p.sim('print'); await p.see('4 objects'); await p.js(`window.all=sim.o.exclude_object.objects;dockside.acts.viewbed()`); await p.see('loose object');
+  await p.sim('print'); await p.see('of 90'); await tells('the layers', { print_stats: { info: { current_layer: EVIL, total_layer: EVIL } } }, ['0', 'Layer']);
+  await p.see('4 objects'); await p.js(`window.all=sim.o.exclude_object.objects;dockside.acts.viewbed()`); await p.see('loose object');
   for (const n of [4, 1]) for (const bad of ['polygon', 'center']) {
     await p.js(`(()=>{const c=(a)=>[${E},a[1]];sim.o.exclude_object={...sim.o.exclude_object,objects:all.slice(0,${n}).map((o,i)=>i?o:{...o,polygon:o.polygon.map((a,j)=>j||${bad === 'center'}?a:c(a)),center:${bad === 'center'}?c(o.center):o.center})};sim.publish()})()`);
     await sleep(300); await clean(p, `${n} objects, the ${bad}`); await p.see('Position unknown');
@@ -6551,6 +6561,29 @@ await test('365: only an object whose outline and center are numbers is drawn, t
   // (one object alone)
   await p.js(`sim.o.exclude_object={objects:[{...all[0],center:[${M},1]}],excluded_objects:[],current_object:null};sim.publish()`); await p.see('Position unknown for all objects'); eq(await at(), [0, 1, 0, false], 'one alone');
   await p.js(`sim.o.exclude_object={...sim.o.exclude_object,objects:[all[0]]};sim.publish()`); await p.see('One object on the plate'); await p.gone('Position unknown'); eq(await at(), [1, 0, 0, false], 'and with its place');
+});
+// (what the screens keep at the printer, also for each other, and what stands in its configuration.  "names from the printer stay text" has its status)
+await test('366: a number, a key and a color of what is kept at the printer bring nothing else into a page', 'speed=4', async (p) => {
+  const kept = (n, key, color) => p.js(`(async()=>{(await import('./catalogue.js')).forget();const n=${JSON.stringify(n)},key=${JSON.stringify(key)},color=${JSON.stringify(color)},to=[0,1,2,3,4,5,6,7];if(typeof n==='string')to[0]=n;Object.assign(sim.db,{prefs:{bright:n??70},
+    filaments:{[key]:{type:'PLA',name:'Night',vendor:'Nord',color,at:1}},spools:sim.db.spools.map((x)=>x&&{...x,color,left:n??1.5}),catalogue:{brands:{at:Date.now(),list:[{slug:'nord',name:'Nord',n:n??3}]},brand:{nord:{at:Date.now(),list:[{type:'PLA',name:'Sun',color}]}}},
+    plate:{clear:false,wait:{file:'m600_test.gcode',at:Date.now()-1000,plan:{to,join:{}}}}});sim.o.configfile.settings.input_shaper={shaper_freq_x:n??48.2,shaper_freq_y:n??36.4};sim.notify('notify_klippy_ready');dockside.acts.go('home')})()`);
+  const all = async () => { const out = {}, on = async (what, how, says) => { await p.js(`${how};0`); await p.see(says); await sleep(250); out[what] = await marks(p); };
+    await p.see('needs a clear plate'); await sleep(1500); await on('Settings', `dockside.acts.go('settings')`, 'Brightness'); await on('the page of a file', `dockside.acts.go('files');dockside.acts.file('m600_test.gcode')`, 'Start later'); await on('Vibrations', `dockside.acts.cal('shaper')`, 'Vibrations'); const freq = await p.text(); await p.js('dockside.acts.uncal()');
+    await on('a tool', `dockside.acts.go('home');dockside.acts.tool(0)`, 'Unload'); const left = await p.text(); await on('a print that waits', `dockside.acts.sheet('pending')`, 'needs a clear plate'); await on('the filaments', `dockside.acts.sheet('');dockside.acts.fils()`, 'Night'); const [tile] = await p.js(`[...document.querySelectorAll('[data-act="filedit"]')].filter((b)=>b.innerText.includes('Night')&&b.innerText.includes('Custom')).map((b)=>[b.dataset.arg,b.querySelector('i').style.cssText])`);
+    await on('one of them', `dockside.acts.filedit(${JSON.stringify(tile[0])})`, 'Nord'); await on('its color', 'dockside.acts.filcolor()', 'Enter hex code'); await on('the brands', `dockside.acts.hueback();dockside.acts.filback();dockside.acts.filnew();dockside.acts.catopen()`, 'Nord'); const brand = await p.js(`document.querySelector('.brands .trow b').textContent`); await on('the filaments of one', `dockside.acts.catbrand('nord')`, 'Sun'); const sun = await p.js(`document.querySelector('.sp[data-act="catpick"] i').style.cssText`);
+    await p.js(`dockside.acts.catback();dockside.acts.catback();dockside.acts.filback();dockside.acts.filsback();dockside.acts.go('home');0`); return { out, tile, brand, sun, freq: /48\.2[\s\S]*36\.4/.test(freq), left: left.includes('1.5 g') }; };
+  const NONE = { Settings: 0, 'the page of a file': 0, Vibrations: 0, 'a tool': 0, 'a print that waits': 0, 'the filaments': 0, 'one of them': 0, 'its color': 0, 'the brands': 0, 'the filaments of one': 0 };
+  await p.see('Ready'); await kept(null, 'a1', '#1c2f6b'); eq(await all(), { out: NONE, tile: ['oa1', 'background: rgb(28, 47, 107);'], brand: '3', sun: 'background: rgb(28, 47, 107);', freq: true, left: true }, 'as it is meant');
+  await kept(MARK, MARK, `#1c2f6b;position:fixed${MARK}`); eq(await all(), { out: NONE, tile: [`o${MARK}`, 'background: rgb(141, 147, 153);'], brand: '0', sun: 'background: rgb(28, 47, 107);', freq: false, left: false }, 'with something else in it');
+  // (and its key once more, where a load asks which spool goes in)
+  await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Push the filament into the tool'); await p.js('dockside.acts.spoolask();0'); await p.see('Which spool are you loading into tool 6?'); await p.see('Night'); eq(await marks(p), 0, 'the spools for a load');
+});
+await test('366: the grams of a spool are a number as before, or not known', 'speed=4&fdb=on', async (p) => {
+  const SPOOL = `{type:'PLA',name:'Galaxy Black',vendor:'Prusament',color:'#2f3137',left:853,db:{filament:'fdb-pla-1',spool:'sp-1'}}`, says = async () => [await marks(p), /, (\S+) g left/.exec(await p.text())?.[1] ?? null];
+  const VALUES = [[612.4, '612.4'], ['612', '612'], [0, '0'], [-3, '-3'], [null, null], [MARK, null]];
+  await p.see('Ready'); await p.js(`sim.keepSpool(0,${SPOOL});dockside.s.spools[0]=${SPOOL};dockside.acts.tool(0)`); await p.see('Galaxy Black');
+  for (const [v, want] of VALUES) { await p.js(`sim.fdb.items[0].spools[0].left_g=${JSON.stringify(v)};dockside.acts.fdbread();0`); await sleep(800); eq(await says(), [0, want], `in Filament DB: ${v}`); }
+  await p.js(`dockside.acts.tool(1)`); for (const [v, want] of VALUES) { await p.js(`dockside.s.spools[1]={type:'PLA',name:'Night',vendor:'Nord',color:'#1c2f6b',left:${JSON.stringify(v)}};dockside.set({})`); await p.see('Night'); await sleep(150); eq(await says(), [0, want], `in the page's own list: ${v}`); }
 });
 
 // --- The plate, and prints that are scheduled ---

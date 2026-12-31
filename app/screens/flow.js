@@ -4,7 +4,7 @@
 import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
-import { rollIs, spoolKey } from '../rules.js';
+import { rollIs, spoolKey, tint } from '../rules.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
@@ -463,7 +463,7 @@ const wasEmpty = (f) => f?.step === 'push' && !notesFed() && can('CLEAR_FILAMENT
 const ofTool = (f, n) => (f?.said?.[n] ? { to: f.said[n], tools: [n] } : f?.each ? { to: f.each[n] ?? null, tools: [n] } : f);
 // The spool that the printer has noted for the load that runs: of a load that was told so (SPOOL=), or led from its own
 // screen.  It gives it to the tool by itself when it feeds.  null: it has none, or keeps none
-const heldBy = () => { const { spool: x, material } = macro('LOAD_FILAMENT'); return !x || !(x.spool_id || x.name || x.vendor || x.color) ? null : { type: x.type || material || '', vendor: x.vendor || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' '), color: x.color || '#8fa6ad', ...(x.filament_id || x.spool_id ? { db: { filament: x.filament_id || null, spool: x.spool_id || null } } : {}) }; };
+const heldBy = () => { const { spool: x, material } = macro('LOAD_FILAMENT'); return !x || !(x.spool_id || x.name || x.vendor || x.color) ? null : { type: x.type || material || '', vendor: x.vendor || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' '), color: tint(x.color) || '#8fa6ad', ...(x.filament_id || x.spool_id ? { db: { filament: x.filament_id || null, spool: x.spool_id || null } } : {}) }; };
 // What a spool is asked for (the sheet, see spoolask): this tool, in this load or change.  Is it still that?  (Until its end:
 // somebody can have said at another screen that the filament came out, and what is chosen here is taken all the same)
 export const asksFor = (f) => ({ kind: f.kind === 'change' ? 'load' : f.kind, tool: f.tool, no: (f.kind === 'm600' ? f.numbers?.CHANGE : f.numbers?.[`LOAD ${f.tool}`]) ?? null });

@@ -279,6 +279,19 @@ the print stands there too, and *Pause* and *STOP* keep their place.
 | Trend of a temperature | *Collecting readings* after a change of tool or target | nothing |
 | Nozzle sizes in a file with several tools | *Checking the nozzle size* while they are being read. If that fails: *Check the nozzle size of T*n, and *Print anyway* | a start that was pressed in the meantime waits for them, and shows the page again if they can't be read. Noted with a scheduled print as something that was seen. One that an older version of Dockside has scheduled isn't canceled for it: nobody could have seen it then |
 
+## What others have said stays text
+
+A page is made of text, and what is markup in it can do all that the page can, also on a screen that only looks. So nothing that
+comes from outside may become markup.
+
+| What | What is done with it |
+| --- | --- |
+| The page that the address names (`view`) | one of the five pages, or it is ignored |
+| Names and messages: files, filaments, objects, questions, errors | written as text, with `esc()` |
+| Any other field of the printer's status (`statusIn`) | `<`, `>` and `"` become characters that only look like them, before a page has it. A new field with a name or a message in it belongs on the list there |
+| The outline and the center of an object | drawn if they are numbers. Otherwise the object is in the list *Position unknown* |
+| Grams, colors and what the screens keep at the printer | a number or a color, or not known |
+
 ## The benchmark
 
 One or more tests per bug in `test/run.mjs`, each with a control that has to work. *Before* is Dockside

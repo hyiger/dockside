@@ -172,3 +172,22 @@ export const boardSays = (state) => (state === 'no_answer' ? 'last' : state === 
 // Is a sample of the nozzle one of what is shown now: of this tool, and with this target?  (a target that
 // is not reported is no other one)
 export const sameHeat = (x, { n, target }) => x.n === n && (x.target ?? null) === (target ?? null);
+
+// --- what others have said -----------------------------------------------
+// The printer's status is numbers, yes or no, and words, and a page writes them as they are.  Nothing sees to it that they are:
+// a variable of a macro takes any text, and so may the next version of a module (hyiger/dockside#366).  So what could begin an
+// element or end an attribute becomes a character that only looks like it, before any page has it.  The value itself stays,
+// and isn't taken for "nothing": a head_in_dock that is no number is still a head in a dock
+const LIKE = { '<': '‹', '>': '›', '"': '”' };
+export const harmless = (v) => (typeof v === 'string' ? v.replace(/[<>"]/g, (c) => LIKE[c]) : Array.isArray(v) ? v.map((x) => harmless(x))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [harmless(k), harmless(x)])) : v);
+// ... but for these: names, messages and what somebody has typed.  They are compared, and said to the printer again, so they
+// have to be to the letter, and it is for the page to write them with esc().  (true: all of that object)
+const TEXTS = { exclude_object: true, filaments: true, filament_stock: true, save_variables: true, configfile: true, webhooks: ['state_message'], print_stats: ['filename', 'message'], virtual_sdcard: ['file_path'],
+  display_status: ['message'], indx_toolchanger: ['notice', 'pause_hint', 'hands_on'], indx_head: ['faults', 'latched_faults'], indx_heater_selftest: ['nozzle_message', 'bed_message'],
+  'gcode_macro PRINT_AFTER': ['file'], 'gcode_macro LOAD_FILAMENT': ['material', 'spool'], 'gcode_macro CHANGE_FILAMENT': ['type', 'nozzle'], 'gcode_macro _FILAMENT_QUEUE': ['loads'], 'gcode_macro CALIBRATE_PRINTER': ['names'] };
+export const statusIn = (st) => st && Object.fromEntries(Object.entries(st).map(([o, said]) => [o, TEXTS[o] === true || !said ? said : Object.fromEntries(Object.entries(said).map(([k, v]) => [k, TEXTS[o]?.includes(k) ? v : harmless(v)]))]));
+// A number, also one that is told as text, or null
+export const finite = (v) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) ? n : null; };
+// A color, by its number or its name, or null.  It goes into a style, where other text could move what it stands on
+export const tint = (v) => /^\s*(#?\w+)\s*$/.exec(typeof v === 'string' ? v : '')?.[1] || null;

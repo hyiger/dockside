@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
-import { byHandFirst, motors, handStep } from './rules.js';
+import { byHandFirst, motors, handStep, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -209,10 +209,10 @@ export function tool(n) {
   // (away: Filament DB does not answer or is off, or was not read since the connection.  What it said last
   // is shown then as what it is, and nothing if it said nothing)
   const gone = fdb && !db && (away || Array.isArray(s.fdb.items));
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
+  return { n, empty, type: empty ? null : type, color: empty ? null : tint(spool?.color) || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
-    left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
+    left: empty || (fdb && !db) ? null : finite(db ? db.left_g : spool?.left), weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], undocked: undocked(n), active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: sensed(n), sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }

@@ -1585,6 +1585,14 @@ await test('364: a page of the address that is none opens Home, and nothing goes
   await sleep(900); eq([await marks(p), await p.js('dockside.ui.view'), all.includes('printer.objects.subscribe'), sent.n], [0, 'home', true, 0], 'no such element, Home, it is the page of that printer, and nothing is sent');
   await p.see('View only'); await p.see('T3 in printhead'); await p.tap('Files'); await p.see('cable_clip'); eq([await marks(p), sent.n], [0, 0], 'nor on the next page');
 });
+// (the three ways that the status comes in: with the connection, by itself, and when it is asked for)
+await test('366: text in the place of a number is no markup, whichever way the status comes', '', async (p, { s }) => {
+  const st = s.sim.o.indx_toolchanger.stats, care = async (says) => { await p.js(`dockside.acts.go('care');0`); await p.see(says); await sleep(150); return marks(p); }, ask = s.sim.call.bind(s.sim); let put = null;
+  s.sim.call = async (m, a) => { const r = await ask(m, a); if (put !== null && m === 'printer.objects.query' && a.objects.indx_toolchanger !== undefined && r.status.indx_toolchanger.stats) r.status.indx_toolchanger.stats.changes = put; return r; };
+  eq([await care('nozzle drops'), await p.js('dockside.s.p.indx_toolchanger.stats.lost_nozzles')], [0, 3], 'with the connection'); await p.see('3 nozzle drops');
+  st.changes = 12; s.sim.publish(); eq(await care('12 tool changes'), 0, 'a number by itself'); st.changes = MARK; s.sim.publish(); await p.gone('12 tool changes'); eq(await care('3 nozzle drops'), 0, 'text by itself');
+  put = 14; await p.js('dockside.acts.resense();0'); eq(await care('14 tool changes'), 0, 'a number that was asked for'); put = MARK; await p.js('dockside.acts.resense();0'); await p.gone('14 tool changes'); eq(await care('3 nozzle drops'), 0, 'text that was asked for');
+}, { before: (sim) => { Object.assign(sim.o.indx_toolchanger.stats, { changes: MARK, lost_nozzles: 3 }); } });
 
 // --- The plate, and prints that are scheduled ---
 // (plate)

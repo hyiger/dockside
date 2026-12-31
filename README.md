@@ -452,6 +452,7 @@ service that starts again by itself, on two of the four cores and with a low pri
 
     app/app.js          puts the pages together, taps and holds
     app/store.js        status, prompts, errors, files: what the pages read
+    app/rules.js        the safety rules, and what of the printer's status is text that a page has to escape
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)
