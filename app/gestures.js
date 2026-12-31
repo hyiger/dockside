@@ -8,6 +8,7 @@
 //   pinch, drag       data-zoom, data-grid        zoom and pan; pictures per row
 //   drag down         data-drag                   puts a sheet away
 //   flick sideways    anywhere else               back, or the next tab
+//   anything          in the dark                 wakes the screen, and does nothing else
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
@@ -147,16 +148,25 @@ function pressStop(e) {
   pressed = performance.now(); run(el, was.act);
 }
 
+// The dark screen has no STOP, so whatever comes down on it has to bring that back, also what a browser makes no tap of (see STOP).
+// It wakes when the first finger lifts: a hand can stay on the glass.  Until then nothing of that touch is a gesture, as
+// nobody can see the page that it would be for, and what is left of it does nothing on the page that comes up
+let woke = false;              // the touch that lifts now has woken the screen
+function wakes(e) {
+  if (!ui.sleep || !(at.delete(e.pointerId) || stops.delete(e.pointerId))) return false;
+  drop(); spent = woke = true; down = null; acts.wake(); return true;
+}
+
 export function listen(root, fresh) {
   if (fresh) upToDate = fresh;
   root.addEventListener('pointerdown', (e) => {
-    if (e.button) return;
+    if (e.button && !ui.sleep) return;
     // (the first finger on the glass: whatever was down before is not, also when nobody said that it lifted)
     if (e.isPrimary) { at.clear(); stops.clear(); }
-    swallow = false; const stop = usable(e);
+    swallow = woke = false; const stop = usable(e);
     if (isStop(stop)) { stops.set(e.pointerId, { act: stop.dataset.act, t: performance.now() }); if (at.size) { drop(); spent = true; } return; }
     const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
-    if (stops.size) { drop(); spent = true; return; }
+    if (stops.size || ui.sleep) { drop(); spent = true; return; }
     if (at.size === 1) { const el = usable(e); down = { id: el && id(el) }; }
     if (at.size === 2) {
       const [a, b] = [...at.values()], zoom = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
@@ -213,8 +223,10 @@ export function listen(root, fresh) {
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };
-  addEventListener('pointerup', (e) => { pressStop(e); end(e, false); });
-  addEventListener('pointercancel', (e) => { stops.delete(e.pointerId); end(e, true); });
+  addEventListener('pointerup', (e) => { if (wakes(e)) return; pressStop(e); end(e, false); });
+  addEventListener('pointercancel', (e) => { if (wakes(e)) return; stops.delete(e.pointerId); end(e, true); });
+  // (a browser makes a mouse of the finger once it is up, which would take the focus to what has come up under it)
+  root.addEventListener('touchend', (e) => { if (woke && e.cancelable) e.preventDefault(); });
 
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
   // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being

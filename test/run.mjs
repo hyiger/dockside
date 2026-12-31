@@ -6535,6 +6535,43 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- The dark screen ---
 // (dark)
+const night = async (p) => { await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(150); }, state362 = (p) => p.js('[dockside.ui.sleep,!!dockside.ui.armed,sim.o.webhooks.state]');
+// What a hand does to the glass.  A browser makes a tap of the first one only.  (and the one that is driven here makes one of a long press
+// too, which that of a phone doesn't: so that one is told to the page)
+const HANDS362 = {
+  'a clean tap': (p, x, y) => p.touch(x, y),
+  'the heel of the hand': (p, x, y) => p.hands([['Start', [[x, y, 0]]], ['Start', [[x, y, 0], [x + 90, y + 30, 1]]], ['End', [], 250]]),
+  'a finger that slips': (p, x, y) => p.hands([['Start', [[x, y]]], ['Move', [[x + 20, y - 24]]], ['End', [], 250]]),
+  'a long press': (p, x, y) => p.js(`(async()=>{const on=(n,T=PointerEvent)=>document.elementFromPoint(${x},${y}).dispatchEvent(new T(n,{bubbles:true,cancelable:true,pointerId:70,isPrimary:true,clientX:${x},clientY:${y}})),wait=(ms)=>new Promise((f)=>setTimeout(f,ms));on('pointerdown');await wait(500);on('contextmenu',MouseEvent);await wait(500);on('pointerup');await wait(250)})()`),
+};
+for (const [what, press] of Object.entries(HANDS362)) await test(`362: ${what} wakes the dark screen and does nothing else, and two more stop the printer`, 'speed=2&scene=print', async (p) => {
+  await runsL(p); await spy(p); const stop = await p.find('STOP'), pause = await p.find('Pause');
+  await night(p); await press(p, pause.x, pause.y); eq([await state362(p), await calls(p, '/PAUSE/'), await p.js('sim.o.print_stats.state')], [[false, false, 'ready'], [], 'printing'], 'where Pause is');
+  await night(p); await press(p, stop.x, stop.y); eq(await state362(p), [false, false, 'ready'], 'the first one'); await p.see('Cancel print');
+  await press(p, stop.x, stop.y); eq(await state362(p), [false, true, 'ready'], 'the second one'); await press(p, stop.x, stop.y); await p.see('Emergency stop activated');
+});
+await test('362: a finger beside a hand that stays on the dark glass, and a slip that scrolls a phone', 'page&narrow&speed=2&scene=print', async (p) => {
+  await runsL(p); const { x, y } = await p.find('STOP'), second = () => p.js(`(async()=>{for(const n of ['pointerdown','pointerup']){document.elementFromPoint(${x},${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:77,isPrimary:false,clientX:${x},clientY:${y}}));await new Promise((f)=>setTimeout(f,80))}})()`);
+  await night(p); await p.hands([['Start', [[700, 330, 1]], 200]]); eq((await state362(p))[0], true, 'the hand lies there'); await second(); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger beside it'); await second(); await p.see('AGAIN'); await sleep(200); await second(); await p.see('Emergency stop activated'); await p.hands([['End', [], 200]]);
+  await p.tap('Restart firmware'); await p.see('Ready'); await sleep(1500); await p.size(390, 844);   // (that the print is over wakes it, too)
+  for (const [what, from, to] of [['up', [195, 600], [195, 300]], ['a little', [195, 600], [195, 630]], ['sideways', [60, 400], [330, 400]]]) { await night(p); await p.fingers([p.line(from, to)], 200); eq(await state362(p), [false, false, 'ready'], what); }
+});
+// The page behind the dark is the one that was left
+await test('413: a swipe on the dark screen wakes it, and the page behind it is as it was', 'speed=4', async (p) => {
+  const right = () => p.fingers([p.line([500, 45], [900, 45])], 200), left = () => p.fingers([p.line([900, 45], [500, 45])], 200), at = () => p.js('[dockside.ui.sleep,dockside.ui.file,dockside.ui.control,!!dockside.ui.picker,[...dockside.ui.sel]]');
+  await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.see('Start print'); const file = await p.js('dockside.ui.file');
+  await night(p); await right(); eq(await at(), [false, file, 'move', false, []], 'a file'); await p.see('Start print'); await night(p); await p.mouse([500, 300], [900, 300]); eq((await at()).slice(0, 2), [false, file], 'with a mouse');
+  // (the printer wakes it while the finger is on its way)
+  await night(p); await p.hands([['Start', [[500, 45]], 20]]); await p.js('dockside.set({sleep:false});0'); await p.hands([['Move', [[900, 45]], 20], ['End', [], 250]]); eq((await at()).slice(0, 2), [false, file], 'a finger that came down in the dark'); await sleep(800); await right(); eq((await at())[1], null, 'on the lit screen it goes back');
+  await p.tap('Control'); await night(p); await left(); eq(await at(), [false, null, 'move', false, []], 'Control'); await sleep(800); await left(); eq((await at())[2], 'feed', 'on the lit screen it is the next tab');
+  await p.tap('Home'); await p.tap('1 PLA'); await p.tap('Change'); await p.see('Which filament should go in'); await night(p); await right(); eq((await at()).slice(0, 4), [false, null, 'feed', true], 'the choice of a filament'); await sleep(800); await right(); eq((await at())[3], false, 'which it leaves on the lit screen');
+  await p.press('1 PLA'); await p.tap('2 PLA'); await p.see('2 tools'); await night(p); await right(); eq(await at(), [false, null, 'feed', false, [1, 2]], 'two tools'); await p.see('2 tools');
+});
+await test('413: a flick over the editor of a filament, or its keyboard, leaves the page behind them alone', 'speed=4', async (p) => {
+  const right = () => p.fingers([p.line([500, 45], [900, 45])], 200), left = () => p.fingers([p.line([900, 45], [500, 45])], 200);
+  await p.tap('1 PLA'); await p.tap('Change'); await p.tap('+ Add filament'); await p.see('New filament'); await right(); eq(await p.js('[!!dockside.ui.fil,!!dockside.ui.picker]'), [true, true], 'the choice that it is for'); await p.tap('Name'); await right(); eq(await p.js('[!!dockside.ui.keys,!!dockside.ui.picker]'), [true, true], 'and from the keyboard'); await p.tap('Back'); await p.tap('Back'); await p.see('Which filament should go in'); await right(); await p.gone('Which filament should go in');
+  await p.tap('Care'); await p.js('dockside.acts.fils();0'); await p.see('Filaments'); await left(); await p.tap('Back'); await p.see('Tool changer'); eq(await p.js('dockside.ui.care'), 'up', 'Care'); await left(); eq(await p.js('dockside.ui.care'), 'cal', 'its own page');
+});
 
 // --- Small windows, contrast and focus ---
 // (layout)

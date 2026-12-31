@@ -192,6 +192,7 @@ acts.unhalt = () => set({ halt: null });
 // A flick sideways: back where there is a way back, else the next tab
 acts.flick = (d) => {
   if (ui.readings) return d < 0 ? acts.unread() : undefined;
+  if (root.querySelector('main.v-keys,main.v-fils')) return;   // (a filament that is edited, and the keyboard: the page that this is for is behind them)
   if (ui.sheet || s.prompt || ui.flow || ui.halt || !live()) return;
   if (d < 0 && ui.viewer) return acts.unview();
   if (d < 0 && ui.picker) return ui.picker.to || ui.picker.done ? acts.respool() : acts.unpick();

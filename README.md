@@ -406,7 +406,8 @@ Placeholder:
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the printer's beeper (if it has one that Dockside can
   switch: `NEEDS.md`, 36), the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
-  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
+  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. Any touch
+  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays. That touch does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

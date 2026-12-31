@@ -334,7 +334,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-1 | **STOP**, then **AGAIN**, idle and cold | Klipper is shut down. The page says so only when the printer has confirmed it | S R D | `faults: shutdown, stop, connection` |
 | FLT-2 | STOP once, and wait 5 seconds. STOP, and tap somewhere else | Nothing stops | S D P | `STOP with a key: held is one, twice is two` |
 | FLT-3 | STOP while something heats | All targets off, and the temperature falls | R | `111:` |
-| FLT-4 | STOP from the dark display | The first tap wakes it, the next two stop | D | `dark screen: sleeps, wakes` |
+| FLT-4 | STOP from the dark display: with three taps, with the palm three times, with a finger that slips three times, and with one that stays for a second. And with a palm that stays on the glass beside the finger | The first touch wakes it, the next two stop, each time | D | `dark screen: sleeps, wakes` `362:` |
 | FLT-5 | STOP on every page, in every window and with the keyboard open | It can be seen and pressed everywhere | S D P | `stop works inside a flow` |
 | FLT-6 | *Hold* **Restart firmware** after a STOP | Ready in some seconds. Nothing moves or heats. The print of before is over | S R | `faults: shutdown, stop, connection` |
 | FLT-7 ◆ | **Nozzle falls off**, idle and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work | S | `faults: lost and unknown nozzle` `44:` |
@@ -346,7 +346,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
 | FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Tool** n**'s filament is stuck** names it. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
 | FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **Tool** n **isn't feeding** names it. Then the filament change of that tool, step by step | S R | `421:` |
-| FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little | It counts, each time | D P | `STOP` |
+| FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little. From the dark: FLT-4 | It counts, each time | D P | `STOP` |
 | FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost | R D | `silence:` |
 | FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
 | FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
@@ -365,7 +365,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | SET-1 | **Brightness**, lowest and highest | The light of the display follows. The lowest can still be read | D | `settings` `146:` |
-| SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never** | Dark, and the light is off. The tap that wakes it presses nothing | S D | `dark screen: sleeps, wakes` |
+| SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never**. Wake it with a tap, and with a swipe while a file is open | Dark, and the light is off. The touch that wakes it presses nothing, and the page is as it was left | S D | `dark screen: sleeps, wakes` `413:` |
 | SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
 | SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
