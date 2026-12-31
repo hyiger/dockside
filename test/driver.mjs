@@ -3,6 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
+import { connect } from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { open, sleep, firstPage, browsers } from './drive.mjs';
 
 // The browser that a test has started, and the profile that it was given, is what the driver says as soon as it opens one.
@@ -46,4 +49,12 @@ else { const c = require('child_process').spawn(${JSON.stringify(real)}, process
   check(/didn’t say where it is within 1 s/.test(no) && Date.now() - at < 9000, `given up in time, not after ${Date.now() - at} ms: ${no}`); check(pids().length === 3, `three tries, not ${pids().length}`); check(!pids().some(runs) && !m.browsers().length, 'none of them is left');
   m = await stand(1); no = ''; try { const p = await m.open('', `http://127.0.0.1:${page.address().port}/`, 9000, 5000); check(/STOP/.test(await p.text()), 'the page of the second one'); await p.close(); } catch (e) { no = e.message; } check(!no, `the second one works: ${no}`); check(pids().length === 2 && !pids().some(runs), 'two of them, and both are gone');
   page.closeAllConnections(); page.close(); rmSync(dir, { recursive: true, force: true }); if (bad === was) console.log('ok     a browser that says nothing when it starts is given up in time, and another one gets a try'); }
+// 417: the server of the pages goes on when it is asked for an address that nobody can read.  (Written to the socket as it is: nothing tidies the address on the way)
+{ const was = bad, at = await new Promise((r) => { const x = http.createServer().listen(0, '127.0.0.1', () => { const { port: n } = x.address(); x.close(() => r(n)); }); });
+  const s = spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), String(at)], { stdio: ['ignore', 'pipe', 'pipe'] }), over = new Promise((r) => s.once('exit', r)); process.on('exit', () => s.kill()); let said = ''; for (const o of [s.stdout, s.stderr]) o.on('data', (d) => { said += d; });
+  for (const end = Date.now() + 20000; !said.includes(`:${at}/app/`) && s.exitCode === null && Date.now() < end;) await sleep(50);
+  const ask = (path) => new Promise((r) => { let t = ''; const k = connect(at, '127.0.0.1', () => k.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`)); k.setTimeout(9000, () => k.destroy()); k.on('data', (d) => { t += d; }); k.on('error', () => {}); k.on('close', () => r(/^HTTP\/1\.1 (\d+)/.exec(t)?.[1] || 'no answer')); });
+  for (const path of ['/app/', '/app/app.js', '/app/?x=%']) check(await ask(path) === '200', `${path} is there`);
+  for (const path of ['/app/nothing-here.png', '/app/100%25.png', '/%', '/app/100%.png', '/app/%E0', '//']) { const a = await ask(path); check(a === '404', `${path} is not found: ${a}`); check(await ask('/app/') === '200', `after ${path} the page is still there`); }
+  check(s.exitCode === null, `the server goes on: ${said.trim().slice(0, 300)}`); s.kill(); await over; if (bad === was) console.log('ok     417: an address that nobody can read does not end the server of the pages'); }
 process.exit(bad ? 1 : 0);
