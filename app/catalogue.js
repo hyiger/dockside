@@ -49,10 +49,12 @@ async function get(path) {
 // What is kept at the printer, or else fetched: { at, list, kept, old }.
 // kept: it is the printer's copy; old: a copy older than a week, because the
 // net did not answer.  Without either, the reason it could not be fetched.
+// (a copy with something else in it than what is written here is none: it is fetched again)
+const sane = (x) => !!x && typeof x.name === 'string' && [x.slug, x.type, x.color].every((v) => v == null || typeof v === 'string');
 const memo = new Map();
 async function load(key, path, each, again) {
   const had = memo.get(key) || (await readKept(key)).value;
-  const have = had && Array.isArray(had.list) && num(had.at) ? had : null;
+  const have = had && Array.isArray(had.list) && num(had.at) && had.list.every(sane) ? had : null;
   if (have && !again && Date.now() - have.at < WEEK) { memo.set(key, have); return { ...have, kept: true }; }
   let got;
   try { got = await get(path); }

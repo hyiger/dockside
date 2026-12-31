@@ -901,6 +901,23 @@ async function askProfiles() {
   changed('profiles');
 }
 
+// What comes out of the database was not always written here: a script, a hand or a backup of another version can have been
+// there.  So each value is looked at once, where it is read, and what is of another kind than it has to be counts as not set.
+// It stays there as it is, until somebody chooses something else
+const isText = (v) => typeof v === 'string', isNum = (v) => Number.isFinite(v), plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+const KIND = { type: isText, name: isText, vendor: isText, id: isText, label: isText, where: isText, left: isNum, at: isNum, color: (v) => isText(v) && /^#[0-9a-f]{6}$/i.test(v),
+  db: (v) => !!plain(v) && [v.filament, v.spool, v.maybe].every((x) => x == null || isText(x)), opt: (v) => !!plain(v) && [v.nozzle, v.bed].every((x) => x == null || Array.isArray(x)) };
+const sound = (v) => { const x = plain(v); return x && Object.fromEntries(Object.entries(x).filter(([k, y]) => y == null || !KIND[k] || KIND[k](y))); };
+const hasName = (x) => !!x?.name?.trim();
+// (a spool without a name or a color is one that nobody knows: the printer may)
+export const spoolIn = (v) => { const x = sound(v); return hasName(x) && x.color ? x : null; };
+// (one of your own stays in the list: there it can be put right, or deleted)
+export const ownIn = (v) => { const x = sound(v); return x && { ...x, type: x.type || '', name: hasName(x) ? x.name : 'No color set', vendor: x.vendor || '', color: x.color || '#8d9399' }; };
+const PREF = { bright: (v) => isNum(v) && v > 0 && v <= 100, sleep: (v) => isNum(v) && v >= 0, print: (v) => ['show', 'dark', 'on'].includes(v), h24: (v) => typeof v === 'boolean', autoload: (v) => typeof v === 'boolean' };
+export const prefsIn = (v) => Object.fromEntries(Object.entries(plain(v) || {}).filter(([k, x]) => Object.hasOwn(PREF, k) && PREF[k](x)));
+// (whether the plate is clear is not known then, and that is not clear.  A dock with the head in it stays one, whatever its number is)
+export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x && !isText(plain(x[k])?.file)) x[k] = null; if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
 // Which spool is in which tool.  Every naming has a key of its own ("tool_spools.<tool>_<when>":
@@ -913,13 +930,13 @@ async function askProfiles() {
 // not count for that tool.
 async function storedSpools() {
   const [each, all] = await Promise.all([stored('tool_spools'), stored('spools')]); if (!each.read || !all.read) return { read: false };
-  const value = Array.isArray(all.value) ? [...all.value] : [], keys = value.map((x, n) => (x ? [String(n)] : [])), at = [], before = [], rest = [];
+  const old = Array.isArray(all.value) ? all.value : [], value = old.map(spoolIn), keys = old.map((x, n) => (x ? [String(n)] : [])), at = [], before = [], rest = [];
   const list = Object.entries(each.value && typeof each.value === 'object' ? each.value : {});
   for (const [k] of list) if (/^\d+$/.test(k)) { value[+k] = null; keys[+k] = []; }
   for (const [k, x] of list) {
     const n = +(/^(\d+)_/.exec(k)?.[1] ?? NaN); if (!(n >= 0)) continue;
     if (!x?.spool) { (rest[n] ||= []).push(k); continue; }   // (what is left of one that was deleted just as the printer took it)
-    (keys[n] ||= []).push(k); if (!(x.at <= at[n])) { at[n] = x.at; value[n] = x.spool; before[n] = x.took ? { ...x.there, took: true } : x.there || null; }
+    const when = isNum(x.at) ? x.at : 0; (keys[n] ||= []).push(k); if (!(when <= at[n])) { at[n] = when; value[n] = spoolIn(x.spool); before[n] = x.took ? { ...x.there, took: true } : x.there || null; }
   }
   return { read: true, value, keys, at, before, rest };
 }
@@ -1227,7 +1244,7 @@ export async function askFdb(method, args) {
 // writes what it changed and nothing else: it can not write over what another
 // screen added at the same moment, and it needs no reading before, which
 // could fail.  "at" is when one was made: the newest is first.
-const ownOf = (v) => Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {}).filter(([, x]) => x && x.name).map(([id, x]) => ({ ...x, id })).sort((p, q) => (q.at || 0) - (p.at || 0));
+const ownOf = (v) => Object.entries(plain(v) || {}).map(([id, x]) => plain(x) && { ...ownIn(x), id }).filter(Boolean).sort((p, q) => (q.at || 0) - (p.at || 0));
 const notKept = (e) => addError(`Couldn’t save your filaments on the printer. ${e.message}`, 'Changes not saved');
 // What the printer has, also what another screen has added since.  A list
 // that could not be read is not an empty one: it stays as it is here, the
@@ -1314,7 +1331,7 @@ export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.pl
 let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
   dockOf = turn;
-  const kept = { clear: true, ...value };
+  const kept = { clear: true, ...plateIn(value) };
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
@@ -1411,11 +1428,11 @@ async function keepPref(k) {
 async function loadPrefs() {
   const t = turn; prefAsks++; const r = await stored('prefs').finally(() => { prefAsks--; }); if (t !== turn) return;
   if (!r.read) setTimeout(() => t === turn && loadPrefs(), 3000);
-  Object.assign(s.prefs, r.value || {}); for (const [k, x] of chosen) s.prefs[k] = x.v;
+  Object.assign(s.prefs, prefsIn(r.value)); for (const [k, x] of chosen) s.prefs[k] = x.v;
   if (r.read) for (const [k, x] of [...chosen]) { if (!x.kept) keepPref(k); else { if (unkeptPrefs.delete(k)) changed('ui'); if (!prefAsks) chosen.delete(k); } }
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
-  if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
+  if (lookOnly()) try { const { autoload, ...own } = prefsIn(JSON.parse(localStorage.getItem(ownPrefs()) || '{}')); Object.assign(s.prefs, own); } catch { /* none kept */ }
   // (what was chosen before, maybe, is no reason to change it: another screen can have said something else since)
   if (r.read || chosen.has('autoload')) { prefsOf = t; if (r.read && unsure?.on !== s.prefs.autoload) unsure = null; autoBack(); }
   changed('ui');

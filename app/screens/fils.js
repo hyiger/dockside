@@ -28,6 +28,7 @@ const valid = (c) => /^#[0-9a-f]{6}$/i.test(c);
 export const inkOn = (c) => (valid(c) && hsl(c).l > 58 ? '#10191c' : '#f3f7f8');
 
 // --- the list -------------------------------------------------------------
+const kindOf = (x) => [x.type, x.vendor].filter(Boolean).map(esc).join(', ');
 // All that can be chosen: your own first, then the examples (unless they are
 // put away).  "key" is what a button carries: o<id> for your own
 // With Filament DB on: its spools, and nothing else
@@ -45,7 +46,7 @@ export function filaments() {
   if (ui.fils?.db) return fdbPage();
   if (fdbOn()) return dbList();
   const all = choices(), types = materials(all.map((x) => x.type)).filter((t) => all.some((x) => sameAs(x.type, t))), type = ui.fils.type, list = all.filter((x) => !type || sameAs(x.type, type));
-  const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></button>`;
+  const tile = (x) => `<button class="sp" data-act="filedit" data-arg="${esc(x.key)}" data-key="${esc(x.key)}"><i style="background:${esc(x.color)}">${x.own ? '<em>Custom</em>' : ''}</i><strong>${esc(x.name)}</strong><span>${kindOf(x)}</span></button>`;
   return `<header>${back('filsback')}<h1>Filaments</h1><span class="sub">${s.own.unread ? 'Saved filaments unavailable' : `${s.own.list.length} saved`}${s.own.hide ? '' : `, ${LIBRARY.length} examples`}</span><div class="r">${dbBtn()}${btn(s.own.hide ? 'Show examples' : 'Hide examples', 'filshide', { cls: 'slim' })}${btn('Add filament', 'filnew', { cls: 'slim primary' })}</div></header>
    <div class="types ${types.length > 9 ? 'many scroll' : ''}" ${radios('Material')}><button class="chip ${type ? '' : 'on'}" ${radio(!type)} data-act="filstype" data-arg="">All</button>${types.map((t) => `<button class="chip ${t === type ? 'on' : ''}" ${radio(t === type)} data-act="filstype" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
    <div class="spools scroll">${list.map(tile).join('')}${list.length ? '' : '<p class="empty">No saved filaments yet. Select Add filament to create one.</p>'}</div>`;
@@ -116,7 +117,7 @@ function editor() {
   const told = x.opt ? `Source — OpenPrintTag catalog${said.length ? `, which lists ${said.join(', ')}` : ''}.` : '';
   const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
   return `<header>${back('filback')}<h1>${x.id ? 'Edit filament' : x.copy ? 'Copy filament' : 'New filament'}</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type })}</div></header>
-   <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${esc(x.type)}${x.vendor ? `, ${esc(x.vendor)}` : ''}</span></div>
+   <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${kindOf(x)}</span></div>
     <div class="card">${x.id || fdbOn() ? '' : `<button class="trow" data-act="catopen"><span>From catalog</span><b class="dimt">OpenPrintTag</b></button>`}${row('filtype', 'Material', x.type, 'Choose')}${row('filname', 'Name', x.name, 'Enter a name')}${row('filvendor', 'Vendor', x.vendor, 'None')}
      <button class="trow" data-act="filcolor"><span>Color</span><i class="cdot" style="background:${esc(x.color)}"></i><b>${esc(x.color.toUpperCase())}</b></button>
      ${x.refused ? `<p class="w">${x.refused === 'deleted' ? 'This filament wasn’t deleted.' : 'This filament wasn’t saved. Your changes are still here.'}</p>` : ''}${refused ? `<p class="w">The printer doesn’t know ${esc(x.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(x.type)}] section to the printer configuration.</p>` : `<p class="${p || !s.profiles ? '' : 'w'}">${heat || (s.profiles ? `No temperature preset for ${esc(x.type)}.` : '')}</p>${known || !x.type ? '' : `<p>${esc(x.type)} isn’t in the printer’s material list.${p && p.from !== x.type ? ` It loads as a kind of ${esc(p.from)}.` : ''}</p>`}`}${told ? `<p>${esc(told)}</p>` : ''}</div></div>`;

@@ -1724,6 +1724,12 @@ for (const on of [true, false]) await test(`399: another screen that is opened l
   // the control: Klipper starts with nobody there to see it, and a screen that is opened later says it again
   Object.assign(s.sim.o.indx_toolchanger, { extruded_id: 'another1' }); s.sim.o['gcode_macro AUTOLOAD'].enabled = true; await two(p, s, async () => { for (let i = 0; i < 40 && now() !== on; i++) await sleep(100); await sleep(500); eq([now(), told()], [on, on ? [] : ['AUTOLOAD ENABLE=0']], 'said once'); });
 });
+// 427: a damaged record in the printer's database, which is there after a reload as well
+for (const [what, spool, want] of [['no name', { vendor: 'Acme', type: 'PLA', color: '#112233' }, 'No color set'], ['a number as its color', { vendor: 'Acme', type: 'PLA', name: 'Coral', color: 112233 }, 'No color set'], ['all of it, the control', { vendor: 'Acme', type: 'PLA', name: 'Coral', color: '#112233' }, 'Coral']]) await test(`427: a spool record with ${what} at the printer: Home and Pause are there, also after a reload`, 'control=1&busy=1', async (p, { s: { sim } }) => {
+  const kept = JSON.stringify(sim.db.tool_spools), home = async (when) => { await sleep(700); const t = await p.text(); eq([t.includes('couldn’t display this page'), await p.js(`document.querySelector('#screen [data-act="tool"][data-arg="1"] .b span')?.innerText`)], [false, want], when); };
+  await p.see('Ready'); await home('at once'); await p.reload(); await p.see('Ready'); await home('after a reload'); await p.tap('Control'); await sleep(300); eq((await p.text()).includes('couldn’t display this page'), false, 'Control'); await p.js(`dockside.acts.go('home');0`);
+  sim.scenarios.print.call(sim); await p.see('Printing'); await sleep(400); await p.tap('Pause'); await p.see('Paused'); eq(JSON.stringify(sim.db.tool_spools), kept, 'nothing was deleted or written over');
+}, { before: (sim) => { sim.db.tool_spools = { '1_lx1': { at: Date.now(), spool } }; } });
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
