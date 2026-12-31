@@ -210,8 +210,10 @@ const tap = (label, more = '') => [`!!${button(label)}`, `${more}(${button(label
 const onHome = (label) => { const [is, press] = tap(label); return [`(${REACH}||${is})`, `if(${REACH})dockside.acts.go('home');setTimeout(()=>{if(${is}){${press}}},250)`]; };
 const EVENTS = {
   // at this screen
-  // (with an empty printhead: a tool in it is parked first.  And not once something else has closed that page meanwhile: its button is gone then)
-  'dock 2': [6, REACH, `if(${AT_REST}){sim.hold(-1);sim.publish()}dockside.acts.cal('docks');dockside.acts.calpick('2');setTimeout(()=>{if(dockside.ui.cal?.k==='docks')dockside.acts.calrun()},300)`],
+  // (with an empty printhead: a tool in it is parked first.  Not while a command runs, as nobody can park it then, and one that waits for
+  // the heat of that tool would never end: it stays in, and the page measures nothing.  And not once something else has closed that page
+  // meanwhile: its button is gone then)
+  'dock 2': [6, REACH, `if(${AT_REST}&&sim.o.idle_timeout.state!=='Printing'){sim.hold(-1);sim.publish()}dockside.acts.cal('docks');dockside.acts.calpick('2');setTimeout(()=>{if(dockside.ui.cal?.k==='docks')dockside.acts.calrun()},300)`],
   measure: [3, ...tap('Measure dock')], abort: [5, ...tap('Cancel calibration')], 'motors off': [2, ...tap('Turn motors off')],
   // (a dock that another screen has begun, and the screws that were tightened for it: until somebody says so no print starts)
   'take over': [3, ...tap('Take over')], 'all loosened': [6, ...tap('All loosened')],
