@@ -83,6 +83,13 @@ function pin() {
 }
 vv?.addEventListener('resize', pin); vv?.addEventListener('scroll', (e) => { pin(); if (large()) moved(document, e.timeStamp); });
 addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another layout, once it is there)
+// Where the window is on the page.  In one that is enlarged it has a place of its own beside scrollY, and scrollTo leaves that alone.  So a
+// mark is brought into its corner there, as a title is (inWindow in app.js)
+export const windowAt = () => ({ x: vv.pageLeft, y: vv.pageTop });
+export function windowTo({ x, y }) {
+  if (vv.scale < 1.001) return scrollTo(0, y);
+  const e = document.createElement('span'); e.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:1px;height:1px`; document.body.append(e); e.scrollIntoView({ block: 'start', inline: 'start' }); e.remove();
+}
 // What has only just come under a finger is not what that was put down for.  The second of two quick taps lands on what the first
 // one has brought up, or has uncovered, and a tap on a page lands on the question that came in that moment.  So a finger presses
 // only what was there, in that place, for the half second before it came down, by what each drawing had put on the glass.

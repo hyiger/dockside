@@ -8,6 +8,7 @@ import { loadsNow } from './flow.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime } from './plate.js';
 import { thumb } from './home.js';
 import { morph } from '../morph.js';
+import { windowAt, windowTo } from '../gestures.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
 // enough the middle goes: the end is what tells two versions apart.
@@ -106,11 +107,11 @@ export function filterSheet(box) {
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
 // Back from a file, from the dark screen, or once the connection is back, to where the list was.  (The list is drawn anew: the place is put
 // back after it, and the tiles that belong there with it, before anybody sees the page: moved.  What had the focus is looked for after that)
-const listAt = () => (narrow() ? scrollY : document.querySelector('.files.scroll')?.scrollTop ?? null);
-export const keepAt = () => { if (document.querySelector('.files.scroll')) ui.libAt = listAt(); };
+const listAt = () => { const el = document.querySelector('.files.scroll'); return el && (narrow() ? windowAt() : { x: 0, y: el.scrollTop }); };
+export const keepAt = () => { ui.libAt = listAt() || ui.libAt; };
 export function listAgain() {
   const near = () => { const el = partly(); if (el && moved(el)) morph(el, tiles()); }, el = document.querySelector('.files.scroll'); near();
-  if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; near(); }
+  if (el && ui.libAt && !ui.file) { if (narrow()) windowTo(ui.libAt); else el.scrollTop = ui.libAt.y; ui.libAt = null; near(); }
 }
 // "Newest" shows all files, wherever they are.  "A–Z" goes by folder.
 // (put in order once for each list that the printer gives: that takes long with many)

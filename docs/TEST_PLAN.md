@@ -428,7 +428,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | PHO-2 | A load, a print and a calibration step from the phone | What the hands have to do comes first. Every button can be reached | P | `66: on a phone the steps of a load` |
 | PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed. Then flick the page, and stop it with a finger on each of them that rests there for a second | It scrolls, nothing starts, and the bar keeps its value | P | `66: on a phone a finger scrolls the page` `359:` `363:` `433:` |
 | PHO-4 | Lock the phone for 10 minutes during a print, unlock it | The numbers are those of now, or it says that it is connecting | P | – |
-| PHO-5 | Enlarge **Home**, **Control** and a dialog with two fingers, move about with one, also from a bar, and turn the phone. Tap **STOP** once meanwhile. Then make it small again, once with the fingers on the large picture | The text gets larger. **STOP** and the bar stay where they are, and what STOP says is in sight. No bar changes its value | P | `401:` |
+| PHO-5 | Enlarge **Home**, **Control** and a dialog with two fingers, move about with one, also from a bar, and turn the phone. Tap **STOP** once meanwhile. Scroll down in **Files**, up again a bit, and let the screen sleep. Then make it small again, once with the fingers on the large picture | The text gets larger. **STOP** and the bar stay where they are, and what STOP says is in sight. No bar changes its value. After the dark the same files are in the window | P | `401:` |
 
 ### On the Raspberry Pi's display
 

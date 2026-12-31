@@ -173,7 +173,8 @@ Placeholder:
   the window. A finger that stops a page while it glides presses and holds nothing. One that goes up or down
   scrolls, also from a bar or from the drawing of the bed. A bar follows only a finger that goes sideways.
   Two fingers enlarge the page, up to what the browser allows, and make it small again. Meanwhile one finger moves it,
-  also from a bar or a picture, and what opens is brought into the window. **STOP and the bar of the pages stay where
+  also from a bar or a picture, and what opens is brought into the window. After the dark screen the same part of the
+  page is in it. **STOP and the bar of the pages stay where
   they are on the glass, and as large**, and so does what STOP says.
   Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what

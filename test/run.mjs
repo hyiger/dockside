@@ -7982,6 +7982,14 @@ await test('401: ... also what was opened with a tap, and what has the focus is 
   // the control: a key brings it into the window
   const was = await at(); await night(p); await p.key('ArrowLeft'); await sleep(600); const [x, y, w, h] = await glassOf(p, '[data-act=adjust]'); eq([await has388(p), JSON.stringify(await at()) !== JSON.stringify(was), x + w > 0 && x < 390 && y + h > 0 && y < 844], ['BUTTON adjust', true, true], 'a key');
 });
+// (the place of the window: that of the page, and that of the enlarged part in it.  Down, and then up again a bit: else the browser has the
+// one at its end, and what is put back is right by chance)
+const large401 = async (p, W, H) => { const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), x = W / 2 + 40; return { at, down: async (n) => { for (let i = 0; i < n; i++) await move401(p, [x, H > W ? H - 160 : H - 30], [x, H > W ? 90 : 30]); await move401(p, [x, 140], [x, 240]); const is = await at(); if (is[1] < 60 || is[2] < 200) throw new Error(`not enlarged and further down: ${is}`); return is; } }; };
+const first401 = (p) => p.js(`[...document.querySelectorAll('.files .f[data-act=file]')].find((e)=>e.getBoundingClientRect().bottom>visualViewport.offsetTop+20).dataset.arg`), files401 = async (p, W, H, n) => { await p.see('Ready'); await p.size(W, H); await p.tap('Files'); await p.see('on printer'); if (n > 10) await many398(p, n - 10); await sleep(300); await spread(p, [W / 2 + 20, 30], 60, 200); return large401(p, W, H); };
+for (const [W, H, n] of [[390, 844, 310], [390, 844, 10], [844, 390, 310]]) await test(`401: a list of ${n} files on an enlarged page is where it was after the dark, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, n);
+  for (const [how, wake] of [['a tap', () => touch401(p, '.night')], ['a swipe', () => move401(p, [195, 300], [195, 150])], ['the printer', () => p.js('dockside.set({sleep:false});0')]]) { const was = await down(1), first = await first401(p); await night(p); await wake(); await sleep(500); near401(await at(), was, how); eq(await first401(p), first, how); await sleep(500); }
+});
 // The page behind the dark is the one that was left
 await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
   await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
