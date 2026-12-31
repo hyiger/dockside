@@ -63,9 +63,12 @@ export const pressed = (on) => `aria-pressed="${!!on}"`;
 // says yes to and does not read on the button itself (which tool is in the head, what is loaded, for
 // which print): when that changes the hold is over (gestures.js).
 // (tag: these, as one text)
+//   Who hears the button is told how to press it (hold-how: app.js has that text).  The second line of some says it to
+// the eye, and "Resume" says nothing of it
+export const HOLD = 'Press and hold this button, or hold Enter.';
 export const seen = (...what) => JSON.stringify(what);
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag, name = '' } = {}) =>
-  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1" aria-describedby="hold-how"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };

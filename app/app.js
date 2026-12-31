@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
+import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
@@ -104,6 +104,7 @@ addEventListener('dockside-fit', shape);
 // has to know who may have a hand in the printer
 const ear = (cls, how) => { const e = document.createElement('div'); e.className = cls; for (const k in how) e.setAttribute(k, how[k]); return e; };
 const calm = ear('ear', { 'aria-live': 'polite' }), loud = ear('ear loud', { role: 'alert', 'aria-atomic': 'false' }); root.after(calm, loud);
+const how = ear('', { id: 'hold-how', hidden: '' }); how.textContent = HOLD; loud.after(how);   // (what every button that has to be held is described by)
 const but = (text) => text.replace(/\d+\s*°/g, '°');
 function say(e, lines) {
   const now = new Map(lines.filter(Boolean).map((x) => [but(x), x])), there = [...e.children].map((p) => [but(p.textContent), p]);

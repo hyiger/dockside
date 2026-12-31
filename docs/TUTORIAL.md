@@ -49,7 +49,7 @@ a real printer.
 - **Tap** a button to open something or to choose.
 - **Hold** a button that says *Hold* or *Hold to start*. Keep your finger on it for a moment, until
   it starts. These buttons make the printer move or heat, so a brush of the finger does nothing.
-  With a mouse, hold the button down.
+  With a mouse, hold the button down. On a keyboard, hold Enter.
 - **Close** a window with the **×** at its top right, or by pulling it down. The **<** at the top
   left goes back one page.
 - **STOP** is always at the bottom left. See [STOP](#stop).

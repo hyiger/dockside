@@ -161,11 +161,13 @@ Placeholder:
   Down to 320 px wide the words stay in their boxes, however long a print takes.
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
-  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
+  space bar on a button that has to be held starts nothing, and the page says how to press it.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
-  such as a warning, a short message or the next step of a load, is read out once. The tests ask the
+  such as a warning, a short message or the next step of a load, is read out once. Every button that has to be
+  held says so in its description, and says it again when a screen reader or a voice taps it. The tests ask the
   browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.

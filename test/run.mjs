@@ -6625,6 +6625,28 @@ await test('359: a list that glides on the display opens nothing under the finge
   for (const ms of [80, 800]) { await p.js(`document.querySelector('.files').scrollTop=0;0`); await sleep(400); await glide359(p, F, ms, { x: 700, y: 600, by: 240, of: `document.querySelector('.files').scrollTop` }); eq(await is(), [null, '', false], `${ms} ms on a file, during the glide`); }
   await sleep(400); await long(p, await placeOf(p, F), 800); await p.see('Start later'); await p.key('Escape'); await sleep(500); await long(p, await placeOf(p, F), 80); await till(p, '!!dockside.ui.file');
 });
+// (what has been read out, and how often: a line that comes is one)
+const readOut = async (p) => { await p.js(`window.lines385||=(()=>{const l=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((m)=>m.forEach((x)=>x.addedNodes.forEach((n)=>l.push(n.textContent)))).observe(e,{childList:true});return l})();0`); return p.js('lines385.splice(0)'); };
+const HOLD385 = 'Press and hold this button, or hold Enter.';
+await test('385: a button that has to be held says so to a click without a finger, to the space bar and to a short Enter', 'speed=3&scene=print&port=asks', async (p) => {
+  await runsL(p); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await sleep(600);
+  // (on a button of a page, and then on one that starts a print)
+  const each = async (sel, none) => { const click = () => p.js(`document.querySelector('${sel}').click();0`);
+    for (const [how, f] of [['click()', click], ['the space bar', () => p.key(' ')], ['the space bar, held', () => p.key(' ', { repeat: 3 })], ['a short Enter', () => p.key('Enter')]]) {
+      await p.js('dockside.set({toast:null});ran.length=0'); await p.focus(sel); await sleep(300); await readOut(p); await f(); await p.see(HOLD385, 2000); await sleep(900); eq([await none(), (await readOut(p)).filter((l) => l === HOLD385).length], [true, 1], `${sel}, ${how}`); }
+    // (a finger or a mouse that is too short: as before, the button shows it)
+    await p.js('dockside.set({toast:null})'); await sleep(300); const b = await placeOf(p, sel); await p.touch(b.x, b.y, 150); await p.mouse([b.x, b.y], [b.x, b.y]); await sleep(300); eq([await none(), (await p.text()).includes(HOLD385)], [true, false], 'a short touch');
+    await p.focus(sel); await p.key('Enter', { ms: 850 }); };
+  await each('[data-act=resume]', () => p.js(`sim.o.print_stats.state==='paused'&&!ran.some((l)=>/RESUME/.test(l))`)); await p.see('Printing'); eq((await ran(p, '/RESUME/')).length, 1, 'held with Enter');
+  // what is no hold does what it does
+  await p.js(`document.querySelector('[data-act=adjust]').click();0`); await p.see('Nozzle height'); eq((await p.text()).includes(HOLD385), false, 'Adjust'); await p.key('Escape'); await cancel(p); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await p.tap('Close').catch(() => {}); await sleep(500);
+  await p.js(`dockside.acts.go('files');dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await each('[data-act=start]', () => p.js(`!ran.some((l)=>/SDCARD_PRINT_FILE/.test(l))`)); await till(p, `sim.o.print_stats.state==='printing'`);
+});
+await test('385: every button that has to be held is described so', 'speed=5&port=asks', async (p) => {
+  const all = async (what, least) => { const n = await p.js(`document.querySelectorAll('#screen [data-hold]').length`), said = (await p.ax()).filter((x) => x.role === 'button' && x.about.includes(HOLD385)); if (n < least) throw new Error(`${what}: ${n} buttons to hold`); eq(said.length, n, what); return said.map((x) => x.name); };
+  await p.see('Ready'); await p.tap('Control'); await p.see('Not homed'); eq(await all('Control', 1), ['Home Hold'], 'its name'); await p.js('sim.hold(-1);sim.publish();0'); await p.tap('Extruder'); await p.ready('T0'); eq((await all('Extruder', 7))[0], 'T0 PLA', 'a tool to pick up');
+  await p.js('sim.hold(1);sim.publish();0'); await p.tap('Home'); await p.tap('2 PLA'); await p.see('Pick up tool'); await all('a tool', 1); await p.key('Escape'); await p.js(`sim.scenarios.print()`); await runsL(p); eq((await p.ax()).filter((x) => x.role === 'button' && x.about.includes(HOLD385)).length, 0, 'none that is tapped'); await p.tap('Pause'); await p.ready('Resume'); eq(await all('a pause', 1), ['Resume'], 'Resume');
+});
 
 // --- The dark screen ---
 // (dark)

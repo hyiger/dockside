@@ -94,7 +94,7 @@ async function start(own, close, query, base, ms, silent) {
     reload: () => send('Page.reload'),   // as the button of the browser does
     text: () => js(`document.getElementById('screen').innerText`),
     // what the browser gives a screen reader: every part with its role, its name and its state
-    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
+    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', about: n.description?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
     // until the screen says it
     async see(words, ms = 15000) {
       const end = Date.now() + ms;

@@ -2,7 +2,7 @@
 // same; a gesture is the quick way, never the only one.
 //
 //   tap               data-act                    when the finger lifts, however long it was down
-//   hold a button     data-act with data-hold     0.6 s, starts what moves or heats
+//   hold a button     data-act with data-hold     0.6 s, starts what moves or heats.  What can't be a hold is told how
 //   long press        data-long                   0.5 s, the action gets the place
 //   slide             data-slide                  relative: a touch alone changes one step
 //   pinch, drag       data-zoom, data-grid        zoom and pan; pictures per row
@@ -11,7 +11,7 @@
 //
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
-import { ui, set, acts, toast, looks, LOOK, scale, commands } from './ui.js';
+import { ui, set, acts, toast, looks, LOOK, HOLD, scale, commands } from './ui.js';
 import { standsOn } from './store.js';
 
 const at = new Map();          // fingers that are down
@@ -238,10 +238,11 @@ export function listen(root, fresh) {
 
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
   // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being
-  // pressed.  A key and a screen reader tap without a finger)
+  // pressed.  A key and a screen reader tap without a finger.  So do a voice, a switch and the space bar, and none of them can
+  // hold a button that way: that is said, or it would look broken)
   // (beside: it was let go next to its button, on what that lies on, as to call the tap off)
   const other = (el, d) => (!d || !el || d.till < Date.now() || isStop(el) || d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed');
-  const press = (el, d, t) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el, t); };
+  const press = (el, d, t) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el?.dataset.hold) return void (d || toast(HOLD)); if (el) tap(el, t); };
   root.addEventListener('click', (e) => {
     if (e.detail && took.has(e.pointerId ?? last)) return;
     // (what the last finger did is nothing to a key or a screen reader)
@@ -294,5 +295,5 @@ export function listen(root, fresh) {
   });
   root.addEventListener('focusout', (e) => { rest(); if (g?.key && g.el === e.target) drop(); });
   addEventListener('blur', () => { if (g?.kind === 'hold') drop(); });   // the key comes up in another window
-  root.addEventListener('keyup', () => { if (g?.kind === 'hold') drop(); });
+  root.addEventListener('keyup', (e) => { if (g?.kind !== 'hold') return; const brief = g.key && e.key === 'Enter'; drop(); if (brief) toast(HOLD); });
 }
