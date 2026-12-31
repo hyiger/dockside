@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld } from '../store.js';
+import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
@@ -140,6 +140,9 @@ const about = ([kind, step], p) => (kind === 'm600' ? [macro('M600').tool] : kin
 const numberOf = (p, n) => { for (const b of buttons(p)) { const m = /\b(LOAD|CHANGE|PULL)=(\d+)/.exec(b.gcode); if (m) return { [m[1] === 'LOAD' ? `LOAD ${n}` : m[1]]: +m[2] }; } return {}; };
 const isOf = (f, k, on, p) => !!f && !['done', 'failed'].includes(f.state) && (f.kind === k[0] || (f.kind === 'change' && k[0] === 'load')) && (f.kind !== 'm600' || ofNow(f)) && on.every((n) => (f.tools || [f.tool]).includes(n)) && Object.entries(numberOf(p, on[0])).every(([x, no]) => (f.numbers?.[x] ?? no) === no);
 
+// What began it, by the name that a command has which was lost with the connection (nowInDoubt in store.js)
+const STARTS = { load: 'Load', change: 'Change filament', m600: 'Change filament', cold: 'Cold pull' };
+
 // A prompt came, or went: the flow goes to its step
 export function followPrompt() {
   // A question of something else came in between, and the macro still waits
@@ -156,6 +159,7 @@ export function followPrompt() {
     if (!ui.flow || own !== (ui.flow === was) || ui.flow.kind !== kind || ui.flow.step !== k[1] || ui.flow.state !== 'ask' || ui.flow.tool !== n)
       ui.flow = { ...(own ? was : { tools: on.length ? on : [n], put: { p, f: was } }), kind, step: k[1], tool: n, state: 'ask', note: ui.flow?.shown === p ? ui.flow.note : '', gone: !!back && own && kept.step === k[1] && kept.tool === n && kept.gone };
     if (['load', 'change'].includes(kept?.kind)) unconfirmed(kept, on.length === 1 ? n : -1);
+    if (back && own) noDoubt(STARTS[kind], ...(kept.asked && kept.asked !== k[1] ? ['Answer to a question'] : []));
     kept = null; ui.flow.asked = k[1];
     ui.flow.numbers = { ...ui.flow.numbers, ...numberOf(p, n) }; if (kind === 'm600') ui.flow.of = changeOf();
     ui.flow.shown = s.prompt; ui.flow.covered = false;
