@@ -4,9 +4,10 @@ import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPri
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
+import { startsSoon, dueSays, dueBtn } from './plate.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, plainName, faultText } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, faultText } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -239,7 +240,7 @@ onLine((text) => {
 // A print that is scheduled is canceled as soon as a nozzle is lost, or one is there that nobody knows: see plate.js.  The
 // printer can refuse that, and a screen that only looks can't do it.  As long as it can start no hand goes in, and nobody is
 // sent to the docks, whatever was said last.  (a page of its own: it begins at its top, however far the one before was read)
-const mayStart = (now, title) => { const { file, id } = macro('PRINT_AFTER'); return file && !occupied() && ask(`due ${now}`, heading(title), `<p class="w hands">${esc(plainName(file))} is still scheduled and can start by itself. Keep your hands out of the printer.</p>${whyLast()}<p>Cancel the scheduled print before you ${now === 'unknown' ? 'recover the nozzle' : 'return the nozzle to its dock'}.</p>`, btn('Later', 'hush', { arg: now }) + btn('Cancel scheduled print', 'unlater', { arg: id ?? '', cls: 'primary', ico: 'close', tag: seen(file, id), off: s.running > 0 })); };
+const mayStart = (now, title) => { const d = macro('PRINT_AFTER'); return d.file && !occupied() && ask(`due ${now}`, heading(title), dueSays(d, now === 'unknown' ? 'recover the nozzle' : 'return the nozzle to its dock', whyLast()), btn('Later', 'hush', { arg: now }) + dueBtn(d, { ico: 'close' })); };
 
 // Opens over the page
 export function trouble() {
@@ -291,7 +292,7 @@ export function watchChamber() {
 let stood = null;
 export function watchFan() {
   const now = s.p.indx_heatbreak_fan?.stalled ?? null, was = stood; stood = now;
-  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. Check the fan for debris, then check its wiring.', 'Heat break fan stopped');
+  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. ' + (startsSoon() ? 'Keep your hands out of the printer: a scheduled print can start by itself. Cancel it before you check the fan.' : 'Check the fan for debris, then check its wiring.'), 'Heat break fan stopped');
 }
 // (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
 // would go on with a cold nozzle)

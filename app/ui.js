@@ -489,8 +489,9 @@ export function handFirst(tools = true, print = false) {
 export const byHand = (tools = true, print = false) => handFirst(tools, print)?.label || '';
 // The docks that are still to be measured: never so far, or picked for it at the screen that measures them
 export const docksLeft = () => { const due = docksDue(); return (s.p.indx_toolchanger?.docks || []).map((d, i) => (d && !due.includes(i) ? -1 : i)).filter((i) => i >= 0); };
-// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured)
-export const looseNow = () => !atWork() && !docksLeft().length;
+// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured.  With a print
+// scheduled the question about the screws says it, as that one knows whether there is time for it: see startsSoon)
+export const looseNow = () => !atWork() && !docksLeft().length && !macro('PRINT_AFTER').file;
 // May a hand go to the screws of the docks now?  '' yes, or why not, in the words of HANDS.  (watchHand has to run for it)
 export const screwsWhy = () => handWhy(undefined, false, true) || (atWork() ? 'moving' : '');
 // What no page asks for gets a question of its own: the head, or the screws of the docks
