@@ -5,6 +5,7 @@
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode, toldIn, tightNoted } from '../store.js';
+import { startsSoon } from './plate.js';
 import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted, looseNow } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
@@ -41,10 +42,11 @@ export function setupSays() {
     // (two things that it left are of the hand, and matter before anything else is done: the head
     // at a dock with the motors off, and the screws of the docks tight, where no tool may be fetched.
     // Without them it is a printer that works and has steps left: said, and not as an alarm)
-    const warn = g.aside || g.screws;
+    // (what is of the hand isn't asked for while a scheduled print can start by itself: see startsSoon)
+    const warn = g.aside || g.screws, due = warn && startsSoon();
     return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Resume setup', arg: 'go',
-      text: g.aside ? 'Move the printhead to the center by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
-      more: g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
+      text: g.aside ? (due ? 'The printhead may be in a dock' : 'Move the printhead to the center by hand first') : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
+      more: due ? `${g.aside ? 'The printhead may be in a dock.' : 'The dock screws are still tight.'} Cancel the scheduled print first.` : g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
   }
   return { ...g, text: g.k === 'done' ? 'You can repeat guided setup at any time' : '' };
 }
