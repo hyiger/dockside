@@ -6535,6 +6535,8 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 // (security)
 // (an element that does nothing.  Where it is one in the page, what somebody else has said was taken for markup)
 const MARK = '"><i class="mark"></i>', marks = (p) => p.js(`document.querySelectorAll('#screen i.mark').length`);
+// (a page draws within 250 ms of a status: a timer that it is given after that one also ends after it, however busy the computer is)
+const drawn = (p) => p.js(`new Promise((r)=>setTimeout(()=>r(0),300))`);
 const page364 = (p) => p.js(`[dockside.ui.view,document.querySelector('main').className,document.querySelector('nav [aria-current]')?.dataset.arg]`), as364 = (v) => [v, `v-${v}`, v];
 await test('364: what the address says of the page is one of the five, or nothing', '', async (p) => {
   const to = async (v) => { await p.js(`window.old=1;location.search='?kiosk&view='+${JSON.stringify(encodeURIComponent(v))};0`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen main')`).catch(() => true); i++) await sleep(50); };
@@ -6549,12 +6551,13 @@ await test('364: what the address says of the page is one of the five, or nothin
 await test('365: only an object whose outline and center are numbers is drawn, the others are listed', 'speed=4&scene=print', async (p) => {
   await p.see('4 objects'); await p.js(`window.all=sim.o.exclude_object.objects;window.put=(o)=>{sim.o.exclude_object={...sim.o.exclude_object,objects:all.map((x,i)=>i===1?{...x,...o}:x)};sim.publish()};dockside.acts.viewbed()`); await p.see('loose object');
   const M = JSON.stringify(MARK), at = () => p.js(`[document.querySelectorAll('#screen .obj').length,document.querySelectorAll('#screen .olist button').length,document.querySelectorAll('#screen i.mark').length,/NaN|undefined|null/.test(document.querySelector('#screen svg.bed').outerHTML)]`);
+  const put = async (o) => { await p.js(`put({${o}})`); await till(p, `JSON.stringify(dockside.s.p.exclude_object.objects)===JSON.stringify(sim.o.exclude_object.objects)`); await drawn(p); };
   eq(await at(), [4, 0, 0, false], 'all of them have a place');
   for (const bad of [`polygon:[[${M},10],[20,10],[20,20]]`, `polygon:[[20,10],[20,${M}],[20,20]]`, `center:[${M},10]`, `center:[10,${M}]`, `polygon:${M}`, `polygon:[${M}]`, 'polygon:{}', 'polygon:[[10],[20,10],[20,20]]', 'polygon:[["10",10],[20,10],[20,20]]', 'center:[null,10]', 'center:[[10,10]]', `polygon:undefined,center:[10,${M}]`, 'polygon:undefined,center:undefined']) {
-    await p.js(`put({${bad}})`); await sleep(350); eq(await at(), [3, 1, 0, false], bad); await p.js('put({})'); await p.gone('Position unknown');
+    await put(bad); eq(await at(), [3, 1, 0, false], bad); await put(''); await p.gone('Position unknown');
   }
   // (either of the two is enough, and an empty one says nothing)
-  for (const good of ['center:undefined', 'polygon:undefined', 'center:[]', 'polygon:[]']) { await p.js(`put({${good}})`); await sleep(350); eq(await at(), [4, 0, 0, false], good); }
+  for (const good of ['center:undefined', 'polygon:undefined', 'center:[]', 'polygon:[]']) { await put(good); eq(await at(), [4, 0, 0, false], good); }
   // the one that has no place is chosen by its name, and its neighbors on the bed as ever
   await p.js(`put({center:[10,${M}]})`); await p.see('Position unknown'); await p.tap('3'); await p.see('Object 3'); await p.tap('Skip this object'); await p.see('skipped'); eq(await p.js('sim.o.exclude_object.excluded_objects'), ['CABLE_CLIP_ID_0_COPY_2'], 'the one on the bed');
   await p.tap('Close'); await p.js(`document.querySelector('.olist button').click()`); await p.see('Object 2'); await p.ready('Skip this object'); await p.tap('Skip this object'); await till(p, 'sim.o.exclude_object.excluded_objects.length===2'); eq(await p.js('sim.o.exclude_object.excluded_objects[1]'), 'CABLE_CLIP_ID_0_COPY_1', 'the one in the list'); eq(await at(), [3, 1, 0, false], 'as before');
@@ -6582,8 +6585,8 @@ await test('366: the grams of a spool are a number as before, or not known', 'sp
   const SPOOL = `{type:'PLA',name:'Galaxy Black',vendor:'Prusament',color:'#2f3137',left:853,db:{filament:'fdb-pla-1',spool:'sp-1'}}`, says = async () => [await marks(p), /, (\S+) g left/.exec(await p.text())?.[1] ?? null];
   const VALUES = [[612.4, '612.4'], ['612', '612'], [0, '0'], [-3, '-3'], [null, null], [MARK, null]];
   await p.see('Ready'); await p.js(`sim.keepSpool(0,${SPOOL});dockside.s.spools[0]=${SPOOL};dockside.acts.tool(0)`); await p.see('Galaxy Black');
-  for (const [v, want] of VALUES) { await p.js(`sim.fdb.items[0].spools[0].left_g=${JSON.stringify(v)};dockside.acts.fdbread();0`); await sleep(800); eq(await says(), [0, want], `in Filament DB: ${v}`); }
-  await p.js(`dockside.acts.tool(1)`); for (const [v, want] of VALUES) { await p.js(`dockside.s.spools[1]={type:'PLA',name:'Night',vendor:'Nord',color:'#1c2f6b',left:${JSON.stringify(v)}};dockside.set({})`); await p.see('Night'); await sleep(150); eq(await says(), [0, want], `in the page's own list: ${v}`); }
+  for (const [v, want] of VALUES) { await p.js(`sim.fdb.items[0].spools[0].left_g=${JSON.stringify(v)};dockside.acts.fdbread().then(()=>0)`); await drawn(p); eq(await says(), [0, want], `in Filament DB: ${v}`); }
+  await p.js(`dockside.acts.tool(1)`); for (const [v, want] of VALUES) { await p.js(`dockside.s.spools[1]={type:'PLA',name:'Night',vendor:'Nord',color:'#1c2f6b',left:${JSON.stringify(v)}};dockside.set({})`); await p.see('Night'); await drawn(p); eq(await says(), [0, want], `in the page's own list: ${v}`); }
 });
 
 // --- The plate, and prints that are scheduled ---
