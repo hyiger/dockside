@@ -5,7 +5,7 @@
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode, toldIn, tightNoted } from '../store.js';
-import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted } from '../ui.js';
+import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted, looseNow } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -32,7 +32,7 @@ export function setup() {
 export function setupSays() {
   const g = setup(), tight = tightNoted() && (['done', 'absent'].includes(g.k) || (g.k === 'stopped' && !g.aside && !g.screws && !g.resumes)), at = g.name ? `${g.nr ? g.nr + ': ' : ''}${g.name}` : '';
   // (docks that were calibrated from Care: nothing of the printer's own setup is open for that.  See loosened in ui.js)
-  if (tight) return { ...g, k: 'tight', guide: g.k !== 'absent', head: 'Not ready', warn: true, alarm: true, label: 'Check dock screws', arg: 'screws', text: 'The dock screws are still tight', more: 'The dock screws are still tight from the calibration. Loosen them before you pick up a tool or print.' };
+  if (tight) return { ...g, k: 'tight', guide: g.k !== 'absent', head: 'Not ready', warn: true, alarm: true, label: 'Check dock screws', arg: 'screws', text: 'The dock screws are still tight', more: `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them before you pick up a tool or print.' : ''}` };
   if (g.k === 'new') return { ...g, head: 'Not set up', text: 'No docks have been calibrated yet', label: 'Set up this printer', arg: 'start' };
   if (g.k === 'waits') return { ...g, head: 'Setup needs your input', alarm: true, text: at, more: `Setup is waiting for your response at ${at}`, ...(s.prompt ? {} : { label: 'Show prompt', arg: 'go' }) };
   if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup in progress — ${at}` };

@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteTight, tightNoted, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand } from './store.js';
 import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL } from './rules.js';
 export { atRest } from './store.js';
 
@@ -329,7 +329,7 @@ const HAND = {
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
   record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
-  tight: () => ['Dock screws are tight', 'The dock screws are still tight from the calibration. Loosen them first.'],
+  tight: () => ['Dock screws are tight', `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them first.' : ''}`],
   unsure: () => ['Check the dock screws', 'Couldn’t check whether the dock screws are still tight. Check them first.'],
 };
 // Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
@@ -357,8 +357,9 @@ export const runsCommand = (p) => (typeof p.idle_timeout?.state === 'string' ? p
 const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: runsCommand(p), moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
 // Why nobody may put a hand to the head now, for dock n or for no dock ('': go on): the status and the last answer
 // both have to say that it is fine.  sent: a command of this screen that is under way counts, too
-export function handWhy(n, sent = false) {
-  const p = heardNow(), at = { live: live(), fresh: !!p }, of = (x) => handStep(n, { ...x, ...at });
+// (free: for a hand that doesn't push the head, motors that are on are no matter)
+export function handWhy(n, sent = false, free = false) {
+  const p = heardNow(), at = { live: live(), fresh: !!p, ...(free ? { motors: 'off' } : {}) }, of = (x) => handStep(n, { ...x, ...at });
   return (sent && s.running > 0 ? 'moving' : '') || of(factsOf(s.p, occupied())) || of(factsOf(p || {}, ['printing', 'paused'].includes(p?.print_stats?.state) || !!p?.indx_toolchanger?.print_active || !!p?.indx_toolchanger?.host_print));
 }
 // The heater of the nozzle, for a hand that goes to the head: its target, 0 only when the status and the last answer both
@@ -383,7 +384,7 @@ export function watchHand(still) {
 //   Times are taken by two clocks: one can be set meanwhile, and the other can stand still while a computer sleeps.  The
 // note is as old as the older says, and the wait after a take-over as short as the shorter
 const ME = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, clocks = () => [Date.now(), performance.now()], ages = (at) => clocks().map((t, i) => t - at[i]);
-let holds = null, noted = null, lapse = 0;   // holds: { dock, from, took, seen, lost }, begun or taken over (took) here.  noted: { of, at, note }, the last answer
+let holds = null, noted = null, lapse = 0;   // holds: { dock, of, from, took, seen, lost }, begun or taken over (took) here.  noted: { of, at, note }, the last answer
 const young = (at) => ages(at).every((x) => x >= 0 && x < FRESH);
 export const handDock = () => { const step = s.p['gcode_macro CALIBRATE_PRINTER']?.step; return step && step !== 'none' ? 'setup' : s.p.indx_toolchanger?.calibrating ?? null; };
 export function whose(dock) { const mine = holds?.dock === dock, fresh = !!noted && noted.of === session() && young(noted.at); return whoseHand({ dock, note: noted?.note, me: mine ? ME : null, fresh, since: mine && holds.took ? Math.min(...ages(holds.took)) : null }); }
@@ -397,11 +398,12 @@ export async function askWhose() {
   noted = { of, at, note: r.value }; clearTimeout(lapse); lapse = setTimeout(() => set({}), FRESH - Math.max(...ages(at)) + 20);
 }
 // (took: over from another screen.  False: the printer didn't keep it, and all is as it was)
-export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, from: performance.now(), took: took ? clocks() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
+export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, of: session(), from: performance.now(), took: took ? clocks() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
 // (done with, once the printer has waited for that dock and does no longer.  The next one that waits can have been begun
-// anywhere)
+// anywhere.  A connection that was lost on the way there ends nothing: the printer goes on to that dock.  When it is at rest
+// after that and waits for none, it never got there)
 export const dropHand = () => { holds = null; };
-export function followHand() { if (!holds || !live()) return; if (handDock() === holds.dock) holds.seen = true; else if (holds.seen) holds = null; }
+export function followHand() { if (!holds || !live()) return; if (handDock() === holds.dock) holds.seen = true; else if (holds.seen || (holds.of !== session() && !atWork())) holds = null; }
 export const TAKE = 'Take over only if nobody else is at the printer, for example after this page was loaded again.';
 export const WHOSE = { unread: 'Checking whether another screen is calibrating this dock.', theirs: 'This dock is being calibrated at another screen.', soon: 'Taking over. The other screen has to see that first.' };
 acts.docktake = async (a) => {
@@ -457,12 +459,13 @@ acts.screwask = () => { set({ sheet: { k: 'screws' } }); syncPlate(); };
 acts.loosened = async () => {
   const o = ui.sheet; if (occupied()) return toast('Print in progress'); if (atWork() || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return set({});
   loose = session(); if (ui.sheet === o && o?.k === 'screws') set({ sheet: null });
-  if (tightNoted() && !await noteTight(false)) addError('The printer didn’t save that the dock screws are loose. Dockside tries again. Until then, other screens still say that they’re tight.', 'Not saved yet');
+  if (!tightNoted()) return; const of = loose, kept = await noteLoose(); if (session() !== of) return;   // (after a lost connection it is asked again, if need be)
+  if (kept && tightNoted()) toast('Another screen is calibrating docks. The dock screws still count as tight.'); else if (!kept) addError('The printer didn’t save that the dock screws are loose. Dockside tries again. Until then, other screens still say that they’re tight.', 'Not saved yet');
 };
 // (said to the printer's own setup, it goes for this note, too)
 let bySetup = '', rereads = 0;
 export function followScrews() {
-  const v = s.p.save_variables?.variables?.calibrate_screws; if (v) bySetup = session(); else if (v === 0 && bySetup === session()) { bySetup = ''; if (tightNoted()) noteTight(false); }
+  const v = s.p.save_variables?.variables?.calibrate_screws; if (v) bySetup = session(); else if (v === 0 && bySetup === session()) { bySetup = ''; if (tightNoted()) noteLoose(); }
   // (nobody tells a screen that another one has said so: it reads the record now and then, for as long as it has the note)
   if (tightNoted() && !rereads) rereads = setTimeout(() => { rereads = 0; if (tightNoted() && live()) syncPlate(); }, 4000);
 }
@@ -472,7 +475,12 @@ export function handFirst(tools = true) {
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
 export const byHand = (tools = true) => handFirst(tools)?.label || '';
-export const docksLeft = () => (s.p.indx_toolchanger?.docks || []).map((d, i) => (d ? -1 : i)).filter((i) => i >= 0);
+// The docks that are still to be measured: never so far, or picked for it at the screen that measures them
+export const docksLeft = () => { const due = docksDue(); return (s.p.indx_toolchanger?.docks || []).map((d, i) => (d && !due.includes(i) ? -1 : i)).filter((i) => i >= 0); };
+// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured)
+export const looseNow = () => !atWork() && !docksLeft().length;
+// May a hand go to the screws of the docks now?  '' yes, or why not, in the words of HANDS.  (watchHand has to run for it)
+export const screwsWhy = () => handWhy(undefined, false, true) || (atWork() ? 'moving' : '');
 // What no page asks for gets a question of its own: the head, or the screws of the docks
 export const askHand = (k) => { if (['dock', 'record'].includes(k)) acts.headask(); else if (['tight', 'unsure'].includes(k)) acts.screwask(); else return false; return true; };
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)

@@ -1248,7 +1248,7 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 // the answer of the printer, or the writing, can have taken long.  By field: whether it is that one
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
-let clearSaid = null;   // the connection in which somebody said at this screen that the plate is clear
+let clearSaid = null, looseSaid = null;   // the connection in which somebody said at this screen that the plate is clear, and that the dock screws are loose
 let plateEdits = 0, plateKept = 0, keeping = null;   // keeping: { t, done }, the writing that is under way.  plateKept: how much was written
 async function loadPlate(old, first = true) {
   const was = plateKept, got = await stored('plate'); if (old()) return;
@@ -1271,6 +1271,8 @@ function takePlate(value, first = false) {
   dockOf = turn;
   const kept = { clear: true, ...value };
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
+  // (tight dock screws win, too: another dock can have been measured since)
+  if (first && kept.screws && toKeep.get('screws') === null && looseSaid !== turn) letGo('screws');
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
   // (noted here as full and not kept yet: unless somebody has said since that it is clear)
@@ -1315,6 +1317,7 @@ export function savePlate() {
 export function setPlate(o, only = null) {
   const { unread, ...was } = s.plate || { unread: true };
   if ('clear' in o) clearSaid = o.clear ? turn : null;
+  if ('screws' in o) looseSaid = o.screws ? null : turn;
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
@@ -1335,8 +1338,15 @@ export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
 // The screws of the docks were tightened for a calibration from Care, or from a console.  The printer notes that only for
 // its own setup, so it is in this record: from before the first dock is measured until somebody says that they are loose
 // (kept: true when the record has it.  Nothing is begun before)
+//   The docks that are picked and not measured yet go with it, instead of true: [1, 4].  Any other screen would take the
+// note away between two of them, as it knows only which docks were never measured
+const dueOf = (screws) => (Array.isArray(screws) ? screws : []);
 export const tightNoted = () => !!s.plate?.screws;
-export const noteTight = (on) => setPlate({ screws: on || null });
+export const docksDue = () => dueOf(s.plate?.screws);
+// (from: only where the record has it with those docks still, null: only where it has none)
+export const noteTight = (due = [], from) => setPlate({ screws: due.length ? due : true }, from === undefined ? null : (v) => (from ? !!v && String(dueOf(v)) === String(from) : !v));
+// (not over a dock that was picked since, which nobody here has read when it was said)
+export const noteLoose = () => { const due = docksDue(); return setPlate({ screws: null }, (v) => dueOf(v).every((n) => due.includes(n))); };
 // Which screen has its hand at a dock (whoseHand in rules.js).  It is written once and not tried again: late, it would take
 // that dock from a screen that has got it since.  True: the printer has it
 export const readHand = () => readKept('hand');

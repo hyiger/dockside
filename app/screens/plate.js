@@ -18,7 +18,7 @@
 //           number: then the two tell which one it is
 //   dock    the dock that the head was put into by hand (calibrate.js), until it is out of it
 //   screws  true: they were tightened to calibrate a dock from Care or a console, and nobody has said yet that they are
-//           loose again (tightNoted in store.js)
+//           loose again (tightNoted in store.js).  [1, 4]: the same, and the screen that measures them has these docks left
 //   wait    { file, at, rev, need, seen, id }: a delayed print that was taken back
 //           from the printer, because the last one may still lie there
 //   dropped { file, id, at, mark, what, then } or { file, id, at, mark, restart }: the last delayed print that a

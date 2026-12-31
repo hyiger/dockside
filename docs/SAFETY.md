@@ -45,7 +45,8 @@ measure. The table above holds as well, and STOP and **Cancel calibration** stay
 The record is read twice a second while such a page is open. An answer counts for 1.5 seconds, so whoever had the dock stops
 asking for the hand within that time, also when its connection is silent. The new screen waits longer than that before it
 asks for a hand or moves the head (`HANDOVER`). When the printer doesn't keep a take-over, nothing changes. A screen that waited at a dock which another
-one measured says so. A page that lost only its connection goes on.
+one measured says so, and asks for nothing at the docks, as the first screen can go on with the next one at any moment. A page
+that lost only its connection goes on, also when that happened while the head was on its way to the dock.
 
 The dock questions of the printer's own setup follow the same rule, for all docks of that step: **Measure** and **It's in the
 middle** move the head and are for the screen that started the docks, **Skip dock** and **Stop** are for all. The rule isn't used for *It's in the middle* on
@@ -103,7 +104,11 @@ The printer notes **tight dock screws** only for its own setup. For every other 
 record of all screens: before the first dock is approached, and when it can't be kept, nothing is begun. Every screen
 that sees a dock wait notes the same. The note outlasts a reload and a restart of Klipper, and only a person takes it
 away: *All loosened* on the page of the last dock, in the question that comes up in front of a tool change, or in the
-printer's own setup. With docks left to measure it stays, and more docks can be measured meanwhile. The printer doesn't
+printer's own setup. With docks left to measure it stays, and more docks can be measured meanwhile. The docks that are picked
+and not measured yet are kept with it, so that the other screens ask to keep the screws tight between two of them. Whoever says in the
+question that they are loose all the same takes the note away, and the screen that measures then asks to tighten them again
+before the next dock. An *All loosened* that was kept back by a lost connection doesn't take a note away that is there when
+the printer is back: it is asked again. The printer doesn't
 know this note: a scheduled print is canceled for it only while a screen is connected, and a tool change that is typed at
 a console isn't refused.
 
