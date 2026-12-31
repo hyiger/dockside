@@ -211,9 +211,9 @@ await test('STOP: a palm is one press, and a finger that leaves it none', 'speed
   await p.hands([['Start', [a]], ['Start', [a, b]], ['End', [], 400]]); eq([await armed(), await state()], [true, 'ready'], 'both at once'); await sleep(4000);
   await p.js(`(async()=>{const on=(n,id,x)=>document.elementFromPoint(x,${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:id,isPrimary:id===70,clientX:x,clientY:${y}})),wait=(ms)=>new Promise((f)=>setTimeout(f,ms));on('pointerdown',70,${a[0]});on('pointerdown',71,${b[0]});await wait(80);on('pointerup',70,${a[0]});await wait(500);on('pointerup',71,${b[0]})})()`); eq([await armed(), await state()], [true, 'ready'], 'one after the other'); await sleep(4000);
   // it goes off the button before it lifts
-  await p.hands([['Start', [[x, y]], 30], ['Move', [[x + 200, y - 100]], 30], ['Move', [[x + 400, y - 200]], 30], ['End', [], 400]]); eq([await armed(), await p.js('dockside.ui.view')], [false, 'home'], 'let go beside it');
+  await p.hands([['Start', [[x, y]], 30], ['Move', [[x + 200, y - 100]], 30], ['Move', [[x + 400, y - 200]], 30], ['End', [], 1000]]); eq([await armed(), await p.js('dockside.ui.view')], [false, 'home'], 'let go beside it');   // (a second: see AFTER_DRAG in drive.mjs)
   // a hold that is under way ends with it
-  await p.js(`window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.finish('complete');sim.publish();0`); await p.tap('Control'); const h = await p.find('Home Hold');
+  await p.js(`window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{ran.push(l);return run(l)};sim.finish('complete');sim.publish();0`); await p.see('Finished'); await p.tap('Control'); const h = await p.ready('Home Hold');
   await p.hands([['Start', [[h.x, h.y, 1]], 100], ['Start', [[h.x, h.y, 1], [x, y, 2]], 900], ['End', [], 300]]); eq([await armed(), (await p.js('ran')).filter((l) => /HOME/.test(l))], [true, []], 'STOP during a hold');
   // and what a finger does after it is a tap as ever
   await p.tap('Files'); eq(await p.js('dockside.ui.view'), 'files', 'the next tap');
