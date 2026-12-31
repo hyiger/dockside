@@ -86,15 +86,24 @@ export const givenUp = ({ waiting = null, dock = null, homed, working, printing 
 // moment that it pauses.  If it turns the nozzle off in the pause, for the idle timeout, a heat break fan that stopped or a
 // full waste bin, Resume goes back to what was noted, whatever was set since: the same for a pause before the first layer.
 // pause: 'PAUSE', 'M25' for one of the file alone or of a computer (what was noted is a lower limit there), or '' for none
-// noted: that temperature, 0 for none.  off: did it turn the nozzle off?
+// noted: that temperature, 0 for none.  off: did it turn the nozzle off?  change: a filament change of this pause isn't finished: true
+// if Resume waits for it, false if Resume or the change can go on, or null for none
 //   back   Resume goes back to what was noted        till   it keeps this one, until the printer turns the nozzle off
 //   keeps  it keeps this one                         least  it keeps this one, unless what was noted is more
-//   unknown  this printer doesn't say it             ''     there is no pause
-export function heatAfter({ pause, noted, off }) {
+//   unknown  nobody can say it                       ''     there is no pause
+//   change  the change goes on first, and at a temperature of its own (changeHeat)
+export function heatAfter({ pause, noted, off, change = null }) {
   if (pause === 'M25') return noted > 0 ? 'least' : 'keeps';
-  if (!pause) return '';
+  if (!pause) return ''; if (change !== null) return change ? 'change' : 'unknown';
   if (noted == null || off == null || (off && !(noted > 0))) return 'unknown';
   return off ? 'back' : noted > 0 ? 'till' : 'keeps';
+}
+// A filament change notes as it begins what it heats the nozzle to (temp) and what the print had (own: 0 for one that is too cold to
+// extrude).  It goes on at the first, whatever is set since, and leaves the print at its own where that is lower.  Then comes Resume, which
+// can go back to what the pause has noted, as above.  [what the change goes on at, what the print can go on at...], [] if nobody can say it
+export function changeHeat({ temp, own, noted, off }) {
+  if (!(temp > 0) || noted == null || off == null) return [];
+  const left = own > 0 && own < temp ? own : temp; return [temp, ...new Set(noted > 0 ? (off ? [noted] : [left, noted]) : [left])];
 }
 
 // --- tools ---------------------------------------------------------------

@@ -1,12 +1,12 @@
 // Sheets: what opens over a page, and closes again
 import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
-import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs, changeOpen } from '../ui.js';
 import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
-import { heatAfter } from '../rules.js';
+import { heatAfter, changeHeat } from '../rules.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
 import { startFlow, asTheyAre, overwrites, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
@@ -114,7 +114,8 @@ const SHEETS = {
   },
   heat: ({ what, value, tool: n, back }) => {
     const bed = what === 'bed', then = bed ? { way: '', text: '' } : resumeHeat(value), now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
-    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>currently ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, off: v > most(what), sub: v > most(what) ? `${v}°, max. ${most(what)}°` : v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="Decrease by 1 °C" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Enter a temperature. Current target is ${value ? value + ' degrees' : 'off'}.">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Enter temperature</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="Increase by 1 °C" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}${!s.limits && value > 0 ? `<p class="w">${notHot(what, value)}</p>` : ''}${then.text ? `<p>${then.text}</p>` : ''}`,
+    // (what Resume does with it comes first: at the end it is out of sight on a small phone, and the button isn't)
+    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>currently ${deg(now)}</em>`, `${then.text ? `<p>${then.text}</p>` : ''}<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, off: v > most(what), sub: v > most(what) ? `${v}°, max. ${most(what)}°` : v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="Decrease by 1 °C" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Enter a temperature. Current target is ${value ? value + ' degrees' : 'off'}.">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Enter temperature</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="Increase by 1 °C" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}${!s.limits && value > 0 ? `<p class="w">${notHot(what, value)}</p>` : ''}`,
       btn('Back', back ? 'hback' : 'sheet') + btn(value ? `Heat to ${value} °C` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, tag: seen(what, n, value, then.way), off: !s.limits && value > 0, sub: value ? 'Hold' : '' }));
   },
   // Both heaters for a material.  "on" is the tool, -1 for the bed alone.
@@ -254,11 +255,15 @@ function resumeHeat(value) {
   const tc = s.p.indx_toolchanger || {}, st = s.p.print_stats || {}, pr = s.p.pause_resume || {}, r = macro('RESUME'), m = macro('M24'), last = r.last_extruder_temp;
   const file = st.state === 'paused', pause = !occupied() || tc.pause_without_print ? '' : pr.is_paused ? 'PAUSE' : file || tc.host_paused ? 'M25' : '';
   const noted = pause !== 'M25' ? last && (last.restore ? last.temp : 0) : !file ? tc.host_pause_temp || 0 : m.job === st.job_count && m.pause === pr.pause_count ? m.temp : 0;
-  const way = heatAfter({ pause, noted, off: r.idle_state }), t = `${Math.round(noted)} °C`, min = s.idle ? `, as it does after ${Math.round(s.idle / 60)} min without use` : '';
+  // (a filament change that stopped: RESUME is refused before its end.  Of its last moves alone either can go on)
+  const m6 = changeOpen(), change = m6 && (m6.step !== 'resuming' || s.p.indx_nozzle_cleaner?.in_cleaner !== false), off = r.idle_state;
+  const way = heatAfter({ pause, noted, off, change }), [goes, ...then] = m6 ? changeHeat({ temp: m6.temp, own: m6.own, noted, off }).map((v) => `${Math.round(v)} °C`) : [];
+  const t = `${Math.round(noted)} °C`, min = s.idle ? `, as it does after ${Math.round(s.idle / 60)} min without use` : '';
   return { way, text: {
     back: `Resume heats the nozzle back to ${t}, the temperature from before the pause. To print at another temperature, set it after you resume.`,
     least: `Resume heats the nozzle to at least ${t}, the temperature from before the printer turned it off.`,
     unknown: 'Resume can go back to the temperature from before the pause. Check it after you resume.',
+    change: `${goes && then.join() !== goes ? `The filament change goes on at ${goes}, and the print at ${then.join(' or ')}.` : `The filament change and the print go on at ${goes ? `${goes}, whatever you set here` : 'the temperature that the change began with'}.`} To print at another temperature, set it after you resume.`,
     ...(value > 0 ? { till: `Resume keeps this temperature. But if the printer turns the nozzle off during this pause${min}, Resume goes back to ${t}.`, keeps: 'Resume keeps this temperature.' } : { till: OFF_REST, keeps: OFF_REST }),
   }[way] || '' };
 }

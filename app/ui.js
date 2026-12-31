@@ -421,9 +421,11 @@ export function wrongTool() {
 // A filament change of this pause that isn't done, by the printer's own rule (its M600, which goes on with it then).  What
 // is left of one of an earlier pause, or of another print, is none: M600 would begin a new one, and take the filament out.
 // waits: RESUME is refused before its end.  lost: its nozzle came off.  The printer fetches it by itself, an older one only when it is told to
+// (changeOpen: its macro, also in a print that a computer sends.  That one doesn't go on from this screen)
+export const changeOpen = () => { const m = macro('M600'), p = s.p.pause_resume || {}; return m.step && p.is_paused && m.pause >= 0 && m.pause === p.pause_count && m.job === s.p.indx_toolchanger?.job ? m : null; };
 export function changeLeft() {
-  const m = macro('M600'), p = s.p.pause_resume || {}, tc = s.p.indx_toolchanger || {}, n = held(), fetches = p.paused_tool !== undefined, last = m.step === 'resuming';
-  if (!m.step || !p.is_paused || s.p.print_stats?.state !== 'paused' || !(m.pause >= 0) || m.pause !== p.pause_count || m.job !== tc.job) return null;
+  const m = changeOpen(), p = s.p.pause_resume || {}, tc = s.p.indx_toolchanger || {}, n = held(), fetches = p.paused_tool !== undefined, last = m?.step === 'resuming';
+  if (!m || s.p.print_stats?.state !== 'paused') return null;
   if (n >= 0 ? n !== m.tool : last || tc.state === 'unknown_nozzle') return null;
   if (last && !fetches) return null;   // (an older one doesn't ask its last question again)
   // (M600 goes on with it, or begins a new one if it is over by then: the filament would come out again.  So the

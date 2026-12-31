@@ -289,7 +289,8 @@ Placeholder:
   (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
   In a pause the sheet of the nozzle says what *Resume* does with the temperature. The printer notes the
   one that it paused with, and *Resume* goes back to it once the printer has turned the nozzle off in
-  that pause, after ten minutes or for a stopped fan or a full waste bin.
+  that pause, after ten minutes or for a stopped fan or a full waste bin. A filament change that stopped
+  goes on at the temperature that it began with, and the print after it.
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
   camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
   The page goes along with the printer: when the print ends it says so, and when another one begins, at

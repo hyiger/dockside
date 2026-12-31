@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, heatAfter } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, heatAfter, changeHeat } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -128,6 +128,10 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
 // --- a nozzle temperature that is set in a pause: what Resume does with it.  Nothing that isn't known counts as "it stays"
 for (const [x, want] of [[{ pause: '', noted: 215, off: true }, ''], [{ pause: 'PAUSE', noted: 215, off: true }, 'back'], [{ pause: 'PAUSE', noted: 215, off: false }, 'till'], [{ pause: 'PAUSE', noted: 0, off: false }, 'keeps'], [{ pause: 'PAUSE', noted: 0, off: true }, 'unknown'],
   [{ pause: 'M25', noted: 0, off: true }, 'keeps'], [{ pause: 'M25', noted: 215, off: false }, 'least'], ...NOT_KNOWN.flatMap((v) => [[{ pause: 'PAUSE', noted: v, off: false }, 'unknown'], [{ pause: 'PAUSE', noted: 215, off: v }, 'unknown'], [{ pause: 'PAUSE', noted: v, off: v }, 'unknown']])]) is(`heat in a pause: ${JSON.stringify(x)}`, heatAfter(x), want);
+// (a filament change that isn't finished comes first.  Only its last moves can be left out, and then nobody can say it)
+for (const [x, want] of [[{ change: true }, 'change'], [{ change: true, off: true }, 'change'], [{ change: true, noted: undefined }, 'change'], [{ change: false }, 'unknown'], [{ change: null }, 'till'], [{ change: true, pause: '' }, '']]) is(`heat in a filament change: ${JSON.stringify(x)}`, heatAfter({ pause: 'PAUSE', noted: 215, off: false, ...x }), want);
+for (const [x, want] of [[{}, [215, 215]], [{ off: true }, [215, 215]], [{ temp: 235, own: 235 }, [235, 235, 215]], [{ temp: 235, own: 235, off: true }, [235, 215]], [{ own: 205, noted: 205 }, [215, 205]], [{ own: 0, noted: 170, off: true }, [215, 170]], [{ own: 0, noted: 0 }, [215, 215]], [{ own: undefined }, [215, 215]],
+  [{ temp: 0 }, []], ...NOT_KNOWN.flatMap((v) => [[{ temp: v }, []], [{ noted: v }, []], [{ off: v }, []]])]) is(`what a filament change goes on at: ${JSON.stringify(x)}`, changeHeat({ temp: 215, own: 215, noted: 215, off: false, ...x }), want);
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {

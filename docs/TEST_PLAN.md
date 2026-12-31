@@ -214,7 +214,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | HEAT-3 | Type more than the printer allows | Not possible, and the limit is the one in the printer's configuration | S R | `142:` |
 | HEAT-4 | **Cool down** | All targets are 0, in Mainsail too | S R | `234:` |
 | HEAT-5 | Heat, then touch nothing for 10 minutes | The printer switches the heaters off, and the page shows it | R | – |
-| HEAT-6 | **Pause** a print, tap the nozzle and set 10 °C more. **Resume**. Then **Pause** again, wait more than 10 minutes, set 10 °C more and **Resume** | The first time the print goes on with the new temperature. The second time the page says before you heat that **Resume** goes back to the one from before the pause, and it does | S R | `383:` |
+| HEAT-6 | **Pause** a print, tap the nozzle and set 10 °C more. **Resume**. Then **Pause** again, wait more than 10 minutes, set 10 °C more and **Resume** | The first time the print goes on with the new temperature. The second time the page says before you heat that **Resume** goes back to the one from before the pause, and it does. With a filament change that has stopped in the middle, it says that the change and the print go on at the old one | S R | `383:` |
 
 ### Files
 

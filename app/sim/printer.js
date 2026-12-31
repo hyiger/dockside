@@ -110,7 +110,7 @@ export class SimPrinter {
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro SCREEN_FEED': {}, 'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false, load: 0 }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
-      'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1, pause: -1, job: -1 },
+      'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1, temp: 0, own: 0, pause: -1, job: -1 },
       'gcode_macro RESUME': { last_extruder_temp: { restore: false, temp: 0 }, restore_idle_timeout: 0, idle_state: false }, 'gcode_macro M24': { temp: 0, job: -1, pause: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro _AFTER_CANCEL': { failed: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
@@ -566,8 +566,11 @@ export class SimPrinter {
     if (mine && m.step === 'resuming' && !this.goesOn600) return this.respond('!! The filament change stopped in its last step, and the nozzle may still be in the waste bin');
     if (mine && m.step !== 'unloading') { m.step = { loading: 'unloaded', resuming: 'loaded' }[m.step] || m.step; bin.in_cleaner = true; return this.ask600(); }
     if (!pr.is_paused) await this.PAUSE();
-    this.changerJob(); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
-    await this.heat(this.fil(t)[0]); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
+    // (the temperature of the print: what the nozzle is set to, or was at the pause.  One that is too cold for the filament gets that of
+    // the material, for the change alone.  A change that goes on after an error keeps what it noted as it began)
+    const e = this.o.extruder.target, has = e >= 170 ? e : this.o['gcode_macro RESUME'].last_extruder_temp.temp, own = has >= 170 ? has : 0, is = this.fil(t)[0], temp = own && own >= is - 15 ? own : is;
+    this.changerJob(); if (!mine) Object.assign(m, { temp, own }); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
+    await this.heat(temp); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
   }
   ask600() {
     const m = this.o['gcode_macro M600'];
@@ -600,8 +603,8 @@ export class SimPrinter {
     this.o.indx_filament_sensors.runout_tool = null; this.fed600?.(m.tool); await this.purge600(`Loading T${m.tool}`);
   }
   async _PRINT_CHANGE_PURGE() { this.check600(); await this.purge600(`Purging T${this.o['gcode_macro M600'].tool}`); }
-  async purge600(msg) { const m = this.o['gcode_macro M600']; this.end(); m.step = 'loading'; this.msg(msg); await this.heat(this.fil(m.tool)[0]); await this.wait(3); m.step = 'loaded'; this.ask600(); }
-  async _PRINT_CHANGE_RESUME() { const m = this.o['gcode_macro M600']; this.check600(); this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.wait(2); this.o.indx_nozzle_cleaner.in_cleaner = false; m.step = ''; this.msg(); this.respond(echo(`Filament change of tool ${m.tool} done. The print is resuming.`)); await this.RESUME(); }
+  async purge600(msg) { const m = this.o['gcode_macro M600']; this.end(); m.step = 'loading'; this.msg(msg); await this.heat(m.temp); await this.wait(3); m.step = 'loaded'; this.ask600(); }
+  async _PRINT_CHANGE_RESUME() { const m = this.o['gcode_macro M600']; this.check600(); this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.heat(m.temp); await this.wait(2); if (m.own > 0 && m.own < m.temp) this.o.extruder.target = m.own; this.o.indx_nozzle_cleaner.in_cleaner = false; m.step = ''; this.msg(); this.respond(echo(`Filament change of tool ${m.tool} done. The print is resuming.`)); await this.RESUME(); }
 
   // --- cold_pull.cfg -----------------------------------------------------
   async COLD_PULL(a) {
