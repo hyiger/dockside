@@ -6695,6 +6695,17 @@ for (const W of [0, 390]) await test(`358: a question that has just come up take
   await menu('cable_clip_4x'); { const at = await part(p, 'Start later'); await quick(p, at, 1); await sleep(560); await p.touch(...at); await p.see('Scheduled to start'); eq((await sent()).length, 1, 'scheduled'); }
   await menu('runout_test'); { const at = await part(p, 'Delete'); await quick(p, at, 1); await sleep(560); await p.touch(...at); await till(p, `!dockside.s.files.some((f)=>f.path==='runout_test.gcode')`); }
 });
+// (the fan has stopped again while its question was open: the same words, at once, and the same button in the same place)
+for (const W of [0, 390]) await test(`358: the question about the heat break fan that is asked once more takes no answer from a second tap${W ? ', on a phone' : ''}`, `scene=print&port=fan&speed=2${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await runsL(p); await p.js('sim.job.next=1e6;0'); const fan = () => p.js('sim.more.fan();sim.publish();0');
+  await fan(); await p.see('The heat break fan isn'); await p.tap('Close'); await p.see('Paused'); await p.ready('Resume'); await sleep(600); const sent = () => ran(p, '/RESUME/');
+  for (const gap of [150, 250, 'Enter']) {
+    await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); await fan(); await sleep(400); await fan(); await sleep(700); await p.js('ran.length=0;0');
+    // (with a key, too: the new question has the focus on its title)
+    if (gap === 'Enter') { await p.focus('.dlg [data-act=yes]'); await p.key('Enter'); await sleep(150); await p.key('Enter'); } else await quick(p, await part(p, 'It’s fixed, resume'), 2, gap); await sleep(300); await p.see('The heat break fan stopped again. Check it once more.'); await p.see('Is the heat break fan fixed?'); eq(await sent(), [], `twice, ${gap}`); if (gap !== 'Enter') { await p.tap('Not yet'); await p.gone('Is the heat break fan fixed?'); await p.ready('Resume'); await sleep(600); }
+  }
+  await sleep(600); await quick(p, await part(p, 'It’s fixed, resume'), 1); await till(p, `ran.some((l)=>/RESUME/.test(l))`);
+});
 for (const W of [0, 390]) await test(`361: a second tap on the dark screen presses nothing of the page that comes up${W ? ', on a phone' : ''}`, `speed=4&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
   await p.see('Ready'); if (W) await p.size(390, 844, true); await ear(p); const dark = async () => { await p.js('dockside.acts.dark()'); await till(p, `!!document.querySelector('.night')`); await sleep(1000); }, on = () => p.js('!dockside.ui.sleep');
   const each = async (label, re, seen) => { const at = await part(p, label); await sleep(300); await p.js('ran.length=0;0');
@@ -6736,7 +6747,7 @@ await test('356 to 410: what is pressed again and again, typed or known by heart
 });
 await test('356 to 410: the same question once more is a new one', 'speed=5&port=asks', async (p) => {
   // (as when the printer finds the fan still broken after somebody has said that it is fixed: the same words, and the same button in the same place)
-  await p.see('Ready'); await p.js(`window.yes=0;window.askIt=()=>dockside.set({sheet:{k:'confirm',title:'Is it fixed?',text:'Look at it.',yes:'It is fixed',no:'Not yet',run:()=>{yes++;setTimeout(askIt,120)}}});askIt();0`);
+  await p.see('Ready'); await p.js(`window.yes=0;window.askIt=()=>dockside.set({sheet:{k:'confirm',title:'Is it fixed?',text:'Look at it.',yes:'It is fixed',no:'Not yet',run:()=>{yes++;askIt()}}});askIt();0`);
   const at = await part(p, 'It is fixed'); await sleep(600); await quick(p, at, 2, 250); await sleep(400); await p.see('Is it fixed?'); eq(await p.js('yes'), 1, 'two taps'); await sleep(500); await quick(p, at, 1); eq(await p.js('yes'), 2, 'half a second later');
 });
 await test('356 to 410: what a drawing has moved under the finger is new there too', 'page&narrow&speed=5&port=asks&scene=print', async (p) => {
