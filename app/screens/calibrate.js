@@ -5,7 +5,7 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted, noteRead, steady, askFirst } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL, WAIT, docksLeft, looseNow, screwsWhy } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL, WAIT, docksLeft, toolIn, looseNow, screwsWhy } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -231,7 +231,8 @@ acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') retur
 let due = [];
 const picked = (c) => (c?.k === 'docks' && ['run', 'hand', 'next', 'failed'].includes(c.state === 'aside' ? c.then : c.state) ? c.queue : []);
 function noteDue(c) { const was = due, now = picked(c); if (String(now) === String(was)) return; due = now; if (tightNoted()) noteTight(now, was); }
-const tighten = (pick) => { ui.cal = { ...fresh('docks'), pick, note: 'Somebody said at another screen that the dock screws are loose. Tighten them again before you measure.' }; };
+// (at another screen, or here, to park a tool that came into the head since)
+const tighten = (pick) => { ui.cal = { ...fresh('docks'), pick, note: 'Somebody said that the dock screws are loose. Tighten them again before you measure.' }; };
 async function dock(n, queue) {
   // (it homes first, and the printer would put a tool that is in the head away: into a dock whose screw is tight by now)
   if (occupied()) return toast('Print in progress'); if (heldUp(held() >= 0)) return; if (headFull()) return toast(headFull());
@@ -429,7 +430,7 @@ const OUT = {
   docks: (c) => {
     const n = Object.keys(c.results).length, left = docksLeft(), tight = tightNoted(), LOOSE = 'The dock screws are loosened.', NONE = 'no tool is picked up and no print starts.';
     if (c.there != null) return [`Dock ${c.there} was measured at another screen`, tight ? `The calibration can go on there, so leave the dock screws as they are. Until they’re loosened, ${NONE}` : LOOSE];
-    const title = n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No docks measured'; if (left.length || !docks().length) return [title, `Docks left to measure — ${left.join(', ')}. Keep the screws tight until you’ve measured every dock.`];
+    const title = n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No docks measured'; if (left.length || !docks().length) return [title, `Docks left to measure — ${left.join(', ')}. ${tight && toolIn() ? headFull() : 'Keep the screws tight until you’ve measured every dock.'}`];
     return tight && screwsWhy() ? [title, `The dock screws are still tight. Until they’re loosened, ${NONE}`] : [title, tight ? `<b>Loosen each silver dock screw exactly one turn, then tap All loosened.</b> Until then, ${NONE}` : LOOSE, 'Then pick up and park each tool once. Check that each tool slides into its dock smoothly.'];
   },
   heaters: () => { const t = s.p.indx_heater_selftest || {}; return ['Both heaters passed the test', `Nozzle — ${esc(plain(t.nozzle_message))}`, `Bed — ${esc(plain(t.bed_message))}`]; },
@@ -451,6 +452,8 @@ const WHY = [[/motors were on/i, (n) => `Dock ${n} wasn’t measured. The X and 
 const dockNote = (c) => { const t = c.note; if (!t) return ''; const own = WHY.find(([re]) => re.test(t))?.[1](c.at, t) ?? (/INDX_/.test(t) ? `Dock ${c.at} wasn’t measured.` : '');
   return `<p class="w err came">${icon('warn', 30)}<span>${esc(own || messageOf(t))}</span></p>${own ? `<button class="more" data-act="docktold" aria-expanded="${!!c.told}">${c.told ? 'Hide printer message' : 'Show printer message'}</button>${c.told ? `<p class="dimt told">${esc(messageOf(t))}</p>` : ''}` : ''}`; };
 acts.docktold = () => ui.cal && up({ told: !ui.cal.told });
+// A tool that came into the head since, such as in a print between two docks: with it none is measured
+const dockFull = () => { const full = headFull(); return full && `<p class="w err">${icon('warn', 30)}<span>${esc(full)}</span></p>`; };
 
 export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
@@ -489,14 +492,14 @@ export function calibrate() {
     say = `<h2>Move the printhead away from dock ${c.at}</h2>${dockNote(c)}${hot ? `<p class="w err">${icon('warn', 30)}<span>${heat > 0 ? `The nozzle heater is on, set to ${deg(heat)}.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle or the printhead.</span></p><p>Turn the heater off before you move the printhead.</p>` : !moves && !wait && temp > 50 ? `<p class="w err">${icon('warn', 30)}<span>The nozzle is still at ${deg(temp)}. Don’t touch it.</span></p>` : ''}${hot ? '' : moves ? '<p>The printer is still working. Keep your hands out of it.</p>' : wait ? `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p><p>${HANDS[why]}</p>` : on ? '<p>The X and Y motors are on. Turn them off before you touch the printhead.</p>' : ask ? '<p>Couldn’t read whether the X and Y motors are off. Turn them off before you touch the printhead. This page says what to do by hand when the printer reports that they’re off.</p>' : '<p>The X and Y motors are off. If the printhead is in the dock, pull it straight out by hand. Then move it to the middle of the bed.</p>'}<p>Don’t home the printer while the printhead is in a dock.</p>`;
     foot = hot ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off }) : on ? free : ask || (wait && m === 'unknown') ? free + out : out;
   } else if (st === 'next') {
-    const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
+    const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>${dockFull()}`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off: off || waitsNow(), sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'failed') {
     // (a row of tools: those that are left, and the one that nobody has parked.  Four buttons don't fit a phone, and the
     // arrow at the top leads back as well)
     const some = c.k === 'pa' && !!row, park = some ? parkFirst() : '', left = some ? missing() : [];
     const hot = [['The nozzle', s.p.extruder], ['The bed', s.p.heater_bed]].filter(([, h]) => h?.target > 0).map(([w, h], i) => `${i ? w.toLowerCase() : w} is set to ${deg(h.target)}`);
-    say = `<h2>${none}</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}${some ? rowSays() : ''}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
+    say = `<h2>${none}</h2>${c.k === 'docks' ? dockNote(c) + dockFull() : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}${some ? rowSays() : ''}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
     foot = (park && hot.length ? '' : btn('Back to calibration', 'uncal')) + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off: off || waitsNow(), sub: 'Hold' }) : some && !left.length ? '' : btn(some && left.length < row.pick.length ? `Measure ${left.length > 1 ? `${left.length} tools` : `T${left[0]}`}` : 'Try again', 'calredo', { cls: park ? '' : 'primary', off: off || (some && waitsNow()) })) + park;
   } else {
     const tight = c.k === 'docks' && tightNoted(), loosen = tight && c.there == null && docks().length > 0 && !docksLeft().length, keep = tight && screwsWhy(); if (tight) watchHand(asksHand);

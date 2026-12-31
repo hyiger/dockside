@@ -489,16 +489,20 @@ export function handFirst(tools = true, print = false) {
 export const byHand = (tools = true, print = false) => handFirst(tools, print)?.label || '';
 // The docks that are still to be measured: never so far, or picked for it at the screen that measures them
 export const docksLeft = () => { const due = docksDue(); return (s.p.indx_toolchanger?.docks || []).map((d, i) => (d && !due.includes(i) ? -1 : i)).filter((i) => i >= 0); };
-// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured)
-export const looseNow = () => !atWork() && !docksLeft().length;
+// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured.  But with a tool in the head
+// none is measured any more: it has to be parked first, and for that they have to be loose)
+export const toolIn = () => ['tool', 'nozzle'].includes(headEmpty(s.p.indx_toolchanger));
+export const looseNow = () => !atWork() && (toolIn() || !docksLeft().length);
 // May a hand go to the screws of the docks now?  '' yes, or why not, in the words of HANDS.  (watchHand has to run for it)
 export const screwsWhy = () => handWhy(undefined, false, true) || (atWork() ? 'moving' : '');
 // What no page asks for gets a question of its own: the head, or the screws of the docks
 export const askHand = (k) => { if (['dock', 'record'].includes(k)) acts.headask(); else if (['tight', 'unsure'].includes(k)) acts.screwask(); else return false; return true; };
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
 export const heldUp = (tools = true, print = false) => { const h = handFirst(tools, print); if (!h) return false; if (h.k === 'nozzle') acts.recover(); else if ((h.k === 'dock' && (toldIn() === null || ui.cal?.state === 'aside')) || !askHand(h.k)) toast(h.text); return true; };
-// Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away
-const FULL = { tool: () => `T${held()} is in the printhead. Park it before you tighten the dock screws.`, nozzle: () => 'A nozzle that the printer can’t identify is in the printhead. Park it before you tighten the dock screws.', unread: () => 'Couldn’t read whether the printhead is empty.' };
+// Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away.  (between two
+// docks the screws are tight already.  What a hand has to do at them then, the question about them says: see screws in sheets.js)
+const PARK = () => (tightNoted() ? 'It has to be parked before a dock is measured.' : 'Park it before you tighten the dock screws.');
+const FULL = { tool: () => `T${held()} is in the printhead. ${PARK()}`, nozzle: () => `A nozzle that the printer can’t identify is in the printhead. ${PARK()}`, unread: () => 'Couldn’t read whether the printhead is empty.' };
 export const headFull = () => FULL[headEmpty(s.p.indx_toolchanger)]?.() || '';
 export const parkFirst = () => (held() >= 0 ? btn(`Park T${held()}`, 'park', { cls: 'primary', hold: true, tag: seen(held(), fault()), off: occupied() || waitsNow(), sub: 'Hold' }) : '');
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an

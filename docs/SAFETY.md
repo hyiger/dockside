@@ -99,14 +99,16 @@ into a dock whose screw has just been tightened. With a tool or an unknown nozzl
 read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page names the tool and offers to park
 it. *Start* at the docks of the printer's own setup waits for the same; there the way out is *Stop*, as the printer parks
 nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
-which is what they are tight for.
+which is what they are tight for. A tool that comes into the head between two docks, such as in a print, can't be parked
+with these tight screws, and with it no dock can be measured: so *Continue to dock* and *Retry dock* ask to loosen them.
+After that the page offers to park the tool, and goes on with the docks that are left, with the screws tightened again.
 
 The printer notes **tight dock screws** only for its own setup. For every other dock calibration Dockside notes them in the
 record of all screens: before the first dock is approached, and when it can't be kept, nothing is begun. Every screen
 that sees a dock wait notes the same. The note outlasts a reload and a restart of Klipper, and only a person takes it
 away: *All loosened* on the page of the last dock, in the question that comes up in front of a tool change, or in the
 printer's own setup. With docks left to measure it stays, and more docks can be measured meanwhile. The docks that are picked
-and not measured yet are kept with it, so that the other screens ask to keep the screws tight between two of them. Whoever says in the
+and not measured yet are kept with it, so that the other screens ask to keep the screws tight between two of them, unless a tool is in the head. Whoever says in the
 question that they are loose all the same takes the note away, and the screen that measures then asks to tighten them again
 before the next dock. An *All loosened* that was kept back by a lost connection doesn't take a note away that is there when
 the printer is back: it is asked again. The printer doesn't
