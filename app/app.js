@@ -81,7 +81,7 @@ function view() {
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${ui.armed ? 'aria-label="Again: STOP the printer"' : ''} ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
    <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + ui.view}" ${over || ui.halt ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over" ${waits ? 'inert' : ''}>${over}</div>` : ''}
-   ${ui.armed ? `<div class="arm">${ARMED}</div>` : waits ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   ${ui.armed && ui.unarmed !== ui.armed ? `<div class="arm" data-act="unarm">${ARMED}</div>` : waits ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Narrow, when the window is small: every page has a layout for it (index.html says how large the
@@ -182,6 +182,8 @@ acts.estop = (_, { t = performance.now() } = {}) => {
   armedAt = t; set({ armed: t });
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);
 };
+// (a tap on what is said of it puts that away, for whatever lies under it.  STOP waits on: it is no answer to that)
+acts.unarm = () => set({ unarmed: ui.armed });
 async function halt() {
   s.era++;   // a start that still waits for an answer ends here, whatever STOP did
   const h = { state: 'sent', why: '' }, to = (o) => { if (ui.halt === h) { Object.assign(h, o); set({}); } };

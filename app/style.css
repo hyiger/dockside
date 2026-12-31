@@ -29,7 +29,8 @@ nav.locked button:not(.stop){opacity:.35}
 .stop{touch-action:none}nav .stop{flex:1.15;margin-top:10px;background:var(--stop);color:#fff;font-weight:700}nav .stop:active{background:#b93742}nav .stop:disabled{opacity:.35}
 nav .stop.none{opacity:1;background:none;border:2px dashed var(--hot);color:var(--hot);font-weight:600;gap:2px;font-size:20px;line-height:1.15;text-align:center}nav .stop.none b{font-weight:700}
 nav .stop.armed{background:#fff;color:#b3202c;box-shadow:inset 0 0 0 7px var(--stop)}
-.arm,.toast{position:absolute;left:144px;bottom:20px;z-index:9;padding:24px 28px;border-radius:var(--r);font-size:26px;font-weight:600;background:#fff;color:#b3202c}.toast{background:var(--ink);color:#0d191e;bottom:auto;top:12px;left:50%;padding:16px 26px;pointer-events:none}
+/* (at the top, as Pause, Resume and Cancel print are at the bottom of their pages: whoever has just tapped STOP may want one of them instead) */
+.arm,.toast{position:absolute;left:144px;top:12px;z-index:9;padding:16px 26px;border-radius:var(--r);font-size:26px;font-weight:600;background:#fff;color:#b3202c}.arm{max-width:calc(100% - 164px)}.toast{background:var(--ink);color:#0d191e;left:50%;pointer-events:none}
 
 main{padding:18px 20px 20px;display:flex;flex-direction:column;gap:14px;min-width:0;height:720px}
 header{display:flex;align-items:center;gap:16px;height:60px;flex:none}
@@ -374,7 +375,7 @@ html.low #screen{display:grid;grid-template-columns:calc(104px + var(--sl)) minm
 html.low nav{order:0;position:sticky;top:0;bottom:auto;flex-direction:column;height:calc(100dvh/var(--kn,1));min-height:0;padding:6px 6px calc(6px + var(--sb)) calc(6px + var(--sl));gap:2px}html.low nav button{min-height:0;font-size:19px;gap:2px}html.low nav .ico{width:28px;height:28px}
 html.low nav .stop{margin:4px 0 0;flex:1.2}html.low nav .stop.none{margin:4px 0 0;font-size:17px;gap:0;line-height:1.05}
 html.low main{padding-bottom:calc(18px + var(--sb))}html.low .veil{padding-bottom:calc(10px + var(--sb))}
-html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}
+html.low .over{inset:0 var(--sr) 0 calc(104px + var(--sl))}html.low .arm,html.low .toast{left:calc(116px + var(--sl));right:calc(12px + var(--sr));bottom:calc(12px + var(--sb))}html.narrow .arm{top:calc(12px + env(safe-area-inset-top,0px)/var(--kn,1));bottom:auto;max-width:none}
 html.low .print{display:grid;grid-template:auto auto auto/minmax(0,1fr) minmax(0,1.5fr)}html.low .shot{height:auto;min-height:250px}html.low .strip{grid-template-columns:repeat(8,1fr)}html.low .print .acts{grid-template-columns:repeat(4,1fr)}
 /* (a small phone: the picture is narrower, and its two buttons are at two corners.  A backup takes two lines) */
 @media (max-width:760px){html.low .print{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}html.low .objb+.camb{bottom:auto;top:10px}html.low .shot:has(.objb+.camb) .thumb{padding-top:82px}}

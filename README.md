@@ -121,7 +121,8 @@ Placeholder:
   question that nobody has read. The same button again, the keys, the steps and the arrows are as quick as ever,
   and *STOP* never waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
-  touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
+  touch does nothing, hammering on it works. What it says between the two is at the top, clear of *Pause*,
+  *Resume* and *Cancel print*, and a tap puts it away. It is Klipper's emergency stop. If the printer refuses it,
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. Until then
   nothing on the page can be pressed. A
   screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on

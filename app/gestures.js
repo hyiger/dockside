@@ -60,7 +60,7 @@ addEventListener('scroll', (e) => {
 // What has only just come under a finger is not what that was put down for.  The second of two quick taps lands on what the first
 // one has brought up, or has uncovered, and a tap on a page lands on the question that came in that moment.  So a finger presses
 // only what was there, in that place, for the half second before it came down, by what each drawing had put on the glass.
-//   There: drawn, and with no dialog over it.  In that place: what a drawing has moved under the finger is new to it too, and
+//   There: drawn, and with no dialog over it, nor what is said of STOP.  In that place: what a drawing has moved under the finger is new to it too, and
 // what somebody has scrolled or zoomed is not.
 //   A finger that goes on tapping in one place goes on with what was there when it began, however often it taps.  In the dark
 // nobody has seen anything of the page, so after that nothing of it can be pressed, and for longer.
@@ -70,13 +70,13 @@ addEventListener('scroll', (e) => {
 //   Never STOP: that comes before all of this (see pressStop).  Nor the same button again, such as a key, a step or an arrow:
 // if it has stayed there since, it is what was meant, whatever it says by now.  Nor a switch, whichever way it stands
 const NEW = 500, AWAKE = 800, PLACE = 60, PRESS = '#screen [data-act], #screen [data-slide], #screen [data-long]';
-let shots = [];                // the last drawings: { t, dark, at, all: [{ el, key, r }], slid }, each on the glass until the next one (at: how far everything was scrolled.  slid: a finger has moved it since)
+let shots = [];                // the last drawings: { t, dark, at, all: [{ el, key, r }], slid }, each on the glass until the next one (at: how far everything was scrolled.  arm: what lay over the rest.  slid: a finger has moved it since)
 let tapped = null;             // where a finger came down last, and when; since when it taps in that place (from), and what it has pressed there (key)
 const which = (el) => [el.dataset.act, el.matches('[role=switch],[aria-pressed]') ? '' : el.dataset.arg, el.dataset.long, el.dataset.slide, el.closest('.dlg')?.dataset.dlg].join('|');
 const slip = () => { for (const q of shots) q.slid = true; }, rolled = (of) => (of === document ? scrollY : of.scrollTop);
 function shoot() {
   const t = performance.now(), from = tapped && t - tapped.t < 1000 ? tapped.from : t;
-  shots.push({ t, dark: ui.sleep, at: new Map([document, ...document.querySelectorAll('#screen :is(main,.scroll,.say,.path,.dlg .body)')].map((of) => [of, rolled(of)])), all: [...document.querySelectorAll(PRESS)].filter((el) => !el.closest('[inert]')).map((el) => ({ el, key: which(el), r: el.getBoundingClientRect() })) });
+  shots.push({ t, dark: ui.sleep, arm: document.querySelector('.arm')?.getBoundingClientRect(), at: new Map([document, ...document.querySelectorAll('#screen :is(main,.scroll,.say,.path,.dlg .body)')].map((of) => [of, rolled(of)])), all: [...document.querySelectorAll(PRESS)].filter((el) => !el.closest('[inert]')).map((el) => ({ el, key: which(el), r: el.getBoundingClientRect() })) });
   while (shots[1]?.t < Math.min(t - 1000, from)) shots.shift();
 }
 const follows = (e) => { const p = point(e), t = e.timeStamp, near = !!tapped && dist(p, tapped) < PLACE, on = near && t - tapped.t < NEW; return { ...p, t, near, from: on ? tapped.from : t, again: on ? tapped.key : null, was: tapped?.t, key: null }; };
@@ -87,7 +87,8 @@ function early(el, e, { near, from, again, was } = follows(e)) {
   const key = which(el), now = shots.at(-1)?.all.find((o) => o.el === el), i = shots.findLastIndex((q) => q.t <= (key === again ? was : Math.min(t - NEW, from))); if (i < 0 || now?.key !== key) return true;
   // (what has moved it since the last drawing was somebody's finger)
   const r = el.getBoundingClientRect(), x = e.clientX - r.x + now.r.x, y = e.clientY - r.y + now.r.y, on = ({ r: b }) => x > b.left - 16 && x < b.right + 16 && y > b.top - 16 && y < b.bottom + 16;
-  return shots.slice(i).some((q) => !q.all.some((o) => o.key === key && (q.slid || on(o))));
+  const hidden = (b) => b && !el.matches('.arm') && e.clientX > b.left && e.clientX < b.right && e.clientY > b.top && e.clientY < b.bottom;
+  return shots.slice(i).some((q) => hidden(q.arm) || !q.all.some((o) => o.key === key && (q.slid || on(o))));
 }
 // (for the tests, that are faster than a hand: what is there now has been looked at)
 export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; };

@@ -6779,6 +6779,21 @@ await test('372: one step on a bar is one step, also from a value that the bar d
   await set('speed', 200); { const b = await placeOf(p, '.dlg [data-act=slide-speed]:not([data-slide])'); await p.touch(b.x, b.y); } await sleep(400); eq(await sent(), ['M220 S100'], 'the button');
 });
 
+for (const W of [0, 390]) await test(`431: between the two taps on STOP, Pause, Resume and Cancel print can be pressed${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); if (W) await p.size(390, 844); await sleep(600);
+  // (not by p.tap, which moves the page of a phone: this is about what lies where.  STOP once, from the top of the page)
+  const at = (sel) => p.js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), once = async () => { await p.js('scrollTo(0,0);0'); await sleep(500); await p.touch(...await at('.stop')); await p.see('Tap again within 4 seconds'); }, armed = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), over = async () => { await till(p, '!dockside.ui.armed', 6000); await sleep(700); };
+  const clear = (acts) => p.js(`(()=>{const a=document.querySelector('.arm').getBoundingClientRect();return ${JSON.stringify(acts)}.map((x)=>[x,document.querySelector('main [data-act='+x+']').getBoundingClientRect()]).filter(([,r])=>r.x<a.right&&r.right>a.x&&r.y<a.bottom&&r.bottom>a.y).map(([x])=>x)})()`);
+  await once(); eq(await clear(['pause', 'm600', 'adjust', 'cancel']), [], 'none of them is covered'); await p.touch(...await at('[data-act=pause]')); await till(p, `sim.o.print_stats.state==='paused'`, 3000); eq(await armed(), [true, 'ready'], 'STOP still waits'); await over();
+  await once(); eq(await clear(['resume', 'cancel']), [], 'nor in the pause'); await p.touch(...await at('[data-act=resume]'), 760); await till(p, `sim.o.print_stats.state==='printing'`, 3000); await over();
+  await once(); await p.touch(...await at('[data-act=cancel]')); await p.see('Cancel this print?'); eq(await armed(), [true, 'ready'], 'asked, and STOP waits'); await over(); await p.tap('Keep printing'); await sleep(600);
+  // what it does cover, the lamp for one, is not pressed through it: a tap puts it away, a second quick one does nothing, and the next one is for the lamp
+  const lamp = () => p.js(`document.querySelector('[data-act=light]').ariaPressed`), lit = await lamp(); await once(); const L = await at('[data-act=light]'); eq(await p.js(`document.elementFromPoint(${L}).className`), 'arm', 'it lies over the lamp');
+  await quick(p, L, 2, 200); await sleep(200); eq([await lamp(), (await p.text()).includes('Tap again within'), await armed()], [lit, false, [true, 'ready']], 'put away'); await p.see('AGAIN'); await sleep(600); await p.touch(...L); await till(p, `document.querySelector('[data-act=light]').ariaPressed!=='${lit}'`, 3000); await over(); eq(await armed(), [false, 'ready'], 'and STOP waits no more');
+  // the next STOP says it again, and one that was put away stops with the second tap all the same
+  await once(); await p.touch(...L); await p.gone('Tap again within'); await p.touch(...await at('.stop')); await p.see('Emergency stop activated'); eq(await armed(), [false, 'shutdown'], 'two taps');
+});
+
 // --- The dark screen ---
 // (dark)
 
