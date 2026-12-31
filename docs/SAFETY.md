@@ -9,7 +9,7 @@ that its Klipper port names, and can be older ([README.md](../README.md)). It th
 the printer's own checks are left. **About** in Settings says which version a page is.
 
 A number alone is an issue of this repository up to #410, and from #414 on a pull request of the Klipper port. In the tables
-of [the benchmark](#the-benchmark) all are issues of this repository.
+of [the benchmark](#the-benchmark), where they have no `#`, all are issues of this repository.
 
 All of this is tested against the simulated printer. On a real one, only the printer's own part of the first
 rule has been tried (#415 below: once, at one dock, on 2026-12-25, without Dockside). Dockside's pages for a
@@ -289,8 +289,8 @@ was on its way when the fan stopped: the print goes on, and some seconds later t
 moment between the last look and the deletion is deleted. A file that can't be read is deleted only after a question that says so. When it
 can be read again by the time of the answer, it is compared with what was read before. Without that, somebody has to look at it first.
 
-The numbers that go with a command (`JOB=`, `CHANGE=`) came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
-#473 and #474 of the table above. The simulator has them at `?port=next`, those of 2026-12-28 at `?port=needs` and `?port=asks`, and those of 2026-12-29 at `?port=fan`. On those days none of them had been tried on a
+The numbers that go with a command (`JOB=`, `CHANGE=`) came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469 and
+#473 of the table above. #474 is in it since 2026-12-26. The simulator has them at `?port=next`, those of 2026-12-28 at `?port=needs` and `?port=asks`, and those of 2026-12-29 at `?port=fan`. On those days none of them had been tried on a
 real printer.
 
 **What the port closes by itself**, where a page can't: the prints and their tools
@@ -476,8 +476,9 @@ The ones after that, from the review of `a36c782` (#318). *Before* is that versi
 | The setup leaves out what the docks need while the X and Y motors are on (only between the fixes of this review) | `once: the setup says` | passes |
 | *STOP* and the bar lie under the camera of a phone held sideways | `once: nothing to tap` | fails |
 
-From the review of `b99f2b5` (#348 to #433). *Before* is that version. A name in `test/rules.mjs` or `pi/test_kiosk.py` is a
-part of the name of a case there. #394 (the tests that GitHub runs) and #421 (what `NEEDS.md` says of the port) have none.
+From the review of `b99f2b5` (hyiger/dockside#348 to hyiger/dockside#433). *Before* is that version. A name in `test/rules.mjs` or `pi/test_kiosk.py` is a
+part of the name of a case there. hyiger/dockside#394 (the tests that GitHub runs) and hyiger/dockside#421 (what `NEEDS.md` says
+of the port) have none.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
