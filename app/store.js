@@ -15,7 +15,10 @@ export const steady = () => {
   return run + ahead + back;
 };
 
-export const VERSION = '0.2';
+// The number, and behind it which files of the page these are: the stamp that this one was asked for with (stamp.mjs), so that there is no
+// second place for it.  About shows both, and Moonraker is told them.  (A test that reads this file without the page has no stamp)
+const BUILD = new URL(import.meta.url).searchParams.get('v');
+export const VERSION = `0.2${BUILD ? ` (${BUILD})` : ''}`;
 export const s = {
   link: 'connecting',   // connecting | up | down
   barred: null,         // { why, host }: no connection can come of this address (see moonraker.js)

@@ -12,6 +12,11 @@ something.
 - **In a browser**, on a computer, a tablet or a phone in the same network, at
   `http://printer.local/dockside/`. Use the name you gave the printer when you made its SD card,
   in place of `printer`. A phone shows the main pages as one column.
+
+  Both are the printer's own copy. It is the version that the printer's Klipper software names, so it can be older
+  than this page. An update of that software puts Dockside (`~/dockside` on the Raspberry Pi) back to the version it
+  names, also when you have put a newer one there. With `--no-dockside` the update leaves Dockside as it is. **Settings**,
+  **About and messages** says which version you have.
 - **To practice without a printer:**
   [the Dockside demo](https://hyiger.github.io/dockside/app/?port=fan&beeper=1&reader=1).
   The printer behind it is simulated, so nothing can break. It has the newest printer software, a beeper and

@@ -26,10 +26,13 @@ let bad = 0;
 try {
   const bare = await p.js(`performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/\\.(js|css)$/.test(n))`);
   if (bare.length) throw new Error('Without a version number: ' + bare.join(', '));
+  // 367: what About shows is another version after any change
+  const version = () => p.js(`(async()=>{dockside.set({sheet:{k:'about'}});await new Promise((r)=>setTimeout(r,300));const it=document.querySelector('.ver dd').innerText;dockside.set({sheet:null});return it})()`), first = await version();
   change('app.js', "'files', 'Files'", "'files', 'Changed A'"); change('screens/home.js', 'Print a file', 'Changed B'); change('style.css', '--acc:#6fd0e0', '--acc:#010203');
   if (!process.argv.includes('--unstamped')) writeFileSync(join(app, 'index.html'), stamped(app).html);
   await p.reload(); await p.see('STOP'); await p.see('Ready'); await p.see('Changed A', 3000); await p.see('Changed B', 3000);
   const acc = await p.js(`getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()`); if (acc !== '#010203') throw new Error('The old look: ' + acc);
+  const second = await version(); if (first === second || !second.endsWith(` (${stamped(app).v})`)) throw new Error(`The version is ${second}, and was ${first}`);
   if (p.problems.length) throw new Error(p.problems.join('\n'));
   console.log('ok     a change shows when the page is loaded again');
   const turn = async (what, files) => { change('app.js', '// Dockside', '// Dockside, ' + what); writeFileSync(join(app, 'index.html'), stamped(app).html); Object.assign(drop, files); await p.js('window.old=true'); await p.reload().catch(() => {}); const end = Date.now() + 20000; for (;;) { if (await p.js(`!window.old&&!!window.dockside&&document.getElementById('screen').innerText.includes('Ready')&&getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()==='#010203'`).catch(() => false)) break; if (Date.now() > end) throw new Error(what + ': still not there'); await new Promise((r) => setTimeout(r, 100)); } if (Object.values(drop).some((n) => n > 0)) throw new Error(what + ': never asked for'); };

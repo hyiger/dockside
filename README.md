@@ -74,6 +74,15 @@ number: Moonraker trusts that address, and refuses a page that was opened as `ht
 device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on
 an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
+**The printer's own copy is the version that the Klipper port names**, and can be older than what is here. The port's
+installer (`coreone/install.sh`, for the first time and for every update) and its SD card image put `~/dockside` on that
+version. An update of the port does that also when a newer one is there, and doesn't say that it goes backwards. It stops
+when files in `~/dockside` were changed by hand, or when there are commits that are nowhere else. With `--no-dockside` it
+leaves Dockside as it is: the files, the lines of the web server and the display. The port's check
+(`coreone/install.sh --check`) then reports that Dockside is another version than the port's. **Settings**, **About and
+messages** says which one a page is: the number, and in brackets the stamp of its files, which is another one after any
+change. `app/index.html` has the same stamp behind each `?v=`.
+
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`. GitHub runs the same for each pull request. What keeps hands, tools and prints
 safe, which test holds each rule, and how a failure of the random order is run again:

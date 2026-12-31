@@ -1,5 +1,7 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { stamped } from '../stamp.mjs';
 import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 import { JUDGE, MOVES } from './order.mjs';
@@ -8118,6 +8120,12 @@ await test('423: a number of the test plan or of NEEDS.md stands for one thing, 
   const kinds = [...new Set(cases.map((x) => x.split('-')[0]))].join('|');
   for (const [f, t] of files) eq([all(t, new RegExp(`\\b((?:${kinds})-\\d+)\\b`, 'g')).filter((x) => !cases.includes(x)), [...t.matchAll(/NEEDS\.md`?,? (?:items? )?(\d+)(?: (?:to|and) (\d+))?/g)].flatMap((m) => m.slice(1)).filter((x) => x && !items.includes(x))], [[], []], `${f} names`);
   eq(JSON.parse(text('package.json')).scripts['test:newest'], `PRINTER=${PRINTERS.at(-1)} node test/all.mjs run`, 'the script for the newest printer');
+});
+
+await test('367: About says which files these are: the stamp of the page is behind the number', '', async (p) => {
+  const { v } = stamped(fileURLToPath(new URL('../app', import.meta.url))), page = await p.js(`document.querySelector('script[type=module]').getAttribute('src').split('?v=')[1]`);
+  await p.tap('Settings'); await p.tap('About and messages'); await p.see('Safety check');
+  eq([page, await p.js(`document.querySelector('.ver dd').innerText`)], [v, `0.2 (${v})`], 'the version'); await p.look('about-version');
 });
 
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;

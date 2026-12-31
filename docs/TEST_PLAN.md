@@ -90,7 +90,7 @@ time comes while hands are in the printer, and STOP during a tool change.
 
 - [ ] Stage 1 and 2 passed **for the version that is on the printer**. The port's image installs a fixed commit
       of Dockside (`coreone/host/dockside-web.sh`), which can be older than `main`.
-- [ ] Versions noted: Dockside (**Settings**, **About and messages**), Klipper port, Moonraker, both boards.
+- [ ] Versions noted: Dockside (**Settings**, **About and messages**: the number and the stamp behind it), Klipper port, Moonraker, both boards.
 - [ ] Somebody stands at the printer for the whole session, the reset button within reach.
 - [ ] Mainsail is open on a second device, to compare and to stop.
 - [ ] Every nozzle is in its dock, the printhead is empty, the bed is clear.
@@ -387,7 +387,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-3 | **During a print**: each of the three. With **Screen off** and with **Show progress**, stop the print fan while the screen is dark | As named. A question of the printer wakes it, and so does an error. The fan does it once. When the screen is dark again the warning stands on it, at low light, until the fan turns | S D | `dark screen: sleeps, wakes, shows the print` `175:` `384:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
 | SET-5 | **Offer to load new filament** off, then push filament in. On again, `AUTOLOAD ENABLE=0` in Mainsail, and open Dockside on another screen. Then **Restart Klipper** | No question. The switch stays off on both screens, and is on again after the restart | S R | `prompts: autoload and waste bin` `399:` |
-| SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
+| SET-6 | **About and messages** | The version that is installed, with the stamp that its `app/index.html` has behind `?v=`, and the last messages of the printer | S L | `settings` `367:`; in `test/socket.mjs`: `52:` |
 | SET-7 | The address at the right, typed into a computer | Mainsail opens | L | `a network address that was not read is not` |
 | SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle. Open each question once more during a bed mesh that Mainsail has started | Each asks first and does that. The display comes back by itself. During the bed mesh each question says that the printer is busy and can't be confirmed, and nothing happens when the mesh is over | S R D | `160:` `127:` `430:` |
 | SET-9 | The same while a print runs | Not possible | S R | `160:` |
@@ -445,7 +445,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | PI-7 | A print of some hours, once with the display on and once with it dark. Read `klippy.log` | No *Timer too close*, no lost bytes to a board, no pause in the print. Chromium stays on two cores | D | – |
 | PI-8 | The same with the camera open for 10 minutes | The same | D | – |
 | PI-9 | Leave it on for three days | No restart in `journalctl -t dockside`. Memory doesn't grow without end | D | – |
-| PI-10 | Update the files, `sudo systemctl restart dockside` | **About and messages** has the new version | D | `test/cache.mjs` |
+| PI-10 | Update the files, `sudo systemctl restart dockside` | **About and messages** has another stamp behind the number | D | `test/cache.mjs` |
 | PI-11 | `--remove` | The display is free again. Klipper, Moonraker and Mainsail are as before | D | – |
 | PI-12 | Wet, dirty and gloved fingers. Read it from a meter away, in daylight and in the dark | It can be used, and STOP can be pressed | D | – |
 

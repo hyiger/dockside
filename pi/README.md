@@ -34,6 +34,12 @@ When picture and touch are right:
 What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`. When
 `pi/install.sh` is among them, run it again: the service is as the last run has written it.
 
+**With the Klipper port on the printer** this copy is the version that the port names. The port's installer
+(`coreone/install.sh`) puts `~/dockside` back to that version at every update, also when you have pulled a newer one. It
+then restarts the display, and runs `pi/install.sh` again where `pi/` differs. When a display is connected and this
+isn't installed yet, it installs it with `--control`. With `--no-dockside` it leaves all of that alone: `~/dockside`, the
+lines of the web server, and the display. **About and messages** in Settings says which version the display has.
+
 **Moonraker at another address** than `127.0.0.1:7125`: write it into `/etc/dockside.conf`, then
 `sudo systemctl restart dockside`. The installer keeps it. Before the first install, make the file yourself:
 
