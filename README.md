@@ -66,8 +66,9 @@ device in the network, the printer's own copy is at `http://<name of the printer
 an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
-every page go to `shots/`. What keeps hands, tools and prints safe, which test holds each rule, and
-how a failure of the random order is run again: [docs/SAFETY.md](docs/SAFETY.md).
+every page go to `shots/`. GitHub runs the same for each pull request. What keeps hands, tools and prints
+safe, which test holds each rule, and how a failure of the random order is run again:
+[docs/SAFETY.md](docs/SAFETY.md).
 
 What a person has to try before a version counts as tested, in the simulator and at the printer:
 [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
@@ -76,7 +77,7 @@ The tests start the Chrome that is installed, without a window. While they run, 
 in the Dock brings up that copy and not a window of your own. To keep them apart, unpack Google's
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) (`chrome-mac-arm64.zip`)
 into `.browser/` of this folder: the tests take that one when it is there. `CHROME=/path/to/a/browser`
-names any other.
+names any other, as on Linux: `CHROME=/usr/bin/google-chrome`.
 
 After a change to the app: `node stamp.mjs`. The web server of the public page lets a browser keep
 files for ten minutes; a new version number in `app/index.html` makes it take the new ones at once.

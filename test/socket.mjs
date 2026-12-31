@@ -1,11 +1,11 @@
 // The client for the real Moonraker, against a websocket on this machine
-import { open, sleep, PORT as port, myPart } from './drive.mjs';
+import { open, sleep, PORT as port, chosen } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
 import { next } from '../app/sim/next.js';
 import { relay } from './fake-go2rtc.mjs';
-const PORT = +(process.env.FAKE_PORT || port(7199)), only = process.argv.slice(2); let bad = 0;
+const PORT = +(process.env.FAKE_PORT || port(7199)), only = chosen(process.argv.slice(2)); let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
-const test = async (name, query, fn, { before = () => {}, at = 'localhost', ...more } = {}) => { if ((only.length && !only.some((x) => name.includes(x))) || !myPart()) return; const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=${at}:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
+const test = async (name, query, fn, { before = () => {}, at = 'localhost', ...more } = {}) => { if (!only.mine(name)) return; const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=${at}:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in printhead'); });
 // --- 75: a screen that only looks says so before a button is pressed ---------
 const LOOKS = 'View-only mode. This screen can’t send printer commands';
@@ -254,7 +254,7 @@ await test('158: a print that is set, and answered late, is not taken for the on
   await inHour(p); await sleep(400); eq(s.sim.db.plate.due.id, timer(s).id, 'its own');
 }));
 // --- 196: a question that nobody waits for any more is forgotten (without a page: only the client and what the screens read, with a clock that runs 50 times as fast)
-if (!only.length || only.some((x) => '196: a question without an answer'.includes(x))) {
+if (only.mine('196: a question without an answer keeps no place')) {
   const { Moonraker } = await import('../app/api/moonraker.js'), { connect, s: state } = await import('../app/store.js'), { SimPrinter } = await import('../app/sim/printer.js');
   const own = { WebSocket, setTimeout }, sim = new SimPrinter({}), asked = []; sim.up = true;
   globalThis.setTimeout = (f, ms, ...a) => own.setTimeout(f, ms / 50, ...a);
@@ -428,7 +428,7 @@ await test('74: a new printer over the websocket, its question after a restart, 
 const PICTURE = (process.env.DOCKSIDE || 'http://localhost:8127/app/') + 'sim/camera.svg';
 await test('again: a dock that the head was put into is not forgotten when the page is loaded anew, until it is homed', 'control=1', async (p, { s }) => {
   const away = () => p.see('to the middle of the bed', 20000); await p.see('Print a file'); s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see('Push the printhead into dock 3', 20000); await p.js('dockside.acts.dockabort()'); await away(); await p.reload(); await away(); s.sim.restart(); await sleep(400); await away();
-  await s.sim.script('SCREEN_HOME AXES=XY'); await p.gone('to the middle of the bed'); await sleep(300); await p.reload(); await p.see('STOP'); await sleep(1500); eq([(await p.text()).includes('to the middle of the bed'), s.sim.db.plate.dock], [false, null], 'over, and no note is left');
+  await s.sim.script('SCREEN_HOME AXES=XY'); await p.gone('to the middle of the bed'); for (const end = Date.now() + 9000; s.sim.db.plate.dock !== null && Date.now() < end;) await sleep(50); await p.reload(); await p.see('STOP'); await sleep(1500); eq([(await p.text()).includes('to the middle of the bed'), s.sim.db.plate.dock], [false, null], 'over, and no note is left');
 });
 await test('again: a screen that only looks is not held on the page of a dock', '', async (p, { s }) => {
   await p.see('View only'); s.sim.db.plate = { ...s.sim.db.plate, dock: 3 }; s.sim.restart(); await sleep(2500); await p.see('Print a file'); eq((await p.text()).includes('Move the printhead away'), false, 'no takeover');
@@ -1622,5 +1622,28 @@ await test('366: the dock that is kept at the printer is no markup on the page o
 
 // --- The simulated printer and the tests themselves ---
 // (tests)
+const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');
+// (a printer that counts its filament changes: the last word on such a change is that of its number)
+for (const another of [false, true]) await test(`407: a screen that was away writes the spool that it has named for a filament change, where the printer counts them${another ? ': not after another change' : ''}`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const sim = s.sim; await p.see('Ready'); await sim.SDCARD_PRINT_FILE({ FILENAME: 'brackets/shelf_bracket_v3.gcode' }); await p.see('Printing', 20000); await till308(() => sim.o.indx_toolchanger.tool >= 0, 'a tool in the head'); const { n, sees } = M600_313(s); sees(true);
+  sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await q.see('55 mm back', 20000); await sleep(600); await q.tap(WHICH308); await q.see('Keep the same material'); await q.js(`dockside.acts.spoolin('dsp-3')`); await q.see('New spool'); sees(false); await p.see('No filament detected at the inlet'); sees(true);
+  const goes = async () => { await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await sleep(600); await p.tap('Resume print'); await p.see('Printing', 20000); };
+  await away308(q, s, async () => { await goes(); await sleep(1000); if (another) { sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await sleep(600); await goes(); await sleep(1000); } });
+  await q.see('Printing', 20000); await sleep(5000); eq([sim.o['gcode_macro M600'].change, sim.o.filaments.slots[n].spool_id ?? null, sim.o.filaments.slots[n].name ?? null], another ? [2, null, null] : [1, 'sp-3', 'Prusament PLA Jungle Green'], 'what the tool has');
+}), { fdb: 'on', before: (sim) => next(sim, true, true, true, true) });
+await test('407: the button of an earlier cold pull, or of a step that is over, pressed on a second page does nothing', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const is = () => { const m = s.sim.o['gcode_macro COLD_PULL']; return [m.step, m.pull]; }, begins = async () => { await p.js('dockside.acts.coldrun(6);0'); await p.see('Have light-colored PLA ready', 20000); await q.see('Have light-colored PLA ready', 20000); await sleep(600); };
+  // the press of one is on its way while the other one stops this cold pull and begins another
+  await begins(); onWay311(s, /^_COLD_PULL_PICK/, async () => { await p.tap('Stop'); await p.gone('Have light-colored PLA ready', 9000); await begins(); }); await q.tap('Continue'); await q.see('This button belongs to an earlier cold pull', 30000); eq([is(), await errs407(p)], [['pick', 2], []], 'the new one still asks, and only that page is told');
+  // ... and while the other one has answered the same question
+  await q.js('dockside.set({errors:[]});dockside.s.errors.length=0;0'); await q.ready('Continue', 9000); onWay311(s, /^_COLD_PULL_PICK/, async () => { await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Press down the blue fitting', 20000); }); await q.tap('Continue'); await till308(() => q.js(`/isn.t the current step of the cold pull/.test(document.getElementById('screen').innerText)`), 'told'); eq([is(), await errs407(p)], [['filament', 2], []], 'one step, and not two');
+  // the button of the question that is up is taken from either
+  await q.js('dockside.s.errors.length=0;dockside.set({});0'); await q.ready('Continue', 9000); await q.tap('Continue'); await p.see('through the top port until', 20000); eq(is(), ['flush', 2], 'and on');
+}), NEWEST407);
+await test('407: Skip pressed on two pages at the same question of the calibration skips one step', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const cal = () => s.sim.o['gcode_macro CALIBRATE_PRINTER'].step; await s.sim.script('CALIBRATE_PRINTER STEP=sensors'); await p.see('teaches the sensors', 20000); await q.see('teaches the sensors', 20000); await sleep(600);
+  onWay311(s, /^_CAL_SKIP/, async () => { await p.tap('Skip'); await p.see('waste bin and nozzle cleaner must be installed', 20000); }); await q.tap('Skip'); await q.see('This button belongs to an earlier calibration prompt', 20000); await sleep(600); eq([cal(), await errs407(p)], ['bin', []], 'the bin was not skipped, and only that page is told');
+  await q.js('dockside.s.errors.length=0;dockside.set({});0'); await q.ready('Skip', 9000); await q.tap('Skip'); await p.see('Bed heater', 20000); eq(cal(), 'bed', 'the question that is up can be');
+}), NEWEST407);
 
-process.exit(bad);
+process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);

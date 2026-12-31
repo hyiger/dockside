@@ -219,7 +219,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
 `?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan` the one of `NEEDS.md`, 53. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=415`, `next`, `needs`, `asks` or `fan`):
+the version before both, or with the one that is named (`PRINTER=414`, `415`, `next`, `needs`, `asks` or `fan`; any other one is refused, `old` too: only the tests that name it are about that one):
 
 ```bash
 PRINTER=fan node --experimental-websocket test/run.mjs
@@ -295,8 +295,8 @@ comes from outside may become markup.
 
 ## The benchmark
 
-One or more tests per bug in `test/run.mjs`, each with a control that has to work. *Before* is Dockside
-`01f58f9`.
+One or more tests per bug in `test/run.mjs`, each with a control that has to work. Those in another
+file come last, behind its name. *Before* is Dockside `01f58f9`.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
@@ -314,53 +314,53 @@ One or more tests per bug in `test/run.mjs`, each with a control that has to wor
 | 243 a hold on an object skips another one | `243:` | fails |
 | 244 a trend of another tool | `244:` | fails |
 
-The next ones, from the review of `199cb0b` (#287). *Before* is that version. The tests of the connection are in
-`test/socket.mjs`, with a Moonraker that can fall silent.
+The next ones, from the review of `199cb0b` (#287). *Before* is that version. `test/socket.mjs`
+has the tests of the connection, with a Moonraker that can fall silent.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
-| 270 a command that had to wait goes out after STOP | `270:` | fails |
-| 271 *Cancel print* reaches the next print | `271:` | fails |
-| 272 *Continue change* after another screen has done it | `272:` | fails |
+| 270 a command that had to wait goes out after STOP | in `test/socket.mjs`: `270:` | fails |
+| 271 *Cancel print* reaches the next print | in `test/socket.mjs`: `271:` | fails |
+| 272 *Continue change* after another screen has done it | in `test/socket.mjs`: `272:` | fails |
 | 273 a fan that stands still, unseen | `273:` | fails |
 | 274 nozzle sizes that couldn't be read | `274:` | fails, a match passes |
 | 275 another filament for a print that is scheduled as sliced | `275:` | fails |
 | 276 an older safety check | `276:` | fails, the complete one passes |
 | 277 speed and flow of the newest printer, in the simulator | `277:` | fails, the older one passes |
 | 278 two rolls of the same filament look the same | `278:` | fails |
-| 279 *Cancel print* looks usable at a screen that only looks | `279:` | fails, with control it passes |
+| 279 *Cancel print* looks usable at a screen that only looks | in `test/socket.mjs`: `279:` | fails, with control it passes |
 | 280 a hand at a dock while the connection is silent | `280:` | fails |
-| 282 two screens each skip one of the last two objects | `282:` | fails |
+| 282 two screens each skip one of the last two objects | in `test/socket.mjs`: `282:` | fails |
 | 283 a test that didn't wait for its own first half | `283:`, `232: a dock that is read late` | - |
 | 285 the printer's own words for a dock that wasn't measured | `again: a dock that could not be measured` | fails |
 | 286 the message of a page that didn't load, on a phone or without the style sheet | `test/cache.mjs` | fails |
-| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | `158: both say`, `158: an answer from before` | fails |
+| Two screens say at once that the plate is clear, and the print that waited for it is canceled without a word | in `test/socket.mjs`: `158: both say`, `158: an answer from before` | fails |
 
 The ones after that, from the review of `a36c782` (#318). *Before* is that version. Controls are tests that pass there, too.
 
 | Bug | Tests | Before |
 | --- | --- | --- |
 | 303 a hand is sent to the head while the motors hold it | `303:` in both files | fails |
-| 304 a step of the nozzle height undoes the one of another screen | `304:` in `test/socket.mjs` | fails, controls pass |
-| 305 a short *Retract* that had to wait unloads a tool | `305:` in `test/socket.mjs` | fails, controls pass |
+| 304 a step of the nozzle height undoes the one of another screen | in `test/socket.mjs`: `304:` | fails, controls pass |
+| 305 a short *Retract* that had to wait unloads a tool | in `test/socket.mjs`: `305:` | fails, controls pass |
 | 306 the heat break fan stops while *Resume* waits | `306:` | fails, controls pass |
 | 307 a roll that nobody knows any more passes for the one that was checked | `307:` in both files | fails |
 | 308 a reload in the middle of a load forgets which spools go in | `308:` in both files | fails |
 | 309 more minutes of printing than minutes, in the simulator | `time: elapsed` | fails |
-| 310 speed and flow on their way reach the next print | `310:` in `test/socket.mjs` | fails, controls pass |
-| 311 *Resume* after `M25` starts the next print | `311:` in `test/socket.mjs` | fails, controls pass |
+| 310 speed and flow on their way reach the next print | in `test/socket.mjs`: `310:` | fails, controls pass |
+| 311 *Resume* after `M25` starts the next print | in `test/socket.mjs`: `311:` | fails, controls pass |
 | 312 no warning is taken for a fan that turns | `312:` | fails |
 | 313 *The old filament is still in the tool*, at a screen that didn't see it leave | `313:` | fails |
-| 314 a print says nothing of a backup that doesn't fit | `backup:`, `heard:`, `314:` in `test/socket.mjs` | fails |
+| 314 a print says nothing of a backup that doesn't fit | `backup:`, `heard:`; in `test/socket.mjs`: `314:` | fails |
 | 315 two buttons with the same name | `315:`, `names:` | fails |
-| 316 a picture of a phone that is one of a cropped page | `273: a cancel that waits`, `test/driver.mjs` | fails |
+| 316 a picture of a phone that is one of a cropped page | `273: a cancel that waits`; all of `test/driver.mjs` | fails |
 | 317 why the height needs a hold, and when it goes back to 0 | `317:` | fails |
 | An answer to a question deletes a message that came up behind it, and that nobody has read | `unread:` | fails |
-| How far a canceled print got | `print: a canceled print`, `canceled:` in `test/socket.mjs` | fails |
+| How far a canceled print got | `print: a canceled print`; in `test/socket.mjs`: `canceled:` | fails |
 | Why something didn't happen isn't on the page where it was tried (heater, motors, an unknown nozzle, *Cancel print* and *Continue change* in a filament change), and comes up when it is long over | `said:` | fails |
 | *Repeating the tool change* is called out while nothing is repeated | `said: only what repeats` | fails |
 | *STOP* doesn't take its second tap at its right edge, on a phone held sideways | `said: STOP takes` | fails |
-| A tap on the bar for speed or flow undoes what another screen has set | `318:` in `test/socket.mjs` | fails |
+| A tap on the bar for speed or flow undoes what another screen has set | in `test/socket.mjs`: `318:` | fails |
 | The page of the heat break fan sends a hand to a running print, and says nothing when the printer moves again | `said: the page of`, `heard: the page of` | fails |
 | A message is read twice, or never: a refusal comes up again after its page (*Later*, solved at another screen, Klipper restarted), and one that nobody has read goes with somebody else's answer, such as a scheduled print that didn't start | `once:` | fails |
 | *Cancel calibration* of a dock is refused, and the page says nothing | `once: a calibration of a dock` | fails |
@@ -372,8 +372,10 @@ lets this screen, another screen, a computer, a hand and the connection act in a
 It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for
 a way on: the buttons that are there have to lead to a printer that homes. They are pressed with a finger, on the page
 that is there and then on *Home*, with some seconds without a command in between: the page says that a question is lost
-only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
-has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
+only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. It knows
+that a print that is over is still on the plate until somebody has looked, and in a silence it looks whether a hand is still sent to
+a dock. Three sequences have a page that is made wrong, and have to fail: one without its way on, one that takes the plate for clear, and one for which an
+answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
 `c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.

@@ -46,13 +46,19 @@ Object.assign(SimPrinter.prototype, {
     const c = (x) => this.respond(say('action:prompt_' + x));
     c('begin ' + title); for (const t of texts) c('text ' + t); for (const b of buttons) c('button ' + b); for (const b of footer) c('footer_button ' + b); c('show');
   },
+  // Each question of the calibration has a number, and each of its buttons carries it (ASK): one of an earlier question does
+  // nothing, also the same one when it is pressed twice.  It is a saved variable, as Klipper starts anew between the steps
+  calNo() { this.keep('calibrate_asked', (this.vars.calibrate_asked || 0) + 1); return ` ASK=${this.vars.calibrate_asked}`; },
+  calPrompt(title, texts, buttons = [], footer = []) { const no = this.calNo(), its = (b) => b.replace(/\|_CAL_[^|]*/, `$&${no}`); this.ask(title, texts, buttons.map(its), footer.map(its)); },
+  calOver() { this.calNo(); this.end(); },
+  ofAsk(a) { if (a?.ASK !== undefined && +a.ASK !== (this.vars.calibrate_asked || 0)) this.no('_CAL_ASKED', 'This button belongs to an earlier calibration prompt, so nothing was done. Answer the current prompt (CALIBRATE_PRINTER shows it again).', 'This button is from an earlier question of the calibration: nothing was done. Answer the question that is up now (CALIBRATE_PRINTER shows it again)'); },
   waitsForAnswer() { const o = this.o, lf = o['gcode_macro LOAD_FILAMENT'], cf = o['gcode_macro CHANGE_FILAMENT'], q = o['gcode_macro _FILAMENT_QUEUE'], cp = o['gcode_macro COLD_PULL']; return !!(lf.waiting || lf.check || cf.waiting || q.waiting || q.loads.length || !['none', ''].includes(cp.step)); },
 
   // --- the self-test: nothing moves, nothing heats -------------------------
   _ST_FREE() {
-    if (this.occupied) throw new Error('Self-test: not while a print is running or paused');
-    if (this.o.indx_selftest.running || this.o.indx_heater_selftest?.running) throw new Error('Self-test: a test is running');
-    if (G(this).running || this.o.indx_toolchanger.calibrating != null) throw new Error('Self-test: the calibration is at work. Finish or stop it first');
+    if (this.occupied) throw new Error(this.word("You can't run the self-test while a print is running or paused", 'Self-test: not while a print is running or paused'));
+    if (this.o.indx_selftest.running || this.o.indx_heater_selftest?.running) throw new Error(this.word('A self-test is already running', 'Self-test: a test is running'));
+    if (G(this).running || this.o.indx_toolchanger.calibrating != null) throw new Error(this.word("You can't run the self-test during the calibration. Finish or stop the calibration first.", 'Self-test: the calibration is at work. Finish or stop it first'));
   },
   async SELFTEST_PRINTER() {
     this._ST_FREE(); this.o['gcode_macro SELFTEST_PRINTER'].next = '';
@@ -104,8 +110,8 @@ Object.assign(SimPrinter.prototype, {
   async SETUP_PRINTER() {
     const docks = this.o.indx_toolchanger.docks.filter(Boolean).length;
     this._ST_FREE();
-    if (G(this).step !== 'none') throw new Error('Setup: the calibration waits for an answer. CALIBRATE_PRINTER shows it');
-    if (this.waitsForAnswer()) throw new Error('Setup: a load, a filament change or a cold pull waits for an answer. Finish or abort it first');
+    if (G(this).step !== 'none') throw new Error(this.word('The calibration is waiting for an answer. Run CALIBRATE_PRINTER to see its prompt.', 'Setup: the calibration waits for an answer. CALIBRATE_PRINTER shows it'));
+    if (this.waitsForAnswer()) throw new Error(this.word("You can't start setup yet. A load, a filament change, or a cold pull is waiting for an answer. Finish or abort it first.", 'Setup: a load, a filament change or a cold pull waits for an answer. Finish or abort it first'));
     this.respond(echo('Setup of the printer. _SETUP_START begins with the self-test, CALIBRATE_PRINTER is the calibration alone.')); this.end();
     this.ask('Set up this printer', [docks ? 'This runs the new-printer setup again: a self-test in which nothing moves, a check for optional parts, and then the calibration.' : 'This printer has not been calibrated yet. Setup starts with a self-test in which nothing moves, then checks for optional parts, then runs the calibration.', READY],
       ['Calibration only|_SETUP_CALIBRATE|secondary', ...(docks ? [] : ["Don't ask again|_SETUP_NEVER|secondary"])], ['Start|_SETUP_START|primary', 'Not now|_SETUP_LATER|secondary']);
@@ -125,9 +131,10 @@ Object.assign(SimPrinter.prototype, {
   },
 
   // --- the calibration, step by step ---------------------------------------
-  _CAL_FREE() {
-    if (this.occupied) throw new Error('Calibration: not while a print is running or paused');
-    if (this.waitsForAnswer()) throw new Error('Calibration: a load, a filament change or a cold pull waits for an answer. Finish or abort it first');
+  _CAL_FREE(a) {
+    this.ofAsk(a);
+    if (this.occupied) this.no('_CAL_FREE', "You can't calibrate while a print is running or paused", 'Calibration: not while a print is running or paused');
+    if (this.waitsForAnswer()) this.no('_CAL_FREE', "You can't calibrate yet. A load, a filament change, or a cold pull is waiting for an answer. Finish or abort it first.", 'Calibration: a load, a filament change or a cold pull waits for an answer. Finish or abort it first');
   },
   // The head can stand in a dock, with the motors off: a saved variable says so until it is homed, or
   // somebody has said that it is out  (./next.js: the tool changer knows it)
@@ -138,18 +145,18 @@ Object.assign(SimPrinter.prototype, {
     const cal = G(this), saved = this.vars.calibrate_next ?? 'none'; this._CAL_FREE();
     if (a.STEP) {
       const want = a.STEP.toLowerCase(); if (!ORDER.includes(want)) throw new Error(`CALIBRATE_PRINTER STEP=<name>: ${ORDER.join(', ')}`);
-      if (cal.step !== 'none') throw new Error(`The calibration is at '${NAMES[cal.step]}' already: answer its question (CALIBRATE_PRINTER shows it again) or stop it`);
+      if (cal.step !== 'none') throw new Error(this.word(`The calibration is already at '${NAMES[cal.step]}'. Answer its prompt (CALIBRATE_PRINTER shows it again) or stop the calibration.`, `The calibration is at '${NAMES[cal.step]}' already: answer its question (CALIBRATE_PRINTER shows it again) or stop it`));
       return this._CAL_GO({ STEP: want });
     }
     if (cal.step !== 'none') return this._CAL_SHOW();
     const on = ORDER.includes(saved) && saved !== ORDER[0];
     this.respond(echo(`Calibration of the printer. _CAL_GO STEP=<${ORDER.join(', ')}>`));
-    this.ask(on ? `Calibration, next: ${NAMES[saved]}` : 'Calibrate the printer', ['This runs every calibration in order: homing, docks, tools, bed, filament sensors, waste bin, nozzle offsets and vibrations. Each step explains what it will do and waits for you to start it.', 'Stay at the printer with the reset button within reach. On a first run, nothing has been checked yet.'],
+    this.calPrompt(on ? `Calibration, next: ${NAMES[saved]}` : 'Calibrate the printer', ['This runs every calibration in order: homing, docks, tools, bed, filament sensors, waste bin, nozzle offsets and vibrations. Each step explains what it will do and waits for you to start it.', 'Stay at the printer with the reset button within reach. On a first run, nothing has been checked yet.'],
       [...(on ? [`Continue|_CAL_GO STEP=${saved}|primary`, `Start over|_CAL_GO STEP=${ORDER[0]}|secondary`] : [`Start|_CAL_GO STEP=${ORDER[0]}|primary`]), 'One step|_CAL_LIST|secondary'], ['Close|_CAL_CLOSE|secondary']);
   },
-  _CAL_CLOSE() { this.end(); },
-  _CAL_LIST() { this.end(); this.ask('Which step?', [], ORDER.map((n) => `${NAMES[n]}|_CAL_GO STEP=${n} ONLY=1|secondary`), ['Close|_CAL_CLOSE|secondary']); },
-  async _CAL_GO(a) { this._CAL_FREE(); Object.assign(G(this), { step: a.STEP, only: a.ONLY === '1', dock: -1, skipped: false, running: false }); await this._CAL_SHOW(); },
+  _CAL_CLOSE(a) { this.ofAsk(a); this.calOver(); },
+  _CAL_LIST(a) { this._CAL_FREE(a); this.end(); this.calPrompt('Which step?', [], ORDER.map((n) => `${NAMES[n]}|_CAL_GO STEP=${n} ONLY=1|secondary`), ['Close|_CAL_CLOSE|secondary']); },
+  async _CAL_GO(a) { this._CAL_FREE(a); Object.assign(G(this), { step: a.STEP, only: a.ONLY === '1', dock: -1, skipped: false, running: false }); await this._CAL_SHOW(); },
   // The question of the step (again)
   async _CAL_SHOW() {
     const cal = G(this), tc = this.o.indx_toolchanger;
@@ -176,13 +183,13 @@ Object.assign(SimPrinter.prototype, {
   calAsk(title, texts, buttons = [], footer = [], end = true) {
     const cal = G(this), nr = cal.only ? '' : `${ORDER.indexOf(cal.step) + 1} of ${ORDER.length}: `; title ||= NAMES[cal.step];
     this.respond(echo(`Calibration, ${nr}${title}`));
-    this.ask(nr + title, texts, buttons, [...footer, ...(end ? ['Skip|_CAL_SKIP|secondary', 'Stop|_CAL_STOP|error'] : [])]);
+    this.calPrompt(nr + title, texts, buttons, [...footer, ...(end ? ['Skip|_CAL_SKIP|secondary', 'Stop|_CAL_STOP|error'] : [])]);
   },
   // What does something: the step is due, it runs, and when it ends with an
   // error the printer asks what now (_CAL_CHECK, _CAL_OK and _CAL_WATCHED)
-  async calStep(name, fn) {
-    const cal = G(this); if (cal.step !== name) throw new Error('Calibration: this step is not due. Start with CALIBRATE_PRINTER');
-    this._CAL_FREE(); this.end(); cal.running = true;
+  async calStep(name, fn, a) {
+    const cal = G(this); if (cal.step !== name) this.no('_CAL_CHECK', "This isn't the current calibration step. Start with CALIBRATE_PRINTER.", 'Calibration: this step is not due. Start with CALIBRATE_PRINTER');
+    this._CAL_FREE(a); this.calOver(); cal.running = true;
     try { await fn(); } catch (e) { const epoch = this.epoch; if (e.constructor.name !== 'Stopped') setTimeout(() => { if (epoch === this.epoch) this.mutex = this.mutex.then(() => epoch === this.epoch && this._CAL_WATCHED()).catch(() => {}); }, 0); throw e; }
     cal.running = false;
   },
@@ -192,8 +199,8 @@ Object.assign(SimPrinter.prototype, {
     this.msg('Calibration: error');
     this.calAsk('That did not work', [`${NAMES[cal.step]} failed. The console shows what went wrong. Check the printer before you continue.`], [], ['Try again|_CAL_AGAIN|primary']);
   },
-  async _CAL_AGAIN() {
-    const cal = G(this), tc = this.o.indx_toolchanger; this._CAL_FREE();
+  async _CAL_AGAIN(a) {
+    const cal = G(this), tc = this.o.indx_toolchanger; this._CAL_FREE(a);
     if (cal.step === 'docks' && cal.dock >= tc.tool_count) return this._CAL_DOCKS_END();
     if (cal.step === 'docks' && cal.dock >= 0 && tc.calibrating == null && this.outAlone()) { this.asideNote(false); return this._CAL_DOCK_GO(); }
     await this._CAL_SHOW();
@@ -218,43 +225,43 @@ Object.assign(SimPrinter.prototype, {
   },
   _CAL_FINISHED(a = {}) {
     G(this).step = 'none'; this.msg(); this.end();
-    if (a.ONLY === '1') { this.respond(echo('This calibration step is finished.')); this.ask('Step complete', ['This calibration step is finished.'], [], ['Close|_CAL_CLOSE|primary']); }
-    else { this.respond(echo('The calibration is done.')); this.ask('The printer is calibrated', ['Load filament with LOAD_FILAMENT, and stay at the printer for the first print.'], [], ['Close|_CAL_CLOSE|primary']); }
+    if (a.ONLY === '1') { this.respond(echo('This calibration step is finished.')); this.calPrompt('Step complete', ['This calibration step is finished.'], [], ['Close|_CAL_CLOSE|primary']); }
+    else { this.respond(echo('The calibration is done.')); this.calPrompt('The printer is calibrated', ['Load filament with LOAD_FILAMENT, and stay at the printer for the first print.'], [], ['Close|_CAL_CLOSE|primary']); }
   },
-  async _CAL_SKIP() {
+  async _CAL_SKIP(a) {
     const cal = G(this), tc = this.o.indx_toolchanger;
-    if (cal.step === 'none') throw new Error('No calibration waits for an answer');
-    if (tc.calibrating != null) throw new Error(`The head is out of hand for dock ${tc.calibrating}: answer that question first (CALIBRATE_PRINTER shows it)`);
-    this._CAL_FREE(); this.end();
+    if (cal.step === 'none') throw new Error(this.word('No calibration is waiting for an answer', 'No calibration waits for an answer'));
+    if (tc.calibrating != null) throw new Error(this.word(`Dock ${tc.calibrating} is still being measured. Answer that prompt first (CALIBRATE_PRINTER shows it).`, `The head is out of hand for dock ${tc.calibrating}: answer that question first (CALIBRATE_PRINTER shows it)`));
+    this._CAL_FREE(a); this.calOver();
     if (cal.step === 'docks' && this.vars.calibrate_screws) { cal.dock = tc.tool_count; return this._CAL_DOCKS_LEFT(); }
     await this._CAL_NEXT();
   },
   _CAL_DOCKS_LEFT() { if (this.asideDue()) { G(this).skipped = true; return this._CAL_ASK_ASIDE(); } return this._CAL_DOCKS_END(); },
-  async _CAL_STOP() {
+  async _CAL_STOP(a) {
     const cal = G(this), tc = this.o.indx_toolchanger;
-    if (cal.step === 'none' && tc.calibrating == null) throw new Error('No calibration waits for an answer');
+    if (cal.step === 'none' && tc.calibrating == null) throw new Error(this.word('No calibration is waiting for an answer', 'No calibration waits for an answer'));
     const measuring = tc.calibrating != null, docking = measuring || (this.asideDue() && !this.occupied), unsaved = this.o.configfile.save_config_pending && !this.occupied;
-    this.end(); if (measuring) await this.INDX_DOCK_ABORT();
+    this.ofAsk(a); this.calOver(); if (measuring) await this.INDX_DOCK_ABORT();
     if (docking) this.o.toolhead.homed_axes = '';
     if (!this.occupied) { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.msg(); }
     if (cal.step !== 'none' && !cal.only) this.keep('calibrate_next', cal.step);
     cal.step = 'none'; cal.running = false;
     this.respond(echo('The calibration is stopped. Run CALIBRATE_PRINTER to continue it.'));
     if (!docking && !unsaved) return;
-    this.ask('Calibration stopped', [...(docking ? ['The motors are off. Push the head out of the docks and to the middle of the bed by hand. The printer won\'t home until you do.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(docking ? this.asideAnswer() : []), ...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
+    this.calPrompt('Calibration stopped', [...(docking ? ['The motors are off. Push the head out of the docks and to the middle of the bed by hand. The printer won\'t home until you do.'] : []), ...(unsaved ? ['Some measurements have not been saved yet. Saving them restarts Klipper.'] : [])], [], [...(docking ? this.asideAnswer() : []), ...(unsaved ? ['Save|_CAL_SAVE|primary'] : []), 'Close|_CAL_CLOSE|secondary']);
   },
   asideAnswer() { return []; },
-  async _CAL_SAVE() { this._CAL_FREE(); this.end(); if (this.o.configfile.save_config_pending) return this.SAVE_CONFIG(); this.respond(echo('There is nothing to save any more.')); },
+  async _CAL_SAVE(a) { this._CAL_FREE(a); this.calOver(); if (this.o.configfile.save_config_pending) return this.SAVE_CONFIG(); this.respond(echo('There is nothing to save any more.')); },
 
   // 1 homing
-  async _CAL_BED_DOWN() { await this.calStep('home', () => this.wait(1.5)); await this._CAL_SHOW(); },
-  async _CAL_HOME_FIND() {
-    await this.calStep('home', () => this.G28({ X: '', Y: '' }));
+  async _CAL_BED_DOWN(a) { await this.calStep('home', () => this.wait(1.5), a); await this._CAL_SHOW(); },
+  async _CAL_HOME_FIND(a) {
+    await this.calStep('home', () => this.G28({ X: '', Y: '' }), a);
     this.calAsk('Is the head at the back left?', ['It should be near the back-left corner, and should have stopped there without rattling against the frame.', 'If so, the printer will now measure the corner one motor at a time, which takes a few minutes. The head will tap the frame lightly many times. That\'s how it measures.'], [], ['Yes, measure|_CAL_HOME_MEASURE|primary', 'No, stop|_CAL_STOP|error'], false);
   },
-  async _CAL_HOME_MEASURE() { await this.calStep('home', () => this.COREXY_HOME_CALIBRATE({})); await this._CAL_NEXT(); },
+  async _CAL_HOME_MEASURE(a) { await this.calStep('home', () => this.COREXY_HOME_CALIBRATE({}), a); await this._CAL_NEXT(); },
   // 2 the docks: the head is pushed into each one by hand
-  async _CAL_DOCKS_START(a) { this._CAL_FREE(); Object.assign(G(this), { missing: a.MISSING === '1', dock: -1 }); this.keep('calibrate_screws', 1); await this._CAL_DOCK_ON(); },
+  async _CAL_DOCKS_START(a) { this._CAL_FREE(a); Object.assign(G(this), { missing: a.MISSING === '1', dock: -1 }); this.keep('calibrate_screws', 1); await this._CAL_DOCK_ON(); },
   async _CAL_DOCK_ON() {
     const cal = G(this), docks = this.o.indx_toolchanger.docks, n = docks.findIndex((d, i) => i > cal.dock && (!cal.missing || d == null));
     if (n < 0) { cal.dock = docks.length; return this._CAL_DOCKS_END(); }
@@ -273,15 +280,15 @@ Object.assign(SimPrinter.prototype, {
     const dock = this.o.indx_toolchanger.calibrating ?? G(this).dock;
     this.calAsk(`Push the head into dock ${dock}`, [`The motors are off. Push the head straight into dock ${dock} by hand until it stops. Docks are numbered from the left, starting at 0.`, 'Then let go. The motors start as soon as you press Measure.'], [], ['Measure|_CAL_DOCK_MEASURE|primary', 'Skip dock|_CAL_DOCK_SKIP|secondary', 'Stop|_CAL_STOP|error'], false);
   },
-  async _CAL_DOCK_MEASURE() { await this.calStep('docks', async () => { await this.INDX_DOCK_ACCEPT({}); this.asideNote(false); }); await this._CAL_DOCK_ON(); },
-  async _CAL_DOCK_SKIP() { await this.calStep('docks', () => this.INDX_DOCK_ABORT({})); G(this).skipped = true; this._CAL_ASK_ASIDE(); },
+  async _CAL_DOCK_MEASURE(a) { await this.calStep('docks', async () => { await this.INDX_DOCK_ACCEPT({}); this.asideNote(false); }, a); await this._CAL_DOCK_ON(); },
+  async _CAL_DOCK_SKIP(a) { if (this.o.indx_toolchanger.calibrating == null) throw new Error(this.word('No dock is waiting for the head', 'No dock waits for the head')); await this.calStep('docks', () => this.INDX_DOCK_ABORT({}), a); G(this).skipped = true; this._CAL_ASK_ASIDE(); },
   _CAL_ASK_ASIDE() {
     this.o.toolhead.homed_axes = '';
     this.calAsk('Push the head to the middle', ['The motors are off. Push the head out of the docks to the middle of the bed by hand, then let go. It will home from there.'], [], ['It\'s in the middle|_CAL_DOCK_ASIDE|primary', 'Stop|_CAL_STOP|error'], false);
   },
-  async _CAL_DOCK_ASIDE() {
-    const cal = G(this); if (cal.step === 'none') throw new Error('No calibration waits for an answer');
-    this._CAL_FREE(); this.end(); if (this.o.indx_toolchanger.calibrating == null) await this.asideNote(false);
+  async _CAL_DOCK_ASIDE(a) {
+    const cal = G(this); if (cal.step === 'none') throw new Error(this.word('No calibration is waiting for an answer', 'No calibration waits for an answer'));
+    this._CAL_FREE(a); this.calOver(); if (this.o.indx_toolchanger.calibrating == null) await this.asideNote(false);
     const skipped = cal.skipped; cal.skipped = false;
     if (skipped && cal.step === 'docks') return this._CAL_DOCK_ON();
     await this._CAL_SHOW();
@@ -290,9 +297,9 @@ Object.assign(SimPrinter.prototype, {
     this.end();
     this.calAsk('Loosen the dock screws', ['Loosen the silver screw on every dock by exactly one turn. Each dock needs a little give when the head arrives.'], [], ['All loosened|_CAL_DOCKS_DONE|primary', 'Stop|_CAL_STOP|error'], false);
   },
-  async _CAL_DOCKS_DONE() {
-    const cal = G(this); if (['none', 'home'].includes(cal.step)) throw new Error('No calibration waits for this answer');
-    this._CAL_FREE();
+  async _CAL_DOCKS_DONE(a) {
+    const cal = G(this); if (['none', 'home'].includes(cal.step)) throw new Error(this.word('No calibration is waiting for this answer', 'No calibration waits for this answer'));
+    this._CAL_FREE(a);
     if (cal.step !== 'docks') { this.keep('calibrate_screws', 0); return this._CAL_SHOW(); }
     await this.calStep('docks', async () => { this.keep('calibrate_screws', 0); await this.G28({ X: '', Y: '' }); });
     await this._CAL_NEXT();
@@ -302,23 +309,23 @@ Object.assign(SimPrinter.prototype, {
   async calTool() { await this.G28({ X: '', Y: '' }); await this.pick(this.first(), true); await this.G28({ Z: '' }); },
   // 3 every tool fetched and put back once
   first() { return Math.max(0, this.o.indx_toolchanger.docks.findIndex(Boolean)); },
-  async _CAL_TOOLS_FIRST() {
-    await this.calStep('tools', async () => { await this.G28({ X: '', Y: '' }); await this.pick(this.first(), true); await this.pick(-1, true); });
+  async _CAL_TOOLS_FIRST(a) {
+    await this.calStep('tools', async () => { await this.G28({ X: '', Y: '' }); await this.pick(this.first(), true); await this.pick(-1, true); }, a);
     this.calAsk('Did that go smoothly?', ['The tool should have come out and gone back in without a knock. If it did, the other tools will follow one at a time.'], ['No, redo docks|_CAL_GO STEP=docks|secondary'], ['Yes, continue|_CAL_TOOLS_REST|primary']);
   },
-  async _CAL_TOOLS_REST() {
-    await this.calStep('tools', async () => { const docks = this.o.indx_toolchanger.docks; for (let t = 0; t < docks.length; t++) if (docks[t] && t !== this.first()) { this.msg(`Tool ${t}`); await this.pick(t, true); } await this.pick(-1, true); });
+  async _CAL_TOOLS_REST(a) {
+    await this.calStep('tools', async () => { const docks = this.o.indx_toolchanger.docks; for (let t = 0; t < docks.length; t++) if (docks[t] && t !== this.first()) { this.msg(`Tool ${t}`); await this.pick(t, true); } await this.pick(-1, true); }, a);
     await this._CAL_NEXT();
   },
   // 4 to 9
-  async _CAL_HEIGHT_RUN() { await this.calStep('height', () => this.calTool()); await this._CAL_NEXT(); },
-  async _CAL_SENSORS_RUN(a) { await this.calStep('sensors', () => this.INDX_FILAMENT_SENSOR_CALIBRATE({ FILAMENT: a.FILAMENT || '0' })); await this._CAL_NEXT(); },
-  async _CAL_BIN_RUN() { await this.calStep('bin', async () => { await this.calTool(); await this.INDX_CLEANER_CALIBRATE({}); }); await this._CAL_NEXT(); },
-  async _CAL_BED_RUN() {
+  async _CAL_HEIGHT_RUN(a) { await this.calStep('height', () => this.calTool(), a); await this._CAL_NEXT(); },
+  async _CAL_SENSORS_RUN(a) { await this.calStep('sensors', () => this.INDX_FILAMENT_SENSOR_CALIBRATE({ FILAMENT: a.FILAMENT || '0' }), a); await this._CAL_NEXT(); },
+  async _CAL_BIN_RUN(a) { await this.calStep('bin', async () => { await this.calTool(); await this.INDX_CLEANER_CALIBRATE({}); }, a); await this._CAL_NEXT(); },
+  async _CAL_BED_RUN(a) {
     const bed = this.o.heater_bed, to = G(this).bed_temp;
-    await this.calStep('bed', async () => { bed.target = to; try { await this.wait(8); } finally { bed.target = 0; } this.respond(say(`PID parameters: pid_Kp=58.437 pid_Ki=2.347 pid_Kd=363.769${'\nThe SAVE_CONFIG command will update the printer config file with these parameters and restart the printer.'}`)); this.pend('heater_bed', 'pid_kp', 58.437); });
+    await this.calStep('bed', async () => { bed.target = to; try { await this.wait(8); } finally { bed.target = 0; } this.respond(say(`PID parameters: pid_Kp=58.437 pid_Ki=2.347 pid_Kd=363.769${'\nThe SAVE_CONFIG command will update the printer config file with these parameters and restart the printer.'}`)); this.pend('heater_bed', 'pid_kp', 58.437); }, a);
     await this._CAL_NEXT();
   },
-  async _CAL_OFFSETS_RUN(a) { await this.calStep('offsets', async () => { await this.calTool(); await this.INDX_TOOL_OFFSET_CALIBRATE({ CLEAN: a.CLEAN || '0' }); }); await this._CAL_NEXT(); },
-  async _CAL_SHAPER_RUN() { await this.calStep('shaper', async () => { await this.calTool(); await this.SHAPER_CALIBRATE({}); }); await this._CAL_NEXT(); },
+  async _CAL_OFFSETS_RUN(a) { await this.calStep('offsets', async () => { await this.calTool(); await this.INDX_TOOL_OFFSET_CALIBRATE({ CLEAN: a.CLEAN || '0' }); }, a); await this._CAL_NEXT(); },
+  async _CAL_SHAPER_RUN(a) { await this.calStep('shaper', async () => { await this.calTool(); await this.SHAPER_CALIBRATE({}); }, a); await this._CAL_NEXT(); },
 });
