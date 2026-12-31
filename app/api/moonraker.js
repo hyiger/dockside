@@ -99,15 +99,18 @@ export class Moonraker {
   // What had to wait for an answer of the printer was decided before that, and only goes out if that still
   // holds.  Nothing that does something goes out behind a STOP that was pressed since, whatever came of it: also one
   // that failed, or is not answered yet.  (What is only kept in the database is no command: a plate that is not
-  // clear is that after STOP too.)  And check says whether all is as it was: null, or why not
-  async later(method, params, check) {
+  // clear is that after STOP too.)  And check says whether all is as it was: null, or why not.  went: when it has gone out
+  later(method, params, check) {
     const { ws, stops } = this, on = () => {
       if (ws !== this.ws) throw new Error('Lost connection to the printer');
       if (stops !== this.stops && !method.startsWith('server.database.')) throw new Error(OVERTAKEN);
     };
-    await this.answers(); on();
-    if (check) { const no = await check(); on(); if (no) throw new Error(no); }
-    return this.send(method, params);
+    let out; const went = new Promise((r) => { out = r; });
+    return Object.assign((async () => {
+      await this.answers(); on();
+      if (check) { const no = await check(); on(); if (no) throw new Error(no); }
+      const p = this.send(method, params); out(); return p;
+    })(), { went });
   }
   send(method, params) {
     const id = ++this.id;

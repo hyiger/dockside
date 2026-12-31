@@ -1644,6 +1644,34 @@ await test('374: what goes with one connection is one message, and what has word
   // STOP and Pause: as they were
   await p.js('dockside.s.errors=[];0'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Cancel print'); const as = swallows(s, /print\.pause/); await p.js('dockside.acts.pause();0'); await p.see('Printer connection lost'); eq((await p.text()).includes(HANDS), false, 'a pause moves nothing'); as(); await p.see('Print not paused', 20000);
 });
+// 404: "Pause sent" is only said of a pause that has gone out
+const HELD404 = 'not sent yet. Checking the connection.', shows404 = async (p, s, ms, got) => { const seen = []; for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) { const t = await p.text(), said = /[^\n]*(?:finishes the current step|not sent yet)[^\n]*/i.exec(t)?.[0] || ''; if (seen.at(-1)?.[0] !== said) seen.push([said, got().length]); } return seen; };
+const prints404 = async (p, s) => { await p.see('Ready'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"').catch(() => {}); await p.see('Cancel print'); await p.see('Printing'); await sleep(500); };
+for (const [what, tap, is, sent] of [['Pause', 'Pause', /print\.pause|^PAUSE/, 'Pause sent.'], ['the light', 'light', /SET_LED/, 'Sent.']]) await test(`404: on a silent connection ${what} is said to be sent only when it has gone out`, 'control=1', async (p, { s }) => {
+  await prints404(p, s); const got = sentTo(s), press = () => (tap === 'light' ? p.js(`dockside.acts.light('1');0`) : p.tap(tap)); s.quiet(); await sleep(4000); await press();
+  let seen = await shows404(p, s, 2600, () => got(is)); eq(seen.map(([x]) => x).filter((x) => /finishes the current step/.test(x)), [], 'nothing has gone out'); eq(seen.some(([x]) => x === (tap === 'light' ? HELD404.replace('not', 'Not') : `Pause ${HELD404}`)), true, `what it does is said: ${JSON.stringify(seen)}`);
+  await p.see('The printer isn’t answering. No command was sent.', 4000); eq((await p.text()).includes(HELD404), false, 'over'); await p.tap('OK'); s.back(); await sleep(1500); eq([got(is), s.sim.o.print_stats.state], [[], 'printing'], 'it was never sent');
+  // it answers again, and what it is asked before the command takes longer
+  const call = s.sim.call, slow = async (m, a) => { const r = await call(m, a); if (m === 'printer.objects.query') await sleep(3000); return r; }, holds = (m, a) => (is.test(a?.script || m) ? new Promise((r) => { s.go = () => r(call(m, a)); }) : slow(m, a));
+  const went = []; s.sim.call = (m, a) => { if (is.test(a?.script || m)) went.push(m); return holds(m, a); }; s.quiet(); await sleep(3600); await press(); await sleep(300); s.back(); seen = await shows404(p, s, 5500, () => went);
+  eq(seen.filter(([x, n]) => /finishes the current step/.test(x) && !n), [], 'not before it has gone out'); eq(seen.at(-1), [`${sent} The printer finishes the current step first.`, 1], 'the printer has it, and it waits for its turn'); s.sim.call = call; s.go(); if (tap === 'Pause') await p.see('Paused');
+});
+await test('404: on a connection that answers Pause goes out at once, and one that waits is said beside a command that is held back', 'control=1', async (p, { s }) => {
+  await prints404(p, s); const call = s.sim.call.bind(s.sim), went = []; s.sim.call = (m, a) => (/print\.pause|^PAUSE/.test(a?.script || m) ? (went.push(Date.now()), new Promise((r) => { s.go = () => r(call(m, a)); })) : call(m, a));
+  const from = Date.now(); await p.tap('Pause'); for (let i = 0; i < 40 && !went.length; i++) await sleep(20); eq(went.length === 1 && went[0] - from < 900, true, `at once: ${went[0] - from} ms with the tap`); await p.see('Pause sent. The printer finishes the current step first.', 4000);
+  s.quiet(); await sleep(3500); await p.js(`dockside.acts.light('1');0`); await sleep(1700); await p.see('Pause sent. The printer finishes the current step first.'); s.back(); await sleep(600); s.sim.call = call; s.go(); await p.see('Paused');
+});
+await test('404: a pause that is held back is not said to be sent because another command waits at the printer', 'control=1', async (p, { s }) => {
+  await prints404(p, s); const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => (/SET_LED/.test(a?.script) ? new Promise(() => {}) : call(m, a)); await p.js(`dockside.acts.light('1');0`); await p.see('Sent. The printer finishes the current step first.', 4000);
+  s.quiet(); await sleep(3600); await p.tap('Pause'); const seen = await shows404(p, s, 2500, () => []); eq(seen.some(([x]) => x.startsWith('Pause sent')), false, JSON.stringify(seen)); eq(seen.some(([x]) => x === `Pause ${HELD404}`), true, JSON.stringify(seen));
+});
+await test('404: the answer to a question of the printer, too, is said to be sent only when it has gone out', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await p.tap('6 Empty'); await p.tap('Load'); await p.tap('Teal'); await p.tap('Load tool 6'); await p.see('Push the filament'); await sleep(700); const got = sentTo(s), is = /_LOAD_FILAMENT_ABORT/;
+  // it answers again, and what it is asked before the command takes longer
+  const call = s.sim.call; s.sim.call = async (m, a) => { if (is.test(a?.script)) await new Promise((r) => { s.go = r; }); const r = await call(m, a); if (m === 'printer.objects.query') await sleep(3000); return r; };
+  s.quiet(); await sleep(3600); await p.tap('Abort'); await sleep(300); s.back(); let early = ''; for (const end = Date.now() + 6000; !s.go && Date.now() < end; await sleep(60)) early += await p.text();
+  eq([early.includes('Response sent'), early.includes(`Response ${HELD404}`)], [false, true], 'held back'); await p.see('Response sent. The printer will process it', 3000); s.go(); s.sim.call = call; await p.gone('Push the filament', 8000); eq(got(is).length, 1, 'once');
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady } from '../store.js';
+import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
@@ -651,7 +651,7 @@ const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(
 export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.binagain(); return true; };
 const foot = (p, more = []) => `<div class="acts two">${binOnly(p) ? btn('Later', 'binlater', { off: !!p.sent || !binAsks() }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
-const queued = (p) => (p.sent && steady() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
+const queued = (p) => (p.sent && steady() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response ${commandsHeld() ? 'not sent yet. Checking the connection.' : 'sent. The printer will process it after the current operation.'}</p>` : '');
 
 export function flow() {
   // (a row of unloads or purges is one command: which tool it is at is in

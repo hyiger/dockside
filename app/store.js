@@ -389,17 +389,22 @@ function replay(store, now) {
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
 const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
-// (how many commands of this screen the printer has not answered yet.  s.running counts questions too)
-let open = 0;
-export const commandsOpen = () => open;
+// The commands of this screen that the printer has not answered yet.  out: it has gone out.  Until then it is with this screen: the
+// printer is asked something first, or the connection has gone silent and holds it back (went: see later() in moonraker.js).
+// s.running counts all of them, and questions too
+const under = [];   // { what, out }
+export const commandsOpen = (is = /^/) => under.some((x) => x.out && is.test(x.what)), commandsHeld = () => under.some((x) => !x.out);
+const begun = (what) => { const x = { what, out: false }; under.push(x); s.running++; changed('run'); return x; };
+const over = (x) => { under.splice(under.indexOf(x), 1); s.running--; changed('run'); };
+const goesOut = (x, ...call) => { const p = api.call(...call), out = () => { x.out = true; changed('run'); }; if (p?.went) p.went.then(out); else out(); return p; };
 // Resolves when the g-code has ended: null, or why the printer refused it
 // (still: see asSeen.  ask: the printer is asked right before, also when nothing holds the command back)
 export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
-  const seen = asSeen(still), own = ownLook(script); s.running++; open++; changed('run');
-  try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
+  const seen = asSeen(still), own = ownLook(script), x = begun(script);
+  try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await goesOut(x, 'printer.gcode.script', { script }, seen); return null; }
   catch (e) { cutOff(e, script); return e.message; }
-  finally { s.running--; open--; changed('run'); }
+  finally { over(x); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does.  (A macro
 // that another one runs is refused once for each of them, so the console can have the same line several times)
@@ -429,10 +434,10 @@ export function afterCut(still, text, title) {
 }
 export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
-  s.running++; open++; changed('run');
-  try { return await api.call(method, params, asSeen(still)) ?? true; }
+  const x = begun(method);
+  try { return await goesOut(x, method, params, asSeen(still)) ?? true; }
   catch (e) { cutOff(e, method); if (live() && !ended(e.message)) addError(e.message); return null; }
-  finally { s.running--; open--; changed('run'); }
+  finally { over(x); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through
 export const estop = () => api.call('printer.emergency_stop').then(() => null, (e) => e.message);

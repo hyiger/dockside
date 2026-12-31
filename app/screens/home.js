@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain, steady } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain, steady } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -188,16 +188,22 @@ export const thumb = (f) => {
 
 // The printer does one thing after the other, and while it heats up for a print that takes minutes: Pause and
 // Cancel print wait for that too.  So what was sent and has not begun is said, and only the same button is off
-const sent = { pause: 0, cancel: 0 }; let from = 0;
+const sent = { pause: 0, cancel: 0 };   // (pressed: it can still be held back here)
 // (a newer one says itself what waits for its turn, also what another screen has sent.  A cancel ends a wait for a
 // temperature then, so what is left to wait for is a step that has to come to its end)
 const queues = (k) => { const n = s.p.pause_resume?.[`${k}_job`]; return Number.isInteger(n) && n === s.p.indx_toolchanger?.job; }, asked = (k) => sent[k] > 0 || queues(k);
 const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } finally { sent[k]--; set({}); } };
+const IS = { pause: /^PAUSE\b|\.pause$/, cancel: /^CANCEL_PRINT\b|\.cancel$/ }, gone = (k) => commandsOpen(IS[k]) || queues(k);
+// (what is over in a second is not worth a word)
+const began = {}, lasts = (k, is) => { if (!is) { began[k] = 0; return false; } if (!began[k]) { began[k] = steady(); setTimeout(() => set({}), 1300); } return steady() - began[k] >= 1200; };
 function waits() {
-  const st = s.p.print_stats?.state, open = (st === 'printing' || (st === 'paused' && asked('cancel'))) && (commandsOpen() > 0 || queues('cancel') || queues('pause'));   // (Resume heats up first, and it is a pause until then)
-  if (!open) { from = 0; return ''; }
-  if (!from) { from = steady(); setTimeout(() => set({}), 1300); } if (steady() - from < 1200) return '';
-  return asked('cancel') ? 'Cancel sent. The printer finishes the current step first. STOP ends it now.' : `${asked('pause') ? 'Pause sent' : 'Sent'}. The printer finishes the current step first.`;
+  const st = s.p.print_stats?.state, here = st === 'printing' || (st === 'paused' && asked('cancel'));   // (Resume heats up first, and it is a pause until then)
+  const open = lasts('open', here && (commandsOpen() || queues('cancel') || queues('pause'))), held = lasts('held', here && (commandsHeld() || ['cancel', 'pause'].some((k) => asked(k) && !gone(k))));
+  for (const [k, name] of [['cancel', 'Cancel'], ['pause', 'Pause']]) {
+    if (open && gone(k)) return `${name} sent. The printer finishes the current step first.${k === 'cancel' ? ' STOP ends it now.' : ''}`;
+    if (held && asked(k) && !gone(k)) return `${name} not sent yet. Checking the connection.`;
+  }
+  return held && commandsHeld() ? 'Not sent yet. Checking the connection.' : open ? 'Sent. The printer finishes the current step first.' : '';
 }
 const paceText = () => { const g = s.p.gcode_move || {}, at = (v) => Math.round((v ?? 1) * 100), a = at(g.speed_factor), b = at(g.extrude_factor); return [a !== 100 && `Speed ${a}%`, b !== 100 && `Flow ${b}%`, heightText()].filter(Boolean).join(', '); };
 // The word on the printer's display that was there before a print: a step that failed has left it
