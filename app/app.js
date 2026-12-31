@@ -165,7 +165,7 @@ function focusAgain(had) {
   const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
-  if (!stays) h.tabIndex = -1; h.focus({ preventScroll: true });
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
