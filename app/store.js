@@ -1268,7 +1268,8 @@ export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.pl
 let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
   dockOf = turn;
-  const kept = { clear: true, ...value };
+  // (nothing was ever kept, or not of the plate: nobody has said that it is clear, and a print of before can be on it)
+  const kept = { ...value };
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };

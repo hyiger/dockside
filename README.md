@@ -237,12 +237,12 @@ Placeholder:
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
   when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the printer's own setup has left the dock screws tight, no tool is fetched.
-- **Is the plate clear?** The printer can not see it. After every print, also a canceled one,
-  somebody has to press "Plate is clear" before a file can be started here, now or later: until then
-  "Start later" and "Start print" are there and off, and say why. If a
-  delayed print is due after another one, the screen takes it back from the printer and sets it
-  again once the plate is clear. If its time is over by then, or the file was replaced, its page opens
-  and nothing starts by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
+- **Is the plate clear?** The printer can not see it. After every print, also a canceled one, and once on a
+  printer that Dockside is new to, somebody has to press "Plate is clear" before a file can be started here,
+  now or later: until then "Start later" and "Start print" are there and off, and say why. If a delayed
+  print is due after another one, the screen takes it back from the printer and sets it again once the
+  plate is clear. If its time is over by then, or the file was replaced, its page opens and nothing starts
+  by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
   Mainsail is not held back.
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
   its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off. The

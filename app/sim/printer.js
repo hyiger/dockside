@@ -61,6 +61,8 @@ export class SimPrinter {
     for (const j of this.jobs) { const f = FILES.find((x) => x.path === j.filename); if (f) j.metadata = { size: f.size, modified: f.modified, ...j.metadata }; }
     this.up = false;
     this.boot();
+    // (somebody has said here that the plate is clear.  A printer that Dockside is new to has no such record: a test takes it away)
+    this.db.plate = { clear: true, job: null, mark: { id: this.o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } };
     setInterval(() => this.tick(.1), 100); setInterval(() => this.notify('notify_proc_stat_update', { moonraker_stats: { time: Date.now() / 1000 } }), 1000);
     setInterval(() => this.publish(), 250);
   }

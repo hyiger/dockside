@@ -70,7 +70,8 @@ the hold.
 
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
-to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
+to the nozzle then. A plate that nobody has said anything of yet, as on a printer that Dockside is new to, isn't known to be
+clear: that is asked once, for these and for every start of a print. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while
 an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled

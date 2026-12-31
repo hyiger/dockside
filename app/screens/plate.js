@@ -2,7 +2,8 @@
 // so after every print, before the next one can be started here.
 //
 // s.plate, kept in Moonraker's database, so that it outlives this page:
-//   clear   somebody said so, and no print has begun since
+//   clear   somebody said so, and no print has begun since.  Not there: nobody has said anything of the plate yet, as
+//           on a printer that Dockside is new to.  That is not known, and so not clear
 //   job     the print that it was said after
 //   mark    { id, jobs, hosts } when it was said: which start of Klipper
 //           (the changer's extruded_id) and how many prints of files
@@ -38,7 +39,10 @@ export const mark = () => { const tc = s.p.indx_toolchanger || {}; return { id: 
 // A print since it was said?  Not known (another start of Klipper) is yes
 const moved = (m, now = mark()) => ['id', 'jobs', 'hosts'].some((k) => (m[k] ?? null) !== now[k]), since = () => !!s.plate?.mark && moved(s.plate.mark);
 // (unread: what the record says now is not known, only what it said before this connection)
-export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s.plate.clear !== false && (!over() || s.plate.job === job()) && !since();
+export const plateClear = () => !!s.plate && !s.plate.unread && !occupied() && s.plate.clear === true && (!over() || s.plate.job === job()) && !since();
+// ... or was it said to be full, or has a print run since?  Of a plate that nobody has said anything of yet that isn't known
+// either: no print is taken back from the printer for that, which looks itself whether another one ran since it was set
+const isFull = () => s.plate.clear != null && !plateClear();
 // Has somebody said so at this screen, since it was connected?  Then that holds also while the record can not be read
 let vouch = '';
 export const vouched = () => vouch === session() && plateClear();
@@ -124,7 +128,7 @@ export function watchPlate() {
   // (one that is not read yet can have been said since, at another screen: only a print that runs counts then)
   if (s.plate.clear !== false && (occupied() || (!s.plate.unread && ((over() && s.plate.job !== job()) || since())))) setPlate({ clear: false, job: null, mark: null });
   // (kept from before there was a mark: it counts from now)
-  else if (s.plate.clear !== false && !s.plate.mark && !s.plate.unread && Object.values(mark()).some((v) => v != null)) setPlate({ mark: mark() });
+  else if (s.plate.clear === true && !s.plate.mark && !s.plate.unread && Object.values(mark()).some((v) => v != null)) setPlate({ mark: mark() });
   // Its time may come before somebody has looked: so it waits here.  (The
   // printer asks by itself then, for when no screen is on; CANCEL=1 ends
   // that question too.)  Not while the printer has not said what was kept
@@ -141,7 +145,7 @@ export function watchPlate() {
   if (key) { const start = mark().id, at = itsDue(file, id)?.at; if (shown?.key !== key || shown.start !== start) shown = { key, file, id, start }; if (at) shown.at = at; shown.cut = null; following = ''; }
   else if (occupied()) shown = null; else if ((shown || waiting()) && !following) follow(shown?.key || 'wait');   // (one that waits: it goes on after that print)
   if (file) beforeDue(file);
-  if (!file || plateClear()) asked = '';
+  if (!file || !isFull()) asked = '';
   if (!file) return;
   if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
   if (occupied() || lookOnly()) return;
@@ -150,7 +154,7 @@ export function watchPlate() {
   askSoon(file, id, key); if (s.plate.unread) return;
   // (whoever has set it: it would home with the head in there)
   const hand = dockLeft() ? DOCK : itsDue(file, id) ? '' : setupLeft(); if (hand) { if (dropping !== key && lasts(key, hand, hand === DOCK ? 1500 : 5000)) { dropping = key; dropLate(file, id, key); } return; }
-  if (!plateClear()) { if (asked !== key) { asked = key; takeBack(file, id); } }
+  if (isFull()) { if (asked !== key) { asked = key; takeBack(file, id); } }
   else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
 }
@@ -290,7 +294,7 @@ async function takeBack(file, id) {
   const e = s.era, read = await syncPlate();
   if (s.era !== e || !isSet(file, id)) return;
   if (!read) return void setTimeout(() => { asked = ''; set({}); }, 3000);
-  if (occupied() || plateClear()) return set({});
+  if (occupied() || !isFull()) return set({});
   // (the connection can be lost before the answer: then nobody knows whether it was canceled, and the printer
   // says so with the next one)
   const d = itsDue(file, id), was = JSON.stringify(mark()); if (!(await gcode(cancelOf(id)))) { if (s.era !== e || !live()) { cutOff = { file, id, d, was }; asked = ''; } return; }

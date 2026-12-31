@@ -291,7 +291,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
 | CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
-| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet | It asks whether the plate is clear before Z is homed | S R | `plate: Home and a cold pull` |
+| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull` `349:` |
 
 ### Maintenance
 

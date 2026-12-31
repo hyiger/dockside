@@ -465,8 +465,8 @@ Tap **Control** in the bar on the left.
 
 After the printer was switched on, it does not know where its head is. **Hold** **Home** first: the
 head and the bed go to their start position. The bed rises to the nozzle for that, so Dockside asks first
-whether the plate is clear, unless you have said so since the last print. After a start of the printer it
-always asks. Then:
+whether the plate is clear, unless you have said so since the last print. After a start of the printer, and
+the first time you use Dockside with it, it always asks. Then:
 
 - The arrows move the head; the buttons in the middle move the bed up and down. **1**, **10** and
   **50** are how many millimeters each tap moves.

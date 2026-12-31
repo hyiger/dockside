@@ -116,9 +116,9 @@ await test('63: somebody says that the plate is clear while it can not be read',
 await test('63: a delayed print stays with the printer while the plate state can not be read', 'control=1', async (p, { s }) => {
   const set = () => s.sim.o['gcode_macro PRINT_AFTER'].file;
   await p.see('Ready'); await s.sim.script('PRINT_AFTER FILE="m600_test.gcode" HOURS=1'); await sleep(900); eq([(await plate(p)).unread, set()], [true, 'm600_test.gcode'], 'not taken back');
-  db.get = false; await sleep(3800); eq([await plate(p), set()], [{ clear: true }, 'm600_test.gcode'], 'read: the plate is clear, and it stays');
+  db.get = false; await sleep(3800); eq([await plate(p), set()], [{ clear: true, job: null }, 'm600_test.gcode'], 'read: the plate is clear, and it stays');
 }, { before: (sim) => { dbx(sim); db.get = true; } });
-await test('63: nothing kept yet is a clear plate', 'control=1', async (p) => { await p.see('Ready'); eq(await plate(p), { clear: true }, 'a new printer'); await file(p); await p.find('Start print'); }, { before: dbx });
+await test('63: nothing kept yet is no clear plate', 'control=1', async (p) => { await p.see('Ready'); eq(await plate(p), {}, 'a new printer'); await file(p); await p.see('Is the plate clear?'); eq(await start(p), true, 'Start print'); }, { before: (sim) => { dbx(sim); delete sim.db.plate; } });
 await test('63: a full plate that the printer did not keep is full after a reload', 'control=1', async (p, { s }) => {
   const note = () => p.js(`localStorage.getItem('dockside.plate.full localhost:${PORT}')`);
   await p.see('Ready'); s.sim.scenarios.print(); await p.see('Printing'); await sleep(400); eq([s.sim.db.plate, await note()], [undefined, '1'], 'not kept by the printer, noted in the browser');
@@ -128,7 +128,7 @@ await test('63: a full plate that the printer did not keep is full after a reloa
   // the printer keeps things again: it is told without anybody asking
   db.post = false; await sleep(3800); eq([s.sim.db.plate?.clear, await note()], [false, null], 'kept at the next try');
   await p.tap('Plate is clear'); await p.find('Start print'); await sleep(200); eq(s.sim.db.plate.clear, true, 'said to be clear');
-}, { before: (sim) => { dbx(sim); db.post = true; } });
+}, { before: (sim) => { dbx(sim); db.post = true; delete sim.db.plate; } });
 // --- 45, 47 and 52: what goes out when the printer is not heard -----------
 const note = (sim, box) => { const call = sim.call.bind(sim); box.calls = []; box.fail = []; box.hold = []; sim.call = async (m, a) => { const t = a?.script || m; box.calls.push(t); const x = box.fail.find(([r]) => r.test(t)); if (box.hold.some((r) => r.test(t))) await new Promise(() => {}); if (x) throw new Error(x[1]); return call(m, a); }; };
 const was = {}, lost = (s) => { const tc = s.sim.o.indx_toolchanger; s.sim.hold(-1); tc.notice = 'The head lost the nozzle of T3'; };
@@ -1581,6 +1581,26 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- The plate, and prints that are scheduled ---
 // (plate)
+// (what a printer has that Dockside is new to: no record, and what is left of a print that somebody has closed)
+const new349 = (what = () => {}) => ({ before: (sim) => { delete sim.db.plate; what(sim.o, sim); } });
+for (const [what, left] of [['a print of a file was closed', (o) => { o.print_stats.job_count = 1; }], ['a print of a computer has ended', (o) => { o.indx_toolchanger.host_prints = 1; }], ['nobody knows whether anything was printed, as Klipper was started since', () => {}], ['only a mark was kept', (o, sim) => { sim.db.plate = { mark: { id: o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } }; }]])
+  await test(`349: without a record the plate isn’t known: ${what}`, 'control=1', async (p, { s }) => {
+    await p.see('Ready'); await sleep(600); await file(p); await p.see('Is the plate clear?'); eq([await off(p), (await p.text()).includes('Ready to print')], [[true, true], false], 'nothing can be started'); await p.js(`dockside.acts.start('m600_test.gcode')`); await sleep(400); eq([s.sim.o.print_stats.state, s.sim.db.plate?.clear], ['standby', undefined], 'nothing starts, and nothing is noted as said');
+    // asked once
+    await p.tap('Plate is clear'); await p.see('Ready to print'); await sleep(300); eq([await off(p), s.sim.db.plate.clear], [[false, false], true], 'said'); await p.reload(); await p.see('Ready'); await sleep(500); await file(p); await p.see('Ready to print'); await p.tap('Start print'); await p.see('Preparing'); eq(s.sim.o.print_stats.state, 'printing', 'it starts');
+  }, new349(left));
+await test('349: with a record that says so nothing is asked', 'control=1', async (p, { s }) => { await p.see('Ready'); await sleep(600); await file(p); await p.see('Ready to print'); eq(await off(p), [false, false], 'now and later'); await p.js(`dockside.acts.home()`); await p.gone('Is the plate clear?'); for (let i = 0; i < 40 && s.sim.o.toolhead.homed_axes !== 'xyz'; i++) await sleep(100); eq(s.sim.o.toolhead.homed_axes, 'xyz', 'homed'); });
+await test('349: Home and a cold pull ask right after a start, without a record', 'control=1', async (p, { s }) => {
+  const sent = []; const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (/HOME|COLD_PULL/.test(a?.script)) sent.push(a.script.split('\n').at(-1)); return call(m, a); };
+  await p.see('Ready'); await p.tap('Control'); await p.tap('Home Hold'); await p.see('Is the plate clear?'); await p.tap('Back'); await p.gone('Is the plate clear?'); await p.js('dockside.acts.coldrun(2)'); await p.see('Is the plate clear?'); await sleep(400); eq([sent, s.sim.o.toolhead.homed_axes], [[], ''], 'nothing moves before the answer');
+  await p.tap('Plate is clear'); await p.see('Have light-colored PLA ready', 15000); eq([sent.length, s.sim.db.plate.clear], [1, true], 'said once'); await s.sim.script('_COLD_PULL_ABORT'); s.sim.o.toolhead.homed_axes = ''; s.sim.publish(); await p.gone('Have light-colored PLA ready'); await p.js('dockside.acts.home()'); await sleep(500); eq((await p.text()).includes('Is the plate clear?'), false, 'not again');
+}, new349());
+await test('349: a print that was scheduled elsewhere is not taken back as nobody has said anything of the plate', 'control=1', async (p, { s }) => {
+  const m = s.sim.o['gcode_macro PRINT_AFTER'], sent = []; const call = s.sim.call.bind(s.sim); s.sim.call = (q, a) => { if (/PRINT_AFTER/.test(a?.script)) sent.push(a.script); return call(q, a); };
+  await p.see('is scheduled'); await sleep(2500); eq([m.file, sent, await p.js('dockside.s.plate.wait??null')], ['m600_test.gcode', [], null], 'it stays'); await file(p); await p.see('Is the plate clear?');
+  // a print that has run since is another matter
+  await p.js(`dockside.acts.go('home')`); s.sim.o.print_stats.job_count++; s.sim.db.plate = { clear: true, job: null, mark: { id: s.sim.o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } }; s.sim.publish(); await p.reload(); await p.see('needs a clear plate', 9000); await sleep(400); eq([m.file, sent.length], ['', 1], 'taken back');
+}, new349((o) => { Object.assign(o['gcode_macro PRINT_AFTER'], { file: 'm600_test.gcode', id: 41, delay: 7200 }); }));
 await test('348: a screen that only looks asks for no hand while a scheduled print can start', '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');
