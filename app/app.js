@@ -162,7 +162,9 @@ function inWindow() {
 let due = 0, last = 0;
 const draw = () => {
   clearTimeout(due); due = 0; last = performance.now(); const had = slept === undefined ? focused() : slept; if (ui.sleep || !live()) leave(had);
-  morph(root, view()); shape(); settle(); pageAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had); inSight(); inWindow(); tell();
+  // (what opens a dialog: looked at before that lies over it.  What others have written has no "<" in here)
+  const html = view(); if (!open && had && html.includes('<div class="over"')) had.near = isSeen(had.el);
+  morph(root, html); shape(); settle(); pageAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had); inSight(); inWindow(); tell();
 };
 // With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
 // is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
@@ -172,7 +174,9 @@ const draw = () => {
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
 //   leave: such a page is drawn anew when it is back, from its top (but for an enlarged one: pageAgain).  So the list of the files is put back to where it was, and what
 // had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is.
-// That is for the drawing in which the page is back, also if that button is off then: later somebody may have moved the page
+// That is for the drawing in which the page is back, also if that button is off then: later somebody may have moved the page.
+// What opened a dialog was in sight if it was so when that came up (near): it has the focus once the dialog is gone, which can be with the
+// connection
 //   part: the bar, the page or the dialog.  What does the same in another one of them is another button, and the bar can be reached
 // while a dialog is open
 //   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
@@ -187,7 +191,7 @@ const same = (o) => (e) => { const x = mark(e); return x.act === o.act && x.part
 const like = (o) => (!o?.act ? [] : [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]')));
 // (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
 const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
-const leave = (had) => { keepAt(); away ??= large() && { page, top: scrollY, ...windowAt() }; if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
+const leave = (had) => { keepAt(); away ??= large() && { page, top: scrollY, ...windowAt() }; if (had?.el.isConnected) had.seen = isSeen(had.el); if (opener) opener.seen = opener.near; };   // (the last moment in which the page is there)
 const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: like(o).indexOf(e) }; };
 function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;

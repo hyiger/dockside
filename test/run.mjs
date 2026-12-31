@@ -7553,6 +7553,13 @@ await test('388: a button that is off when its page is back moves that page then
     eq(shows, [true, true], `${what}: its page was back, and showed it`); await p.js(`document.querySelector('main [data-act=motors]').scrollIntoView({block:'nearest'});0`); await sleep(300);
   }
 });
+// (the lost connection closes the dialog, and what had opened it has the focus once the page is back.  The dark leaves it open)
+await test('388: what opened a dialog is in sight again after a lost connection or the dark, if it was so', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); const at = (sel) => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return[e.innerText.split('\\n')[0],e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})()`), last = 'Shut down Pi', opens = async () => { await p.key('Enter'); await p.see('Shut down the Raspberry Pi?'); await sleep(200); }, to = () => p.js(`(()=>{const b=[...document.querySelectorAll('main button')].find((e)=>e.innerText.startsWith('${last}'));b.scrollIntoView({block:'center'});b.focus()})()`);
+  await to(); await sleep(200); eq([await at(), await p.js('scrollY>50')], [[last, true], true], 'it is far down'); await opens(); await link388(p, false); await link388(p, true); eq(await at(), [last, true], 'the connection was lost'); await opens(); await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(150); await p.touch(195, 300); await p.see('Shut down the Raspberry Pi?'); await sleep(900); await p.key('Escape'); await p.gone('Shut down the Raspberry Pi?'); await sleep(200); eq(await at(), [last, true], 'the dark, and then it is closed');
+  // the control: one that was out of sight when its dialog came up moves nothing
+  await p.js('scrollTo(0,0)'); await sleep(200); eq(await at(), [last, false], 'the page is moved away from it'); await opens(); await link388(p, false); await link388(p, true); eq([await at(), await p.js('scrollY')], [[last, false], 0], 'and stays there');
+});
 // (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
 await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
   await runsL(p); await p.js(`(()=>{const c=sim.call.bind(sim);sim.call=(m,...r)=>/emergency/.test(m)?new Promise(()=>{}):c(m,...r)})()`); await p.focus('.stop'); await p.key('Enter'); await sleep(200); await p.key('Enter'); await p.see('STOP sent'); await link388(p, false).catch(() => {}); await till(p, `dockside.ui.halt?.state==='late'`, 6000); await sleep(300); eq((await has388(p)).slice(0, 2), 'H2', 'its title');
