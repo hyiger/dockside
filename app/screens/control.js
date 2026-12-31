@@ -56,7 +56,7 @@ acts.sendto = async (_, { x, y, el }) => {
   if (t.x < AREA.X[0] || t.x > AREA.X[1] || t.y < AREA.Y[0] || t.y > AREA.Y[1]) return toast('Too close to the edge, docks, or waste bin');
   set({ aim: t });
   // (another screen can have moved it since: the same distance from there is another place)
-  const from = [pos(0), pos(1)], still = (st) => unread(st, 'gcode_move') || from.every((v, i) => placed(i) && Math.abs(pos(i) - v) < .05) || 'The printhead has moved meanwhile.';
+  const from = [pos(0), pos(1)], still = (st) => unread(st, 'gcode_move') || (waitsNow(false, true) ? WAIT : from.every((v, i) => placed(i) && Math.abs(pos(i) - v) < .05) || 'The printhead has moved meanwhile.');
   await gcode(`SCREEN_MOVE X=${(t.x - from[0]).toFixed(1)} Y=${(t.y - from[1]).toFixed(1)}`, still, { ask: true });
   set({ aim: null });
 };

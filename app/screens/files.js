@@ -605,7 +605,7 @@ async function begin(p, { tag } = {}) {
   if (why) return addError(why, 'Print didn’t start');
   // (the record of the plate can not be read, and nobody has said it at this screen since it was connected)
   if (!plate && !vouched()) { doubtPlate(); set({ view: 'files', file: p, sheet: null }); return addError('Couldn’t check with the printer whether the plate is clear. Look at the plate and confirm it, or try again.', 'Print didn’t start'); }
-  if (no() || other()) return;
+  if (no() || other() || stillMoves()) return;   // (somebody can have begun something meanwhile)
   const m = mapOf(fileOf(p)), mine = own(m), joined = s.p.indx_tool_mapping?.join_count; set({ view: 'home', file: null, map: null });
   // (that plate, those spools and that version of the file: a newer printer looks once more, right before it changes a tool, and when it opens
   // the file.  With one that doesn't, what has come in between is said afterwards)

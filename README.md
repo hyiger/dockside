@@ -233,7 +233,9 @@ Placeholder:
   behind that check when there is no answer.
 - **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. While any
   command is at work, also one of another screen or from before a reload, Home says *Working* and to keep
-  hands out, and nothing that moves the head is sent behind it (`waitsBehind` in `rules.js`). "Plate
+  hands out, and nothing that moves the head is sent behind it (`waitsBehind` in `rules.js`), except the
+  answers to a load, a filament change, a cold pull or the setup that waits: beside those the printer lets
+  no screen begin anything. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it

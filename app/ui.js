@@ -271,8 +271,8 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // and until the last move of them is over)
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
 // ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
-let works = 0;
-export const worksOn = () => { if (!atWork()) works = 0; else if (!works) { works = Date.now(); setTimeout(() => set({}), 1020); } return works > 0 && Date.now() - works > 1000; };
+let works = null;
+export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = clocks(); setTimeout(() => set({}), 1020); } return !!works && Math.max(...ages(works)) > 1000; };
 // What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
 // through it was loaded anew, or had lost the printer
 export const KEEP_OUT = 'Keep your hands out of the printer';
@@ -280,8 +280,9 @@ export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.
 // Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
 // feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
 let last = null, steps = 0;
-export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = Date.now(); setTimeout(() => set({}), TAIL + 20); } };
-export const waitsNow = (again = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > 0, busy, working, moves, since: again && last ? Date.now() - last : null }); };
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = clocks(); setTimeout(() => set({}), TAIL + 20); } };
+// (sent: asked for a command that is under way itself, right before it goes out)
+export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? Math.max(...ages(last)) : null }); };
 export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
 // (why they are off, where it isn't one of those steps itself)
 export const heldBack = () => !steps && waitsNow(true) && worksOn();

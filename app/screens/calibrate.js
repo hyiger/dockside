@@ -5,7 +5,7 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL, WAIT } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -155,7 +155,7 @@ acts.calrun = async (a) => {
   if (c.k === 'pa') return pressure();
   up({ state: 'run', lines: [], note: '', t0: Date.now(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
   const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since(), begun = jobSince();
-  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm()) return up({ state: 'intro' }); }
+  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm() || stillMoves()) return up({ state: 'intro' }); }   // (another screen can have begun something meanwhile)
   const ok = await gcode(SCRIPT[c.k](c, a));
   // The mesh as the printer has it now: the status can come after the end
   // of the script, and what it had before is an older bed.  Not read: no result.
@@ -288,15 +288,16 @@ async function heatOf(n) {
     const other = [f.active_tool, r.indx_toolchanger?.tool].find((x) => x !== undefined && x !== n);
     if (other !== undefined) return { note: `${other >= 0 ? `The printhead holds T${other}. Expected T${n}` : `The printhead isn’t holding T${n}`}. No measurement was taken.` };
     if (f.has_parameters && f.nozzle > 0) { const no = notHot('nozzle', f.nozzle, 'preset'); return no ? { note: `T${n} can’t be measured. ${no}` } : { temp: f.nozzle }; }
-    if (chosen && f.name === name) return { temp: chosen };
+    // (and right before it goes on: does anything else work by now?  Then it is asked again)
+    const same = chosen && f.name === name; if (same && !stillMoves()) return { temp: chosen };
     name = f.name; if (!ui.cal) return null;
-    chosen = await new Promise((answer) => up({ state: 'temp', temp: null, name, answer }));
+    const temp = same ? chosen : null; chosen = await new Promise((answer) => up({ state: 'temp', temp, name, answer }));
     up({ state: 'run', answer: null }); if (!chosen) return null;
   }
 }
 acts.caltemp = (v) => ui.cal?.state === 'temp' && !notHot('nozzle', +v) && up({ temp: +v });
-acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied() && !notHot('nozzle', c.temp)) c.answer(c.temp); };
-acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null); };
+acts.calheat = () => { const c = ui.cal; if (c?.state === 'temp' && c.temp && !occupied() && !notHot('nozzle', c.temp) && !stillMoves()) c.answer(c.temp); };
+acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp' && !stillMoves()) c.answer(null); };   // (the next tool is fetched then, or this one parked)
 // Pressure advance: a command for each tool, so that it can end between.  It measures whatever tool is
 // in the head when its turn comes: so the tool is said once more in the same script, which nothing gets
 // in between of (it is there already, and nothing moves)
@@ -441,8 +442,8 @@ export function calibrate() {
     say = `<h2>${esc(c.k === 'bed' && probes ? `Probe point ${probes} of ${meshCfg().nx * meshCfg().ny}` : c.k === 'shaper' && c.axis ? (c.axes[c.axis].now ? `${c.axis.toUpperCase()} at ${c.axes[c.axis].now} Hz` : 'Calculating') : c.k === 'docks' ? (c.note === 'in' ? `Measuring dock ${c.at}` : msg || `Moving to dock ${c.at}`) : msg || WORK[c.k])}</h2>${c.k === 'offsets' ? table(c) : probes ? '' : `<p>${esc(plain(c.lines.at(-1) || ''))}</p>`}<p class="dimt">Keep your hands out of the printer.</p>`;
     foot = c.k === 'pa' && c.queue.length ? btn(c.stop ? `Stopping after T${c.at}` : 'Stop after this tool', 'calstop', { off: c.stop }) : '<span class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</span>';
   } else if (st === 'temp') {
-    say = `<h2>Set the nozzle temperature for T${c.at}</h2><p>No temperature preset for ${esc(c.name && c.name !== '---' ? c.name : 'this filament')}. Use the filament manufacturer’s recommended nozzle temperature.</p><div class="heats" ${radios(`Nozzle temperature for T${c.at}`)}>${HEATS.map((v) => `<button class="chip ${c.temp === v ? 'on' : ''}" ${radio(c.temp === v)} data-act="caltemp" data-arg="${v}" ${notHot('nozzle', v) ? 'disabled' : ''}>${v}°</button>`).join('')}</div>`;
-    foot = btn(`Skip T${c.at}`, 'calskip') + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, tag: seen(c.at, c.name, c.temp), off: !c.temp || off, sub: c.temp ? 'Hold to heat and measure' : '' });
+    say = `<h2>Set the nozzle temperature for T${c.at}</h2><p>No temperature preset for ${esc(c.name && c.name !== '---' ? c.name : 'this filament')}. Use the filament manufacturer’s recommended nozzle temperature.</p>${worksOn() ? `<p class="w err out">${icon('warn', 30)}<span>${MOVES}</span></p>` : ''}<div class="heats" ${radios(`Nozzle temperature for T${c.at}`)}>${HEATS.map((v) => `<button class="chip ${c.temp === v ? 'on' : ''}" ${radio(c.temp === v)} data-act="caltemp" data-arg="${v}" ${notHot('nozzle', v) ? 'disabled' : ''}>${v}°</button>`).join('')}</div>`;
+    foot = btn(`Skip T${c.at}`, 'calskip', { off: waitsNow() }) + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, tag: seen(c.at, c.name, c.temp), off: !c.temp || off || waitsNow(), sub: worksOn() ? STILL : c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
     // (asked for as long as it is so, and for no moment longer: see hand)
     watchHand(asksHand); const who = occupied() ? '' : whose(c.at), why = handWhy(c.at) || who, told = c.note !== 'in' ? dockNote(c) : '', out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;

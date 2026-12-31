@@ -5,7 +5,7 @@ import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError,
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, WAIT } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
@@ -582,6 +582,7 @@ acts.prompt = async (g) => {
   // setup asks for its hands itself)
   const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = hands(g);
   if (askHand(first?.k)) return; if (!sets && first) { set({}); return toast(first.text); }
+  if (starts(g) && stillMoves()) return set({});
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
@@ -634,12 +635,16 @@ const look = { primary: 'primary', error: 'bad', warning: 'warn', info: '', seco
 // Answers that start a print or send the head into a dock are held, as on a page.  So is the load of a spool
 // that was held to the reader, or chosen from the printer's own list: nothing is asked after it
 const HOLD = /^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN|M600)$/i, LOADS = /^\s*_AUTOLOAD_SPOOL\b.*\b(SCAN|SPOOL)=/i;
+// Those are not sent behind another command either (waitsBehind in rules.js).  The other answers are: while a load, a change, a
+// cold pull or a step of its setup waits for one, the printer refuses whatever a screen would begin beside it
+const starts = (g) => !occupied() && (/^(_PRINT_AFTER_CLEAR|_RELEASE_NOZZLE_RUN|_AUTOLOAD_LOAD)$/i.test(word(g)) || LOADS.test(g));
 // (each of these lets a print go on that was paused for the full bin.  Without such a pause they only set the count.  The
 // question comes a moment before the status that says so: "Go on anyway" is there in such a pause only)
 const binGoes = (g) => (binAsks() || (occupied() && !!s.prompt && buttons(s.prompt).some((b) => /^_WASTEBIN_GO_ON$/i.test(word(b.gcode))))) && /^_WASTEBIN_(EMPTIED|GO_ON|EXTENDED)$/i.test(word(g));
-const pb = (p) => (b) => { const hold = HOLD.test(word(b.gcode)) || LOADS.test(b.gcode) || binGoes(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && s.running > 0) || !!barred(p, b.gcode) }); };
+const onHold = (g) => HOLD.test(word(g)) || LOADS.test(g) || binGoes(g), behind = (g) => onHold(g) && starts(g) && waitsNow();
+const pb = (p) => (b) => { const hold = onHold(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && (s.running > 0 || behind(b.gcode))) || !!barred(p, b.gcode) }); };
 // (said once, for the first of its buttons that is off.  The ways out stay)
-const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean) || (unsafe(p) ? KEEP + HANDS[occupied() ? 'print' : handWhy()] : ''); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
+const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean) || (unsafe(p) ? KEEP + HANDS[occupied() ? 'print' : handWhy()] : worksOn() && buttons(p).some((b) => behind(b.gcode)) ? WAIT : ''); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
 // macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
 // something that is done on another page, such as the screws of the docks

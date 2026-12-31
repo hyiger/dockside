@@ -102,6 +102,6 @@ acts.feedgo = async (a) => {
   // once more itself, MAX_BACK.  It gets that for a tool that is recorded as empty, too: somebody can have said since what is in
   // there, and as long as nobody has, the printer has nothing to look at)
   const h = hand(n), { type, empty } = tool(n), tapped = d < 0 && !deep(n, mm); h.pulls = d < 0;
-  const still = (st) => (tapped && !empty && unread(st, 'indx_auto_retract')) || (held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
+  const still = (st) => (tapped && !empty && unread(st, 'indx_auto_retract')) || (waitsNow(true, true) ? WAIT : held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
   try { if (await stepped(gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}${tapped && looksFor('feed_max_back') ? ` MAX_BACK=${NEAR}` : ''}`, still, { ask: true }))) h.fed += d * mm; } finally { h.pulls = false; h.at = Date.now(); set({}); }
 };
