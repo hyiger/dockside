@@ -774,20 +774,22 @@ export const knownOf = (f) => (f && lastSeen.get(f.path)?.k === key(f) ? lastSee
 export function readFile(f, anew = false) {
   const k = key(f); if (!anew && asked.has(k)) return asked.get(k);
   const turnOf = (last.get(f.path) || 0) + 1; last.set(f.path, turnOf);
-  const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...(s.files || [])])) if (key(x) === k) Object.assign(x, o); changed('files'); };
+  // (by its path first: with thousands of files this is asked thousands of times)
+  const same = () => (s.files || []).filter((x) => x.path === f.path && key(x) === k);
+  const put = (o) => { if (last.get(f.path) !== turnOf) return; for (const x of new Set([f, ...same()])) if (key(x) === k) Object.assign(x, o); changed('files'); };
   if (!anew) put({ failed: false });
   // (of a file that was just sent Moonraker tells what it knew of the one before, until it has read the new one: some seconds for a big
   // one.  Its size and time say so.  Asked again then, and until it is told nothing is known of this one.  Half a minute later there is
   // nothing newer: with the same size it is this one, and only its time was set by who sent it)
   const older = (meta) => meta.size !== undefined && meta.modified !== undefined && (meta.size !== f.size || (Math.abs(meta.modified - f.modified) > .001 && !odd.has(k)));
-  const again = () => { const late = (f.late || 0) + 1; put({ meta: null, late, failed: late > 10 }); if (late <= 10) setTimeout(() => { const x = s.files?.find((y) => key(y) === k); if (x?.late === late && !x.meta) readFile(x); }, 3000); };
+  const again = () => { const late = (f.late || 0) + 1; put({ meta: null, late, failed: late > 10 }); if (late <= 10) setTimeout(() => { const x = same()[0]; if (x?.late === late && !x.meta) readFile(x); }, 3000); };
   // (a question that gets no answer ends too: the next file has its turn, and this one can be asked again)
   const p = soon(api.call('server.files.metadata', { filename: f.path }), 15000).then(tidy).then((meta) => {
     if (older(meta) && (f.late || 0) >= 10 && meta.size === f.size) odd.add(k);
     if (older(meta)) { again(); return false; }
     // (another content under the same time and size, and nobody said so.  Only of the version that was
     // asked about: the list can have a newer one by now, which this answer says nothing of)
-    const now = (s.files || []).filter((x) => key(x) === k), was = now.length && (f.meta || knownOf(now[0]));
+    const now = same(), was = now.length && (f.meta || knownOf(now[0]));
     if (last.get(f.path) !== turnOf) return true;
     if (was && saysOf(was) !== saysOf(meta)) { renewed(f.path); for (const x of now) Object.assign(x, { meta, failed: false, late: 0 }); keep(now[0], meta); changed('files'); return true; }
     if (now.length) keep(now[0], meta); put({ meta, failed: false, late: 0 }); return true;

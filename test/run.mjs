@@ -6616,6 +6616,51 @@ await test('411: what another screen did is asked after the printer’s own ques
   await p.see('This filament was deleted on another screen. Do you want to put it back?'); eq([await p.js('dockside.ui.fil.name'), await kept()], ['Ruby', null], 'back with what was typed'); await p.look('edit-gone-later'); await p.js('dockside.acts.filsave();0'); await sleep(200); eq(await kept(), null, 'asked first'); await p.tap('Put it back'); await till(p, '!!gate'); await p.js('gate();0'); await p.see('Filament added'); eq(await kept(), 'Ruby', 'put back');
   for (const [o, said, want] of [[`sim.db.filaments.r1={type:'PLA',name:'Crimson',vendor:'Acme',color:'#ff0000',at:5}`, 'Not saved: Ruby was changed on another screen', 'Crimson'], ['sim.db.filaments={}', 'Not saved: Ruby was deleted on another screen', null], ['0', 'Filament updated', 'Ruby']]) { await start(o); await p.js('void dockside.acts.filsave()'); await till(p, '!!gate'); await p.js('dockside.acts.filback();gate();0'); await p.see(said); await sleep(200); eq([await kept(), await p.js('!!dockside.ui.fil')], [want, false], said); }
 });
+// 398: thousands of files.  Only the tiles near the window are there, and nobody notices
+const many398 = async (p, n = 3000) => { await p.js(`sim.library(${n})`); await till(p, `dockside.s.files.length>=${n}&&!dockside.s.files.some((f)=>!f.meta&&!f.failed)`, 60000); await sleep(400); };
+// what is in the window (of): one after the other as in the list, no gap at any place of the grid, and the first of them where the list has it.
+// long: and it is as long as all of them.  (To a part in a thousand: a phone's page is drawn smaller, and each row is rounded)
+const inView398 = (p, of = 'dockside.s.files') => p.js(`(()=>{const L=(${of}).map((f)=>f.path),g=document.querySelector('.files.scroll'),c=getComputedStyle(g),n=c.gridTemplateColumns.split(' ').length,tall=g.querySelector('.f').getBoundingClientRect().height,k=tall/parseFloat(c.gridAutoRows),gap=k*parseFloat(c.rowGap),b=g.getBoundingClientRect(),
+  wide=!document.documentElement.classList.contains('narrow'),y=Math.max(0,b.top),end=Math.min(b.bottom,innerHeight),zero=b.top-(wide?g.scrollTop:0),rows=Math.ceil(L.length/n),long=(wide?g.scrollHeight:b.height)-k*parseFloat(c.paddingBottom)+gap,high=long/rows,see=[...g.querySelectorAll('.f')].filter((e)=>{const r=e.getBoundingClientRect();return r.bottom>y+2&&r.top<end-2}).map((e)=>L.indexOf(e.dataset.arg)),want=L.map((_,i)=>i).filter((i)=>{const t=zero+Math.floor(i/n)*high;return t+tall>y+2&&t<end-2});
+  return{ok:see.length>0&&JSON.stringify(see)===JSON.stringify(want),see:[see[0],see.at(-1)],want:[want[0],want.at(-1)],built:g.querySelectorAll('.f').length,long:Math.abs(high/(tall+gap)-1)<.001}})()`);
+const whole398 = async (p, what, of, most = 110) => { const v = await inView398(p, of); eq([v.ok, v.long, v.built <= most], [true, true, true], `${what}: ${JSON.stringify(v)}`); return v; };
+await test('398: a status update on Files costs the same with 3010 files as with 310, and STOP answers as on Home', 'port=asks', async (p) => {
+  await p.see('Ready'); await p.sim('print'); await p.see('Printing'); await p.js(`dockside.acts.go('files');0`); await p.slow(6);
+  // (the shortest of some: a computer that has other work makes one longer, and none shorter)
+  const draw = () => p.js(`(async()=>{let best=1e9;for(let i=0;i<12;i++){const t=performance.now();dockside.set({});await new Promise((r)=>requestAnimationFrame(()=>setTimeout(r,0)));best=Math.min(best,performance.now()-t)}return best})()`);
+  const stop = async () => { const all = []; for (let i = 0; i < 3; i++) { await p.js(`window.took=0;(()=>{let t=0;addEventListener('touchstart',(e)=>{t=e.timeStamp},{capture:true,once:true});const o=new MutationObserver(()=>{if(document.querySelector('.stop.armed')){o.disconnect();took=performance.now()-t}});o.observe(document.getElementById('screen'),{subtree:true,attributes:true,childList:true})})();0`); const b = await p.find('STOP'); await p.touch(b.x, b.y); await till(p, 'took>0'); all.push(await p.js('took')); await till(p, `!document.querySelector('.stop.armed')`); } return Math.min(...all); };
+  await many398(p, 300); const few = await draw(); await many398(p, 2700); await p.see('3010 on printer'); const lot = await draw(), files = await stop(); await p.js(`dockside.acts.go('home');0`); await p.see('Pause'); const home = await stop();
+  eq([lot < few * 2 + 15, files < home + 120], [true, true], `a drawing ${Math.round(few)} and ${Math.round(lot)} ms, STOP after ${Math.round(files)} ms, and on Home ${Math.round(home)}`);
+});
+await test('398: a list of 3010 files is whole wherever it is scrolled to, with every tile size, by folder, searched and filtered', 'speed=4', async (p) => {
+  await p.tap('Files'); await many398(p); await p.see('3010 on printer'); const to = async (y) => { await p.js(`document.querySelector('.files.scroll').scrollTop=${y}`); await sleep(250); };
+  await whole398(p, 'at the top'); for (const y of [300, 900, 40000, 40600, 111111, 1e7, 200, 0]) { await to(y); await whole398(p, `at ${y}`); }
+  // what stays in the window stays the same button, with the focus that it has
+  await to(60000); await p.js(`window.one=[...document.querySelectorAll('.files .f')].find((e)=>e.getBoundingClientRect().top>300);one.focus({preventScroll:true});0`); await to(60250); await to(59600); eq(await p.js('[one.isConnected,document.activeElement===one]'), [true, true], 'the same one'); await p.look('files-many');
+  // with the keys: on to the next one, and the next, further than what was there
+  const from = await p.js('dockside.s.files.findIndex((f)=>f.path===document.activeElement.dataset.arg)'); for (let i = 0; i < 45; i++) await p.key('Tab', { ms: 10 }); await sleep(200); eq(await p.js('dockside.s.files.findIndex((f)=>f.path===document.activeElement.dataset.arg)'), from + 45, 'one after the other'); await whole398(p, 'with the keys');
+  // into a file and back
+  await to(70000); const seen = await whole398(p, 'before'), name = await p.js(`[...document.querySelectorAll('.files .f')].find((b)=>b.getBoundingClientRect().top>120).dataset.arg`); await p.js(`dockside.acts.file(${JSON.stringify(name)})`); await p.see('Hold to start'); await p.tap('Back'); await p.see('3010 on printer'); await sleep(100); eq([await p.js(`document.querySelector('.files.scroll').scrollTop`), (await whole398(p, 'after')).see], [70000, seen.see], 'where it was');
+  // a file that is held shows what can be done with it, there too
+  const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.files .f')].find((b)=>b.getBoundingClientRect().top>120).getBoundingClientRect();return[r.x+r.width/2,r.y+60]})()`); await p.touch(...b, 700); await p.see('Delete'); await p.js('dockside.set({sheet:null})');
+  for (const cols of [2, 3, 5, 6, 4]) { await p.js(`dockside.set({cols:${cols}})`); await sleep(200); await whole398(p, `${cols} in a row`); await to(33333); await whole398(p, `${cols} in a row, further down`); }
+  // one that goes, and all of them again
+  await p.js(`sim.call('server.files.delete_file',{path:'gcodes/'+dockside.s.files[450].path});0`); await p.see('3009 on printer'); await sleep(300); await whole398(p, 'one less');
+  const by = `dockside.s.files.filter((f)=>f.path.startsWith('toys/')).sort((a,b)=>a.path.localeCompare(b.path,undefined,{numeric:true}))`;
+  await p.tap('A–Z'); await p.see('toys'); await p.tap('toys'); await p.see('500 files'); await whole398(p, 'a folder', by); await to(20000); await whole398(p, 'further down in it', by);
+  await p.tap('Newest'); await sleep(200); eq(await p.js(`document.querySelector('.files.scroll').scrollTop`), 0, 'another list begins at its top'); await p.js(`dockside.set({find:'v2'})`); await p.see('“v2”'); const v2 = `dockside.s.files.filter((f)=>f.path.includes('v2'))`; await whole398(p, 'found', v2); await to(25000); await whole398(p, 'further down in those', v2);
+  await p.js(`dockside.set({find:'',only:{type:'TPU',tools:0}})`); await sleep(200); const tpu = `dockside.s.files.filter((f)=>f.meta.uses.some((u)=>u.type==='TPU'))`; await to(12000); await whole398(p, 'of one material', tpu);
+  // few of them are all there, as before
+  await p.js(`dockside.set({only:null,find:'hook_00'})`); await sleep(200); eq(await p.js(`[document.querySelectorAll('.files .f').length===dockside.s.files.filter((f)=>f.path.includes('hook_00')).length,!!document.querySelector('.files[data-part]')]`), [true, false], 'a few');
+});
+await test('398: on a phone, too, and with the window turned', 'speed=4&page&narrow', async (p) => {
+  await p.size(390, 844); await p.tap('Files'); await many398(p); await whole398(p, 'at the top'); const to = async (y) => { await p.js(`scrollTo(0,${y})`); await sleep(250); };
+  for (const y of [700, 90000, 90500, 1e7, 50000]) { await to(y); await whole398(p, `at ${y}`); } await p.shot('files-many-phone');
+  const name = await p.js(`[...document.querySelectorAll('.files .f')].find((b)=>b.getBoundingClientRect().top>120).dataset.arg`), at = await p.js('scrollY'); await p.js(`dockside.acts.file(${JSON.stringify(name)})`); await p.see('Hold to start'); await p.tap('Back'); await p.see('3010 on printer'); await sleep(200); eq(await p.js('scrollY'), at, 'where it was'); await whole398(p, 'after a file');
+  await p.size(844, 390); await sleep(300); await whole398(p, 'turned'); await to(30000); await whole398(p, 'turned, further down'); await p.size(700, 900); await sleep(300); await whole398(p, 'wider');
+  // a finger that flicks through it finds no empty place
+  for (let i = 0; i < 4; i++) { await p.fingers([p.line([200, 700], [200, 150])], 120); await sleep(700); await whole398(p, `flicked ${i + 1}`); }
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

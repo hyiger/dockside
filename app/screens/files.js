@@ -7,6 +7,7 @@ import { openPicker } from './filament.js';
 import { loadsNow } from './flow.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
 import { thumb } from './home.js';
+import { morph } from '../morph.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
 // enough the middle goes: the end is what tells two versions apart.
@@ -24,6 +25,32 @@ const short = (p) => { const n = inShort(p), max = ROOM[ui.cols], others = n.len
 const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
 // (lone: in a list of one folder, which says it already)
 const tile = (f, note = '', lone = false) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}${note ? ', ' + note : ''}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong>${lone || !folder(f.path) ? '' : `<small class="in">${esc(folder(f.path, ROOM[ui.cols])).replace(/[_./-]/g, '$&<wbr>')}</small>`}<div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${note ? `<span class="w">${note}</span>` : f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`;
+const shelfTile = ([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`;
+// The list itself.  Of more than MANY only the tiles near the window are there: with thousands of them each drawing would
+// keep a small computer so busy that STOP answers late.  Those above and below are one empty space each, as high as they
+// are (every row has the height that the style says), so the list is as long as it was, and scrolls the same.
+//   parts: [[the files, how one is drawn], ...].  part: which of its tiles are there now, in whole rows
+const MANY = 100, FIRST = 60;
+let all = { key: '', n: 0, at: null }, part = { from: 0, to: FIRST, cols: 0 };
+const space = (key, rows) => (rows > 0 ? `<i data-key="//${key}" aria-hidden="true" style="grid-area:span ${rows}/1/auto/-1"></i>` : '');
+const tiles = () => { const { from, to, cols } = part; return space('above', from / cols) + Array.from({ length: Math.min(to, all.n) - from }, (_, i) => all.at(from + i)).join('') + space('below', Math.ceil(all.n / cols) - Math.ceil(to / cols)); };
+function grid(key, parts, none) {
+  const n = parts.reduce((a, [l]) => a + l.length, 0), many = n > MANY, cols = narrow() && part.cols ? part.cols : ui.cols;
+  // (another list begins at its top.  With another tile size a row begins elsewhere)
+  if (key !== all.key || part.from >= n) part = { from: 0, to: FIRST }; part = { from: part.from - part.from % cols, to: Math.ceil(part.to / cols) * cols, cols };
+  all = { key, n, at: (i) => { for (const [l, draw] of parts) { if (i < l.length) return draw(l[i]); i -= l.length; } } };
+  return `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${key}" ${many ? 'data-part="1"' : ''}>${many ? tiles() : parts.map(([l, draw]) => l.map((x) => draw(x)).join('')).join('') || none}</div>`;
+}
+// Which of them have to be there: more than a screen above and below, chosen anew once less than half of one is left.
+// True if those are others than before.  (A phone's page is drawn smaller than its style says: a tile tells by how much)
+function moved(el) {
+  const css = getComputedStyle(el), cols = css.gridTemplateColumns.split(' ').length, high = el.querySelector('.f').getBoundingClientRect().height * (1 + parseFloat(css.rowGap) / parseFloat(css.gridAutoRows)), box = el.getBoundingClientRect(), top = Math.max(0, box.top);
+  const seen = Math.max(1, (Math.min(innerHeight, box.bottom) - top) / high), at = (top - el.firstElementChild.getBoundingClientRect().top) / high, rows = Math.ceil(all.n / cols);
+  if (cols === part.cols && (!part.from || part.from / cols <= at - seen / 2) && (part.to >= all.n || part.to / cols >= at + seen * 1.5)) return false;
+  part = { from: Math.min(rows - 1, Math.max(0, Math.floor(at - seen * 1.5))) * cols, to: Math.max(1, Math.ceil(at + seen * 2.5)) * cols, cols }; return true;
+}
+const partly = () => document.querySelector('.files[data-part]');
+addEventListener('scroll', () => { const el = partly(); if (el && moved(el)) set({}); }, true);
 // What finds a file among many, at the right of the headline
 const seek = () => `<button class="chip sq" data-act="find" aria-label="Search by name">${icon('search', 30)}</button><button class="chip sq ${ui.only?.type || ui.only?.tools ? 'on' : ''}" data-act="sheet" data-arg="lfilter" aria-label="Filter files by material or number of tools">${icon('filter', 30)}</button>`;
 export function files() {
@@ -33,7 +60,7 @@ export function files() {
   if (ui.lib === 'done') return head('Files', '', tabs) + printed();
   const { dirs, list } = shelf(), dir = ui.lib === 'name' && ui.dir, n = list?.length;
   return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', listed(s.files && `${s.files.length} on printer`), tabs + seek() + size)) +
-    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => tile(f, '', ui.lib === 'name')).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`)}</div>`;
+    grid(`${ui.lib} ${esc(ui.dir)}`, [[dirs, shelfTile], [list || [], (f) => tile(f, '', ui.lib === 'name')]], s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`);
 }
 // (s.listed: has the list been read since the connection?  null: it is being read, false: it could not be.
 // What was read before is still shown, and nothing is said of what is on the printer now)
@@ -56,7 +83,7 @@ function search() {
   const { yes, open } = found(), what = [ui.find && `\u201c${ui.find}\u201d`, ...sayOnly()].filter(Boolean).join(', '), all = s.files?.length ?? 0;
   const size = `<button class="chip" data-act="cols">${icon('grid', 30)}Tile size</button>`;
   return `<header>${back('unfind')}<h1>${esc(what)}</h1><span class="sub">${listed(`${yes.length} of ${all}${open.length ? `, ${open.length} pending` : ''}`)}</span><div class="r">${seek()}${size}</div></header>
-    <div class="files scroll n${ui.cols}" data-grid="1" data-key="find ${esc(what)}">${yes.map((f) => tile(f)).join('')}${open.map((f) => tile(f, 'Details pending')).join('') || (yes.length ? '' : s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}</div>`;
+    ${grid(`find ${esc(what)}`, [[yes, (f) => tile(f)], [open, (f) => tile(f, 'Details pending')]], s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}`;
 }
 acts.find = () => openKeys({ title: 'Search files', value: ui.find, max: 40, plain: true, note: 'Part of a file or folder name. Every word must match.', done: (v) => set({ find: v, libAt: null }) });
 acts.unfind = () => set({ find: '', only: null, libAt: null });
@@ -70,13 +97,20 @@ export function filterSheet(box) {
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
 // Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
-export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; } }
+// (and the tiles that belong there with it, before anybody sees the page: moved)
+export function listAgain() {
+  const near = () => { const el = partly(); if (el && moved(el)) morph(el, tiles()); }, el = document.querySelector('.files.scroll'); near();
+  if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; near(); }
+}
 // "Newest" shows all files, wherever they are.  "A–Z" goes by folder.
+// (put in order once for each list that the printer gives: that takes long with many)
+let shelved = {};
 function shelf() {
   if (!s.files || ui.lib !== 'name') return { dirs: [], list: s.files };
+  if (shelved.of === s.files && shelved.n === s.files.length && shelved.dir === ui.dir) return shelved;
   const at = ui.dir ? ui.dir + '/' : '', dirs = new Map(), list = [], abc = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   for (const f of s.files) if (f.path.startsWith(at)) { const [first, ...rest] = f.path.slice(at.length).split('/'); if (rest.length) dirs.set(at + first, (dirs.get(at + first) || 0) + 1); else list.push(f); }
-  return { dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
+  return shelved = { of: s.files, n: s.files.length, dir: ui.dir, dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
 }
 acts.lib = (k) => { set({ lib: k, dir: '' }); if (k === 'done' && s.history?.failed) loadHistory(); };
 acts.dir = (d) => set({ dir: d });
