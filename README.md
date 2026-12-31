@@ -290,10 +290,10 @@ Placeholder:
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
   camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
   The page goes along with the printer: when the print ends it says so, and when another one begins, at
-  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05",
-  also for the same file once more. "Pause" is for the print that was shown when it was pressed. What is
-  wrong with the print stands there too, in one line, as with a fan that has stopped; a tap opens what
-  it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
+  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05"
+  (or its date, if that was another day), also for the same file once more. "Pause" is for the print
+  that was shown when it was pressed. What is wrong with the print stands there too, in one line, as with
+  a fan that has stopped; a tap opens what it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
   opened from Files stays with its file. The picture is
   fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
   moving picture is there when it is asked for. The page says how old the picture is and when the

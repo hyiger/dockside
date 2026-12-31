@@ -6073,7 +6073,8 @@ await test('324: the same file printed again is another print', PRINT324, async 
   await p.js('window.on=300000;0'); await again324(); await sleep(700); const b = await at(); eq([a === b, await told()], [false, [`${b}: cable_clip_4x`]], 'and the one after it has another time');
   // seen late, as after a night with the screen dark: it began when it began
   await p.js(`dockside.acts.dark();0`); await sleep(500); await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.o.print_stats.total_duration=7200;sim.publish=pub;sim.publish()})()`); await sleep(600); await p.js('dockside.acts.wake();0'); await sleep(600);
-  const want = await p.js(`(()=>{const f=(n)=>new Date(Date.now()-7200000-n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});return [f(0),f(60000)]})()`), is = (await at()).replace('New print, started ', ''); eq(want.includes(is), true, `two hours ago: ${is}, not ${want}`);
+  // (until two in the night that was on another day, and it says so: see 426)
+  const want = await p.js(`(()=>{const f=(n)=>{const d=new Date(Date.now()-7200000-n);return (d.toDateString()===new Date(Date.now()).toDateString()?'started ':d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' ')+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})};return [f(0),f(60000)]})()`), is = (await at()).replace('New print, ', ''); eq(want.includes(is), true, `two hours ago: ${is}, not ${want}`);
   // left and opened again: nothing is new about it
   await p.tap('Back'); await p.see('Cancel print'); await p.tap('Camera'); await sleep(400); eq((await cam324(p)).note, '', 'known by now');
 });
@@ -6594,6 +6595,14 @@ await test('426: a finish and a start on another day name the day', TIMES, async
   eq((await at426(p, 480, 1808, { state: 'paused' })).slice(0, 2), ['--', 'Paused'], 'a pause');
   // the same words as for a print that is scheduled
   await p.js('dockside.s.prefs.h24=true;0'); eq(await p.js(`import('./ui.js').then((m)=>[2,8,42].map((h)=>m.timeText(Date.now()+h*36e5)))`), ['23:00', '05:00 tomorrow', '15:00 on Saturday'], 'one way to say it');
+});
+// (seen late, see 324: it has begun `ago` seconds ago.  Is all of it in sight?)
+const note426 = async (p, ago) => { await p.js(`(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.o.print_stats.total_duration=${ago};sim.publish=pub;sim.publish()})();0`); await p.see('New print,'); await sleep(300); return note426.is(p); }; note426.is = (p) => p.js(`(()=>{const e=document.querySelector('main h1 small');return [e.innerText,e.scrollWidth>e.clientWidth]})()`);
+for (const [zone, what] of [['America/New_York', 'as ever'], ['Pacific/Honolulu', 'right after midnight']]) await test(`426: a new print at the camera that began on another day has its date, ${what}`, `${PRINT324}&page&narrow`, async (p) => {
+  await openCam(p, true); await clockIs(p, zone, what === 'as ever' ? '2026-12-24T12:00:10' : '2026-12-24T00:20:10'); await p.js('dockside.s.prefs.h24=true;0'); const early = what !== 'as ever';
+  eq(await note426(p, 600), [`New print, started ${early ? '00:10' : '11:50'}`, false], 'today'); eq(await note426(p, 7200), [early ? 'New print, Dec 23 22:20' : 'New print, started 10:00', false], 'two hours ago'); eq(await note426(p, 100000), ['New print, Dec 22 20:33', false].map((x) => (early || typeof x === 'boolean' ? x : 'New print, Dec 23 08:13')), 'a day ago');
+  // on every phone, also with 12 hours
+  await p.js('dockside.s.prefs.h24=false;0'); const words = (await note426(p, 100000))[0]; eq(/^New print, Dec 2[23] \d+:\d\d [AP]M$/.test(words), true, words); await stills(p); for (const z of SIZES) { await sizeOf(p, z); eq(await note426.is(p), [words, false], `${z}`); }
 });
 await test('426: ... and there is room for it on the display', TIMES, async (p) => {
   await p.see('Printing'); await still(p); await clockIs(p, 'America/New_York', '2026-12-28T22:48:10'); for (const h24 of [true, false]) { await p.js(`dockside.s.prefs.h24=${h24};0`); await timed(p, 432000, 86400, .3, { speed: 1.5 }); await p.see('on Thursday'); await p.look(`finish-day-${h24 ? 24 : 12}`); await p.tap('Print details'); await p.see('yesterday'); await sleep(400); await p.look(`finish-day-details-${h24 ? 24 : 12}`); await p.tap('Close'); await p.gone('How the time left'); }
