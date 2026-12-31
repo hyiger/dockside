@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 import { JUDGE, MOVES } from './order.mjs';
@@ -8062,6 +8063,29 @@ for (const port of ['next', '415']) await test(`407: what the calibration refuse
   await simNo(p, 'CALIBRATE_PRINTER'); await p.see('Calibrate the printer'); const [all, n] = await asks(); eq(all, true, 'the first question'); await simNo(p, `_CAL_LIST ASK=${n}`); await p.see('Which step?'); eq(await asks(), [true, n + 1], 'the list'); await no(`_CAL_CLOSE ASK=${n}`, ...EARLIER); await no(`_CAL_GO STEP=home ASK=${n}`, ...EARLIER);
   eq(await simNo(p, `_CAL_GO STEP=sensors ASK=${n + 1}`), null, 'the one that is up'); await p.see('Filament sensors'); eq(await asks(), [true, n + 2], 'a step'); await no(`_CAL_BIN_RUN ASK=${n + 2}`, "This isn't the current calibration step. Start with CALIBRATE_PRINTER.", 'Calibration: this step is not due. Start with CALIBRATE_PRINTER'); for (const x of ['_CAL_SKIP', '_CAL_STOP', '_CAL_SENSORS_RUN FILAMENT=0']) await no(`${x} ASK=${n + 1}`, ...EARLIER);
   eq(await p.js(`[sim.o['gcode_macro CALIBRATE_PRINTER'].step,sim.o.save_variables.variables.calibrate_asked]`), ['sensors', n + 2], 'as it was'); eq(await p.js(`sim.store.filter((x)=>x.message.startsWith('!! Error')).slice(-2).map((x)=>x.message.replace(/: gcode.*/,''))`), Array(2).fill("!! Error evaluating 'gcode_macro _CAL_ASKED:gcode'"), 'a macro in a macro says it twice'); await p.ready('Stop'); await p.tap('Stop'); await p.gone('teaches the sensors'); await no('_CAL_STOP', ...NONE);
+});
+
+// --- The tutorial and its demo ---
+// (docs)
+// (the page under its list of things to try, at the address that the tutorial has: a printer with all that it describes)
+const DEMO = /\(https:\/\/hyiger\.github\.io\/dockside\/app\/\??([^)\s]*)\)/.exec(readFileSync(new URL('../docs/TUTORIAL.md', import.meta.url), 'utf8'))?.[1] ?? 'no-link';
+const causes = (p) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].filter((b)=>b.getClientRects().length).map((b)=>b.innerText)`), cause = (p, words) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].find((b)=>b.getClientRects().length&&b.innerText===${JSON.stringify(words)}).click()`);
+const going = async (p, words) => { await p.js(`window.old=1;[...document.querySelectorAll('#bench a')].find((a)=>a.innerText===${JSON.stringify(words)}).click()`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen .k')`).catch(() => true); i++) await sleep(50); };
+await test('392: the demo that the tutorial links to has what the tutorial describes', `page&speed=6&${DEMO}`, async (p) => {
+  await p.see('T3 in printhead'); const there = await causes(p); for (const x of ['Filament is tangled', 'Tool pulls no filament', 'Heat break fan stops', 'Tool isn’t parked', 'Hold a spool to the reader', 'Waste bin full', 'Nozzle falls off']) eq(there.includes(x), true, x);
+  await p.tap('Settings'); await p.see('Beep when the printer needs you'); await p.tap('Filaments'); await p.see('Add filament'); await p.tap('Filament DB'); await p.tap('Filament DB spools'); await p.see('Filament DB is on'); await p.tap('Back'); await p.see('5 spools from Filament DB'); await p.tap('Back');
+  await p.tap('Control'); await p.tap('Extruder'); await p.see('60 mm');
+  // a spool at the reader, and a filament for each tool
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Or hold the spool to the reader'); await cause(p, 'Hold a spool to the reader'); await p.see('Load tool 6'); await p.see('Jungle Green'); await p.tap('Back'); await p.tap('Back');
+  await p.js(`for(const t of [1,5])sim.CLEAR_FILAMENT({TOOL:String(t)});0`); await till(p, `[...document.querySelectorAll('#screen .k')].filter((k)=>/Empty/.test(k.innerText)).length===3`); await p.tap('Select tools'); await p.tap('All empty tools'); await p.tap('Load'); await p.see('All 3 tools'); await p.tap('Back'); await p.tap('Done selecting');
+  // a print: its height, and the two pauses of 2026-12-27
+  await cause(p, 'Print at 42%'); await p.see('Printing'); await p.tap('Adjust'); await p.see('Nozzle height'); await p.tap('Done');
+  await cause(p, 'Waste bin full'); await p.see('The waste bin is full'); await p.see('Go on anyway'); await p.see('Extended bin'); await sleep(600); await p.brush('Emptied'); await sleep(500); await p.see('Paused'); await p.tap('Emptied'); await p.see('Printing', 20000);
+  await cause(p, 'Tool isn’t parked'); await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await p.tap('Later'); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+});
+await test('392: the links to 8 and 4 tools keep the printer that the address names', `page&speed=6&${DEMO}`, async (p) => {
+  const at = () => p.js(`[...new URLSearchParams(location.search)].filter(([k])=>k!=='tools').map(([k,v])=>k+'='+v).sort().join()+' '+new URLSearchParams(location.search).getAll('tools')+' '+document.querySelectorAll('#screen .k').length`), before = (await at()).split(' ')[0], there = await causes(p);
+  for (const n of [4, 8]) { await going(p, `${n} tools`); await p.see('in printhead'); eq([await at(), await causes(p)], [`${before} ${n} ${n}`, there], `${n} tools`); }
 });
 
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;

@@ -127,6 +127,8 @@ const fit = () => {
   more.classList.toggle('side', (w - 1280 * k) / 2 > 64);
 };
 fit(); addEventListener('resize', fit); addEventListener('load', fit); new ResizeObserver(fit).observe(document.documentElement); document.addEventListener('fullscreenchange', fit);
+// (8 or 4 tools: of the same printer.  Everything else that the address names stays)
+for (const a of document.querySelectorAll('#bench a[href^="?tools="]')) { const to = new URLSearchParams(q); to.set('tools', new URLSearchParams(a.getAttribute('href')).get('tools')); a.href = `?${to}`; }
 const full = document.getElementById('full'), down = () => scrollY > 40;
 more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench').offsetTop - (more.classList.contains('side') ? 8 : more.offsetHeight + 16), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
