@@ -38,7 +38,7 @@ somebody at the printer.
    - `SCREEN_PARK`: the same way out, then the tool into its dock
    - `SCREEN_MOVE X= Y= Z=`: a move by so many mm, also X and Y together (a long press on the map of
      the bed). Refused in a dock, in the bin, and while an axis is not homed. The limits are those of
-     the screen: X 5 to 240, Y 10 to 200, Z 2 to 265, and from outside of them only towards them. They
+     the screen: X 5 to 240, Y 10 to 200, Z 2 to 265, and from outside of them only toward them. They
      are a guess and have to be checked at the printer.
 
    All are refused in a print, in a pause (except `SCREEN_PICK` with no tool in the head), and while a
@@ -54,7 +54,7 @@ somebody at the printer.
    printer: each of the nine once from this screen, the docks and the bin first. The tool offsets have been measured from it.
 5. **The heater test** needs `[indx_heater_selftest]`. *In the port's configuration since 2026-12-17
    (hyiger/coreone-indx-klipper#149).* For a printer without it the screen says "Unavailable on this printer".
-6. **Cleaning the nozzle** (Care, Upkeep) sends `SCREEN_PICK TOOL=<n>`,
+6. **Cleaning the nozzle** (Care, Maintenance) sends `SCREEN_PICK TOOL=<n>`,
    `INDX_CLEAN_NOZZLE FOR_PROBING=1`, `M104 S0`, `SCREEN_PARK`: the purge and the wipes of a print's
    start and of the bed mesh, out of the bin, and the tool into its dock. (Until 2026-12-22 it was
    `PURGE_FILAMENT`, which brushes twice with the nozzle hot and left plastic on it.) If it fails on
@@ -70,7 +70,7 @@ somebody at the printer.
 
 ## To make it complete
 
-9. **Colour, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
+9. **Color, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. The list to choose from is one's own, made on the
    screen and kept in the same database: each one as a field of its own, `filaments.<id>` =
    `{ type, name, vendor, color, at }`, so that two screens never write over each other's filaments, and
@@ -85,7 +85,7 @@ somebody at the printer.
    `moonraker_logs_requests` (Moonraker runs with `-v` and writes every request into its log, before
    the bridge sees it), the screen sends no connection string and says to give it over SSH.
    **The printer keeps it too**, where it has `SET_FILAMENT_SPOOL` (`[filaments]` of the Klipper port,
-   `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
+   `printer.filaments.slots`): the screen tells it the vendor, name and color of the spool that went
    into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
    (a slicer). Later the screen can read it from there instead of its own key. A spool of Filament DB has
    been chosen at the printer (2026-12-25). What the printer kept of it then, nobody has noted. Once
@@ -107,7 +107,7 @@ somebody at the printer.
    no way out of its own that keeps the print: its prompts have only the way on. *The printer takes `CANCEL_PRINT` at both of
    them and closes the prompt with it, so the screen has **Cancel print** there.*
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
-   another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
+   another one. Which spool went in (color, name, vendor) is asked on the screen during the change and
    kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one
    screen at the printer: each one that sees the old filament come out (step `unloaded`) takes the old
    spool off the list, and at the end only the screen where the new one was named writes it. A page that
@@ -201,8 +201,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    already is read from `indx_auto_retract` (`back_at_least`, per tool, in mm): the screen keeps no count
    of its own, so a restart of the display or a pull from another screen loses nothing. Refused for a tool
    that is not in the head, and below the nozzle temperature of its filament less 30 degrees, 170 at
-   least. The screen greys its buttons out by the same rule; for a tool without a temperature of its own
-   it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has grey buttons and is told why.
+   least. The screen grays its buttons out by the same rule; for a tool without a temperature of its own
+   it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has gray buttons and is told why.
 26. **Releasing a stuck nozzle: `INDX_RELEASE_NOZZLE`.** *Installed, to be tried.* It asks and then puts
    the nozzle into its dock slowly (`INDX_PARK_NOZZLE`, Prusa's `M1984`). If the printer does not know
    the nozzle it offers each calibrated dock. The screen shows these questions; the answer that moves
@@ -237,7 +237,7 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
-   grams without the spool, next to colour and name (item 9). For a spool of Filament DB it is what
+   grams without the spool, next to color and name (item 9). For a spool of Filament DB it is what
    the bridge's inventory has now (`left_g`), so it goes down with each print that the printer
    records: the bridge's `record` (on, off), in `status` as `record` with the last print and what
    became of it, and the event `recorded` (the Klipper port's `filament_db_bridge.py`, which counts

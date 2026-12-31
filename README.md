@@ -551,11 +551,11 @@ service that starts again by itself, on two of the four cores and with a low pri
     pi/                 the display of the Raspberry Pi: service, light, installer
     stamp.mjs           the version number of the files, for the cache of the browser
 
-## Licence
+## License
 
 Dockside is free software under the [GNU General Public License, version 3](LICENSE), as Klipper is.
 
-The fonts have their own licences: Archivo, the typeface of the screen, is under the SIL Open Font
+The fonts have their own licenses: Archivo, the typeface of the screen, is under the SIL Open Font
 License (`app/fonts/Archivo-OFL.txt`). Those of the first drafts are in `directions/fonts/`.
 
 The filaments of the catalog are from the OpenPrintTag database, under the MIT license; the screen
