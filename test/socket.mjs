@@ -1774,6 +1774,11 @@ await both411('a filament that the printer does not tell is not written over', a
   await edit411(b, { color: '#00ff00' }); await edit411(a, { name: 'Crimson' }); await a.tap('Save'); await a.see('Filament updated'); const call = s.sim.call, posts = []; let no = true; s.sim.call = async (m, q) => { if (m === 'server.database.get_item' && q.key === 'filaments.r1' && no) throw new Error('Timeout'); if (/post_item|delete_item/.test(m)) posts.push(q.key); return call.call(s.sim, m, q); };
   await b.tap('Save'); await b.see('Changes not saved'); await b.tap('OK'); await b.see('This filament wasn’t saved. Your changes are still here.'); is411(s, ['PLA', 'Crimson', 'Acme', '#ff0000', 5], 'as it was'); eq([posts, await b.js('dockside.ui.fil.color')], [[], '#00ff00'], 'nothing written, nothing lost'); no = false; await b.tap('Save'); await b.see('Filament updated'); await sleep(300); is411(s, ['PLA', 'Crimson', 'Acme', '#00ff00', 5], 'at the second try'); s.sim.call = call;
 });
+await both411('the question fits on the display, also for a filament of the catalog with a material that the printer does not list', async (a, b, s) => {
+  const NOTES = 'OpenPrintTag catalog, which lists nozzle 250–280°'; await edit411(b, {}); await b.see(NOTES); eq(await b.audit(), [], 'before'); await edit411(a, { name: 'Crimson with glitter, matte', vendor: 'Better Filaments Company', color: '#00ff00' }); await a.tap('Save'); await a.see('Filament updated');
+  await edit411(b, { name: 'Ruby', vendor: 'Best', color: '#0000ff' }); await b.tap('Save'); await b.see('Do you want to replace that with yours?'); eq(await b.audit(), [], 'cut off'); await b.shot('edit-asks'); await b.tap('Replace'); await b.see('Filament updated'); is411(s, ['PETG-CF', 'Ruby', 'Best', '#0000ff', 5], 'saved');
+  await edit411(b, {}, 'Ruby'); await b.see(NOTES);
+}, { before: (sim) => { sim.db.filaments = { r1: { ...RED411.r1, type: 'PETG-CF', opt: { nozzle: [250, 280], bed: [80, 90] } } }; } });
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
