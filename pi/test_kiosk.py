@@ -4,16 +4,29 @@ import http.client
 import io
 import json
 import os
+import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiosk
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def free_port():
+    # (a fixed one is taken as soon as another copy of this folder serves its
+    # page there, as happened on 2026-12-19)
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
 
 
 class Case(unittest.TestCase):
@@ -28,6 +41,9 @@ class Case(unittest.TestCase):
         with open(path, 'w') as f:
             f.write(text)
         return path
+
+    def program(self, name, text):
+        os.chmod(self.write(name, text), 0o755)
 
     def value(self, folder=''):
         with open(os.path.join(self.dir, folder, 'panel/brightness')) as f:
@@ -156,6 +172,144 @@ class SilentTest(unittest.TestCase):
         self.assertIn('nothing any more', kiosk.silent(500, 0, 400))
 
 
+class LoopTest(Case):
+    """All of main(), as the service runs it, with a stand-in for the compositor and short times.
+
+    The service has Restart=on-failure: everything starts again when this ends with 1, and not when it ends with 0.
+    """
+    # (The times begin when the stand-in is there, however busy the computer is, and "round" says that the loop runs)
+    RUN = '''
+import os, sys, time
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import kiosk
+kiosk.PORT, kiosk.START_TIME, kiosk.QUIET_TIME = [int(x) for x in sys.argv[2:5]]
+start, silent = kiosk.subprocess.Popen, kiosk.silent
+def begin(*args, **kw):
+    p = start(*args, **kw)
+    while not os.path.exists(os.environ['BOX'] + '/cage') and p.poll() is None:
+        time.sleep(.02)
+    return p
+def asked(*args):
+    open(os.environ['BOX'] + '/round', 'w').close()
+    return silent(*args)
+kiosk.subprocess.Popen, kiosk.silent = begin, asked
+sys.argv = ['kiosk.py', '--config', sys.argv[5]]
+sys.exit(kiosk.main())
+'''
+    # Makes the display dark, says that it is there, and does what HOW says.  (Nothing of it stays for longer than a minute)
+    CAGE = '''#!%s
+import http.client, os, sys, time
+box, how = os.environ['BOX'], os.environ['HOW']
+if how == 'falls silent':
+    c = http.client.HTTPConnection('127.0.0.1', int(os.environ['PAGE']), timeout=20)
+    c.request('PUT', '/light', '{"level": 0}')
+    c.getresponse().read()
+else:
+    with open(box + '/lights/panel/brightness', 'w') as f:
+        f.write('0')
+with open(box + '/lights/panel/brightness') as f, open(box + '/new', 'w') as g:
+    g.write('%%d %%s' %% (os.getpid(), f.read()))
+os.rename(box + '/new', box + '/cage')
+if how == 'ends':
+    sys.exit(3)
+time.sleep(60)
+''' % sys.executable
+
+    def seen(self):
+        # The number of the stand-in, and the light that it had made
+        with open(os.path.join(self.dir, 'cage')) as f:
+            return [int(x) for x in f.read().split()]
+
+    def left(self):
+        # Is the compositor still there?
+        try:
+            os.kill(self.seen()[0], 0)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def clean(self, p):
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        if self.left():
+            os.kill(self.seen()[0], signal.SIGKILL)
+
+    def ends(self, how, code, says, start=60, quiet=60, stop=False):
+        self.write('lights/panel/max_brightness', '31')
+        self.write('lights/panel/brightness', '5')
+        for name in ('wlr-randr', 'chromium'):
+            self.program('bin/' + name, '#!/bin/sh\n')
+        self.program('bin/cage', self.CAGE)
+        port, log = free_port(), os.path.join(self.dir, 'log')
+        with open(log, 'w') as f:
+            p = subprocess.Popen(
+                [sys.executable, '-c', self.RUN, HERE, str(port), str(start), str(quiet), os.path.join(self.dir, 'none')],
+                stdout=f, stderr=f, env={**os.environ, 'PATH': os.path.join(self.dir, 'bin') + os.pathsep + os.environ['PATH'],
+                                         'BOX': self.dir, 'HOW': how, 'PAGE': str(port), 'XDG_CACHE_HOME': self.dir,
+                                         'DOCKSIDE_LIGHTS': os.path.join(self.dir, 'lights')})
+        self.addCleanup(self.clean, p)
+        if stop:
+            end = time.monotonic() + 25
+            while not os.path.exists(os.path.join(self.dir, 'round')) and time.monotonic() < end:
+                time.sleep(.05)
+            p.send_signal(signal.SIGTERM)
+        try:
+            p.wait(25)
+        except subprocess.TimeoutExpired:
+            pass    # (None below: it goes on)
+        with open(log) as f:
+            said = f.read()
+        self.assertEqual(p.returncode, code, said)
+        self.assertIn(says, said)
+        self.assertEqual(self.seen()[1], 0, 'the display was dark')
+        self.assertFalse(self.left(), 'the compositor is still there')
+        self.assertEqual(self.value('lights'), '31')
+
+    def test_390_browser_ends(self):
+        self.ends('ends', 1, 'The browser has ended (3)')
+
+    def test_390_page_never_starts(self):
+        self.ends('stays', 1, 'The page did not start', start=1)
+
+    def test_390_page_falls_silent(self):
+        self.ends('falls silent', 1, 'The page says nothing any more', quiet=1)
+
+    def test_390_stopped(self):
+        # Switched off by the service: that is no fault, and nothing starts again
+        self.ends('stays', 0, 'looking only', stop=True)
+
+
+class InsideTest(Case):
+    """In the compositor, up to where it becomes the browser"""
+    def inside(self, turn):
+        asked = []
+
+        def run(argv, **kw):
+            asked.append(argv)
+            return subprocess.CompletedProcess(argv, 0, 'DSI-1 "panel"\n  Enabled: yes\n', '')
+        with unittest.mock.patch.dict(os.environ, {'XDG_CACHE_HOME': self.dir}), \
+                unittest.mock.patch.object(kiosk, 'chromium', lambda: '/x/chromium'), \
+                unittest.mock.patch.object(kiosk.subprocess, 'run', run), \
+                unittest.mock.patch.object(kiosk.os, 'execv') as becomes:
+            kiosk.inside({'printer': 'x:1', 'control': True, 'turn': turn})
+        return asked, becomes.call_args[0]
+
+    def test_390_browser(self):
+        locks = [self.write('dockside/' + name, '') for name in ('SingletonLock', 'SingletonCookie', 'SingletonSocket')]
+        kept = self.write('dockside/Default/Preferences', '{}')
+        asked, (path, argv) = self.inside('90')
+        self.assertEqual(asked, [['wlr-randr'], ['wlr-randr', '--output', 'DSI-1', '--transform', '90']])
+        self.assertEqual([os.path.exists(x) for x in locks + [kept]], [False, False, False, True])
+        self.assertEqual((path, argv[0], argv[-1]), ('/x/chromium', '/x/chromium', 'http://127.0.0.1:8127/app/?printer=x:1&light=1&control=1'))
+        self.assertIn('--kiosk', argv)
+
+    def test_390_not_turned(self):
+        # wlr-randr knows no "0"
+        self.assertEqual(self.inside('0')[0][1][-1], 'normal')
+
+
 class ServerTest(Case):
     def setUp(self):
         super().setUp()
@@ -164,12 +318,7 @@ class ServerTest(Case):
         self.write('lights/panel/max_brightness', '31')
         self.write('lights/panel/brightness', '31')
         self.addCleanup(setattr, kiosk, 'PORT', kiosk.PORT)
-        # (a port that is free now: a fixed one is taken as soon as another copy of this
-        # folder serves its page there, as happened on 2026-12-19)
-        with socket.socket() as s:
-            s.bind(('127.0.0.1', 0))
-            self.port = s.getsockname()[1]
-        kiosk.PORT = self.port
+        self.port = kiosk.PORT = free_port()
         server = kiosk.serve(kiosk.Light(os.path.join(self.dir, 'lights')),
                              os.path.join(self.dir, 'root'))
         self.addCleanup(server.server_close)
