@@ -320,7 +320,7 @@ Placeholder:
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
   last and says "Details pending". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file the list is where it was. Of a long list only the tiles near the window are
+  all again, and after a look at a file or a lost connection the list is where it was. Of a long list only the tiles near the window are
   built, so that thousands of files keep neither the page nor **STOP** waiting. The simulated printer has "Add
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
