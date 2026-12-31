@@ -1683,6 +1683,18 @@ await test('350: a print that waits for the plate keeps its time when the comput
   await off350(q, 120); await waits158(p, q, s); s.sim.passed = 20 - performance.now() / 1000; s.sim.o.indx_toolchanger.extruded_id = 'anew350'; s.sim.publish(); await p.reload(); await p.see('needs a clear plate'); await sleep(1500); near350(await inMin350(p, /due (\d+):(\d\d)/), 60, 'while it waits');
   const sent = cmds(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent');
 }));
+// (the time of day of the printer's computer is put right while a print waits, and then Klipper restarts.  That is no new start of that
+// computer, which has been on for 5000 s here.  anew: the page is loaded again in between, and has seen nothing of it)
+for (const [name, h, anew] of [['2 h back', -2, false], ['2 h forward', 2, false], ['1 h back', -1, true], ['1 h forward', 1, true]]) {
+  const put = async (p, s) => { s.sim.clockOff = h * 3600; await sleep(2500); if (anew) await p.reload(); }, how = `the printer’s clock is put ${name}${anew ? ', and the page is opened anew' : ''}, and Klipper restarts`;
+  await test(`350: ${how}: the message names the start that was chosen`, 'control=1', async (p, { s }) => {
+    await inHour(p); await sleep(1500); await put(p, s); await p.see('is scheduled for'); await sleep(900); s.sim.restart(); await p.see('Scheduled print canceled', 15000); near350(await inMin350(p, /was scheduled for (\d+):(\d\d)/), 60, 'its time');
+  });
+  await test(`350: ${how}: “Plate is clear” sends the wait that is left`, 'control=1', async (p, { s }) => {
+    await inHour(p); s.sim.scenarios.print(); await p.see('Printing'); await s.sim.script('CANCEL_PRINT'); await p.see('Canceled'); await sleep(900); await p.tap('Close'); await p.see('needs a clear plate'); await sleep(900); await put(p, s); await p.see('needs a clear plate'); s.sim.restart(); await sleep(6000);
+    await p.see('needs a clear plate', 15000); near350(await inMin350(p, /due (\d+):(\d\d)/), 60, 'while it waits'); const sent = cmds(s); await p.ready('Plate is clear', 15000); await p.tap('Plate is clear'); await p.see('is scheduled for'); near350(sent350(sent), 60, 'the wait that is sent');
+  });
+}
 for (const [kind, asks] of [['lost', 'Return it by hand to its original dock (3)'], ['unknown', 'Find the empty dock and tap its number.']]) await test(`348: a screen that only looks asks for no hand while a scheduled print can start, with a nozzle that is ${kind}`, '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios[kind](); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes(asks), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see(asks, 9000); eq(sent.n, 0, 'nothing was sent');

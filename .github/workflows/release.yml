@@ -1,0 +1,85 @@
+# The package of a release: Dockside as one file to unpack (pack.sh).
+#
+# A tag such as v0.2.0 makes a draft of a release with that file and its checksum.  Nobody but the maintainers sees a draft: its
+# text is written, and it is published, by hand.  A pull request that changes what the package is made with packs and tests it,
+# and that is all.
+#
+# The tag goes on a commit of main whose tests passed, without -a or -s (such a tag would carry the address of who made it), and
+# is pushed by its name: git tag v0.2.0 <commit>, then git push origin v0.2.0.  Before that VERSION in app/store.js has to be the
+# same.  The tag of a published release stays where it is, and the next one gets a new number.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'pack.sh'
+      - 'test/package.mjs'
+      - 'index.html'
+      - 'serve.mjs'
+      - 'stamp.mjs'
+      - 'pi/**'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # (the oldest one that README.md says is enough)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+      - name: Pack
+        id: pack
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          FILE="$(./pack.sh "$TAG")"
+          unzip -l "$FILE"
+          mkdir unpacked
+          unzip -q "$FILE" -d unpacked
+          echo "sha256=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: What was unpacked works by itself
+        run: |
+          DIR="$(echo "$PWD"/unpacked/*)"
+          node test/package.mjs "$DIR"
+          node "$DIR/stamp.mjs" --check
+          python3 "$DIR/pi/test_kiosk.py"
+          bash -n "$DIR/pi/install.sh"
+          "$DIR/pi/install.sh" --help
+
+  # (packed once more instead of handed over: the job above has no right to write, and it is the same file, to the byte)
+  draft:
+    name: Draft of the release
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The file that was tested, and a draft with it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ needs.package.outputs.sha256 }}
+        # (a second run would make a second draft of the same name)
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "There is a release or a draft of $GITHUB_REF_NAME already. Delete the draft, then run this again" >&2
+            exit 1
+          fi
+          FILE="$(./pack.sh "$GITHUB_REF_NAME")"
+          echo "$TESTED  $FILE" | sha256sum --check
+          (cd dist && sha256sum "$(basename "$FILE")" > "$(basename "$FILE").sha256")
+          gh release create "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256" --draft --prerelease --verify-tag \
+            --title "Dockside $GITHUB_REF_NAME" --notes "To be written before this is published."
