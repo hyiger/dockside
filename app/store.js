@@ -3,12 +3,17 @@
 import { LOOK_ONLY, unwrap } from './api/moonraker.js';
 import { spoolKey, spoolNote, spoolBy, harmless, statusIn, finite, tint } from './rules.js';
 
-// A clock that only goes forward, in milliseconds: for how old something is, how long something waits, and which of two
-// answers is the newer one.  The clock of the device can be set back.  What was heard before that is then still to come, so
-// it would stay new for as long as that step was.  And performance.now() can stand still while the screen sleeps: what was
-// heard before the sleep would be new after it.  So this one goes on with that one, and takes along what the clock of the
-// device is ahead of it by more than a moment.  (It begins with the time of the device, and is no time of the day.  That, and
-// what is kept or compared with another screen, is Date.now())
+// Two clocks, in milliseconds, and neither is a time of the day (that, and what is kept or compared with another screen, is
+// Date.now()).  Which one it is goes by the question, so that a clock of the device that is put right errs to the safe side:
+//   steady(): is this too old, does it still hold, and which of two answers is the newer one?  It only goes forward.  The clock
+// of the device can be set back.  What was heard before that is then still to come, so it would stay new for as long as that
+// step was.  And performance.now() can stand still while the screen sleeps: what was heard before the sleep would be new after
+// it.  So this one goes on with that one, and takes along what the clock of the device is ahead of it by more than a moment.
+// (It begins with the time of the device)
+//   performance.now(): has this lasted long enough?  A second without a movement before a hand goes in, some seconds in which a
+// scheduled print doesn't fit its tools.  For that steady() is wrong: where the clock of the device is put forward in that
+// moment, as at a Raspberry Pi that gets the time after its start, it would all be over at once.  A sleep of the screen only
+// makes such a wait longer.  Never compare a time of one of them with the other one
 const MOMENT = 250; let ahead = Date.now() - performance.now(), back = 0;   // ahead: how far the clock of the device is ahead of the other one now.  back: how far it was set back so far
 export const steady = () => {
   const run = performance.now(), by = Date.now() - run - ahead; if (Math.abs(by) > MOMENT) { ahead += by; if (by < 0) back -= by; }
@@ -346,7 +351,7 @@ export function addError(text, title, heard = false) {
 // takes only what that page has said itself, as its last word, for a second, and what came of a button that was pressed
 // there (tried): what the printer has refused, and these headings.  That is over with the next try, and with the page
 const NOT_SENT = 'Command not sent', TRIED = [NOT_SENT, 'Motors weren’t turned off', 'Printhead not moved', 'Filament change not continued', 'Print not canceled', 'Print not paused'];
-const tried = (e) => !e.title || TRIED.includes(e.title), shown = (e) => steady() - e.seen > 1000, waits = (e) => !tried(e) && !shown(e), show = (e) => { if (e) e.seen ??= steady(); return e; };
+const tried = (e) => !e.title || TRIED.includes(e.title), shown = (e) => performance.now() - e.seen > 1000, waits = (e) => !tried(e) && !shown(e), show = (e) => { if (e) e.seen ??= performance.now(); return e; };
 export const lastMessage = () => show(s.errors.at(-1)), refused = () => show(s.errors.filter(tried).at(-1));
 // (its heading where it has one: it can be about something else than the page.  That a command was not sent, its words say)
 export const headed = (e) => (e?.title && e.title !== NOT_SENT ? `${e.title}. ` : '');
@@ -457,7 +462,7 @@ export async function gcode(script, still, how) {
 // again for some seconds what it does, still() says whether all goes on as before, and then that is said
 export function afterCut(still, text, title) {
   let from = 0;
-  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= steady(); if (steady() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
+  const t = setInterval(() => { if (!live()) return void (from = 0); from ||= performance.now(); if (performance.now() - from < 5000) return; clearInterval(t); if (still()) addError(text, title); }, 500);
 }
 export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;

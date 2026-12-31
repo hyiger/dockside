@@ -118,7 +118,9 @@ STOP and the way out of a lost nozzle don't go through any of these checks.
 when it comes back, perhaps minutes later. So after 3 seconds without a word from the printer, a command goes out only
 when the printer has answered a question. If it doesn't within 3 seconds, nothing is sent, and the page says so. After 16
 seconds of silence the connection counts as lost. STOP is sent at once, always. How old an answer is never goes by the
-clock of the screen's device alone, which can be set back in that time.
+clock of the screen's device alone, which can be set back in that time. And what has to last for a while before it
+counts, such as a second without a movement before a page asks for a hand, never goes by that clock, which can be put
+forward in that time.
 
 In the first 3 seconds nobody can tell that a connection has gone silent. What is pressed then goes out at once, and can
 still arrive when the connection comes back, for up to some 25 seconds as Moonraker closes it by itself. The printer can't

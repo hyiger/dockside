@@ -30,7 +30,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, steady } from '../store.js';
+import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { CHANGED, notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -129,8 +129,8 @@ const isBack = (w) => { const m = macro('PRINT_AFTER'), d = itsDue(m.file, m.id)
 const nearly = (d) => !!d && until(d) < 45000, othersSet = () => mapped() && !s.p.indx_tool_mapping?.kept;
 function beforeDue(file) {
   const d = itsDue(file, macro('PRINT_AFTER').id);
-  if (!othersSet() || !canTidy() || occupied() || lookOnly() || !nearly(d) || steady() - putBack < 5000) return;
-  putBack = steady(); tidyUp();
+  if (!othersSet() || !canTidy() || occupied() || lookOnly() || !nearly(d) || performance.now() - putBack < 5000) return;
+  putBack = performance.now(); tidyUp();
 }
 
 // Before every drawing.  A print has begun, or ended while this screen was
@@ -198,7 +198,7 @@ function begun(file, id) {
   // (while another print runs, also one of this same file, what comes of it is no beginning: the printer drops it)
   if (file) { theirs = d?.plan && !occupied() ? { file, plan: d.plan, count, era: s.era } : null; return; }
   if (!theirs) return;
-  const f = fileOf(theirs.file), is = printing() && st().filename === theirs.file, now = steady();
+  const f = fileOf(theirs.file), is = printing() && st().filename === theirs.file, now = performance.now();
   if (!f || theirs.era !== s.era || (occupied() && !is) || (is && (asMapped(planMap(f, theirs)) || count !== theirs.count))) { theirs = null; return; }
   const k = is ? 'odd' : 'over'; if (!theirs[k]) { theirs[k] = now; setTimeout(() => set({}), 2200); return; }
   if (now - theirs[k] < 2000) return;
@@ -215,8 +215,8 @@ let odd = { key: '', at: 0 };
 function restarted(id) {
   const d = s.plate.due, key = `${s.era} ${id} ${d?.file} ${d?.id}`;
   if (!d?.id || (id !== 0 && id !== d.id) || own || adrift || cutOff || setting || occupied() || lookOnly() || waiting()) return void (odd.key = '');
-  if (odd.key !== key) { odd = { key, at: steady() }; setTimeout(() => set({}), 3100); return; }
-  if (!odd.at || steady() - odd.at < 3000) return;
+  if (odd.key !== key) { odd = { key, at: performance.now() }; setTimeout(() => set({}), 3100); return; }
+  if (!odd.at || performance.now() - odd.at < 3000) return;
   odd.at = 0; const g = id === 0 && left(d) >= 0 ? { file: d.file, id: d.id, at: d.at, ...(d.by ? { by: d.by } : {}), mark: mark(), restart: true } : null;
   if (g) setPlate({ dropped: g }); forget(d.file, d.id, d); if (g) tell(g);
 }
@@ -435,14 +435,14 @@ let askedHead = '', blindAt = 0;
 function askSoon(file, id, of) {
   const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
   if (askedHead === key || (d ? until(d) > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
-  if (!blindAt) { blindAt = steady(); setTimeout(() => set({}), 5200); } if (steady() - blindAt < 5000) return;
+  if (!blindAt) { blindAt = performance.now(); setTimeout(() => set({}), 5200); } if (performance.now() - blindAt < 5000) return;
   askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
 }
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
   if (!why || (REASON[why] && ![KEPT, LOST].includes(why))) return doubt = null, why;   // (a delayed print is told of a moment before what is kept with it)
-  if (doubt?.key !== key || doubt.why !== why) { doubt = { key, why, at: steady() }; setTimeout(() => set({}), ms + 200); }
-  return steady() - doubt.at > ms ? why : '';
+  if (doubt?.key !== key || doubt.why !== why) { doubt = { key, why, at: performance.now() }; setTimeout(() => set({}), ms + 200); }
+  return performance.now() - doubt.at > ms ? why : '';
 };
 const SOONEST = 90000;
 function outdated(d, file, id, tell) {

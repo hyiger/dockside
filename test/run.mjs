@@ -29,6 +29,8 @@ const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw 
 const PASSED = (secs) => `sim.passed=(window.up0??=sim.passed)+${secs};sim.notify('notify_status_update',{},sim.uptime?.())`;
 // The clock of the page goes on by that many seconds
 const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;${PASSED(`${secs}`)};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch, or the display goes dark)
+// So many seconds have really passed, by both clocks of the page.  (LATER and SET_ON are the one that can be set)
+const ON = (secs) => `(()=>{for(const o of [Date,performance]){const n=o.now.bind(o);o.now=()=>n()+${secs * 1000}}})()`, SET_ON = `(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+3600000})()`;
 // ... until a scheduled print is that many milliseconds ahead
 const TILL = (p, ms) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);const on=(window.clockOn||0)+dockside.s.plate.due.at-Date.now()-${ms};window.clockOn=on;Date.now=()=>clock0()+on;${PASSED('on/1000')};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
 await test('home, 8 and 4 tools', 'tools=8', async (p) => { await p.see('Galaxy Black'); await p.look('home-8'); });
@@ -3114,7 +3116,7 @@ await test('again: a home that has only begun does not take the head out of a do
   // another screen has said that it is out
   await p.js('sim.db.plate={...sim.db.plate,dock:null}'); await p.gone('Move the printhead away');
   // a long print is no home: it is over in it, and not back after it with the motors off
-  await p.js(`sim.script('INDX_DOCK_CALIBRATE DOCK=2')`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(200); await p.js('dockside.acts.dockabort()'); await p.see(AWAY); await p.js(`sim.o.toolhead.homed_axes='xyz';sim.hostJob(true);sim.o.idle_timeout.state='Printing';sim.publish()`); await sleep(2200); eq(await p.js('sim.db.plate.dock'), 2, 'it has just begun'); await p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+95000})();sim.publish()`); await till(p, 'sim.db.plate.dock===null'); await p.js(`sim.o.toolhead.homed_axes='';sim.hostJob(false);sim.o.idle_timeout.state='Ready';sim.publish()`); await sleep(800); eq(AWAY.test(await p.text()), false, 'nothing is due');
+  await p.js(`sim.script('INDX_DOCK_CALIBRATE DOCK=2')`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(200); await p.js('dockside.acts.dockabort()'); await p.see(AWAY); await p.js(`sim.o.toolhead.homed_axes='xyz';sim.hostJob(true);sim.o.idle_timeout.state='Printing';sim.publish()`); await sleep(2200); eq(await p.js('sim.db.plate.dock'), 2, 'it has just begun'); await p.js(`${ON(95)};sim.publish()`); await till(p, 'sim.db.plate.dock===null'); await p.js(`sim.o.toolhead.homed_axes='';sim.hostJob(false);sim.o.idle_timeout.state='Ready';sim.publish()`); await sleep(800); eq(AWAY.test(await p.text()), false, 'nothing is due');
 });
 await test('again: a dock that could not be measured: the motors go off before anybody moves the head', 'speed=4&port=before', async (p) => {
   await ear(p); await dockHand(p); await p.js('sim.missed=true;dockside.acts.dockin("2")'); await p.see('Dock 2 wasn’t measured. The printhead didn’t come to a stop in it.', 20000); await p.see(AWAY); await p.tap('Show printer message'); await p.see("didn't come to a stop in dock 2"); await p.tap('Hide printer message'); await p.see('The X and Y motors are off'); eq((await ran(p, '/SET_STEPPER_ENABLE/')).length, 2, 'both'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('No result'); await p.find('Retry dock 2');
@@ -4095,7 +4097,7 @@ await test('steps: a load that is refused, as another screen is at that tool, ke
 });
 await test('klippy: every start has its own minute', 'speed=1', async (p) => {
   const starts = async () => { const saw = new Set(); void p.js(`void sim.script('SAVE_CONFIG').catch(()=>{});0`); for (const end = Date.now() + 9000; Date.now() < end && !(saw.has('starting') && saw.has('Ready')); await sleep(80)) { const x = await p.text(); if (x.includes('The printer is starting')) saw.add('starting'); if (x.includes('hasn’t started')) saw.add('hangs'); if (saw.has('starting') && x.includes('Ready')) saw.add('Ready'); } return [...saw]; };
-  await p.see('Ready'); eq(await starts(), ['starting', 'Ready'], 'the first'); await p.js(`(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+70000})()`); await sleep(300); await p.see('Ready'); eq(await starts(), ['starting', 'Ready'], 'one more, 70 s later');
+  await p.see('Ready'); eq(await starts(), ['starting', 'Ready'], 'the first'); await p.js(ON(70)); await sleep(300); await p.see('Ready'); eq(await starts(), ['starting', 'Ready'], 'one more, 70 s later');
 });
 await test('print: a cancel that waits while Resume heats up is said', 'speed=2&scene=print', async (p) => {
   await p.see('Printing'); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await sleep(600);
@@ -6735,6 +6737,14 @@ for (const secs of [60, 0]) await test(`353: the buttons of an open question wor
   // the next one: a tap in the moment that it comes up was for the page before
   await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='Abort').gcode);r(0)},5)})`); await p.see('Push the filament into the tool');
   eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'too early'); await sleep(600); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000);
+});
+// ... or forward, while something has to last for a moment before it counts
+for (const on of [true, false]) await test(`353: a home that has only begun does not take the head out of a dock${on ? ', also when the clock is set forward in it' : ', the control'}`, 'speed=2&port=before', async (p) => {
+  await dockHand(p); await p.js('dockside.acts.dockabort()'); await p.see(AWAY); await p.js(`sim.homeFails=true;void sim.script('SCREEN_HOME AXES=XY').catch(()=>{})`); await till(p, `sim.o.toolhead.homed_axes.includes('xy')`); await p.see('Keep your hands out'); await sleep(300); if (on) await p.js(`${SET_ON};dockside.set({})`);
+  await till(p, `!sim.o.toolhead.homed_axes.includes('x')`, 20000); await sleep(2200); await p.see(AWAY); eq(await p.js('sim.db.plate.dock'), 2, 'the note is there');
+});
+await test('353: a load whose step has only just ended isn’t called stopped, also when the clock is set forward in that moment', '', async (p) => {
+  await p.see('Ready'); await p.js(`dockside.set({flow:{kind:'load',tool:6,tools:[6],step:'push',state:'work',note:''}})`); await p.see('Load tool 6'); await sleep(300); await p.js(`${SET_ON};dockside.set({})`); await sleep(700); eq(await p.js('dockside.ui.flow?.state'), 'work', 'after a second'); await till(p, `dockside.ui.flow?.state==='failed'`, 6000);
 });
 // 406: an address that the browser refuses is said at once, and not after 15 s that a connection is being made
 for (const at of ['127.0.0.1:71250', '127.0.0.1:port', '[::1', 'http://192.0.2.7:7125', '<img src=x onerror=window.bad=1>']) await test(`406: the address ${at} is said to be wrong, at once`, `printer=${encodeURIComponent(at)}&control=1&busy=1`, async (p) => {
