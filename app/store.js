@@ -395,6 +395,9 @@ export async function quietly(script, still, how) {
   knownNo.push({ text: no, at: Date.now() });
   return no;
 }
+// Has the printer got to all that it was sent before?  An empty line does nothing and has its turn behind that, so its answer
+// says so.  It can take as long as that takes, and is nothing that a button has to wait for: it isn't counted.  False: no answer
+export const caughtUp = () => api.call('printer.gcode.script', { script: '' }).then(() => true, () => false);
 // Somebody has canceled or paused the print, and that has ended what waited for a temperature.  The printer says it as an
 // answer to that command, and it is no fault.  Nor is a pause that somebody else was a moment faster with (a pause of its own:
 // a macro that is stopped by it has not done what was asked)

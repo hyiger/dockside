@@ -30,7 +30,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown } from '../store.js';
+import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { CHANGED, notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -299,9 +299,11 @@ const isOwn = (m, o) => (o.id != null ? m?.file === o.d.file && m.id === o.id : 
 const isIt = (m, d, ids = []) => m?.file === d.file && (m.delay == null || Math.abs(m.delay - d.delay) < 1) && (m.id == null || !ids.includes(m.id));
 // ... and is it the one that was noted before it was sent, by a page that may be gone since?  A printer that says for which look at
 // the file it was set names it exactly: nobody else sends that one, and a console none.  Another one names only the
-// wait, and that is a bit shorter where the writing of the note took long
+// wait, and that is a bit shorter where the writing of the note took long.  Is the note much older than the print, it is of one
+// that the printer never got, and this is another one that waits as long: hardly a command stands behind others for that long
+const LONG = 900000, tooOld = (d) => { const by = byIts(d); return by != null && !macro('PRINT_AFTER').asking && (toStart() ?? 0) - by > LONG; };
 const inTime = (m, d) => m.delay == null || (m.delay < d.delay + 1 && m.delay > d.delay - 20);
-const fits = (m, d) => m?.file === d.file && (d.looked && typeof m.seen === 'string' && looksFor('file') ? Math.abs((/ SEEN=([\d.]+)/.exec(m.seen)?.[1] ?? 0) - d.looked) < .01 : inTime(m, d));
+const fits = (m, d) => m?.file === d.file && (d.looked && typeof m.seen === 'string' && looksFor('file') ? Math.abs((/ SEEN=([\d.]+)/.exec(m.seen)?.[1] ?? 0) - d.looked) < .01 : inTime(m, d) && !tooOld(d));
 const numbered = ({ delay, ...d }, id) => ({ ...d, ...(id == null ? {} : { id }) });
 // (the printer counts from when it got to it, and that can have been behind another command: whoever sees that moment
 // puts right by how much the clock of that page was ahead.  A few seconds don't matter, and are left as they are: so two
@@ -330,10 +332,15 @@ function strayed(file, id) {
   const e = s.era, d = s.plate.due, key = `${e} ${d?.file} ${d?.at}`; if (!d || d.id != null || d.delay == null || itsDue(file, id) || own || adrift || setting || occupied() || lookOnly() || !live()) return void (stray = '');   // (one that has stopped answers every line with an error, on every console)
   if (stray === key) return; stray = key;
   setTimeout(async () => {
-    const on = () => stray === key && s.era === e && live(), no = on() ? await quietly('') : '', m = on() && no === null ? await armed() : null;
+    const on = () => stray === key && s.era === e && live(), m = on() && await caughtUp() && on() ? await armed() : null;
     if (on() && m && !fits(m, d)) unnoted(d); if (stray === key) stray = '';
   }, 10000);
 }
+// A screen that was here all the time has not read such a note.  What the printer refuses it says to every screen, also what a
+// page has sent that is gone by then: so the record is read after that.  Not at once, as a page that is still there takes
+// its own note back
+let rereads = 0;
+onLine((text) => { if (!rereads && text.startsWith('!! ') && !lookOnly()) rereads = setTimeout(() => { rereads = 0; if (live() && s.plate && !s.plate.unread) syncPlate(); }, 3000); });
 // Its setting was cut off, and now the printer says that it has the tools that were chosen: it is set as every
 // other one, and waits for no plate any more
 function confirmed(file, id) {

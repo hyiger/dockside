@@ -1715,6 +1715,25 @@ for (const how of ['left open', 'reloaded']) await test(`370: a schedule that th
   if (how === 'reloaded') { await p.see('Ready', 20000); await sleep(12000); eq(due370(s)?.file, CLIP, 'it stays while the command waits'); }
   hot369(s); h.go(); if (how === 'left open') await p.see('has changed since it was checked'); await till370(() => due370(s) === null, 'the note is gone', 14000); eq([timer(s).file, s.sim.db.plate.wait ?? null], ['', null], 'nothing is set');
 }, ASKS333);
+// (a display that is there all the time has never read that note, and a print that waits as long comes from a console after it, for the file as it is by then)
+const COMES370 = [['a printer that looks for the file', ASKS333], ['a printer that doesn’t', NEW310]], console370 = async (p, s) => { hot369(s); await p.js(`dockside.acts.go('files');0`); await sleep(500); await p.js(`dockside.acts.go('home');0`); await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); await p.see('is scheduled', 20000); await sleep(8000); eq([timer(s).file, await errs(p)], [CLIP, []], 'the print from the console stays'); eq(await says370(p), false, 'nobody here has set it'); };
+const goes370 = async (q, h) => { try { await q.see('Ready', 20000); await tap370(q, h); } finally { await q.close(); } };
+for (const [what, printer] of COMES370) await test(`370: a schedule that is refused after its page was closed leaves no note at a display that was there all the time: ${what}`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await sleep(700); const real = s.sim.PRINT_AFTER, h = held370(s, true); await goes370(await open(`printer=localhost:${PORT}&control=1`), h); eq([due370(s)?.file, await p.js('dockside.s.plate.due??null')], [CLIP, null], 'noted, and not known at the display');
+  s.sim.PRINT_AFTER = async () => { throw new Error('PRINT_AFTER isn’t available while a print is running or paused'); }; h.go(); await till370(() => h.set, 'refused'); s.sim.PRINT_AFTER = real; await till370(() => due370(s) === null, 'the note is gone', 20000);
+  await p.js('dockside.s.errors=[];0'); await console370(p, s);
+}, printer);
+await test('370: a print that has waited behind another command is the one that was noted, and not one that comes much later', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); await sleep(700); const page = () => open(`printer=localhost:${PORT}&control=1`), w = held370(s, true); await goes370(await page(), w); await passes350(s, 300, p); w.go(); await p.see(/is scheduled for \d+:\d\d/); await till370(() => due370(s)?.id === timer(s).id, 'its number is noted'); await sleep(600); eq(await says370(p), true, '5 minutes later, that one was set here');
+  // (the page was closed before anything went out: the printer never got it, and says nothing)
+  await s.sim.script('PRINT_AFTER CANCEL=1'); s.sim.publish(); await till370(() => due370(s) === null, 'nothing is noted any more', 14000); const call = s.sim.call.bind(s.sim); let lost = 0;
+  s.sim.call = (m, a) => (/PRINT_AFTER FILE/.test(a?.script || '') && !lost++ ? new Promise(() => {}) : call(m, a)); await goes370(await page(), { get sent() { return lost > 0; }, busy() {} }); eq([due370(s)?.file, await p.js('dockside.s.plate.due??null')], [CLIP, null], 'noted, and not known at the display'); await passes350(s, 1200, p); await console370(p, s); await till370(() => due370(s) === null, 'the note is gone', 14000);
+}, NEW310);
+await test('370: to find out about a note that is left turns no button off while the printer works for somebody else', 'control=1', async (p, { s }) => {
+  const h = held370(s, true); await tap370(p, h); await leave370(p, 'reloaded'); await p.see('Ready', 20000); const got = sentTo(s), empty = () => s.sim.asked370; s.sim.asked370 = 0; const call = s.sim.call; s.sim.call = (m, a) => { if (a?.script === '') s.sim.asked370++; return call(m, a); };
+  await till370(empty, 'the empty line is sent', 20000); await sleep(400); eq([await p.js('dockside.s.running'), await p.js(`[...document.querySelectorAll('[data-act=preheat]')].map((b)=>b.disabled)`), (await p.text()).includes('Working'), got(/PRINT_AFTER/)], [0, [false], false, []], 'nothing is off'); eq(due370(s)?.file, CLIP, 'the note stays as long as the command waits');
+  h.go(); await till370(() => timer(s).file, 'it is set'); await till370(() => due370(s)?.id === timer(s).id, 'its number is noted');
+}, ASKS333);
 await test('370: a print from a console isn’t taken for the one that a page wanted to schedule', 'control=1', async (p, { s }) => {
   const h = held370(s, true); await tap370(p, h); await leave370(p, 'reloaded'); hot369(s); h.go(); await till370(() => h.set, 'refused'); await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); await p.see('is scheduled', 20000); await sleep(1500);
   await p.js(`dockside.acts.sheet('pending');0`); await p.see('Scheduled outside Dockside'); await p.js('dockside.set({sheet:null});0'); await till370(() => due370(s) === null, 'the note is gone', 14000); eq([timer(s).file, await errs(p)], [CLIP, []], 'and the print stays');
