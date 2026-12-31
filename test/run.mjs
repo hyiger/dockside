@@ -6598,6 +6598,15 @@ await test('409: once that tool gets another filament, the pause is about that',
 await test('409: a printer that doesn’t say so looks as before', LATE, async (p) => {
   await runsL(p); await p.sim('nofeed'); await p.see("isn't feeding"); await sleep(600); await p.tap('Close'); await p.see('T1 isn’t feeding'); await p.js(`delete dockside.s.p.indx_stuck_filament;dockside.set({});0`); await p.gone('T1 isn’t feeding'); eq(await first409(p), ['Resume'], 'Resume first');
 });
+// (Home has no Resume for a print of a computer: the reason takes nothing away from what it says of that)
+await test('409: in a print of a computer the reason stands beside where to go on', 'speed=4&page&narrow&port=asks', async (p) => {
+  const top = () => p.js(`document.querySelector('header .sub').innerText.replace(/\\s*\\n\\s*/g,' / ')`), there = 'A computer is sending this print. Resume it there.', stuck = (v) => p.js(`sim.changerJob();sim.o.indx_stuck_filament={...sim.o.indx_stuck_filament,stuck_tool:${v ? 3 : null},stuck_job:${v ? 'sim.o.indx_toolchanger.job' : null},cause:'stuck'};sim.publish();0`);
+  await p.js('sim.hostJob(true);sim.publish();0'); await p.see('A computer is sending this print'); await p.js('sim.o.pause_resume.is_paused=true;sim.publish();0'); await p.see(there); eq(await top(), there, 'a pause of the computer');
+  await stuck(true); await p.see('T3’s filament is stuck'); await sleep(300); eq([await top(), await p.js(`[...document.querySelectorAll('.ear p')].at(-1)?.textContent`)], [`T3’s filament is stuck / ${there}`, `T3’s filament is stuck. ${there}`], 'and one for the filament'); await p.look('host-stuck'); await p.size(390, 844, true); await fine(p, 'host-stuck-phone'); await p.size(320, 568, true); await sleep(400); eq([await p.js(BESIDE), await top()], [[], `T3’s filament is stuck / ${there}`], 'on a small phone'); await p.size(1280, 720, false);
+  // (Resume there would heat a nozzle whose fan stands still)
+  await p.js('sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();0'); await p.see('The heat break fan stopped turning'); await sleep(300); eq(await top(), 'The heat break fan stopped turning / T3’s filament is stuck. A computer is sending this print, and it’s paused', 'with the fan'); await p.size(390, 844, true); await fine(p, 'host-stuck-fan'); await p.size(1280, 720, false);
+  await stuck(false); await p.gone('filament is stuck'); await p.see('The heat break fan stopped turning'); await p.see('A computer is sending this print, and it’s paused');
+});
 // 412: a page that says to pause the print has the button for it
 await test('412: the page of an unknown nozzle pauses a print that runs, and parks nothing before it stands still', 'speed=4&scene=print&page&narrow', async (p) => {
   await runsL(p); await p.js(`(()=>{const P=sim.PAUSE.bind(sim);window.ok=false;sim.PAUSE=async()=>{if(!window.ok)throw new Error('Pause failed');await P()}})()`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead?'); await p.see('The print is still running.'); await p.ready('Pause the print');

@@ -153,11 +153,13 @@ function status(aloud = false) {
   // own display, which is the name of the step only; that it is not done yet comes after it)
   const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
   if (says && ['waits', 'runs'].includes(up.k)) return says;
-  // (a print that a host sends, or a pause with no print: nothing here is free)
+  // (a print that a host sends, or a pause with no print: nothing here is free.  How it stands comes behind what is wrong with
+  // it, as this page has no Resume for it)
+  const there = (go) => (p.indx_toolchanger?.host_print ? `A computer is sending this print${!p.pause_resume?.is_paused ? '' : go ? '. Resume it there.' : ', and it’s paused'}` : 'Paused without a print');
   if (hostJob() && binAsks()) return `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}`;
-  if (hostJob() && stuckText()) return beside(stuckText());
-  if (hostJob() && (fanStopped() || fansOut().length)) return (fanStopped() ? fanRow : fansRow)(s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? ', and it’s paused' : ''}` : 'Paused without a print');
-  if (hostJob()) { const says = s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? '. Resume it there.' : ''}` : 'Paused without a print'; return askAway() ? askRow(says) : says; }
+  if (hostJob() && stuckText()) { const w = `<span class="w">${stuckText()}</span>`; return fanStopped() ? fanRow(`${w}. ${there()}`) : `<span class="late">${w} <span>${there(true)}</span></span>`; }
+  if (hostJob() && (fanStopped() || fansOut().length)) return (fanStopped() ? fanRow : fansRow)(there());
+  if (hostJob()) return askAway() ? askRow(there(true)) : there(true);
   // (before the last word of its steps, that the display of the printer still shows)
   if (pullOpen()) return beside(`The cold pull of T${pullOpen().tool} isn’t finished`);
   if (askOpen()) return beside(askOpen().says);
