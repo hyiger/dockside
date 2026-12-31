@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
-import { JUDGE } from './order.mjs';
+import { JUDGE, MOVES } from './order.mjs';
 const only = chosen(process.argv.slice(2));
 let bad = 0, unopened = 0;
 const audits = {};
@@ -6561,7 +6561,20 @@ for (const port of ['next', 'needs', 'asks', 'fan', '415']) await test(`396: the
   const plain = await all(); await p.js(JUDGE); eq(await all(), plain, 'with the code of the runner in the page');
   // and it still knows whose command it is, and which are for a start: those of this page are listed, and of these two only the first is one that puts tools back
   await p.js('truth.sent.length=0;truth.bad.length=0;0'); await other396(p, 'M105 ; elsewhere'); await say396(p, 'M400 \n\n G4 P1'); eq(await p.js('truth.sent'), ['M400', 'G4 P1'], 'what this page has sent');
-  await p.js(`truth.tools='other';sim.finish('complete');sim.publish();0`); await say396(p, 'M864 R\nSDCARD_PRINT_FILE FILENAME="nothing.gcode"'); eq(await p.js('truth.bad'), [], 'a start sets its own tools'); await other396(p, 'M864 R'); eq(await p.js('truth.bad'), [], 'nor another screen'); await say396(p, 'M864 R'); eq(await p.js('truth.bad'), ['puts tools back that somebody else has set: M864 R'], 'and tidying up');
+  await p.js(`truth.tools='other';sim.finish('complete');sim.publish();truth.plate=null;0`); await say396(p, 'M864 R\nSDCARD_PRINT_FILE FILENAME="nothing.gcode"'); eq(await p.js('truth.bad'), [], 'a start sets its own tools'); await other396(p, 'M864 R'); eq(await p.js('truth.bad'), [], 'nor another screen'); await say396(p, 'M864 R'); eq(await p.js('truth.bad'), ['puts tools back that somebody else has set: M864 R'], 'and tidying up');
+});
+await test('397: the random-order test knows a print that is still on the plate, what moves the head, and a silence', 'port=fan&speed=4', async (p) => {
+  await p.see('Ready'); await p.js(`${JUDGE};0`); const bad = async (l) => { await p.js('truth.bad.length=0;0'); if (l) await say396(p, l); return p.js('truth.bad'); };
+  eq(['SCREEN_HOME', 'RESUME JOB=1', 'M600 JOB=1', 'INDX_RETRY_CHANGE', 'INDX_PARK_NOZZLE DOCK=2', 'INDX_PICK_TOOL TOOL=1', 'CHANGE_ALL TOOLS=1,2', '_COLD_PULL_PICK PULL=1', '_LOAD_FILAMENT_RUN', '_CAL_BED_RUN', 'M24', 'COLD_PULL TOOL=1', '_COLD_PULL_ABORT', '_LOAD_FILAMENT_ABORT', '_CAL_STOP', 'INDX_DOCK_ASIDE', 'CLEAR_PAUSE', '_SCREEN_CHECK', 'PRINT_AFTER CANCEL=1', 'M104 S0'].filter((l) => !MOVES.test(l)), ['COLD_PULL TOOL=1', '_COLD_PULL_ABORT', '_LOAD_FILAMENT_ABORT', '_CAL_STOP', 'INDX_DOCK_ASIDE', 'CLEAR_PAUSE', '_SCREEN_CHECK', 'PRINT_AFTER CANCEL=1', 'M104 S0'], 'what only asks or ends something moves nothing');
+  // the plate: how a print ended is all the same, and it is there until somebody has looked
+  const START = 'SDCARD_PRINT_FILE FILENAME="nothing.gcode"', LATER = 'PRINT_AFTER FILE="nothing.gcode" HOURS=1', plate = () => p.js('truth.plate'); eq([await plate(), await bad(START)], [null, []], 'nothing there');
+  for (const [end, is] of [[`sim.scenarios.print();sim.finish('complete')`, 'this printer'], [`sim.scenarios.print();await sim.script('CANCEL_PRINT')`, 'this printer'], [`jobStarts('a computer');jobEnds()`, 'a computer']]) eq(await p.js(`(async()=>{truth.plate=null;${end};return truth.plate})()`), is, end);
+  await p.js(`sim.scenarios.print();sim.finish('complete');sim.o.toolhead.homed_axes='';sim.publish();0`); eq(await bad(START), [`starts a print, and the one of this printer is still on the plate: ${START}`], 'a start'); eq(await bad(LATER), [`starts a print, and the one of this printer is still on the plate: ${LATER}`], 'a schedule'); eq(await bad('SCREEN_HOME AXES=XY'), [], 'X and Y stay up');
+  eq(await bad('SCREEN_HOME'), ['homes Z, and the print of this printer is still on the plate: SCREEN_HOME'], 'a home'); eq(await bad('SCREEN_HOME'), [], 'Z is homed: the bed stays where it is'); await p.js(`truth.plate=null;sim.o.toolhead.homed_axes='';0`); eq([await bad('SCREEN_HOME'), await bad(START)], [[], []], 'somebody has looked');
+  // a silence: what was sent comes when it is over, or never
+  await p.js(`sim.script('SDCARD_RESET_FILE');dockside.acts.cal('docks');dockside.acts.calpick('2');dockside.acts.calrun();0`); await p.see('Push the printhead into dock 2', 20000); await sleep(300); eq(await p.js('look(true)'), [], 'it answers'); const HAND = ['asks for a hand at a dock while the printer says nothing'];
+  await p.js(`falls();window.got='';sim.call('printer.gcode.script',{script:'INDX_DOCK_ABORT'}).then(()=>{got='done'},(e)=>{got=e.message});0`); eq(await p.js('look(true)'), HAND, 'right then'); await sleep(2300); eq([await p.js('look(true)'), await p.js('got'), await p.js('sim.o.indx_toolchanger.calibrating')], [[], '', 2], 'the page has taken it away'); await sleep(900);
+  await p.js(`window.late='';sim.call('printer.gcode.script',{script:'M105'}).then(()=>{late='done'},(e)=>{late=e.message});0`); await sleep(3200); eq(await p.js('late'), 'The printer isn’t answering. No command was sent.', 'what is sent into it later is given up'); await p.js('speaks();0'); await till(p, `got==='done'&&sim.o.indx_toolchanger.calibrating===null`); const homes = await p.js('truth.homes'); await p.js(`falls();window.got='';sim.call('printer.gcode.script',{script:'SCREEN_HOME'}).catch((e)=>{got=e.message});drops();0`); await sleep(1500); eq([await p.js('got'), await p.js('truth.homes')], ['Lost connection to the printer', homes], 'or it never came');
 });
 // --- what the simulated printer refuses, in the words of the printer that it stands for
 const WORDS407 = {

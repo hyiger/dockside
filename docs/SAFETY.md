@@ -358,8 +358,10 @@ lets this screen, another screen, a computer, a hand and the connection act in a
 It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for
 a way on: the buttons that are there have to lead to a printer that homes. They are pressed with a finger, on the page
 that is there and then on *Home*, with some seconds without a command in between: the page says that a question is lost
-only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. One sequence
-has its way on taken off the page, and has to fail. What it has found is kept there as the fewest events that show it: 232
+only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. It knows
+that a print that is over is still on the plate until somebody has looked, and in a silence it looks whether a hand is still sent to
+a dock. Three sequences have a page that is made wrong, and have to fail: one without its way on, one that takes the plate for clear, and one for which an
+answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept there as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
 `c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.
