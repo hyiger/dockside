@@ -14,7 +14,8 @@ hand at a dock have not.
 as long as it is open, and once more after its last question to the printer. Any other answer than *yes* takes
 the instruction, the arrow in the picture and the button away. While it is open the printer is asked twice a second,
 as a connection that has gone silent looks the same as a printer that stands still. The same goes for a head that has
-to be pulled out of a dock, for the printer's own setup, and for a nozzle that came off.
+to be pulled out of a dock, for the printer's own setup, and for a nozzle that came off. The setup's **It's in the middle**
+can be tapped also while Klipper doesn't say whether a motor is on: where the head is, somebody can see.
 
 | What is so | What the page says | Measure dock |
 | --- | --- | --- |

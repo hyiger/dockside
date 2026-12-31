@@ -6526,6 +6526,20 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)
+// (what the printer's own setup says at a dock, with "Push the head into dock 0" and then "Push the head to the middle")
+for (const q of ['port=next', 'port=414', '']) await test(`377: the setup asks for no hand in a print, nor while the motors can’t be read (${q || 'as before'})`, `speed=6&${q}`, async (p) => {
+  const ASKS = /push the head|The motors are off\./i, OUT = 'Keep your hands out of the printer.', off = (label) => p.js(`[...document.querySelectorAll('.dlg button')].find((b)=>b.innerText.trim().startsWith(${JSON.stringify(label)}))?.disabled`), XY = '{stepper_x:false,stepper_y:false,stepper_z:false}';
+  const states = async (what, go, stays) => {
+    await p.see(ASKS, 30000); await p.ready(go); eq(ASKS.test(await p.text()), true, `${what}: asked for`);
+    await p.js('sim.hostJob(true);sim.publish()'); await p.see('Print in progress'); await p.see(OUT); eq([ASKS.test(await p.text()), await off(go), await off('Stop')], [false, true, false], `${what}: in a print`); if (!q) await p.look(`377-print-${stays ? 'middle' : 'dock'}`);
+    await p.js('sim.xy(true);sim.publish()'); await sleep(900); eq(ASKS.test(await p.text()), false, `${what}: ... whose motors are on`); await p.js('sim.xy(false);sim.hostJob(false);sim.publish()'); await p.see(ASKS); await p.ready(go);
+    await p.js('sim.o.stepper_enable.steppers={stepper_z:false};sim.publish()'); await till(p, `document.querySelector('.dlg')?.innerText.includes('Couldn’t read whether the X and Y motors are off')`, 9000); await p.see(OUT); eq([ASKS.test(await p.text()), await off(go), await off('Stop')], [false, !stays, false], `${what}: motors that can’t be read`); if (!q) await p.look(`377-motors-${stays ? 'middle' : 'dock'}`);
+    if (!stays) { await p.js(`ran.length=0;dockside.acts.prompt('_CAL_DOCK_MEASURE');0`); await sleep(400); eq(await ran(p, '/DOCK/'), [], 'and nothing is measured'); }
+    await p.js(`sim.o.stepper_enable.steppers=${XY};sim.publish()`); await p.see(ASKS); await p.ready(go);
+  };
+  await p.see('Ready'); await ear(p); await p.js('sim.hold(-1);sim.publish()'); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=docks').catch(()=>{});0`); await p.see('2 of 9: Docks', 20000); await sleep(600); await p.tap('Start'); await p.see('Push the head into dock 0', 30000); await states('dock', 'Measure', false);
+  await p.tap('Skip dock'); await p.see('Push the head to the middle', 9000); await states('middle', 'It\'s in the middle', true); await p.tap('Stop'); await p.see('Calibration stopped');
+});
 
 // --- Filament changes, faults and typing ---
 // (flow)
