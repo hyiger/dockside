@@ -22,7 +22,7 @@ const AFTER_DRAG = process.platform === 'linux' ? 1000 : 250;
 // its part of the tests (PART=2/8: every eighth, from the second one on)
 export const PORT = (n) => n + +(process.env.PORTS || 0);
 const [nth, of] = (process.env.PART || '1/1').split('/').map(Number); let count = 0;
-if (!(nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
+if (!(Number.isInteger(nth) && Number.isInteger(of) && nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
 export const myPart = () => count++ % of === nth - 1;
 // Which tests: those that have one of these words in their name (none: all), and of them this part.  A word that no test has is a
 // mistake, and not a run without a failure: whoever gave it thinks that it was tried.  (Another part can have that test: it is there)
