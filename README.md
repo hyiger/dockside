@@ -185,8 +185,9 @@ Placeholder:
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
   space bar on a button that has to be held starts nothing, and the page says how to press it.
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
-  Enter presses nothing there. Any key wakes the dark screen, does nothing else until it lifts, and
-  leaves the focus where it was. A dashed line is around the button, the bar or the object on the bed
+  Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
+  which has it again after a lost connection. Any key wakes the dark screen, does nothing else until it
+  lifts, and leaves the focus where it was. A dashed line is around the button, the bar or the object on the bed
   that the next key goes to. A title that has the focus has none. The line around a tool in the
   printhead, and around what is selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
@@ -273,12 +274,13 @@ Placeholder:
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
   when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
-  dock screws are tight, no tool is fetched and no print starts, until somebody says *All loosened*:
+  dock screws are tight, no tool is fetched here and no print can be started or scheduled, until somebody says *All loosened*:
   after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
   or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
-  not measured yet: until the last one is, the other screens ask to keep the screws tight. While a dock waits for the push, only the screen that
+  not measured yet: until the last one is, the other screens ask to keep the screws tight, unless a tool has to be parked first. While a dock waits for the push, only the screen that
   began it asks for the hand and can measure. Another one, also the same after it was loaded anew, has to **Take over**
-  first (`whoseHand` in `rules.js`).
+  first (`whoseHand` in `rules.js`). No page asks for a hand while a scheduled print can start by itself in the next ten
+  minutes: it offers to cancel that one first (`startsSoon` in `plate.js`).
 - **Is the plate clear?** The printer can not see it. After every print, also a canceled one, and once on a
   printer that Dockside is new to, somebody has to press "Plate is clear" before a file can be started here,
   now or later: until then "Start later" and "Start print" are there and off, and say why. If a delayed
@@ -323,7 +325,7 @@ Placeholder:
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
   last and says "Details pending". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file the list is where it was. Of a long list only the tiles near the window are
+  all again, and after a look at a file, a lost connection or the dark screen the list is where it was. Of a long list only the tiles near the window are
   built, so that thousands of files keep neither the page nor **STOP** waiting. The simulated printer has "Add
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the

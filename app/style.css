@@ -172,7 +172,7 @@ header .tabs{width:470px}header .tabs button{min-height:64px}header .tabs{paddin
 .unsaved{display:flex;gap:14px;flex:none}.unsaved>span{flex:1;background:var(--card);border-radius:var(--r);padding:0 22px;display:flex;align-items:center;gap:16px;color:var(--hot);font-size:24px}.unsaved b{font-weight:600}.unsaved .btn{width:260px}
 .unsaved.guide>span{color:var(--ink)}.unsaved.guide>span.w{color:var(--hot)}.unsaved.guide .ico{color:var(--dim);flex:none}.unsaved.guide .btn{width:230px}.unsaved.guide .btn.primary{width:320px}
 .calp{display:grid;grid-template-columns:500px 1fr;gap:34px;flex:1;min-height:0}.cpic{background:var(--card);border-radius:var(--r);display:grid;place-items:center;padding:16px;min-height:0;min-width:0}.cpic>*{width:100%;max-height:100%}.plot{height:100%;min-height:0}
-.calp .say{gap:14px}.lead2{font-size:26px}.need{list-style:none;padding:0;display:grid;gap:12px}.plot .ax.end{text-anchor:end}.need li::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--acc);flex:none}.need li{display:flex;gap:16px;align-items:center;font-size:24px;line-height:1.25}.pick3{display:flex;gap:10px;align-items:center}.pick3 span{color:var(--dim);margin-right:8px}.pick3 .chip{flex:1;padding:0 10px}.dimt{color:var(--dim)!important}
+.calp .say{gap:14px}.lead2{font-size:26px}.need{list-style:none;padding:0;display:grid;gap:12px}.plot .ax.end{text-anchor:end}.need li::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--acc);flex:none}.need li{display:flex;gap:16px;align-items:center;font-size:24px;line-height:1.25}.say.due{gap:10px;font-size:22px}.say.due .lead2,.say.due .need li{font-size:22px}.say.due .need{gap:8px}.pick3{display:flex;gap:10px;align-items:center}.pick3 span{color:var(--dim);margin-right:8px}.pick3 .chip{flex:1;padding:0 10px}.dimt{color:var(--dim)!important}
 .plot .grid{fill:none;stroke:#2f4d58;stroke-width:1.5}.plot text{font-size:20px;font-weight:700;text-anchor:middle}.plot .ax{fill:var(--dim);font-weight:500;text-anchor:start;font-size:18px}.heat text{font-size:21px;font-weight:600}.plot .dockn{font-size:56px;fill:var(--ink)}
 table{border-collapse:collapse;font-size:22px;width:100%;max-width:460px}th{color:var(--dim);text-align:left;font-weight:600}td,tr:first-child th+th{text-align:right;padding:3px 0}td:last-child{width:44px;padding-left:12px}tr.now *{color:var(--acc)}
 .dockl{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dockl button{background:var(--up);border-radius:14px;min-height:88px;padding:0 14px;display:flex;align-items:center;gap:14px}.dockl button b:not(.num){font-size:36px}.dockl span{flex:1;color:var(--dim);font-size:21px}.dockl .on{box-shadow:inset 0 0 0 4px var(--acc)}.dockl .on .ico,.dockl em{color:var(--acc)}.dockl em{font-style:normal;font-size:20px}.dockl button:disabled:not(.on) span{opacity:.9}
@@ -294,8 +294,9 @@ html.narrow #screen{touch-action:pan-y var(--two)}
 /* (and two fingers enlarge it, --two, but over the files, which have a use of their own for them, as the large picture has) */
 html.narrow{--two:pinch-zoom}[data-grid]{--two:;}
 /* (enlarged: one finger moves it, in all directions, also from a bar, a picture or a list that has come to its end.  The bar with STOP and
-   what is said for a moment stay where they are on the glass, and as large: see pin in gestures.js) */
-html.large #screen,html.large #screen :not(.stop,.stop *){touch-action:manipulation;overscroll-behavior:auto}
+   what is said for a moment stay where they are on the glass, and as large: see pin in gestures.js.  In the dark it moves nothing: it
+   would be another part of the page that comes up) */
+html.large #screen,html.large #screen :not(.stop,.stop *,.night){touch-action:manipulation;overscroll-behavior:auto}
 html.large :is(nav,.arm,.toast){transform:translate(var(--vx),var(--vb)) scale(var(--vs));transform-origin:0 100%}html.large nav{box-shadow:-5px 5px 0 var(--rail)}
 html.large .toast{transform-origin:calc(-1*var(--ml)) calc(100% + var(--mb))}html.large .arm{transform:translate(var(--vx),var(--vy)) scale(var(--vs));transform-origin:calc(-1*var(--ml)) calc(-1*var(--mt))}
 html.large:not(.narrow) :is(#fit,#screen){overflow:visible}html.large:not(.narrow) :is(nav,.arm,.toast){transform:translate(var(--vx),var(--vy)) scale(var(--vs));transform-origin:0 0}html.large:not(.narrow) .arm{transform-origin:-144px -12px}html.large:not(.narrow) .toast{transform-origin:-640px -12px}
@@ -341,7 +342,7 @@ html.narrow .srow{grid-template-columns:1fr;gap:8px}html.narrow .group .btn,html
 html.narrow .mapg{grid-template-columns:1fr 1fr}html.narrow .mapg span,html.narrow .mrow em{overflow-wrap:anywhere}
 /* (the tools of a file: what it wants and what is there share the room) */
 @media (max-width:384px),(max-width:760px) and (orientation:landscape) and (max-height:499px){html.narrow .mrow{grid-template-columns:56px minmax(0,1fr) 26px 56px minmax(0,1.2fr);gap:8px}}html.narrow .tinfo{grid-template-columns:1fr}
-html.narrow .dlg h2{font-size:27px}html.narrow .dlg .acts:has(>:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
+html.narrow .dlg h2{font-size:27px}html.narrow .dlg .acts:has(>:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:row}
 html.narrow [data-act=cols]{display:none}
 html.narrow header .chip{padding:0 16px}html.narrow header .chip.sq{width:64px;padding:0}html.narrow header .r{gap:10px}
 /* Control: the positions in a row, the map of the bed, then the arrows with Z beside them */
@@ -390,6 +391,8 @@ html.narrow .rev,html.narrow .flow,html.narrow .fil,html.narrow .pick{grid-templ
 html.narrow .flow .say{order:-1}html.narrow .flow .art svg{max-height:240px}html.narrow .flow .steps{order:1}html.narrow .rev ol{font-size:24px}
 /* (with three buttons in a row there is no room for a sign beside the word: it was pressed flat, or the word stood out of its button) */
 @media (max-width:499px){html.narrow .inflow>.acts:has(>:nth-child(3)) .ico{display:none}}
+/* (with a scheduled print to cancel first, the page of a dock has three: that one has a row of its own, and the other two keep their places) */
+@media (max-width:499px){html.narrow .acts.slots.due{grid-auto-flow:row;grid-template-columns:1fr 1fr}html.narrow .acts.slots.due>:first-child{grid-column:1/-1}}
 html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.narrow .facts.ver{grid-template-columns:1fr}
 /* the docks to pick from, the materials and heaters to heat: four in a row */
 html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .goal div{flex-wrap:wrap;column-gap:12px;padding:10px 16px}html.narrow .dlg h2 em{flex:1 1 40%;min-width:40%}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
