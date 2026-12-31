@@ -288,7 +288,9 @@ and the filament change of a print have their own line there.
 
 **A scheduled print that isn't ready yet.** What a tool doesn't have yet, and somebody has seen and accepted while scheduling,
 doesn't stop the print. *Home* keeps saying it in a quiet line until the tool is right. What nobody has seen is an alarm, and
-the print is canceled shortly before its time.
+the print is canceled shortly before its time. The same goes for what can't be read any more in Dockside's note of that print, as
+after a script or a damaged backup has written it: which filament was in a tool, or which tools were chosen. And a note that can't
+be read at all is said on *Home*: the tools of that print aren't checked then.
 
 **The large pictures of a print.** The camera, the preview and the bed that were opened from a print go along with the print
 that runs, and say so when a new one has begun. A preview that was opened from *Files* stays with its file. What is wrong with

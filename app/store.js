@@ -947,8 +947,26 @@ export const spoolIn = (v) => { const x = sound(v); return hasName(x) && x.color
 export const ownIn = (v) => { const x = sound(v); return x && { ...x, type: x.type || '', name: hasName(x) ? x.name : 'No color set', vendor: x.vendor || '', color: x.color || '#8d9399' }; };
 const PREF = { bright: (v) => isNum(v) && v > 0 && v <= 100, sleep: (v) => isNum(v) && v >= 0, print: (v) => ['show', 'dark', 'on'].includes(v), h24: (v) => typeof v === 'boolean', autoload: (v) => typeof v === 'boolean' };
 export const prefsIn = (v) => Object.fromEntries(Object.entries(plain(v) || {}).filter(([k, x]) => Object.hasOwn(PREF, k) && PREF[k](x)));
+// What is noted of a print that starts later (due), that waits for the plate (wait), or that was canceled (dropped).  The first
+// one starts by itself, so nothing that it is held against is left out as if nobody had noted it: that print would start
+// unchecked.  What can't be read of that stays as something that nothing is equal to, and the last look before the start cancels
+// the print for it, and says so: a filament or all of them (null), the tools that were chosen (to: null), the version of the
+// file ('' is none), and what the file needs, which stays as it is.  The rest counts as not set.  Without it more is
+// looked at and not less: at once instead of right before the start (at, by), for every print of that file (id, delay)
+const isNo = (v) => Number.isInteger(v) && v >= 0, listOf = (v, is) => Array.isArray(v) && v.every(is), unset = (x) => x == null;
+const NOTE = { id: isNum, at: isNum, delay: isNum, looked: isNum, by: (v) => isNum(plain(v)?.up) && (unset(v.time) || isNum(v.time)), seen: (v) => listOf(v, isText), sizes: (v) => listOf(v, (x) => isNum(x) && x > 0), mark: (v) => !!plain(v), what: isText, then: isText, said: isText };
+const toolIn = (v) => (isText(plain(v)?.type) && ['id', 'roll', 'look'].every((k) => unset(v[k]) || isText(v[k])) ? v : null), hadIn = (v) => plain(v) && Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toolIn(x)]));
+const planIn = (v) => { const x = plain(v), ok = listOf(x?.to, isNo) && (unset(x.join) || (!!plain(x.join) && Object.entries(x.join).every(([a, b]) => /^\d+$/.test(a) && isNo(b)))); return { ...x, ...(ok ? {} : { to: null, join: {} }), ...(unset(x?.has) ? {} : { has: hadIn(x.has) }) }; };
+const noteIn = (v) => {
+  if (!isText(plain(v)?.file)) return null;
+  const x = Object.fromEntries(Object.entries(v).filter(([k, y]) => unset(y) || !Object.hasOwn(NOTE, k) || NOTE[k](y))); if (!isNum(x.at) || unset(x.by) !== unset(v.by)) { x.at = null; delete x.by; }
+  if (!unset(x.rev) && !isText(x.rev) && !isNum(x.rev)) x.rev = '';   // (a number: one of before the size was noted, too)
+  return { ...x, ...('has' in x ? { has: hadIn(x.has) } : {}), ...(unset(x.plan) ? {} : { plan: planIn(x.plan) }) };
+};
 // (whether the plate is clear is not known then, and that is not clear.  A dock with the head in it stays one, whatever its number is)
-export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x && !isText(plain(x[k])?.file)) x[k] = null; if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x) x[k] = noteIn(x[k]); if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+// ... and a note of a scheduled print of which not even the file can be read: is there one, that is no print of somewhere else
+let noteOdd = false; export const oddNote = () => noteOdd && !s.plate?.due;
 
 // Colour and vendor per tool: the printer has no place for them yet, so
 // they are kept in Moonraker's own database, under this screen's name.
@@ -1376,7 +1394,7 @@ let dockOf = 0;   // the connection in which the record was read last
 function takePlate(value, first = false) {
   dockOf = turn;
   // (nothing was ever kept, or not of the plate: nobody has said that it is clear, and a print of before can be on it)
-  const kept = { ...plateIn(value) };
+  const kept = plateIn(value), due = plain(value) ? value.due : value; noteOdd = !unset(due) && !kept.due;
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
@@ -1402,10 +1420,12 @@ export function savePlate() {
   return mine.done = (async () => {
     while (toKeep.size) {
       const [k, v] = [...toKeep].sort((a, b) => turnOf(a) - turnOf(b))[0];
-      const only = onlyFor.get(k), now = only ? await stored(`plate.${k}`) : null;
+      // (read as above, or what is held against it would never be the same, and the damaged one would be back on the page.
+      // none: there is nothing, also nothing that can't be read)
+      const only = onlyFor.get(k), got = only ? await stored(`plate.${k}`) : null, none = unset(got?.value), now = got && { read: got.read, value: none ? null : plateIn({ [k]: got.value })[k] };
       if (mine.t !== turn) return end(false);
       if (now && (onlyFor.get(k) !== only || !toKeep.has(k))) continue;   // (something else was said here meanwhile)
-      if (now?.read && v === null && now.value === null) { letGo(k); continue; }
+      if (now?.read && v === null && none) { letGo(k); continue; }
       if (now?.read && !only(now.value)) { letGo(k); s.plate = { ...s.plate, [k]: now.value }; plateEdits++; changed('ui'); continue; }
       const ok = (!now || now.read) && await soon(api.call('server.database.post_item', { namespace: 'dockside', key: `plate.${k}`, value: v }), 10000).then(() => true, () => false);
       if (mine.t !== turn) return end(false);   // (a new connection reads first, and then keeps what is here)
@@ -1414,7 +1434,7 @@ export function savePlate() {
         setTimeout(() => mine.t === turn && savePlate(), 3000);
         return end(false);
       }
-      plateKept++; if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
+      plateKept++; if (k === 'due') noteOdd = false; if (toKeep.get(k) === v && onlyFor.get(k) === only) { letGo(k); if (k === 'clear') mark(false); }
     }
     return end(true);
   })();

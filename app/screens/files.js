@@ -168,13 +168,16 @@ const has = (n) => { const t = tool(n), named = spoolNow(n) && t.name !== 'No co
 // begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
 const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
 // ... as text, for who has to put it back ('' it has no name, and the material is the same)
-const wasIn = (n, was) => { const [vendor, name = ''] = (was.look || '').split('|'); return name || was.type !== tool(n).type ? [vendor, was.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
+const wasIn = (n, was) => { const [vendor, name = ''] = (was?.look || '').split('|'); return name || was?.type !== tool(n).type ? [vendor, was?.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? harmless({ to: d.plan.to, join: d.plan.join || {} }) : {}) });
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
-  const p = d?.plan, had = d?.has || p?.has || {};
+  const p = d?.plan, was = d?.has !== undefined ? d.has : p?.has, had = was || {};
+  // (a note that was damaged in the database, see noteIn in store.js: what can't be compared any more can have changed)
+  if (p && !p.to) return 'Its tool assignments can’t be read';
+  if (was === null) return 'Its tools may have different filament now';
   if (p?.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p && p.to?.length !== count()) return 'the printer has another number of tools now';
   // (a backup of another material by now: what it is to have says more than that it has changed)
@@ -182,7 +185,7 @@ function planFault(f, d) {
   const off = s.runout === undefined ? [] : Object.entries(p?.join || {}).map(([a, b]) => [+a, b, unfit(f, planMap(f, d), +a, b)]).filter((x) => x[2]);
   const bad = off.filter((x) => BOTH.test(x[2])).map(([a, b]) => backupNeeds(f, planMap(f, d), a, b, (x) => had[x]?.type)).find(Boolean); if (bad) return bad;
   const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && turned(+x, had[x])) : undefined;
-  if (n !== undefined) { const was = wasIn(+n, had[n]); return { spool: `T${n} has a different spool now`, other: was ? `T${n} no longer has ${was}` : `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])]; }
+  if (n !== undefined) { const is = wasIn(+n, had[n]); return { spool: `T${n} has a different spool now`, other: is ? `T${n} no longer has ${is}` : `T${n} ${had[n] ? 'has' : 'may have'} different filament now`, lost: `T${n}’s ${had[n]?.roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])]; }
   if (!p) return '';
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
   if (Object.keys(p.join || {}).length && s.runout === undefined) return NOBACKUP;
@@ -695,8 +698,10 @@ export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
   const { enabled, gcode_to_tool: to, joins } = of || {}, other = changedMap(m);
   return (enabled === undefined || !!enabled === other) && (!other || !Array.isArray(to) || m.to.every((t, g) => to[g] === t)) && (!Array.isArray(joins) || ((part || joins.length === Object.keys(m.join).length) && joins.every(([a, b]) => m.join[a] === b)));
 }
-// ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps
+// ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps, or nobody can read any more
+// which ones were chosen
 export function keptAs(f, d) {
+  if (d?.plan && !d.plan.to) return undefined;
   const { kept, kept_tools: to, kept_joins: joins } = s.p.indx_tool_mapping || {}; if (!kept || !Array.isArray(to)) return undefined;
   return asMapped(planMap(f, d), false, { enabled: to.some((t, i) => t !== i), gcode_to_tool: to, joins });
 }
