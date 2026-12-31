@@ -17,7 +17,7 @@ let bad = 0;
 const port = await new Promise((r) => { const x = http.createServer().listen(0, '127.0.0.1', () => { const { port: n } = x.address(); x.close(() => r(n)); }); });
 let why = ''; const opens = open('', `http://127.0.0.1:${port}/app/`, 1500), [mine] = browsers();
 try { await opens; } catch (e) { why = e.message; }
-await sleep(300);
+await sleep(300); for (let i = 0; i < 40 && mine && existsSync(mine.dir); i++) await sleep(100);   // (see wiped in drive.mjs)
 const check = (ok, what) => { if (!ok) { bad++; console.log('FAILED', what); } };
 check(/^Not seen: STOP/.test(why), `the first error is told, not: ${why}`);
 check(!!mine?.pid, `there was a browser, not: ${why}`);
@@ -72,7 +72,11 @@ const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = sp
   // (?port=old is for the tests that name it: the others go by numbers that it doesn't have)
   await is('the one that only some tests are about', 1, /^There is no PRINTER=old\. /, [run, one[run]], { ...other, PRINTER: 'old' });
   await is('... for the order of events', 1, /^There is no --fam\./, ['test/order.mjs', '1'], { PRINTER: 'fam' }); await is('a word for it that is no seed', 1, /^There is no a push\./, ['test/order.mjs', 'a push']);
-  if (bad === was) console.log('ok     425: a test, a printer or a seed that is not there is an error'); }
+  // (in -1 parts no suite would start, and none would have failed.  Part 1.5 of 2 has no test)
+  for (const n of ['-1', '0', '1.5', 'four']) await is(`${n} parts`, 1, new RegExp(`^PARTS=${n} is no number of parts: `), ['test/all.mjs', 'stamp'], { PARTS: n });
+  await is('the control: two', 0, /^passed +stamp /m, ['test/all.mjs', 'stamp'], { PARTS: '2' });
+  for (const n of ['1.5/2', '0/2', '3/2', '1/x']) await is(`part ${n}`, 1, new RegExp(`^PART=${n} is no part: `), [run, one[run]], { PART: n });
+  if (bad === was) console.log('ok     425: a test, a printer, a seed or a part that is not there is an error'); }
 // The runner of all suites, with stand-ins for them: one that fails doesn't keep the next one from its turn, and each has its line
 { const was = bad, say = (words, code = 0) => ({ cmd: ['node', '-e', `console.log(${JSON.stringify(words)}); process.exitCode = ${code};`] }), NOTE = '\nLook at:\n  a-picture cut: some words';
   const all = (suites, parts = 1) => says(['--input-type=module', '-e', `import { all } from './test/all.mjs'; process.exit(await all(${JSON.stringify(suites)}, ${parts}));`], { DOCKSIDE: `http://127.0.0.1:${port}/app/` });

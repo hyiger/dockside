@@ -126,10 +126,10 @@ const aim = (p, n) => ({ ...p, at: n, done: false, tag: null, strange: false, no
 function took(p, to) {
   if (!p.each) return { ...p, type: to.type, note: '', to };
   const each = { ...p.each }; for (const n of p.at === null ? p.tools : [p.at]) each[n] = p.at === null ? rollOf({ to, tools: p.tools }) : to;
-  const q = { ...p, each, note: '' }, next = p.tools.find((n) => !each[n]); return { ...(next === undefined ? { ...q, done: true, edit: false } : aim(q, next)), moved: steady() };
+  const q = { ...p, each, note: '' }, next = p.tools.find((n) => !each[n]); return { ...(next === undefined ? { ...q, done: true, edit: false } : aim(q, next)), moved: performance.now() };
 }
 // The page has just gone on by itself: a second tap of the same finger was meant for the page before
-const justMoved = () => steady() - (ui.picker?.moved || 0) < 500;
+const justMoved = () => performance.now() - (ui.picker?.moved ?? -Infinity) < 500;
 // Somebody has gone to another tool, to all of them or to the overview by hand: what was held to the reader before that was
 // for the page before, also when its answer comes only now.  Every way there that is no scan goes through this.
 // (Not when a scan goes on: the next spool can be there already)

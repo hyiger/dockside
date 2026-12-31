@@ -4,7 +4,7 @@ import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, sp
 import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files, watchMap, listAgain, backToFile } from './screens/files.js';
+import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock, followRow } from './screens/calibrate.js';
@@ -146,14 +146,15 @@ function inSight() {
 // somebody looks at the middle of another page, or, after STOP, at nothing at all
 let open$ = [];
 function inWindow() {
+  if (ui.sleep) return;   // (what has come up behind the dark screen is brought there when that is gone)
   const over = root.querySelector('.over .dlg'), was = open$, now = open$ = [page, over?.dataset.dlg || '', !!root.querySelector('main>.prob')]; if (!document.documentElement.classList.contains('large')) return;
   if (over ? now[1] !== was[1] : now[0] !== was[0] || now[2] !== was[2]) (over || root.querySelector('main')).querySelector('h1,h2')?.scrollIntoView({ block: 'start', inline: 'start' });
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
 const draw = () => {
-  clearTimeout(due); due = 0; last = performance.now(); const woke = slept !== undefined, had = woke ? slept : focused();
-  morph(root, view()); shape(); settle(); listAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had, woke); inSight(); inWindow(); tell();
+  clearTimeout(due); due = 0; last = performance.now(); const had = slept === undefined ? focused() : slept; if (ui.sleep || !live()) leave(had);
+  morph(root, view()); shape(); settle(); listAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had); inSight(); inWindow(); tell();
 };
 // With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
 // is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
@@ -161,28 +162,36 @@ const draw = () => {
 // dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
-//   slept: the dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again, and is
-// brought into sight, as Enter would press it.  (undefined: it isn't dark, null: nothing had it)
-//   nth: which one it is of those that do the same: Home has two ways to the files
-//   lost: a dialog has come up over it, and it isn't STOP
+//   leave: such a page is drawn anew when it is back, from its top.  So the list of the files is put back to where it was, and what
+// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
+//   part: the bar, the page or the dialog.  What does the same in another one of them is another button, and the bar can be reached
+// while a dialog is open
+//   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
+// Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
+//   slept: the dark screen takes the place of all that, and what had the focus has it again once it is gone.  It is brought into sight
+// as after a lost connection, and also if a key has woken the screen.  Not a title: Enter does nothing there.  (undefined: it isn't dark,
+// null: nothing had it)
+//   nth: which one it is of those there that do the same: a page can have two ways to the times
 let open = '', opener = null, waits = null, shown = '', slept;
-const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
-const same = (o) => (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
-const like = (o) => [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]'));
-const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: o.act ? like(o).indexOf(e) : -1 }; };
-function focusAgain(had, woke) {
+const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg, part: e.closest('nav,main,.over')?.localName });
+const same = (o) => (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
+const like = (o) => (!o?.act ? [] : [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]')));
+// (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
+const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
+const leave = (had) => { keepAt(); if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
+const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: like(o).indexOf(e) }; };
+function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
-  const o = (!d && !turns && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
+  const o = (!d && !turns && !had?.el.matches('.stop') && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
-  if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
-  const lost = asks && !(woke && o?.el.matches('.stop')), all = lost || !o.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop'));
-  const to = lost ? null : o.el.isConnected && same(o)(o.el) ? o.el : all[o.nth] || all[0];
-  const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
+  if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
+  const all = like(o), is = o?.el.isConnected && same(o)(o.el) ? o.el : all[o?.nth] || all[0];
+  const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
-  if (!stays) h.tabIndex = -1; h.focus({ preventScroll: !woke });
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !(stays && o.seen && !isSeen(h)) });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
@@ -198,7 +207,7 @@ onChange((why) => {
 setInterval(() => !due && draw(), 15000);   // the clock
 setInterval(nap, 1000);
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
-for (const n of ['keydown', 'keyup']) addEventListener(n, wakeKey, true);
+for (const n of ['keydown', 'keyup']) addEventListener(n, (e) => { if (wakeKey(e) && slept) slept.seen = true; }, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.  Whether the printer has

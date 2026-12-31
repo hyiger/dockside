@@ -1,6 +1,6 @@
 // Control: move, the extruder (feed.js), fans and light
 import { s, gcode, forPrint, unread, motorsOff, readProfiles } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, waitsNow, stillMoves, stepped, WAIT, heldUp, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 import { plateFirst } from './plate.js';
@@ -44,7 +44,7 @@ function move() {
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
 }
 acts.step = (x) => set({ step: +x });
-acts.jog = (a) => { if (occupied()) return toast('Print in progress'); if (heldUp(false) || stillMoves(true)) return; if (!placed('XYZ'.indexOf(a[0]))) return toast('Printhead position unknown'); const ax = a[0], d = +a.slice(1) * ui.step; stepped(gcode(`SCREEN_MOVE ${ax}=${d}`)); };
+acts.jog = (a) => { if (occupied()) return toast('Print in progress'); if (heldUp(false) || stillMoves(true)) return; if (!placed('XYZ'.indexOf(a[0]))) return toast('Printhead position unknown'); const ax = a[0], d = +a.slice(1) * ui.step; stepped(gcode(`SCREEN_MOVE ${ax}=${d}`, onlyAlone(() => byHand(false), true))); };
 // Long press on the map.  Only over the bed: a place outside is refused
 // here, and has to be by the macro too.
 acts.sendto = async (_, { x, y, el }) => {
@@ -60,11 +60,11 @@ acts.sendto = async (_, { x, y, el }) => {
   await gcode(`SCREEN_MOVE X=${(t.x - from[0]).toFixed(1)} Y=${(t.y - from[1]).toFixed(1)}`, still, { ask: true });
   set({ aim: null });
 };
-const home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME'));   // (Z is homed with a nozzle: an empty head fetches one)
+const home = () => (occupied() ? toast('Print in progress') : heldUp(held() < 0) ? null : gcode('SCREEN_HOME', onlyAlone(() => byHand(held() < 0))));   // (Z is homed with a nozzle: an empty head fetches one)
 acts.home = () => (occupied() || heldUp(held() < 0) ? home() : stillMoves() || plateFirst(home) ? null : home());
-acts.motors = () => (occupied() ? toast('Print in progress') : stillMoves() ? null : gcode(motorsOff('M84')));
-acts.park = () => (occupied() ? toast('Print in progress') : heldUp() || stillMoves() ? null : gcode('SCREEN_PARK'));
-acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(`SCREEN_PICK TOOL=${n}`); };
+acts.motors = () => (occupied() ? toast('Print in progress') : stillMoves() ? null : gcode(motorsOff('M84'), onlyAlone(() => '')));
+acts.park = () => (occupied() ? toast('Print in progress') : heldUp() || stillMoves() ? null : gcode('SCREEN_PARK', onlyAlone()));
+acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(`SCREEN_PICK TOOL=${n}`, onlyAlone()); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
 function air() {

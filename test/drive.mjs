@@ -22,7 +22,7 @@ const AFTER_DRAG = process.platform === 'linux' ? 1000 : 250;
 // its part of the tests (PART=2/8: every eighth, from the second one on)
 export const PORT = (n) => n + +(process.env.PORTS || 0);
 const [nth, of] = (process.env.PART || '1/1').split('/').map(Number); let count = 0;
-if (!(nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
+if (!(Number.isInteger(nth) && Number.isInteger(of) && nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
 export const myPart = () => count++ % of === nth - 1;
 // Which tests: those that have one of these words in their name (none: all), and of them this part.  A word that no test has is a
 // mistake, and not a run without a failure: whoever gave it thinks that it was tried.  (Another part can have that test: it is there)
@@ -52,7 +52,9 @@ const left = new Set();
 export const browsers = () => [...left].map(({ chrome, dir }) => ({ pid: chrome.pid, dir }));
 const gone = (chrome) => (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid ? Promise.resolve() : new Promise((r) => { chrome.once('exit', r); setTimeout(() => { chrome.kill('SIGKILL'); setTimeout(r, 2000); }, 3000).unref(); chrome.kill(); }));
 const wipe = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); try { wipe(dir); } catch { /* it still writes: the system clears it */ } } });
+// (a part of the browser can outlive it for a moment, on Linux, and makes the folder once more: so it is looked at again)
+const wiped = new Set(), again = (dir) => { try { if (existsSync(dir)) wipe(dir); } catch { /* it still writes: the system clears it */ } };
+process.on('exit', () => { for (const { chrome, dir } of left) { chrome.kill('SIGKILL'); again(dir); } wiped.forEach(again); });
 for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
 // A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
@@ -65,7 +67,7 @@ async function openOne(query, base, ms, silent) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);
-  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); };
+  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };
   try { return await start(own, close, query, base, ms, silent); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
@@ -125,9 +127,10 @@ async function start(own, close, query, base, ms, silent) {
       return at;
     },
     async touch(x, y, ms = 60) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(ms); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(120); },
-    // a button is grey until the printer has answered the command before
+    // a button is grey until the printer has answered the command before.  (what presses one gives the page a second to bring it: a slow
+    // computer, as those of GitHub, draws it after the test has got there)
     async ready(label, ms = 5000) { for (const end = Date.now() + ms; ;) { try { return await p.find(label); } catch (e) { if (Date.now() > end) throw e; await sleep(60); } } },
-    async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.find(label); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
+    async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.ready(label, 1000); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
     // fingers: a list of paths, each a list of [x, y].  Every touch says when it was: on a busy computer the browser answers
     // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none)
     async fingers(paths, ms = 300) {
@@ -145,9 +148,9 @@ async function start(own, close, query, base, ms, silent) {
     async thumb(steps) { await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' }); for (const [what, x, y, ms = 60] of steps) { send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[what], x, y, button: 'left', buttons: what === 'up' ? 0 : 1, clickCount: 1 }).catch(() => {}); await sleep(ms); } },
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
-    async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
+    async press(label) { const b = await p.ready(label, 1000); await p.touch(b.x, b.y, 650); return b; },
     async slide(name, dx) { const b = await js(`(()=>{dockside.seen?.();const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
-    async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
+    async brush(label) { const b = await p.ready(label, 1000); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
     // a key: down, down again as often as it repeats, and up
     async key(key, { repeat = 0, ms = 60 } = {}) {
       const code = { Enter: 13, Tab: 9, Escape: 27, Home: 36, End: 35, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ' ': 32 }[key], o = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: code, ...(key === 'Enter' ? { text: '\r' } : key === ' ' ? { text: ' ' } : {}) };
