@@ -158,7 +158,8 @@ Placeholder:
   Down to 320 px wide the words stay in their boxes, however long a print takes.
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
-  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. Any key wakes the
+  dark screen, does nothing else until it lifts, and leaves the focus where it was.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
@@ -407,7 +408,7 @@ Placeholder:
   switch: `NEEDS.md`, 36), the address in the
   network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. Any touch
-  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays. That touch does nothing else: **from the dark, STOP takes three taps**.
+  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

@@ -574,7 +574,7 @@ says what each step does and how long it takes.
 ![Settings: brightness, sleep, clock, and the printer's name and address](tutorial/settings.png)
 
 - **Brightness**, and **Sleep after**: when nobody has touched the display for that long, it goes
-  dark. Any touch wakes it, and does nothing else. A question or a problem of the printer wakes it too. **Sleep now** makes
+  dark. Any touch or key wakes it, and does nothing else. A question or a problem of the printer wakes it too. **Sleep now** makes
   it dark at once.
 - **During a print:** the display shows how far the print is, goes dark, or stays as it is. For a print
   that a computer sends it shows only that there is one, as the printer doesn't know how far it is.

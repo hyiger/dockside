@@ -60,7 +60,7 @@ export function typing() {
 // the keys are for that.  And never Enter or the space bar on a button
 // outside of it: STOP and the pages at the left are pressed with them.
 addEventListener('keydown', (e) => {
-  if (!ui.keys || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!ui.keys || (ui.woke && e.repeat) || e.ctrlKey || e.metaKey || e.altKey) return;
   const page = document.querySelector('main.v-keys');
   if (!page || page.hasAttribute('inert')) return;
   const outside = e.target instanceof Element && e.target !== document.body && !page.contains(e.target);

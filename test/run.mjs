@@ -6572,6 +6572,30 @@ await test('413: a flick over the editor of a filament, or its keyboard, leaves 
   await p.tap('1 PLA'); await p.tap('Change'); await p.tap('+ Add filament'); await p.see('New filament'); await right(); eq(await p.js('[!!dockside.ui.fil,!!dockside.ui.picker]'), [true, true], 'the choice that it is for'); await p.tap('Name'); await right(); eq(await p.js('[!!dockside.ui.keys,!!dockside.ui.picker]'), [true, true], 'and from the keyboard'); await p.tap('Back'); await p.tap('Back'); await p.see('Which filament should go in'); await right(); await p.gone('Which filament should go in');
   await p.tap('Care'); await p.js('dockside.acts.fils();0'); await p.see('Filaments'); await left(); await p.tap('Back'); await p.see('Tool changer'); eq(await p.js('dockside.ui.care'), 'up', 'Care'); await left(); eq(await p.js('dockside.ui.care'), 'cal', 'its own page');
 });
+await test('414: any key wakes the dark screen and does nothing else', 'speed=2&scene=print', async (p) => {
+  await runsL(p); await spy(p); await p.focus('.stop');
+  for (const k of ['Enter', ' ', 'Escape', 'ArrowDown', 'Tab', 'a']) for (const repeat of [0, 4]) { await night(p); eq(await p.at(), 'nothing', 'the page is gone'); await p.key(k, { repeat }); await sleep(100); eq([await state362(p), await p.at()], [[false, false, 'ready'], 'STOP'], `${JSON.stringify(k)}${repeat ? ', held down' : ''}`); }
+  eq(await calls(p, '/SCREEN|PAUSE|M112|emergency/'), [], 'nothing is sent'); await night(p); await p.key('Enter'); await p.key('Enter'); await p.see('AGAIN'); eq((await state362(p))[2], 'ready', 'one key wakes it, one is the first press'); await p.key('Enter'); await p.see('Emergency stop activated');
+});
+await test('414: a key that wakes the dark screen isn’t for what has the focus, until it lifts', 'speed=4', async (p) => {
+  await p.see('Ready'); await spy(p); await p.tap('Settings'); await p.focus('[data-slide=bright]'); await night(p); await p.key('ArrowLeft', { repeat: 5 }); await sleep(600); eq(await p.js('[dockside.s.prefs.bright,document.activeElement.dataset.slide]'), [100, 'bright'], 'a bar'); await sleep(300); await p.key('ArrowLeft'); await sleep(600); eq(await p.js('dockside.s.prefs.bright'), 90, 'the next time');
+  await p.tap('Control'); await p.focus('main [data-hold]'); const holds = await p.at(); await night(p); await p.key('Enter', { repeat: 6 }); await sleep(800); eq([await p.at(), await calls(p, '/HOME|G28/')], [holds, []], 'a button that is held'); await p.key('Enter', { ms: 900 }); await till(p, 'calls.some((c)=>/HOME|G28/.test(c))');
+  // letters that are typed on a keyboard that is there
+  await p.tap('Files'); await p.js('dockside.acts.find();0'); await p.see('Search files'); await p.key('b'); await night(p); await p.key('a', { repeat: 4 }); await sleep(200); eq(await p.js('[dockside.ui.sleep,dockside.ui.keys.value]'), [false, 'b'], 'a word'); await sleep(700); await p.key('a', { repeat: 1 }); eq(await p.js('dockside.ui.keys.value'), 'baa', 'the next letter'); await p.key('Escape');
+  // the key that makes it dark is still down
+  await p.tap('Settings'); await p.focus('[data-act=dark]'); for (const k of ['Enter', ' ']) { await p.key(k, { repeat: 4 }); await sleep(200); eq(await p.js('dockside.ui.sleep'), true, `Sleep now, with ${JSON.stringify(k)}`); await p.key(k); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'Sleep now'], 'and the next key'); await sleep(800); }
+});
+await test('414: what had the focus has it again after the dark, and the wake button shows it', 'speed=3', async (p) => {
+  await p.see('Ready'); await p.key('Tab'); const ring = () => p.js(`(()=>{const e=document.activeElement,c=getComputedStyle(e),r=e.getBoundingClientRect(),by=parseFloat(c.outlineOffset)+parseFloat(c.outlineWidth);return [e.dataset.act,e.matches(':focus-visible')&&c.outlineStyle!=='none',r.left-by>=0&&r.top-by>=0&&r.right+by<=innerWidth&&r.bottom+by<=innerHeight]})()`);
+  await p.tap('Files'); await p.see('on printer'); await p.key('Tab'); await p.js(`[...document.querySelectorAll('main .scroll [data-act]')].at(-1).focus();0`); await sleep(100); const file = await p.at(), sees = () => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`);
+  // (a screen reader puts it on the button, and taps without a finger)
+  await night(p); await p.focus('.night'); eq(await ring(), ['wake', true, true], 'the ring is on the screen'); await p.js(`document.querySelector('.night').click();0`); await sleep(200); eq([await p.js('dockside.ui.sleep'), await p.at(), await sees()], [false, file, true], 'a screen reader');
+  await night(p); await p.touch(640, 360); eq([await p.at(), await sees()], [file, true], 'a touch'); await night(p); await p.focus('.night'); await p.key('Enter'); eq(await p.at(), file, 'a key'); await sleep(800);
+  // a dialog, and what opened it
+  await p.tap('Home'); await p.focus('.k[data-arg="3"]'); await p.key('Enter'); const title = await p.at(); eq(title, 'Tool 3 In printhead', 'the title'); await night(p); await p.key('a'); eq(await p.at(), title, 'the title again'); await p.focus('.dlg [data-act=nzone]'); await night(p); await p.key('Escape'); eq(await p.js('[!!dockside.ui.sheet,document.activeElement.dataset.act]'), [true, 'nzone'], 'a button of it'); await sleep(800); await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg]'), [null, '3'], 'what opened it');
+  // the printer wakes it with a question: STOP keeps the focus.  And what isn't there any more has none
+  await p.focus('.stop'); await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'a question of the printer'); await sleep(550); await p.tap('Not now'); await p.focus('.k[data-arg="3"]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'nothing', 'another page');
+});
 
 // --- Small windows, contrast and focus ---
 // (layout)

@@ -14,7 +14,7 @@ import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
 import { fatal, trouble, unstopped, freshGuess, watchChamber, watchFan } from './screens/problem.js';
-import { settings, nap, touch, shade, asleep } from './screens/settings.js';
+import { settings, nap, touch, wakeKey, shade, asleep } from './screens/settings.js';
 import { viewer, watchViewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
 import { listen, settle } from './gestures.js';
@@ -138,7 +138,15 @@ function inSight() {
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; if (ui.sleep) slept ??= was; morph(root, view()); shape(); settle(); listAgain(); if (!ui.sleep) focusDialog(focusBack(was)); inSight(); tell(); };
+// The dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again if it is
+// still there, else the title of the dialog that is open.  (It is brought into sight, as Enter would press it)
+let slept = null;
+function focusBack(was) {
+  const o = slept?.dataset; slept = null; if (!o || document.activeElement !== document.body) return was;
+  const e = (o.act || o.slide) && [...root.querySelectorAll('[data-act],[data-slide]')].find((x) => x.dataset.act === o.act && x.dataset.arg === o.arg && x.dataset.slide === o.slide);
+  (e || root.querySelector('.over .dlg h2'))?.focus(); return e;
+}
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.
@@ -168,6 +176,7 @@ onChange((why) => {
 setInterval(() => !due && draw(), 15000);   // the clock
 setInterval(nap, 1000);
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
+for (const n of ['keydown', 'keyup']) addEventListener(n, wakeKey, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.  Whether the printer has
