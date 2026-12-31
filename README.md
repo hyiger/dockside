@@ -184,8 +184,9 @@ Placeholder:
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
   space bar on a button that has to be held starts nothing, and the page says how to press it.
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
-  Enter presses nothing there. Any key wakes the dark screen, does nothing else until it lifts, and
-  leaves the focus where it was.
+  Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
+  which has it again after a lost connection. Any key wakes the dark screen, does nothing else until it
+  lifts, and leaves the focus where it was.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,

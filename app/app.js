@@ -146,6 +146,7 @@ function inSight() {
 // somebody looks at the middle of another page, or, after STOP, at nothing at all
 let open$ = [];
 function inWindow() {
+  if (ui.sleep) return;   // (what has come up behind the dark screen is brought there when that is gone)
   const over = root.querySelector('.over .dlg'), was = open$, now = open$ = [page, over?.dataset.dlg || '', !!root.querySelector('main>.prob')]; if (!document.documentElement.classList.contains('large')) return;
   if (over ? now[1] !== was[1] : now[0] !== was[0] || now[2] !== was[2]) (over || root.querySelector('main')).querySelector('h1,h2')?.scrollIntoView({ block: 'start', inline: 'start' });
 }
@@ -161,10 +162,11 @@ const draw = () => {
 // dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
+//   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
+// Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
 //   slept: the dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again, and is
 // brought into sight, as Enter would press it.  (undefined: it isn't dark, null: nothing had it)
 //   nth: which one it is of those that do the same: Home has two ways to the files
-//   lost: a dialog has come up over it, and it isn't STOP
 let open = '', opener = null, waits = null, shown = '', slept;
 const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
 const same = (o) => (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
@@ -173,16 +175,15 @@ const focused = () => { const e = document.activeElement; if (e === document.bod
 function focusAgain(had, woke) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
-  const o = (!d && !turns && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
+  const o = (!d && !turns && !had?.el.matches('.stop') && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
-  if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
-  const lost = asks && !(woke && o?.el.matches('.stop')), all = lost || !o.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop'));
-  const to = lost ? null : o.el.isConnected && same(o)(o.el) ? o.el : all[o.nth] || all[0];
-  const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
+  if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
+  const all = !o?.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop')), is = o && o.el.isConnected && same(o)(o.el) ? o.el : all[o?.nth] || all[0];
+  const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
-  if (!stays) h.tabIndex = -1; h.focus({ preventScroll: !woke });
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !woke });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
