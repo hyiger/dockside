@@ -7289,13 +7289,14 @@ await test('387: a connection string that is given up is not sent, and with the 
 });
 // 388: the focus stays on what had it, or goes to the title of what is there instead
 const has388 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':e.tagName+' '+(e.dataset.act||e.textContent).trim()})()`), ears388 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map((e)=>e.textContent)`);
-const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq([await has388(p), await p.js('getComputedStyle(document.activeElement).outlineStyle')], [`${tag} ${text}`, 'none'], `${why}: and no frame around it`); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
+const frame388 = (p) => p.js('getComputedStyle(document.activeElement).outlineStyle');
+const title388 = async (p, text, why) => { await till(p, `document.activeElement.tagName==='H1'`, 3000).catch(() => {}); await sleep(200); eq([await has388(p), await frame388(p)], [`H1 ${text}`, 'none'], `${why}: and no frame around it`); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
 await test('388: a second Enter presses nothing that took the place of the button', 'speed=4', async (p) => {
   await ear(p); await p.focus('[data-act=select]'); await p.key('Enter'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Select tools is gone'); await sleep(600); await p.key('Enter'); await p.key(' '); await sleep(600); eq([await ran(p, '/./'), await p.js(`sim.o['led chamber_light'].color_data[0][3]`)], [[], 0], 'no light, nor anything else');
   // the control: a switch that is pressed stays the same button, and the next Enter puts it back
   await p.focus('[data-act=light]'); for (const on of [true, false]) { await p.key('Enter'); await till(p, `(sim.o['led chamber_light'].color_data[0][3]>0)===${on}`); await sleep(400); eq(await has388(p), 'BUTTON light', 'the light keeps it'); }
   // Preheat is a dialog: as before
-  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq((await has388(p)).startsWith('H2 Preheat'), true, 'its title'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
+  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq([(await has388(p)).startsWith('H2 Preheat'), await frame388(p)], [true, 'none'], 'its title: and no frame around it either'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
 });
 await test('388: a page that opens has the focus at its title, and one that is drawn again leaves it', 'speed=4', async (p) => {
   await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); await title388(p, 'Files', 'a page at the left'); await p.key('Tab'); eq(await p.js(`!!document.activeElement.closest('main')`), true, 'Tab goes into the page');
