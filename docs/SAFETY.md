@@ -137,9 +137,10 @@ The same goes for **every page that would send a hand into the printer** (`start
 head, the dock screws and the plate, a head that was left in a dock, what a calibration needs before it and leaves to do after it,
 and what is left to do after an unload, a cleaning or a fan that stopped. While a scheduled print can start by itself in the next ten
 minutes, or at a time that this screen can't know, these pages don't name what to do by hand. They say *Keep your hands out of
-the printer*, with *Cancel scheduled print*, and go on after the cancel. More than ten minutes before, there is time for the hand,
-and nobody is asked to cancel anything. The printer knows of nothing that only the screens note, so with a print scheduled no page
-says that none starts.
+the printer*, with *Cancel scheduled print*, and go on after the cancel. A calibration can still be started then, as that print can be
+hours away at a time that nobody knows. So its page lists what has to be so already, and asks nobody to see to it. More than ten
+minutes before, there is time for the hand, and nobody is asked to cancel anything. The printer knows of
+nothing that only the screens note, so with a print scheduled no page says that none starts.
 STOP and every *Cancel* stay available in all of these states.
 
 ## Commands, and who can still refuse them

@@ -21,8 +21,12 @@ const list = (ts) => ts.map((t) => `T${t}`).join(', ');
 const NOTHING = ['No current reading', ''];
 // In the order that a new printer needs them.  "state": a line for the
 // card, [text, 'good' | 'w' | '']
+//   "need": what has to be ready.  What a hand does for it is there twice: as what to do, and as how it is then ('' the page
+// says it already).  While a scheduled print can start by itself nobody is asked to do it, and Start still can be held: so it is
+// said then what has to be so (see needs)
+const BED = ['Clear the bed', 'The bed is clear'], KEEP = ['Keep your hands out of the printer', ''];
 const CAL = {
-  sensors: { icon: 'filament', title: 'Filament sensors', time: 'a few seconds', object: 'indx_filament_sensors',
+  sensors: { icon: 'filament', title: 'Filament sensors', time: 'a few seconds', object: 'indx_filament_sensors', before: 'load or empty the tools',
     // ("All set" only when every tool has a sensor that says what it sees)
     state: () => {
       const a = s.p.indx_filament_sensors?.sensors; if (!Array.isArray(a)) return NOTHING;
@@ -34,42 +38,44 @@ const CAL = {
     },
     what: 'Calibrate the sensors using the current filament state. The printer won’t move or heat up.',
     // (a board that is read only when Klipper starts is calibrated by what it said then)
-    need: () => ['Load all tools or leave all tools empty', { now: 'The diagram on the left shows the current sensor readings', last: 'The sensor board has to answer again before the printer can calibrate the sensors', start: 'Then restart Klipper before you calibrate. The printer uses what the sensors read when Klipper started.' }[boardSays(s.p.indx_filament_sensors?.state)]] },
+    need: () => [['Load all tools or leave all tools empty', 'All tools are loaded, or all tools are empty'], { now: 'The diagram on the left shows the current sensor readings', last: 'The sensor board has to answer again before the printer can calibrate the sensors', start: ['Then restart Klipper before you calibrate. The printer uses what the sensors read when Klipper started.', 'Klipper was restarted after that. The printer uses what the sensors read when Klipper started.'] }[boardSays(s.p.indx_filament_sensors?.state)]] },
   homing: { icon: 'home', title: 'Homing', time: '1 min', object: 'corexy_home_refine',
     state: () => { const c = s.p.corexy_home_refine?.calibrated; return typeof c !== 'boolean' ? NOTHING : c ? ['Calibrated', 'good'] : ['Not calibrated', 'w']; },
     what: 'Finds the X and Y home position to a fraction of a motor step. Accurate homing helps the printhead line up with each dock.',
-    need: ['Clear the bed', 'Clear the printhead’s path', 'Keep your hands out of the printer'] },
+    need: [BED, ['Clear the printhead’s path', 'The printhead’s path is clear'], KEEP] },
   docks: { icon: 'grid', title: 'Docks', time: '1 min per dock', object: 'indx_toolchanger',
     state: () => { const d = docks(), n = d.filter(Boolean).length; return !d.length ? NOTHING : n < d.length ? [n ? `${d.length - n} of ${d.length} still unmeasured` : 'Not measured', 'w'] : tightNoted() ? [`Measured. ${looseNow() ? 'Loosen the screws' : 'The screws are tight'}`, 'w'] : ['All measured', 'good']; },
     what: 'Measures each dock’s position. When prompted, push the printhead into the dock by hand and let go before starting the measurement.',
-    need: () => [held() >= 0 ? `Park T${held()} first. The printhead has to be empty` : 'Keep the printhead empty', 'Tighten the silver screw on each dock', 'After measuring all docks, loosen each silver screw exactly one turn', 'Stay at the printer'] },
+    need: () => [[held() >= 0 ? `Park T${held()} first. The printhead has to be empty` : 'Keep the printhead empty', 'The printhead is empty'], ['Tighten the silver screw on each dock', 'The silver screw on each dock is tight'], ['After measuring all docks, loosen each silver screw exactly one turn', ''], ['Stay at the printer', 'You can stay at the printer']] },
   heaters: { icon: 'bed', title: 'Heater test', time: '2 to 15 min', object: 'indx_heater_selftest',
     state: () => { const t = s.p.indx_heater_selftest || {}, r = [t.nozzle, t.bed]; return r.includes('failed') ? ['Failed', 'w'] : r.every((x) => x === 'passed') ? ['Passed', 'good'] : ['No full test since startup', '']; },
     // (the printer's own test target: it stays below the nozzle's highest temperature)
     get what() { const n = Math.round(s.p.indx_heater_selftest?.nozzle_target); return `The printer picks up a tool if needed, heats the nozzle to ${n > 0 ? `${n} °C` : 'its test temperature'}, and heats the bed at full power for one minute.`; },
-    need: ['Clear the bed', 'Make sure any loaded filament can briefly withstand the test temperature', 'The printer waits for hot components to cool before testing'] },
+    need: [BED, ['Make sure any loaded filament can briefly withstand the test temperature', 'Any loaded filament can briefly withstand the test temperature'], 'The printer waits for hot components to cool before testing'] },
   bin: { icon: 'bin', title: 'Bin position', time: '1 min', object: 'indx_nozzle_cleaner',
     state: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset; return !Array.isArray(o) ? NOTHING : o && (o[0] || o[1]) ? [`${mm(o[0])}, ${mm(o[1])} mm`, 'good'] : ['Not calibrated', 'w']; },
     what: 'The nozzle probes the bin wall so the printer can align it with the center of the cleaning brush.',
-    need: ['Use a clean 0.4 mm nozzle with the heater off and the temperature at or below 50 °C', 'Install the waste bin and nozzle cleaner', 'Watch the first run and be ready to use STOP'] },
+    need: [['Use a clean 0.4 mm nozzle with the heater off and the temperature at or below 50 °C', 'The 0.4 mm nozzle is clean, with its heater off, and at or below 50 °C'], ['Install the waste bin and nozzle cleaner', 'The waste bin and nozzle cleaner are installed'], ['Watch the first run and be ready to use STOP', 'You can watch the first run and use STOP']] },
   offsets: { icon: 'target', title: 'Tool offsets', time: '3 min per tool', object: 'indx_tool_offset',
     state: () => { const b = tools().filter((t) => t.stale), a = s.p.indx_nozzles?.stale_offsets; return !Array.isArray(a) || a.length < tools().length ? NOTHING : b.length ? [b.length === tools().length ? 'Not measured' : `${list(b.map((t) => t.n))} not measured`, 'w'] : ['All measured', 'good']; },
     what: 'Measures nozzle positions so prints line up across tools. Recheck offsets after replacing a nozzle. X and Y measurements require the tool offset sensor.',
-    need: ['Clean and clear the bed', 'Load filament in each tool if automatic purging and wiping are enabled', 'Keep your hands out of the printer'] },
+    need: [['Clean and clear the bed', 'The bed is clean and clear'], ['Load filament in each tool if automatic purging and wiping are enabled', 'Each tool has filament, if automatic purging and wiping are enabled'], KEEP] },
   bed: { icon: 'bed', title: 'Bed mesh', time: '4 min', object: 'bed_mesh',
     state: () => (mesh() ? [`${spread(mesh()).toFixed(2)} mm height difference`, 'good'] : ['Not measured', '']),
     what: 'Probes the bed at multiple points to map surface height. Use the map to check for uneven areas.',
-    need: ['Install a clean, empty print sheet', 'Select your usual bed temperature'] },
+    need: [['Install a clean, empty print sheet', 'A clean, empty print sheet is installed'], ['Select your usual bed temperature', '']] },
   shaper: { icon: 'control', title: 'Vibrations', time: '5 min', object: 'indx_accelerometer',
     state: () => { const c = s.shaper; return c?.shaper_freq_x ? [`X ${c.shaper_freq_x}, Y ${c.shaper_freq_y} Hz`, 'good'] : ['Not measured', 'w']; },
     what: 'The printhead vibrates at increasing frequencies to measure resonance along X and Y. Input shaping uses these measurements to reduce ringing.',
-    need: ['Clear the bed', 'Place the printer on a stable surface and remove anything on top', 'Humming and rattling are normal during this test', 'Pick up a tool before starting'] },
+    need: [BED, ['Place the printer on a stable surface and remove anything on top', 'The printer is on a stable surface with nothing on top'], 'Humming and rattling are normal during this test', ['Pick up a tool before starting', 'A tool is in the printhead']] },
   pa: { icon: 'nozzle', title: 'Pressure advance', time: 'Less than 1 min per tool', object: 'indx_pressure_advance',
     state: () => { const r = (s.p.indx_pressure_advance?.results || []).filter((v) => v != null).length; return r ? [`${r} tool${r > 1 ? 's' : ''} measured`, 'good'] : ['Not measured', '']; },
     what: 'Measures how quickly nozzle pressure responds to changes in flow. Use the result to improve corners and seams.',
-    need: ['Load filament in the selected tools', 'Allow about 30 to 60 mm of filament per tool for this test. The filament goes into the waste bin.'] },
+    need: [['Load filament in the selected tools', 'The selected tools are loaded'], ['Allow about 30 to 60 mm of filament per tool for this test. The filament goes into the waste bin.', 'Each has about 30 to 60 mm of filament for this test. The filament goes into the waste bin.']] },
 };
 const ORDER = Object.keys(CAL);
+// (before: what somebody would do for it, for "before you ...")
+const needs = ({ need, before = 'get the printer ready for this' }, due) => `${due ? `${dueFirst(due, before)}<p>Start only if all of this is so already:</p>` : ''}<ul class="need">${(typeof need === 'function' ? need() : need).map((x) => [x].flat().at(due ? -1 : 0)).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 
 // --- the list ----------------------------------------------------------
 const NAMES = [[/filament_sensors/, 'Filament sensors'], [/home_refine/, 'Homing'], [/dock\d/, 'Docks'], [/cleaner/, 'Bin position'], [/tool\d|indx_tool_offset|indx_nozzles/, 'Tool offsets'], [/bed_mesh/, 'Bed mesh'], [/input_shaper/, 'Vibrations'], [/heater_bed/, 'Bed heater']];
@@ -231,7 +237,7 @@ acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') retur
 let due = [];
 const picked = (c) => (c?.k === 'docks' && ['run', 'hand', 'next', 'failed'].includes(c.state === 'aside' ? c.then : c.state) ? c.queue : []);
 function noteDue(c) { const was = due, now = picked(c); if (String(now) === String(was)) return; due = now; if (tightNoted()) noteTight(now, was); }
-const tighten = (pick) => { ui.cal = { ...fresh('docks'), pick, note: 'Somebody said at another screen that the dock screws are loose. Tighten them again before you measure.' }; };
+const UNDONE = 'Somebody said at another screen that the dock screws are loose.', tighten = (pick) => { ui.cal = { ...fresh('docks'), pick, note: UNDONE }; };   // (what to do about it the page says, when there is time for a hand)
 async function dock(n, queue) {
   // (it homes first, and the printer would put a tool that is in the head away: into a dock whose screw is tight by now)
   if (occupied()) return toast('Print in progress'); if (heldUp(held() >= 0)) return; if (headFull()) return toast(headFull());
@@ -461,13 +467,13 @@ export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
   const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k) || (c.k === 'docks' && held() >= 0)) : null, full = c.k === 'docks' && st === 'intro' && !first ? headFull() : '';
-  const due = (st === 'intro' && c.k !== 'sensors') || st === 'aside' || (st === 'result' && BY_HAND[c.k]?.(c)) ? startsSoon() : null, main = due ? '' : 'primary';
+  const due = ['intro', 'aside'].includes(st) || (st === 'result' && BY_HAND[c.k]?.(c)) ? startsSoon() : null, main = due ? '' : 'primary';
   const go = (label, o = {}) => btn(label, 'calrun', { cls: main, hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && !ASKED.includes(first.k)) || waitsNow(), sub: !occupied() && worksOn() ? STILL : 'Hold to start', ...o });
   let say = '', foot = ''; const none = c.cut ? 'The calibration was interrupted' : 'No result';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
-    say = `<p class="lead2">${d.what}</p>${due ? dueFirst(due, 'get the printer ready for this') : `<ul class="need">${(typeof d.need === 'function' ? d.need() : d.need).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`}${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}</span></p>` : ''}${(first && first.k !== 'record') || full ? `<p class="w err">${icon('warn', 30)}<span>${esc(full || first.text)}</span></p>` : ''}${c.k !== 'sensors' && worksOn() ? `<p class="w err out">${icon('warn', 30)}<span>${MOVES}</span></p>` : ''}`;
-    foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: 'primary', off })
+    say = `<p class="lead2">${d.what}</p>${needs(d, due)}${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${c.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(c.note)}${c.note === UNDONE && !due ? ' Tighten them again before you measure.' : ''}</span></p>` : ''}${(first && first.k !== 'record') || full ? `<p class="w err">${icon('warn', 30)}<span>${esc(full || first.text)}</span></p>` : ''}${c.k !== 'sensors' && worksOn() ? `<p class="w err out">${icon('warn', 30)}<span>${MOVES}</span></p>` : ''}`;
+    foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: main, off })
       : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : main }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
       : c.k === 'docks' ? btn('All docks', 'calall', { off }) + ((full && parkFirst()) || go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks'))
       : c.k === 'pa' ? btn('All loaded tools', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'T' + c.pick[0] : c.pick.length + ' tools'}` : 'Select tools') : `${c.k === 'bed' && !c.bed && s.p.heater_bed?.target > 0 ? btn('Turn off bed heater', 'bedoff', { off }) : due ? '' : '<i></i>'}${go('Start')}`;
@@ -517,7 +523,7 @@ export function calibrate() {
   if (occupied() && st === 'failed') say = `<h2>${none}</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
   else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
-   <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
+   <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? `intro${due ? ' due' : ''}` : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
 }
 acts.calredo = () => { const { k, pick, bed, state } = ui.cal, left = k === 'pa' && state === 'failed' ? missing() : []; set({ cal: { ...fresh(k), pick: left.length ? left : pick, bed } }); if (k === 'pa' && !s.profiles) readProfiles(); };
 acts.dockdone = () => up({ state: 'result', queue: [] });
