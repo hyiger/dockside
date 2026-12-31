@@ -52,8 +52,9 @@ export class Moonraker {
   lost(ws) {
     if (ws !== this.ws) return;
     this.ws = null; this.sure = null;
-    // (sent: this command is with the printer, and what comes of it can only be heard on the console)
-    for (const { reject, sent } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent }));
+    // (sent: this command is with the printer, and what comes of it can only be heard on the console.  there: the printer has
+    // said something for some time after it, so it has it.  Without that the command can still be on its way)
+    for (const { reject, sent, at } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent, there: this.heard - at > 2000 }));
     this.pending.clear();
     this.emit('close');
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
@@ -111,7 +112,7 @@ export class Moonraker {
   send(method, params) {
     const id = ++this.id;
     return Object.assign(new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, sent: /^printer\.(gcode\.script|print\.)/.test(method) });
+      this.pending.set(id, { resolve, reject, at: steady(), sent: /^printer\.(gcode\.script|print\.)/.test(method) });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
     }), { drop: () => this.pending.delete(id) });
   }

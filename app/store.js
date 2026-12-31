@@ -253,12 +253,30 @@ const TO_ONE = new RegExp([', so nothing was done\\b', '^Nothing was done\\. (?:
 // it failed, with a pause of a screen waiting behind it, has both said: one too many is better than no reason)
 const PAUSED = 'The print is already paused';
 let cut = [], paid = null, kept = '';
-const cutOff = (e) => { if (e.sent) cut.push(steady()); };
+const cutOff = (e, what) => { if (e.sent) { cut.push(steady()); nowInDoubt(what, e.there); } };
 const owed = (no) => {
   if (paid?.text === no && steady() - paid.at < 1000) return true;
   cut = cut.filter((at) => steady() - at < 300000); if (!cut.length) return false;
   cut.shift(); paid = { text: no, at: steady() }; return true;
 };
+// What moves or heats can still do that after the connection was lost, when nobody expects it any more: also when it was sent
+// into a silence that nobody knew of yet, and arrives when that is over.  So it is said, by the name of what was pressed, on the
+// page of the lost connection (inDoubt), and until somebody has read it.  A pause, a cancel, the start of a print and a
+// scheduled one have words of their own.  And what is in GO_ON has a page that comes back with the connection: that is said only
+// if the printer may not have it yet.  (nor is SCREEN_FEED in here: the head stands still in it, and nothing heats)
+const MOVES = [[/^SCREEN_HOME\b/, 'Home'], [/^SCREEN_MOVE\b/, 'Move'], [/^(?:SCREEN_PICK|INDX_PICK_TOOL) TOOL=(\d+)/, 'Pick up T$1'], [/^(?:SCREEN_PARK|INDX_PARK_NOZZLE)\b/, 'Park nozzle'],
+  [/^SET_INDX_TOOL_TEMPERATURE TOOL=(\d+) TARGET=([1-9]\d*)/, 'Heat T$1 to $2 °C'], [/^M1[49]0 S([1-9]\d*)/, 'Heat bed to $1 °C'], [/^(?!INDX_FILAMENT_SENSOR_)\w*(?:CALIBRATE|SELFTEST)(?!_PRINTER)/, 'Calibration']];
+const GO_ON = [[/^(?:RESUME|M24)\b|^printer\.print\.resume$/, 'Resume'], [/^INDX_RETRY_CHANGE (?!.*ASK=1)/, 'Finish tool change'], [/^(?:_AUTOLOAD_)?LOAD_/, 'Load'], [/^UNLOAD_/, 'Unload'], [/^(?:CHANGE_|M600\b)/, 'Change filament'], [/^PURGE_/, 'Purge'], [/^COLD_PULL\b/, 'Cold pull'],
+  [/^(?:SETUP|CALIBRATE|SELFTEST)_PRINTER\b/, 'Printer setup'], [/^_(?!(?:PRINT|SCREEN)_CHECK|\w*_(?:CLOSE|DISMISS|ABORT|CANCEL|LATER|NEVER|SPOOL)\b)/, 'Answer to a question']];
+export const doubtful = (what, there) => [...new Set(what.split('\n').map((l) => { for (const [is, name] of there ? MOVES : [...MOVES, ...GO_ON]) { const m = is.exec(l); if (m) return name.replace(/\$(\d)/g, (_, i) => m[i]); } }).filter(Boolean))];
+export const inDoubt = () => s.errors.find((e) => e.names);
+function nowInDoubt(what, there) {
+  const names = doubtful(what, there); if (!names.length) return;
+  let e = inDoubt(); if (!e) s.errors.push(e = { title: 'Keep your hands out of the printer', names, heard: false, at: steady() });
+  e.names = [...new Set([...e.names, ...names])];   // (all that was lost with it is one message)
+  e.text = `The connection was lost before the printer confirmed this: ${e.names.join(', ')}. The printer may still do it, even after the connection is back. Check it before you reach in.`;
+  changed('error');
+}
 // A Klipper that has stopped says so for every command that was running or waiting, too.  It has a page of its own for that
 const itsStop = (no) => ['shutdown', 'error'].includes(s.klippy) && (/^(?:Printer is|(?:Homing|Probing) failed due to printer) shutdown$/.test(no) || (!!s.klippyMessage && oneError(s.klippyMessage.trim(), no)));
 function line(text) {
@@ -314,8 +332,9 @@ export const clearErrors = () => { s.errors = s.errors.filter(waits); };
 export const pageGone = () => { s.errors = s.errors.filter((e) => !tried(e) || !shown(e)); for (const e of s.errors) delete e.seen; };
 // ... what the printer has refused as the reason for something that ended, and never what is about something else
 export const takeRefusal = () => { const e = refused(); clearErrors(); return e?.text || ''; };
-// ... and a page that says itself what went wrong takes that one, the last, with it: its words, '' there is none
-export const takeError = () => { const e = s.errors.at(-1); s.errors = s.errors.filter((x) => x !== e && waits(x)); return e?.text || ''; };
+// ... and a page that says itself what went wrong takes that one, the last, with it: its words, '' there is none.  (not what
+// may still move or heat: such a page can be gone with the connection)
+export const takeError = () => { const e = s.errors.filter((x) => !x.names).at(-1); s.errors = s.errors.filter((x) => x !== e && waits(x)); return e?.text || ''; };
 
 // --- action:prompt_* ---------------------------------------------------
 let building = null, group = null;
@@ -379,7 +398,7 @@ export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
   const seen = asSeen(still), own = ownLook(script); s.running++; open++; changed('run');
   try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await api.call('printer.gcode.script', { script }, seen); return null; }
-  catch (e) { cutOff(e); return e.message; }
+  catch (e) { cutOff(e, script); return e.message; }
   finally { s.running--; open--; changed('run'); }
 }
 // ... the same, for what may well be refused: the caller says what is to be said of it, and nothing else does.  (A macro
@@ -412,7 +431,7 @@ export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
   s.running++; open++; changed('run');
   try { return await api.call(method, params, asSeen(still)) ?? true; }
-  catch (e) { cutOff(e); if (live() && !ended(e.message)) addError(e.message); return null; }
+  catch (e) { cutOff(e, method); if (live() && !ended(e.message)) addError(e.message); return null; }
   finally { s.running--; open--; changed('run'); }
 }
 // Klipper's emergency stop, always: null, or why it did not get through

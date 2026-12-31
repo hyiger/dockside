@@ -1623,6 +1623,27 @@ await test('375: back at the page, an attempt that hangs is given up at once', '
   s.hang(1); s.cut(); await p.see('Printer connection lost'); await comesBack(p, false); await sleep(1800); eq(s.tries(), 2, 'it hangs'); await comesBack(p, true); await sleep(1500); eq(s.tries(), 2, 'it has only begun');
   await comesBack(p, false); await sleep(1500); await comesBack(p, true); await p.gone('Printer connection lost', 2500); await p.see('Ready'); await sleep(2500); eq([s.tries(), s.open()], [3, 1], 'one new one, and no more');
 });
+// 374: what moves or heats was sent just before the connection was lost, and the printer has not confirmed it
+const HANDS = 'Keep your hands out of the printer', swallows = (s, is) => { const call = s.sim.call.bind(s.sim); s.sim.call = (m, a) => { if (is.test(a?.script || m)) { s.cut(); return new Promise(() => {}); } return call(m, a); }; return () => { s.sim.call = call; }; };
+const DOES374 = [['Home', 'dockside.acts.home()', 'Home', /SCREEN_HOME/, (s) => s.sim.o.toolhead.homed_axes], ['Pick up tool 2', 'dockside.acts.pickup(2)', 'Pick up T2', /SCREEN_PICK TOOL=2/, (s) => s.sim.o.indx_toolchanger.tool === 2]];
+for (const [what, press, name, is, did] of DOES374) {
+  await test(`374: ${what} that went out with the connection is said, on the page and until somebody has read it`, 'control=1', async (p, { s }) => {
+    await p.see('Ready'); const as = swallows(s, is); await p.js(`${press};0`); await p.see('Printer connection lost'); await p.see(HANDS); await p.see(`before the printer confirmed this: ${name}.`); await p.see('may still do it'); await p.shot(`unconfirmed-${name.replace(/\W/g, '')}`); eq(await p.audit(), [], 'too small or cut'); as();
+    await p.gone('Printer connection lost', 9000); await p.see(`confirmed this: ${name}.`); await sleep(6000); await p.see(HANDS); eq((await p.text()).includes('rejected'), false, 'the printer has refused nothing'); await p.tap('OK'); await p.gone(HANDS); eq(await p.js('dockside.s.errors.length'), 0, 'read');
+    // the control: confirmed, and then the connection goes
+    await p.js(`${press};0`); for (let i = 0; i < 100 && !(did(s) && await p.js('dockside.s.running===0')); i++) await sleep(150); eq([!!did(s), await p.js('dockside.s.running')], [true, 0], 'done, and confirmed'); s.cut(); await p.see('Printer connection lost'); await sleep(300); eq((await p.text()).includes(HANDS), false, 'nothing is open'); await p.see('Ready', 9000); eq(await errs(p), [], 'nor after it');
+  });
+  await test(`374: ${what} that arrives when the lost connection comes back was announced`, 'control=1', async (p, { s }) => {
+    await p.see('Ready'); const got = sentTo(s); s.quiet(); await sleep(1000); await p.js(`${press};0`); await p.see('Printer connection lost', 20000); await p.see(`confirmed this: ${name}.`); eq(got(is), [], 'not there yet');
+    s.back(); await p.see('Ready', 20000); await p.see(HANDS); await sleep(1500); eq(got(is).length, 1, 'it was carried out late');
+  });
+}
+await test('374: what goes with one connection is one message, and what has words of its own keeps them', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.quiet(); await p.js(`dockside.acts.home();dockside.acts.jog('X1');dockside.acts.jog('X1');dockside.acts.sheet('heat');dockside.set({sheet:{k:'heat',what:'bed',value:60}});dockside.acts.hgo();dockside.acts.light('1');0`); await sleep(300);
+  s.cut(); await p.see('Printer connection lost'); await p.see('confirmed this: '); const said = /confirmed this: ([^.]*)\./.exec(await p.text())[1]; eq([said.includes('Home'), said.includes('Heat bed to 60 °C'), said.split('Move').length <= 2, /light|LED/.test(said)], [true, true, true, false], said); eq((await errs(p)).length, 1, 'one'); s.back(); await p.see('Ready', 9000); await p.tap('OK'); await p.gone(HANDS);
+  // STOP and Pause: as they were
+  await p.js('dockside.s.errors=[];0'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Cancel print'); const as = swallows(s, /print\.pause/); await p.js('dockside.acts.pause();0'); await p.see('Printer connection lost'); eq((await p.text()).includes(HANDS), false, 'a pause moves nothing'); as(); await p.see('Print not paused', 20000);
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

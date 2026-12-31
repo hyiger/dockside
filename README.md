@@ -131,7 +131,8 @@ Placeholder:
   asked after 8 seconds, and is over after 8 more. An attempt to connect that nobody answers is given up after 8
   seconds, too, or when somebody comes back to the page, and the next one follows. A command that is pressed after 3 seconds of silence goes out
   only when the printer answers. Otherwise it could be carried out much later, when nobody expects it. What was sent
-  and never confirmed is said, such as "Print not canceled".
+  and never confirmed is said, such as "Print not canceled". For what moves or heats that is said at once, with
+  "Printer connection lost", since the printer may still do it.
 - **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
   that it is at has ended. The page says that they wait. STOP is the only way to end it sooner.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If

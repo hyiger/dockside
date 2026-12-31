@@ -151,5 +151,15 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
   const from = steady(); wall -= 60000; const at = steady(); wall += 45000; is('353: set back, and then asleep for 45 s', [Math.round(at - from), Math.round(steady() - from)], [0, 45000]);
   [Date.now, performance.now] = own;
 }
+// --- 374: what may still move or heat after the connection was lost, by name.  there: the printer has it, and its page comes back
+{
+  const { doubtful } = await import('../app/store.js');
+  for (const [script, want, there = want] of [['SCREEN_HOME', ['Home']], ['SCREEN_MOVE X=10', ['Move']], ['SCREEN_PICK TOOL=2', ['Pick up T2']], ['_PRINT_CHECK JOB=3 STATE=PAUSE\nINDX_PICK_TOOL TOOL=4', ['Pick up T4']], ['SCREEN_PARK', ['Park nozzle']], ['INDX_PARK_NOZZLE DOCK=1', ['Park nozzle']], ['SCREEN_FEED TOOL=1 LENGTH=-10', []],
+    ['_SCREEN_CHECK\nSCREEN_PICK TOOL=1\nM140 S60\nSET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=215', ['Pick up T1', 'Heat bed to 60 °C', 'Heat T1 to 215 °C']], ['SCREEN_HOME\nBED_MESH_CALIBRATE\nM140 S0', ['Home', 'Calibration']], ['SCREEN_PICK TOOL=0\nINDX_HEATER_SELFTEST', ['Pick up T0', 'Calibration']],
+    ['M140 S0', []], ['SET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=0', []], ['TURN_OFF_HEATERS', []], ['M84', []], ['PAUSE JOB=1', []], ['CANCEL_PRINT JOB=1', []], ['printer.print.pause', []], ['printer.print.cancel', []], ['PRINT_AFTER CANCEL=1', []], ['SET_LED LED=chamber_light WHITE=0.5\nSET_PIN PIN=aux_light VALUE=1', []], ['INDX_RETRY_CHANGE CHANGE=2 ASK=1', []], ['INDX_FILAMENT_SENSOR_CALIBRATE FILAMENT=1', []], ['EXCLUDE_OBJECT NAME=a', []],
+    ['_LOAD_FILAMENT_ABORT LOAD=2', []], ['_AUTOLOAD_DISMISS TOOL=1', []], ['LOAD_FILAMENT TOOL=6 FILAMENT=PLA', ['Load'], []], ['UNLOAD_ALL TOOLS=1,2', ['Unload'], []], ['RESUME JOB=1 PAUSE=1', ['Resume'], []], ['printer.print.resume', ['Resume'], []], ['INDX_RETRY_CHANGE CHANGE=2', ['Finish tool change'], []], ['_LOAD_FILAMENT_RUN LOAD=2', ['Answer to a question'], []], ['CALIBRATE_PRINTER', ['Printer setup'], []]]) {
+    is(`374: not confirmed: ${script.replace(/\n/g, ' | ')}`, doubtful(script, false), want); is(`374: ... and the printer has it: ${script.replace(/\n/g, ' | ')}`, doubtful(script, true), there);
+  }
+}
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);
