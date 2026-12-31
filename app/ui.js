@@ -281,7 +281,7 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
 // ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
 let works = null;
-export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = clocks(); setTimeout(() => set({}), 1020); } return !!works && Math.max(...ages(works)) > 1000; };
+export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = steady(); setTimeout(() => set({}), 1020); } return !!works && steady() - works > 1000; };
 // What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
 // through it was loaded anew, or had lost the printer
 export const KEEP_OUT = 'Keep your hands out of the printer';
@@ -289,9 +289,9 @@ export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.
 // Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
 // feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
 let last = null, steps = 0;
-export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = clocks(); setTimeout(() => set({}), TAIL + 20); } };
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = steady(); setTimeout(() => set({}), TAIL + 20); } };
 // (sent: asked for a command that is under way itself, right before it goes out)
-export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? Math.max(...ages(last)) : null }); };
+export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? steady() - last : null }); };
 export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
 // (why they are off, where it isn't one of those steps itself)
 export const heldBack = () => !steps && waitsNow(true) && worksOn();
@@ -392,24 +392,24 @@ export function watchHand(still) {
 }
 // Whose step at a dock it is (whoseHand in rules.js): the note of all screens, and what was done here.  This page has a name
 // for as long as it is open: it is kept nowhere, as a tab that is copied would take it along.
-//   Times are taken by two clocks: one can be set meanwhile, and the other can stand still while a computer sleeps.  The
-// note is as old as the older says, and the wait after a take-over as short as the shorter
-const ME = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, clocks = () => [Date.now(), performance.now()], ages = (at) => clocks().map((t, i) => t - at[i]);
-let holds = null, noted = null, lapse = 0;   // holds: { dock, of, from, took, seen, lost }, begun or taken over (took) here.  noted: { of, at, note }, the last answer
-const young = (at) => ages(at).every((x) => x >= 0 && x < FRESH);
+//   The note is as old as steady() says, the larger of what the two clocks of the device say: that can only turn the button off
+// too early.  The wait after a take-over must not be too short, so it goes by the clock that nobody can set forward
+const ME = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let holds = null, noted = null, lapse = 0;   // holds: { dock, of, from, took, seen, lost }, begun or taken over (took, by performance.now()) here.  noted: { of, at, note }, the last answer
+const young = (at) => steady() - at < FRESH;
 export const handDock = () => { const step = s.p['gcode_macro CALIBRATE_PRINTER']?.step; return step && step !== 'none' ? 'setup' : s.p.indx_toolchanger?.calibrating ?? null; };
-export function whose(dock) { const mine = holds?.dock === dock, fresh = !!noted && noted.of === session() && young(noted.at); return whoseHand({ dock, note: noted?.note, me: mine ? ME : null, fresh, since: mine && holds.took ? Math.min(...ages(holds.took)) : null }); }
+export function whose(dock) { const mine = holds?.dock === dock, fresh = !!noted && noted.of === session() && young(noted.at); return whoseHand({ dock, note: noted?.note, me: mine ? ME : null, fresh, since: mine && holds.took !== null ? performance.now() - holds.took : null }); }
 export const handLost = (dock) => holds?.dock === dock && whose(dock) === 'theirs';
 export async function askWhose() {
-  const of = session(), at = clocks(), r = await readHand(); if (!r.read || of !== session() || !young(at) || (noted?.of === of && noted.at[1] > at[1])) return;
-  if (holds && at[1] < holds.from) return;   // (asked before this screen had it)
+  const of = session(), at = steady(), r = await readHand(); if (!r.read || of !== session() || !young(at) || (noted?.of === of && noted.at > at)) return;
+  if (holds && at < holds.from) return;   // (asked before this screen had it)
   // (it was gone from here, and is back: a take-over that the printer has kept late, after this page had said that it didn't.
   // Another screen may have a hand in there by now, so the wait begins then)
-  if (holds && r.value?.by !== ME) holds.lost = true; else if (holds?.lost) Object.assign(holds, { took: clocks(), lost: false });
-  noted = { of, at, note: r.value }; clearTimeout(lapse); lapse = setTimeout(() => set({}), FRESH - Math.max(...ages(at)) + 20);
+  if (holds && r.value?.by !== ME) holds.lost = true; else if (holds?.lost) Object.assign(holds, { took: performance.now(), lost: false });
+  noted = { of, at, note: r.value }; clearTimeout(lapse); lapse = setTimeout(() => set({}), FRESH - (steady() - at) + 20);
 }
 // (took: over from another screen.  False: the printer didn't keep it, and all is as it was)
-export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, of: session(), from: performance.now(), took: took ? clocks() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
+export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, of: session(), from: steady(), took: took ? performance.now() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
 // (done with, once the printer has waited for that dock and does no longer.  The next one that waits can have been begun
 // anywhere.  A connection that was lost on the way there ends nothing: the printer goes on to that dock.  When it is at rest
 // after that and waits for none, it never got there)

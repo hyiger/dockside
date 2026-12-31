@@ -661,7 +661,10 @@ const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was rep
 // (two lines: a long name is cut, and not the time)
 // (after a lost connection the file list is not there for a moment, and then nothing is known against it: the warning stays,
 // or it would be read out again)
-let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = outdated(d, f, id, true); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
+// (that its tools are lost is said when it stays so: the printer can tell of the print a moment before it tells of them, see lasts)
+const toolsOff = (no) => [KEPT, LOST].includes(no);
+let lateNo = null, gap = null; const stays = (of, no) => { if (!toolsOff(no)) { gap = null; return no; } if (lateNo?.of === of && toolsOff(lateNo.no)) return no; if (gap?.of !== of) { gap = { of, at: steady() }; setTimeout(() => set({}), 1020); } return steady() - gap.at > 1000 ? no : ''; };
+const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = stays(of, outdated(d, f, id, true)); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
 // (what is left to do for it, below its time.  What is new and nobody has seen comes in place of that, and in amber)
 const still = (d, file) => { const x = toDo(d, fileOf(file)); return x ? ` <span class="still">${esc(x)}</span>` : ''; };
 export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(startOf(d, until(d)))}` : ''}`}`}</span>${lateNow(d, f, id) ? '' : still(d, f)}</button>`; };
