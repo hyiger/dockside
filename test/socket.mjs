@@ -1453,8 +1453,9 @@ await test('339: a printer that doesn’t look for it isn’t asked for its time
 }, LOOKS310);
 await test('339: Plate is clear, right after a lost connection', 'control=1', async (p, { s }) => {
   await page327(p); await sleep(1300); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(900); await more327(s, 'canceled'); await p.see('needs a clear plate'); await sleep(1500); await p.js(`dockside.acts.go('home');0`);
-  const got = sentTo(s), x = mute339(s), file = () => s.sim.o['gcode_macro PRINT_AFTER'].file; s.cut(); await p.see('Printer connection lost'); await p.ready('Plate is clear'); await sleep(900); x.time = async () => { throw new Error('Method not found'); }; await p.tap('Plate is clear'); await p.see('Couldn’t get the printer’s time'); await sleep(500); eq([got(/PRINT_AFTER FILE/), file(), await p.js('dockside.s.plate.wait?.file??null')], [[], '', 'cable_clip_4x.gcode'], 'it waits on');
-  await p.js('dockside.s.errors=[];dockside.set({});0'); x.time = null; onWay310(s, /PRINT_AFTER FILE/, () => swap328(s, true)); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await p.see('has changed since it was checked'); await sleep(900); eq([/ SEEN=[\d.]+ /.test(got(/PRINT_AFTER FILE/)[0]), file()], [true, ''], 'and finds the other file');
+  const got = sentTo(s), x = mute339(s), file = () => s.sim.o['gcode_macro PRINT_AFTER'].file; s.cut(); await p.see('Printer connection lost'); await p.ready('Plate is clear'); await sleep(900); x.time = async () => { throw new Error('Method not found'); }; onWay310(s, /PRINT_AFTER FILE/, () => swap328(s, true)); await p.tap('Plate is clear'); await p.see('The file has changed since you scheduled it'); await sleep(900);
+  // (when somebody has looked at it is noted with it: the time of now isn't needed for that)
+  eq([/ SEEN=[\d.]+ /.test(got(/PRINT_AFTER FILE/)[0]), file(), await p.js('dockside.s.plate.wait?.file??null'), await p.js('dockside.ui.file')], [true, '', null, 'cable_clip_4x.gcode'], 'it finds the other file, and its page is there');
 }, ASKS333);
 // 340: ... and for the spools that it was looked at with.  Somebody else can set another one until the printer starts, also of the same material
 const set340 = (n, type) => async (s) => { await s.sim.script(`SET_FILAMENT TOOL=${n} TYPE=${type}`); s.sim.publish(); }, page340 = async (p, later) => { await page327(p); await sleep(1300); if (later) { await p.tap('Start later'); await p.ready('1 h'); await sleep(500); } }, RE340 = /SDCARD_PRINT_FILE|PRINT_AFTER FILE/;
@@ -1506,10 +1507,10 @@ for (const [name, then, says] of [['another print', (s) => more327(s, 'canceled'
   if (says) { await p.see(says); await sleep(1000); eq([got(/print\.start|SDCARD_PRINT/).length, sd327(s)[0] === 'cable_clip_4x.gcode', (await errs(p)).length], [1, false, 1], 'no start'); } else { await p.see('Printing'); await sleep(700); eq([new RegExp(`^_SCREEN_CHECK\n_PRINT_CHECK JOB=none JOBS=0\n${T340}SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode" SIZE=\\d+ MODIFIED=[\\d.]+ SEEN=[\\d.]+$`).test(got(/SDCARD_PRINT/)[0]), sd327(s), await errs(p)], [true, ['cable_clip_4x.gcode', 1], []], 'started'); }
 }, ASKS333);
 // "Plate is clear" sets a scheduled print again: for that plate, and for that version of its file
-for (const [name, then, says] of [['another print', (s) => more327(s, 'canceled'), 'Another print'], ['another file', (s) => swap328(s, true), 'has changed since it was checked'], ['nothing new', () => {}, '']]) await test(`327, 328: a scheduled print that is set again: ${name}`, 'control=1', async (p, { s }) => {
+for (const [name, then, says] of [['another print', (s) => more327(s, 'canceled'), 'Another print'], ['another file', (s) => swap328(s, true), 'The file has changed since you scheduled it'], ['nothing new', () => {}, '']]) await test(`327, 328: a scheduled print that is set again: ${name}`, 'control=1', async (p, { s }) => {
   await page327(p); await sleep(1300); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(900); await more327(s, 'canceled'); await p.see('needs a clear plate'); await sleep(1500);
   const got = sentTo(s), timer$ = () => s.sim.o['gcode_macro PRINT_AFTER'].file; onWay310(s, /PRINT_AFTER FILE/, () => then(s)); await p.js(`dockside.acts.go('home');0`); await p.tap('Plate is clear'); if (says) await p.see(says); else await p.see('Scheduled for'); await sleep(1300);
-  eq([new RegExp(`^_PRINT_CHECK JOB=none JOBS=1\n${T340}PRINT_AFTER FILE="cable_clip_4x.gcode" SIZE=\\d+ MODIFIED=[\\d.]+ SEEN=[\\d.]+ `).test(got(/PRINT_AFTER FILE/)[0]), timer$(), await p.js('dockside.s.plate.wait?.file??null')], [true, says ? '' : 'cable_clip_4x.gcode', says ? 'cable_clip_4x.gcode' : null], says ? 'it waits on' : 'set');
+  eq([new RegExp(`^_PRINT_CHECK JOB=none JOBS=1\n${T340}PRINT_AFTER FILE="cable_clip_4x.gcode" SIZE=\\d+ MODIFIED=[\\d.]+ SEEN=[\\d.]+ `).test(got(/PRINT_AFTER FILE/)[0]), timer$(), await p.js('dockside.s.plate.wait?.file??null')], [true, says ? '' : 'cable_clip_4x.gcode', name === 'another print' ? 'cable_clip_4x.gcode' : null], says ? 'nothing is set, and with another file there is nothing to try again' : 'set');
 }, ASKS333);
 // --- 331: what a scheduled print still needs, at every screen --------------
 const NEEDS331 = 'T0 needs PETG · PLA loaded', still331 = (w) => w.js(`document.querySelector('.still')?.innerText||''`), amber331 = async (w) => (await w.text()).includes('scheduled, but');
@@ -1654,6 +1655,29 @@ await test('348: a screen that only looks asks for no hand while a scheduled pri
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');
 });
+// (the page that knew the file is gone, and nobody says that the file was replaced.  hot: the new one has the size, the time and the tools of the
+// old one, and a hotter bed)
+const away369 = async (p, fn) => { const url = await p.js('location.href'); await p.js(`setTimeout(()=>{location.href='about:blank'});0`); await sleep(700); await fn(); await p.js(`setTimeout(()=>{location.href=${JSON.stringify(url)}});0`).catch(() => {}); await sleep(500); };
+const waits369 = async (p, s) => { await page327(p); await sleep(1300); const got = sentTo(s); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(900); const seen = +/ SEEN=([\d.]+)/.exec(got(/PRINT_AFTER FILE/)[0])?.[1] || null; await more327(s, 'canceled'); await p.see('needs a clear plate'); await sleep(900); return seen; };
+const looked369 = (x) => (x?.looked ? +x.looked.toFixed(3) : null), hot369 = (s) => s.sim.edit(CLIP, { first_layer_bed_temp: 110 }, false), notes369 = (s) => [timer(s).file, s.sim.db.plate.wait?.file ?? null, s.sim.db.plate.due?.file ?? null];
+await test('369: “Plate is clear” finds a file that was replaced while the print waited, with the same size, time and tools', 'control=1', async (p, { s }) => {
+  const seen = await waits369(p, s); await away369(p, () => hot369(s)); await p.see('needs a clear plate', 20000); await sleep(900); const got = sentTo(s); await p.tap('Plate is clear'); await p.see('The file has changed since you scheduled it.'); await p.see('Review the file, then start the print or schedule it again.'); await sleep(900); await p.shot('369-replaced');
+  eq([+/ SEEN=([\d.]+)/.exec(got(/PRINT_AFTER FILE/)[0])[1], got(/PRINT_AFTER FILE/).length, notes369(s), await errs(p)], [seen, 1, ['', null, null], []], 'the time of the first look is sent, and nothing is scheduled');
+  // its page is there with the new file, and what is scheduled there is that one
+  await p.tap('Close'); eq([await p.js('dockside.ui.file'), await p.js(`document.querySelector('.facts').innerText.includes('110°')`)], [CLIP, true], 'the new file'); await p.ready('Start later'); await p.tap('Start later'); await p.ready('1 h'); await sleep(500); await p.tap('1 h'); await p.see('Scheduled to start'); await sleep(600); const next = +/ SEEN=([\d.]+)/.exec(got(/PRINT_AFTER FILE/)[1])[1]; eq([next > seen, notes369(s), looked369(s.sim.db.plate.due)], [true, [CLIP, null, CLIP], next], 'after another look');
+}, ASKS333);
+await test('369: ... and one that wasn’t replaced is set again with one tap, by a page that was just opened', 'control=1', async (p, { s }) => {
+  const seen = await waits369(p, s); await away369(p, () => {}); await p.see('needs a clear plate', 20000); await sleep(900); const got = sentTo(s); await p.tap('Plate is clear'); await p.see('is scheduled for'); await sleep(900);
+  eq([+/ SEEN=([\d.]+)/.exec(got(/PRINT_AFTER FILE/)[0])[1], got(/PRINT_AFTER FILE/).length, notes369(s), looked369(s.sim.db.plate.due), await errs(p)], [seen, 1, [CLIP, null, CLIP], seen, []], 'with the time of the first look');
+  // (and once more: another print, and the file is replaced then)
+  await more327(s, 'canceled'); await p.see('needs a clear plate'); await sleep(900); await away369(p, () => hot369(s)); await p.see('needs a clear plate', 20000); await sleep(900); await p.tap('Plate is clear'); await p.see('The file has changed since you scheduled it.'); eq(notes369(s), ['', null, null], 'that look counts on');
+}, ASKS333);
+await test('369: a note from before that time was kept doesn’t count as looked at just now', 'control=1', async (p, { s }) => {
+  await waits369(p, s); await away369(p, () => { delete s.sim.db.plate.wait.looked; hot369(s); }); await p.see('needs a clear plate', 20000); await sleep(900); const got = sentTo(s); await p.tap('Plate is clear'); await p.see('Couldn’t verify whether the file has changed.'); await sleep(700); eq([got(/PRINT_AFTER FILE/), notes369(s), await p.js('dockside.ui.file')], [[], ['', null, null], CLIP], 'its page is there, and nothing is scheduled');
+}, ASKS333);
+await test('369: with a printer that can’t look for that, a print is set again as ever', 'control=1', async (p, { s }) => {
+  await waits369(p, s); await away369(p, () => {}); await p.see('needs a clear plate', 20000); await sleep(900); await p.tap('Plate is clear'); await p.see('is scheduled for'); await sleep(700); eq([notes369(s), await errs(p)], [[CLIP, null, CLIP], []], 'with one tap');
+}, LOOKS310);
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)

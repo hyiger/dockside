@@ -185,7 +185,9 @@ same. A hold ends when there is another print, another pause, another filament c
 sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
-by one of the same size and time (#339). Without it nothing is started, and Dockside says so. And what a tool holds is looked at once
+by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when
+the file was looked at, and that time goes with it when it is set again, not the time of that tap: so a file that was replaced while
+the print waited for a clear plate opens its page, and nothing is scheduled (#369). And what a tool holds is looked at once
 more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
 
 **The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:

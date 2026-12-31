@@ -445,12 +445,15 @@ export const oldAmounts = (f, m = mapOf(f)) => check(f, m).flatMap((u) => (u.t ?
 export const weighing = (w) => { const x = fileOf(w.file); return rolls(x, x?.meta ? planMap(x, w) : undefined) && fdbDue(); };
 // Is that file the one that was looked at then?
 export const sameFile = (w, f) => revOf(f) === w.rev && !(w.need && f.meta && needOf(f.meta) !== w.need);
+export const CHANGED = 'The file has changed since you scheduled it', UNSURE = 'Couldn’t verify whether the file has changed';
 // ... as far as this screen knows by now (sent: how often the file had been sent when it was looked at)
 export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   if (!f) return 'The file was deleted';
   // (one kept before the size was: its time alone does not say it)
-  if (typeof w.rev !== 'string') return 'Couldn’t verify whether the file has changed';
-  if (!sameFile(w, f) || sentAgain(w.file) !== sent) return 'The file has changed since you scheduled it';
+  if (typeof w.rev !== 'string') return UNSURE;
+  if (!sameFile(w, f) || sentAgain(w.file) !== sent) return CHANGED;
+  // (... and kept before it was noted when somebody looked at it: nobody can tell the printer that then.  Now isn't it)
+  if (!w.looked && looksFor('file')) return UNSURE;
   sizesNoted(f, w.sizes); const m = planMap(f, w), no = notNow(f, m);
   return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
 }
@@ -689,7 +692,7 @@ acts.laterrun = async (m) => {
   };
   if (halt()) return;
   if (at && passed(at)) return toast(PAST);
-  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs, looked });
+  set({ sheet: null, view: 'home', file: null }); const old = s.plate?.due, d = await later({ file: f, rev, looked, need, seen, plan, has, sizes }, { minutes: +m, at, e, halt, jobs });
   // (not scheduled: its page is there again, with what was chosen for it.  Not where something else is on its way)
   if (ui.map?.file === f && !ui.file) set(d ? { map: null } : ui.view === 'home' && fileOf(f) && !occupied() && !macro('PRINT_AFTER').file ? { view: 'files', file: f } : {});
   // (refused, maybe as its file or the plate is another one by now: its page is there with that)

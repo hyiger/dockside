@@ -539,7 +539,8 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     schedule it again.` It does that before it asks whether the plate is clear, and again right before the start. A `SEEN` that is
     missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside asks
     for the time before it reads the file (`machine.proc_stats`), and sends no start and no schedule without it: a file that is
-    replaced by one of the same size and time would not be found (hyiger/dockside#339).
+    replaced by one of the same size and time would not be found (hyiger/dockside#339). That time is kept with a scheduled print. When
+    it is set again, as the plate is clear, it goes with the time of the first look, and not with the one of that tap (#369).
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
