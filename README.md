@@ -115,7 +115,8 @@ Placeholder:
   The long press on the map counts as that. The move arrows and the answers to a prompt are
   plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
   are held too. A prompt takes no answer
-  in its first half second, so that a tap meant for the page below does not answer it.
+  in its first half second, so that a tap meant for the page below does not answer it. A plain button acts
+  when the finger lifts from it, however long it was down.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A

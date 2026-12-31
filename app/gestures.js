@@ -1,7 +1,7 @@
 // What fingers do.  Every gesture has a button somewhere that does the
 // same; a gesture is the quick way, never the only one.
 //
-//   tap               data-act
+//   tap               data-act                    when the finger lifts, however long it was down
 //   hold a button     data-act with data-hold     0.6 s, starts what moves or heats
 //   long press        data-long                   0.5 s, the action gets the place
 //   slide             data-slide                  relative: a touch alone changes one step
@@ -17,13 +17,17 @@ import { standsOn } from './store.js';
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
 let spent = false;             // the lift that follows is no tap
-let down = null;               // { id, till }: what the finger came down on (till: how long after the lift its tap can come)
+let down = null;               // { id, x, y, t, till }: what the finger came down on, where and when (till: how long after the lift its tap can come)
+let up = null, told = false;   // where it lifted, until that has been looked at; and whether the browser tells of it as a touch, too
+const took = new Set();        // fingers that have pressed already when they lifted: the tap that the browser may make of one is no second one
+let last = 0, firm = false;    // whose tap it is, where the browser doesn't say; and whether that finger has pressed for longer than a tap
 const k = scale;
 const point = (e) => ({ x: e.clientX / k(), y: e.clientY / k() });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // STOP has a way of its own: see pressStop
 const isStop = (el) => !!el && ['estop', 'rehalt'].includes(el.dataset.act);
-const usable = (e) => { const el = e.target.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
+const button = (at) => { const el = at?.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
+const usable = (e) => button(e.target);
 const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset.arg ?? '', extra ?? (el.dataset.tag === undefined ? undefined : { tag: el.dataset.tag })); };
 // What a finger or a key holds is the button it came down on, for as long
 // as it can be pressed: not another one that took its place, and not one
@@ -138,10 +142,9 @@ function send(q) {
 // down already when another one pressed it does nothing more: a palm on STOP is one press, not two.
 const stops = new Map();       // fingers that came down on STOP: which one it was, and when
 let pressed = 0;               // when a finger has pressed it last
-let swallow = false;           // the tap that the browser may make of the same finger is no second one
 function pressStop(e) {
   const was = stops.get(e.pointerId); if (!was || !stops.delete(e.pointerId)) return;
-  swallow = true; down = null;
+  took.add(e.pointerId); down = null;
   const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-act]');
   if (!isStop(el) || el.disabled || el.dataset.act !== was.act || was.t <= pressed) return;
   pressed = performance.now(); run(el, was.act);
@@ -153,11 +156,11 @@ export function listen(root, fresh) {
     if (e.button) return;
     // (the first finger on the glass: whatever was down before is not, also when nobody said that it lifted)
     if (e.isPrimary) { at.clear(); stops.clear(); }
-    swallow = false; const stop = usable(e);
+    took.delete(e.pointerId); up = null; told = firm = false; const stop = usable(e);
     if (isStop(stop)) { stops.set(e.pointerId, { act: stop.dataset.act, t: performance.now() }); if (at.size) { drop(); spent = true; } return; }
     const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
     if (stops.size) { drop(); spent = true; return; }
-    if (at.size === 1) { const el = usable(e); down = { id: el && id(el) }; }
+    if (at.size === 1) { const el = usable(e); down = { id: el && id(el), x: e.clientX, y: e.clientY, t: e.timeStamp }; }
     if (at.size === 2) {
       const [a, b] = [...at.values()], zoom = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
       drop(); spent = true;
@@ -213,18 +216,41 @@ export function listen(root, fresh) {
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };
-  addEventListener('pointerup', (e) => { pressStop(e); end(e, false); });
+  addEventListener('pointerup', (e) => { last = e.pointerId; pressStop(e); const here = at.has(last); end(e, false); if (here && e.pointerType !== 'mouse') { up = e; if (!told) lift(); } });
   addEventListener('pointercancel', (e) => { stops.delete(e.pointerId); end(e, true); });
 
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
   // lifts, with another button in that place or the same one for something else.  Not STOP: nothing keeps that from being
   // pressed.  A key and a screen reader tap without a finger)
   // (beside: it was let go next to its button, on what that lies on, as to call the tap off)
-  const other = (el) => { const d = down; down = null; return !d || !el || d.till < Date.now() || isStop(el) || d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed'; };
-  root.addEventListener('click', (e) => { if (swallow && e.detail) { swallow = spent = false; return; } if (spent && !(isStop(usable(e)) && !e.detail)) { spent = false; down = null; return; } const el = usable(e); const o = other(el); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); });
+  const other = (el, d) => (!d || !el || d.till < Date.now() || isStop(el) || d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed');
+  const press = (el, d) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); };
+  root.addEventListener('click', (e) => {
+    if (e.detail && took.has(e.pointerId ?? last)) return;
+    // (what the last finger did is nothing to a key or a screen reader)
+    const d = e.detail ? down : null, was = spent && !!e.detail; down = null; spent = false; if (!was) press(usable(e), d);
+  });
+  // A browser makes no tap of a touch that takes longer than its own long press (0.7 s in Chrome, less on some phones), and
+  // nobody is told: a Pause that was pressed firmly did nothing.  So a finger that stays longer than for a tap presses when it
+  // lifts.  Up to its long press the browser makes a tap of it all the same: that comes down on what the page has there by then,
+  // and presses nothing (took), nor does it take the focus from a dialog that has just opened (mousedown).
+  //   (a finger that has hardly moved is where it came down: a browser takes that place for all of a tap, and moves it onto a button
+  // that the finger was only near.  One that rolls is still on its button, and one that slides is not)
+  //   (a phone lets a page start a video at the end of a touch, and not when a pointer lifts: so it is that, where there is a touch.
+  // What the finger came down on is told of it, also when it is on the page no more by then)
+  const lift = () => {
+    const e = up, d = down; up = null; if (!e || !d || spent || e.timeStamp - d.t < 300) return;
+    const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15, el = button(still ? document.elementFromPoint(d.x, d.y) : document.elementFromPoint(e.clientX, e.clientY));
+    if (still || (far < 30 && el && id(el) === d.id)) { took.add(e.pointerId); down = null; firm = true; press(el, d); }
+  };
+  root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
   // Two fingers belong to this page, not to the browser
-  root.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+  const ended = () => { told = false; lift(); };
+  root.addEventListener('touchstart', (e) => {
+    told = true; e.target.addEventListener('touchend', ended, { once: true });
+    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+  }, { passive: false });
   let turned = 0;
   root.addEventListener('wheel', (e) => {
     const box = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');

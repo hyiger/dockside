@@ -6532,6 +6532,33 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
+// (what a browser tells the page of a finger, in order: tapsOf(p) from then on, and empties it)
+const tapsOf = async (p) => { await p.js(`window.seen0||=(()=>{const l=[];for(const n of ['contextmenu','click','pointercancel'])addEventListener(n,(e)=>e.detail===0&&n==='click'?0:l.push(n),true);return l})();0`); return p.js('seen0.splice(0)'); };
+const placeOf = (p, sel) => p.js(`(()=>{const e=document.querySelector('${sel}');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`), long = (p, b, ms) => p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 500]]);
+for (const W of [0, 390]) await test(`360: a plain button acts when the finger lifts from it, however long it was down, and once${W ? ', on a phone' : ''}`, `speed=5&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  // (no tool change: the words for one move the page of a phone under the finger, and that is another matter)
+  await runsL(p); await p.js('sim.job.next=1e6;0'); if (W) await p.size(390, 844, true); await tapsOf(p); const sent = (re) => ran(p, re), state = () => p.js('sim.o.print_stats.state');
+  // (0.9 s is a long press for the browser: it makes no tap of it.  0.4 s is none, and it makes one, which is no second press)
+  for (const [ms, says] of [[900, true], [400, false]]) {
+    await p.js('ran.length=0'); await long(p, await p.ready('Pause'), ms); await p.see('Paused'); eq([await sent('/PAUSE/'), (await tapsOf(p)).includes('contextmenu')], [['PAUSE JOB=1'], says], `Pause, ${ms} ms`);
+    // a button that has to be held: not with a short one, and once with a long one
+    await sleep(600); const b = await p.ready('Resume'); await long(p, b, 200); eq([await sent('/RESUME/'), await state()], [[], 'paused'], 'Resume, too short'); await long(p, b, 900); await p.see('Printing'); eq((await sent('/RESUME/')).length, 1, 'Resume'); await tapsOf(p); await sleep(600);
+  }
+  // it opens a question, and is no answer to it
+  for (const ms of [900, 400, 100]) { await long(p, await p.ready('Cancel print'), ms); await p.see('Cancel this print?'); eq([await p.at(), await state()], ['Cancel this print?', 'printing'], `Cancel print, ${ms} ms`); await p.tap('Keep printing'); await p.gone('Cancel this print?'); }
+  // it slides off its button, or the button is one for another print by then: nothing, and only that is said
+  await p.js('ran.length=0'); const a = await p.ready('Pause'), drag = [['down', a.x, a.y, 60], ...p.line([a.x, a.y], [a.x, a.y - 160], 6).slice(1).map(([x, y]) => ['move', x, y, 30]), ['up', a.x, a.y - 160, 500]]; await p.thumb(drag); eq([await sent('/PAUSE/'), (await p.text()).includes('just changed')], [[], false], 'let go beside it');
+  await p.js(`setTimeout(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;sim.publish()},300);0`); await long(p, await p.ready('Pause'), 900); await p.see('This has just changed. Check it, then tap again.'); eq(await sent('/PAUSE/'), [], 'for another print by then');
+});
+await test('360: a long press on a move arrow is one move, and the long press on a file and on the bed stay what they are', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await tapsOf(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await tapsOf(p); const moves = () => ran(p, '/SCREEN_MOVE/');
+  await long(p, await p.find('X plus'), 900); await sleep(300); eq([await moves(), await tapsOf(p)], [['SCREEN_MOVE X=10'], ['contextmenu']], '900 ms'); await p.ready('X plus'); await long(p, await p.find('X plus'), 100); await sleep(300); eq((await moves()).length, 2, '100 ms');
+  await p.ready('X plus'); await sleep(500); await long(p, await placeOf(p, '.bed .area'), 300); eq((await moves()).length, 2, 'the bed, too short'); const m = await placeOf(p, '.bed .area'); await long(p, { x: m.x - 60, y: m.y - 40 }, 900); await sleep(300); eq((await moves()).length, 3, 'the bed, held');
+  // (the menu of the file, whose Delete lies over that of the question that it opens: the tap that the browser makes of 0.4 s comes down there)
+  await p.tap('Files'); await p.see('on printer'); const f = await p.find('runout_test'); await long(p, f, 900); await p.see('Start later'); eq(await p.js('dockside.ui.file'), null, 'the menu, and not the file'); await sleep(600);
+  for (const [ms, says] of [[120, 'click'], [400, 'click'], [900, 'contextmenu']]) { await tapsOf(p); await long(p, await p.find('Delete'), ms); await p.see('permanently deletes the file'); await sleep(300); eq(await tapsOf(p), [says], `what the browser makes of ${ms} ms`); eq(await p.js(`dockside.s.files.some((f)=>f.path==='runout_test.gcode')&&!!document.querySelector('.over .dlg')`), true, `Delete, ${ms} ms: asked, and not answered`); await p.tap('Keep file'); await p.gone('permanently deletes'); if (ms < 900) { await long(p, await p.find('runout_test'), 900); await p.see('Start later'); await sleep(600); } }
+  await long(p, await p.find('runout_test'), 120); await till(p, `dockside.ui.file==='runout_test.gcode'`);
+});
 
 // --- The dark screen ---
 // (dark)

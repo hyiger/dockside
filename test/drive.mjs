@@ -123,6 +123,9 @@ async function start(own, close, query, base, ms, silent) {
     },
     // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
     async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
+    // thumb: a finger that the browser itself takes apart into taps, long presses and glides (its own touches of above have none
+    // of that): [down, move or up, x, y, ms until the next].  Every touch of this page is one from then on.  (It gives no answer to them)
+    async thumb(steps) { await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' }); for (const [what, x, y, ms = 60] of steps) { send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[what], x, y, button: 'left', buttons: what === 'up' ? 0 : 1, clickCount: 1 }).catch(() => {}); await sleep(ms); } },
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
     async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
