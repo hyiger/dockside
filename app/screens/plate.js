@@ -452,7 +452,8 @@ function outdated(d, file, id, tell) {
   if (!d || d !== itsDue(file, id) || !s.listed) return d?.rev === 'replaced' && d === itsDue(file, id) ? 'was replaced' : '';
   const f = s.files?.find((x) => x.path === file);
   if (!f) return 'was deleted';
-  if (d.rev === 'replaced' || (typeof d.rev === 'string' && revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
+  // (kept before the size was, it is only its time.  A number that isn't that time is no version of this file, also one that was damaged)
+  if (d.rev === 'replaced' || (typeof d.rev === 'number' ? !(Math.abs(f.modified - d.rev) < .001) : revOf(f) !== d.rev) || (f.meta && d.need && needOf(f.meta) !== d.need)) return 'was replaced';
   // (nothing puts that right again)
   // (a printer that says which tools it keeps knows it better than the connection that was lost)
   const as = keptAs(f, d); if (as === false || (d.plan && s.p.indx_tool_mapping?.kept === false)) return KEPT; if (d.plan?.lost && !as) return LOST;

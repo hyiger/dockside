@@ -951,20 +951,22 @@ export const prefsIn = (v) => Object.fromEntries(Object.entries(plain(v) || {}).
 // one starts by itself, so nothing that it is held against is left out as if nobody had noted it: that print would start
 // unchecked.  What can't be read of that stays as something that nothing is equal to, and the last look before the start cancels
 // the print for it, and says so: a filament or all of them (null), the tools that were chosen (to: null), the version of the
-// file ('' is none), and what the file needs, which stays as it is.  The rest counts as not set.  Without it more is
-// looked at and not less: at once instead of right before the start (at, by), for every print of that file (id, delay)
+// file ('' is none, and a number is a time that the file has or not: outdated in plate.js), and what the file needs, which
+// stays as it is.  The rest counts as not set.  Without it more is looked at and not less: at once instead of right before the
+// start (at, by), for every print of that file (id, delay)
 const isNo = (v) => Number.isInteger(v) && v >= 0, listOf = (v, is) => Array.isArray(v) && v.every(is), unset = (x) => x == null;
 const NOTE = { id: isNum, at: isNum, delay: isNum, looked: isNum, by: (v) => isNum(plain(v)?.up) && (unset(v.time) || isNum(v.time)), seen: (v) => listOf(v, isText), sizes: (v) => listOf(v, (x) => isNum(x) && x > 0), mark: (v) => !!plain(v), what: isText, then: isText, said: isText };
 const toolIn = (v) => (isText(plain(v)?.type) && ['id', 'roll', 'look'].every((k) => unset(v[k]) || isText(v[k])) ? v : null), hadIn = (v) => plain(v) && Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toolIn(x)]));
 const planIn = (v) => { const x = plain(v), ok = listOf(x?.to, isNo) && (unset(x.join) || (!!plain(x.join) && Object.entries(x.join).every(([a, b]) => /^\d+$/.test(a) && isNo(b)))); return { ...x, ...(ok ? {} : { to: null, join: {} }), ...(unset(x?.has) ? {} : { has: hadIn(x.has) }) }; };
-const noteIn = (v) => {
+// (starts: by itself.  For one that waits somebody can have noted no version, and it isn't set again then)
+const noteIn = (v, starts) => {
   if (!isText(plain(v)?.file)) return null;
   const x = Object.fromEntries(Object.entries(v).filter(([k, y]) => unset(y) || !Object.hasOwn(NOTE, k) || NOTE[k](y))); if (!isNum(x.at) || unset(x.by) !== unset(v.by)) { x.at = null; delete x.by; }
-  if (!unset(x.rev) && !isText(x.rev) && !isNum(x.rev)) x.rev = '';   // (a number: one of before the size was noted, too)
+  if (unset(x.rev) ? starts : !isText(x.rev) && !isNum(x.rev)) x.rev = '';   // (a number: one of before the size was noted, too)
   return { ...x, ...('has' in x ? { has: hadIn(x.has) } : {}), ...(unset(x.plan) ? {} : { plan: planIn(x.plan) }) };
 };
 // (whether the plate is clear is not known then, and that is not clear.  A dock with the head in it stays one, whatever its number is)
-export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x) x[k] = noteIn(x[k]); if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
+export const plateIn = (v) => { const x = { ...plain(v) }; for (const k of ['wait', 'due', 'dropped']) if (k in x) x[k] = noteIn(x[k], k === 'due'); if ('clear' in x && typeof x.clear !== 'boolean') x.clear = false; return x; };
 // ... and a note of a scheduled print of which not even the file can be read: is there one, that is no print of somewhere else
 let noteOdd = false; export const oddNote = () => noteOdd && !s.plate?.due;
 
