@@ -101,8 +101,10 @@ else
 fi
 
 # Read by the program that uses it, so that both understand the same
-was="$(python3 "$HERE/kiosk.py" --config "$CONF" --show)" \
+was="$(python3 "$HERE/kiosk.py" --config "$CONF" --show)" || [ $? != 78 ] \
     || die "Correct $CONF or delete it, then run this again."
+[ -n "$was" ] || die "$HERE/kiosk.py does not work: it is damaged.
+Get the files of Dockside again, then run this again."
 read -r printer control turn <<< "$was"
 control="${new_control:-$control}"
 turn="${new_turn:-$turn}"
@@ -221,8 +223,10 @@ SyslogIdentifier=dockside
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
-# Without a display the console stays where it is
-ExecCondition=/bin/sh -c 'exec /usr/bin/python3 "$kiosk" --display'
+# Without a display the console stays where it is, and that is no fault.  The
+# program has to say so in a word: one that is damaged or gone says nothing, and
+# systemd takes its code (1 to 254) for no fault either.  255 is one
+ExecCondition=/bin/sh -c 'case \$\$(/usr/bin/python3 "$kiosk" --display) in connected) ;; none) exit 1 ;; *) echo "$kiosk does not work: it is damaged, gone or not readable. Get the files of Dockside again, then run pi/install.sh" >&2; exit 255 ;; esac'
 ExecStartPre=+/usr/bin/chvt 7
 ExecStopPost=+/bin/sh -c 'read -r vt < /sys/class/tty/tty0/active; [ "\$\$vt" != tty7 ] || chvt 1'
 Restart=on-failure

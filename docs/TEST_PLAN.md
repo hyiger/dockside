@@ -419,7 +419,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | PI-2 | `--turn` as the display is mounted. Tap all four corners | The picture is upright, and the taps land where the finger is | D | – |
 | PI-3 | `--control`, then `--look-only`, then `--control` | It changes with the next start of the page | D | – |
 | PI-4 | Install during a print, a paused print and a print from a computer | It refuses | D | – |
-| PI-5 | Start the Raspberry Pi with and without the display | With: the page comes by itself. Without: no failed service | D | – |
+| PI-5 | Start the Raspberry Pi with and without the display. With it, rename `~/dockside` and `sudo systemctl restart dockside`. A minute later give it its name back, then `sudo systemctl reset-failed dockside` and `sudo systemctl start dockside` | With: the page comes by itself. Without: no failed service. Renamed: after that minute `systemctl --failed` names `dockside`. At the end the page is back | D | – |
 | PI-6 | End Chromium (`pkill chromium`), idle | The light goes on, the page is back by itself | D | `pi/test_kiosk.py` |
 | PI-7 | A print of some hours, once with the display on and once with it dark. Read `klippy.log` | No *Timer too close*, no lost bytes to a board, no pause in the print. Chromium stays on two cores | D | – |
 | PI-8 | The same with the camera open for 10 minutes | The same | D | – |

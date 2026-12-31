@@ -31,7 +31,8 @@ When picture and touch are right:
 | `--user <name>` | for another user than the one that calls it. Once is enough: the next runs keep that user, whoever calls them. The installer stops when the user can't read Dockside's files |
 | `--image` | in the build of an SD card image: installs and switches the service on, starts nothing and asks no printer |
 
-What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`.
+What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`. When
+`pi/install.sh` is among them, run it again: the service is as the last run has written it.
 
 ## What it does
 
@@ -51,7 +52,8 @@ What is not named stays as it was. After an update of the files: `sudo systemctl
 - **If the browser ends, or the page is silent for 90 seconds,** the light goes on and everything starts
   again. After 8 starts within half an hour it gives up; then `sudo systemctl reset-failed dockside` and
   `sudo systemctl start dockside`, or a restart of the Raspberry Pi. Without a display the service does not
-  start and leaves no error.
+  start and leaves no error. When Dockside's files are damaged, gone or not readable, it tries as
+  often, and then `systemctl --failed` shows it.
 - **Klipper goes first:** the browser may use only two of the four cores. The login that the display
   needs puts it beside your own logins (`user.slice`), not beside the services, so `user.slice` as a whole
   gets a fifth of the weight that Klipper's side has. That counts only when the processor is busy, and

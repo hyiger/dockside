@@ -6,6 +6,7 @@ import http.server
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -314,6 +315,23 @@ class InsideTest(Case):
         self.assertEqual(self.inside('0')[0][1][-1], 'normal')
 
 
+class DisplayTest(Case):
+    def test_418_waited_for(self):
+        # One that is still starting: it is there at the third look
+        status = self.write('card1-DSI-1/status', 'disconnected\n')
+        looks = []
+
+        def sleep(secs):
+            looks.append(secs)
+            if len(looks) == 2:
+                self.write('card1-DSI-1/status', 'connected\n')
+        with unittest.mock.patch.object(kiosk, 'DISPLAYS', status), unittest.mock.patch.object(kiosk.time, 'sleep', sleep):
+            self.assertTrue(kiosk.has_display())
+            self.write('card1-DSI-1/status', 'disconnected\n')
+            self.assertFalse(kiosk.has_display(0))
+        self.assertEqual(len(looks), 2)
+
+
 class ServerTest(Case):
     def setUp(self):
         super().setUp()
@@ -576,6 +594,56 @@ class InstallTest(Case):
         code, said = self.install('--remove')
         self.assertEqual((code, os.path.exists(self.unit), os.path.exists(self.conf)), (0, False, False), said)
         self.assertIn('runuser -u klipper -- sh -c cd && rm -rf .cache/dockside', self.called())
+
+    def test_418_only_no_display_is_no_fault(self):
+        # systemd starts the service after 0, leaves it off without a fault after 1 to 254, and after 255 it has failed
+        self.assertEqual(self.install('--user', 'klipper')[0], 0)
+        line, = self.setting('ExecCondition')
+        condition = [x.replace('$$', '$').replace('/usr/bin/python3', sys.executable + ' -B') for x in shlex.split(line)]
+        self.assertEqual(condition[:2], ['/bin/sh', '-c'])
+        kiosk_py = os.path.join(self.pi, 'kiosk.py')
+        with open(kiosk_py) as f:
+            whole = f.read()
+        # (a display that can be pulled out here, and that is waited for not as long)
+        for a, b in (("DISPLAYS = '/sys/class/drm/", "DISPLAYS = '%s/drm/" % self.dir), ('wait=30.', 'wait=.1')):
+            self.assertEqual(whole.count(a), 1)
+            whole = whole.replace(a, b)
+
+        def ask(text, status='connected', mode=0o644):
+            self.write('drm/card1-DSI-1/status', status + '\n')
+            if text is None:
+                os.unlink(kiosk_py)
+            else:
+                os.chmod(self.write('home/klipper/dockside/pi/kiosk.py', text), mode)
+            r = subprocess.run(condition, env={'HOME': self.home, 'PATH': os.environ['PATH']}, capture_output=True, text=True, timeout=60)
+            return r.returncode, r.stdout + r.stderr
+        self.assertEqual(ask(whole), (0, ''))
+        self.assertEqual(ask(whole, 'disconnected'), (1, 'No display is connected. Nothing to do.\n'))
+        end = whole.index("if __name__ == '__main__'")
+        broken = [whole[:whole.index('default=CONFIG')], '', whole[:end], 'raise SystemExit(0)', 'raise SystemExit(1)', 'print("Traceback")']
+        with self.assertRaises(SyntaxError):
+            compile(broken[0], 'kiosk.py', 'exec')
+        for status in ('connected', 'disconnected'):
+            for text in broken + [None]:
+                code, said = ask(text, status)
+                self.assertEqual(code, 255, (text and text[-60:], said))
+                self.assertIn('%s/kiosk.py does not work' % self.pi, said)
+        if os.getuid():
+            self.assertEqual(ask(whole, mode=0)[0], 255)
+            os.chmod(kiosk_py, 0o644)
+        # a service that was installed before that goes by the code
+        self.write('home/klipper/dockside/pi/kiosk.py', whole)
+        for status, code in (('connected', 0), ('disconnected', 1)):
+            self.write('drm/card1-DSI-1/status', status)
+            self.assertEqual(subprocess.run([sys.executable, '-B', kiosk_py, '--display'], capture_output=True, timeout=60).returncode, code)
+
+    def test_418_installer_and_a_damaged_program(self):
+        for text in ('', 'def main(:', 'import nothing_like_it'):
+            self.write('home/klipper/dockside/pi/kiosk.py', text)
+            code, said = self.install()
+            self.assertEqual((code, os.path.exists(self.unit), self.called()), (1, False, ''), said)
+            self.assertIn('kiosk.py does not work', said)
+            self.assertNotIn('Correct', said)
 
     def test_390_starts_again(self):
         # What the end with 1 of LoopTest is for: eight times in half an hour, and not when another start is of no use

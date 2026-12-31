@@ -273,14 +273,19 @@ def main():
     p.add_argument('--inside', action='store_true',
                    help='for this program itself: runs in the compositor')
     p.add_argument('--display', action='store_true',
-                   help='for the service: is a display connected?')
+                   help='for the service: is a display "connected", or "none"?')
     p.add_argument('--show', action='store_true',
                    help='for install.sh: printer, control and turn, as read')
     args = p.parse_args()
     if args.display:
+        # The service goes by the word (install.sh).  The code says the same for
+        # one that was installed before that, and Python gives it for a file
+        # that is damaged, too
         if os.environ.get('WLR_BACKENDS') or has_display():
+            log('connected')
             return 0
-        log('No display is connected. Nothing to do.')
+        log('none')
+        print('No display is connected. Nothing to do.', file=sys.stderr)
         return 1
     conf = settings(args.config)
     if args.show:
