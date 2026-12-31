@@ -287,7 +287,7 @@ In a dialog all of its buttons wait, *Close* too,
 and a question that is asked once more is a new one, also with the same words.
 Elsewhere what only leads to another page waits only where the last tap was, and so does what is held or dragged. A hold there begins
 to fill when the half second is over, and a bar counts if it has been there for that long when the finger lifts. The keys for a name or
-a number never wait: they send nothing, and what they do is seen at once.
+a number wait only after the dark: they send nothing, and what they do is seen at once.
 
 **The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
 `_PRINT_CHECK JOB=<n> FAN=0`, and `RESUME … FAN=0` where the printer lists `resume_fan` (#344, `NEEDS.md`, 53). When somebody has just

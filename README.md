@@ -123,7 +123,7 @@ Placeholder:
   was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
   question that nobody has read. After the dark screen it is 0.8 seconds, and somebody who goes on tapping in one
   place presses what has come up there after 1.5 seconds. A button that is held there begins to fill when that half
-  second is over. The same button again, the keys, the steps and the arrows are as quick as ever, and *STOP* never
+  second is over. The same button again, the keys, the steps and the arrows wait only after the dark screen, and *STOP* never
   waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. What it says between the two is at the top, clear of *Pause*,

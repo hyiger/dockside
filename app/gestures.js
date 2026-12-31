@@ -94,8 +94,8 @@ addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another
 // what is held and for a bar that is dragged.  They are seen meanwhile: so a hold begins when that half second is over, if the finger
 // is still there, and a bar counts if it was there for that long when the finger lifts (looked).  In a dialog everything is new, its
 // Close too: it can come up by itself.
-//   Never STOP: that comes before all of this (see pressStop).  Nor the keys: they are typed blindly, each beside the last one, they send
-// nothing, and what they do is seen at once.  Nor the same button again, such as a step or an arrow: if it has stayed there since, it is
+//   Never STOP: that comes before all of this (see pressStop).  Nor the keys, but after the dark: they are typed blindly, each beside the
+// last one, they send nothing, and what they do is seen at once.  Nor the same button again, such as a step or an arrow: if it has stayed there since, it is
 // what was meant, whatever it says by now.  Nor a switch, whichever way it stands
 const NEW = 500, AWAKE = 800, ROW = 1500, PLACE = 60, KEYS = new Set(['key', 'keydel', 'keyspace', 'keyshift', 'keylayer']), PRESS = '#screen [data-act], #screen [data-slide], #screen [data-long]';
 let shots = [];                // the last drawings: { t, dark, at, all: [{ el, key, r }], slid }, each on the glass until the next one (at: how far everything was scrolled.  arm: what lay over the rest.  slid: a finger has moved it since)
