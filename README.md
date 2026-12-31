@@ -186,8 +186,9 @@ Placeholder:
   space bar on a button that has to be held starts nothing, and the page says how to press it.
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
   Enter presses nothing there. Any key wakes the dark screen, does nothing else until it lifts, and
-  leaves the focus where it was. A dashed line is around what the next key goes to. The line around a
-  tool in the printhead, and around what is selected or chosen, is solid.
+  leaves the focus where it was. A dashed line is around the button, the bar or the object on the bed
+  that the next key goes to. A title that has the focus has none. The line around a tool in the
+  printhead, and around what is selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
