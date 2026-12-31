@@ -133,9 +133,10 @@ Placeholder:
 - **The number of tools** is what the printer reports: 2 x 2 large cards up to 4 tools, 3 x 2 up
   to 6, 4 x 2 up to 8.
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
-  The long press on the map counts as that. The move arrows and the answers to a prompt are
-  plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
-  are held too. A plain button acts
+  The long press on the map counts as that. The move arrows, short steps of *Extrude* and *Retract*, and the
+  answers to a prompt are plain taps. Some answers are held too: those that start a delayed print, send a stuck
+  nozzle into a dock, or go on with a print that waits for a full bin, *Load* for a spool that was held to the
+  reader or chosen from the printer's list, and *Load again* for a tool that isn't feeding. A plain button acts
   when the finger lifts from it, however long it was down.
 - **What has only just come under a finger takes no tap** for its first half second: a dialog or a prompt, what
   was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
