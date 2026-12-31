@@ -327,10 +327,10 @@ function named() {
 // sent behind that: by its answer the printer has got to it
 let stray = '';
 function strayed(file, id) {
-  const e = s.era, d = s.plate.due, key = `${e} ${d?.file} ${d?.at}`; if (!d || d.id != null || d.delay == null || itsDue(file, id) || own || adrift || setting || occupied() || lookOnly()) return void (stray = '');
+  const e = s.era, d = s.plate.due, key = `${e} ${d?.file} ${d?.at}`; if (!d || d.id != null || d.delay == null || itsDue(file, id) || own || adrift || setting || occupied() || lookOnly() || !live()) return void (stray = '');   // (one that has stopped answers every line with an error, on every console)
   if (stray === key) return; stray = key;
   setTimeout(async () => {
-    const on = () => stray === key && s.era === e, no = on() ? await quietly('') : '', m = on() && no === null ? await armed() : null;
+    const on = () => stray === key && s.era === e && live(), no = on() ? await quietly('') : '', m = on() && no === null ? await armed() : null;
     if (on() && m && !fits(m, d)) unnoted(d); if (stray === key) stray = '';
   }, 10000);
 }
@@ -438,7 +438,7 @@ const lasts = (key, why, ms = 5000) => {
 };
 const SOONEST = 90000;
 function outdated(d, file, id, tell) {
-  if (own) return '';   // (it is being set at this moment, by this screen, and has its tools only after that)
+  if (own?.era === s.era) return '';   // (it is being set at this moment, by this screen, and has its tools only after that)
   if (!d || d !== itsDue(file, id) || !s.listed) return d?.rev === 'replaced' && d === itsDue(file, id) ? 'was replaced' : '';
   const f = s.files?.find((x) => x.path === file);
   if (!f) return 'was deleted';
