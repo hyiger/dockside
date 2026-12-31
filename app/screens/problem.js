@@ -238,6 +238,9 @@ onLine((text) => {
 
 // Opens over the page
 export function trouble() {
+  // (what may still move comes first: behind this there can be a page that asks for a hand, as at a dock, and that one is there
+  // again as soon as the connection is)
+  if (inDoubt()) return messages();
   const tc = s.p.indx_toolchanger || {}, now = fault(), due = failedChange(), safe = now && ui.hushed !== now ? still(now) : (win = null);
   if (due && ui.hushed !== now) return undone(due, now, safe);
   if (now === 'unknown' && ui.hushed !== now && !tc.busy) {
@@ -256,13 +259,15 @@ export function trouble() {
   // (what was read on one of the pages above, or on that of a filament change, went with it: it was put away with Later, or
   // it is settled)
   const free = (!s.prompt || asksChange(s.prompt)) && (!busy() || ui.cal?.state === 'aside'); if (free) pageGone();
-  const e = s.errors.at(-1);
   // (a calibration says itself what went wrong.  Not where it waits for the head to be moved out of a dock:
   // a print that may start by itself, or motors that did not go off, matter there)
-  // (all that nobody has read yet, the last one first: OK is for all of them)
+  return free ? messages() : '';
+}
+// All that nobody has read yet, the last one first: OK is for all of them
+function messages() {
+  const e = s.errors.at(-1); if (!e) return '';
   const rest = s.errors.slice(0, -1).filter((x, i, l) => !oneError(x.text, e.text) && l.findIndex((y) => oneError(y.text, x.text)) === i).reverse();
-  if (e && free) return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(messageOf(e.text))}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(messageOf(x.text))}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
-  return '';
+  return ask(`error ${s.errors.length} ${e.text}`, heading(esc(e.title || 'Printer rejected the command')), `<p class="why">${esc(messageOf(e.text))}</p>${rest.length ? `<p>Before that:</p>${rest.map((x) => `<p class="why">${x.title ? `${esc(x.title)}\n` : ''}${esc(messageOf(x.text))}</p>`).join('')}` : ''}`, btn('OK', 'ok', { cls: 'primary' }), { esc: 'ok' });
 }
 // The printer watches its chamber by itself.  When that gets too hot it turns the heaters off and ends the print, and
 // all that is left to see of it is a print that was canceled.  So it is said, once, and stays until somebody has read it

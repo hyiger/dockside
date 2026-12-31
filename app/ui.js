@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, steady } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, steady, inDoubt } from './store.js';
 import { byHandFirst, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
@@ -325,7 +325,8 @@ export const headHeld = () => !!headAsks() && xy() === 'on';
 // counts for a moment, from when it was asked for, and one that was long on its way counts for nothing.
 export const FRESH = 1500;
 let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
-const heardNow = () => (heard && heard.of === session() && steady() - heard.at < FRESH ? heard.p : null);
+// (nor does any as long as something that was lost with the connection may still move the head, and nobody has read that)
+const heardNow = () => (heard && heard.of === session() && steady() - heard.at < FRESH && !inDoubt() ? heard.p : null);
 export async function askNow() {
   const of = session(), at = steady(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (steady() - at);
   if (!p || of !== session() || left <= 0) return null;

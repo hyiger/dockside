@@ -115,9 +115,11 @@ clock of the screen's device alone, which can be set back in that time.
 In the first 3 seconds nobody can tell that a connection has gone silent. What is pressed then goes out at once, and can
 still arrive when the connection comes back, for up to some 25 seconds as Moonraker closes it by itself. The printer can't
 tell that such a command is late. So when the connection is lost before the printer has confirmed a home, a move, a tool
-change or heat, the page of the lost connection names it, says that the printer may still do it, and to keep your hands
-out. The same message stays after that until somebody has read it. For what has a page of its own that comes back, such as
-loading a filament or *Resume*, it is said only if the printer may not have got the command yet.
+change, a calibration, *Measure dock* or heat, the page of the lost connection names it, says that the printer may still do
+it, and to keep your hands out. The same message stays after that until somebody has read it. It comes before the page of
+a dock, a fault or a question of the printer, and until then none of them asks for a hand in the printer. For what has a
+page of its own that comes back, such as loading a filament or *Resume*, it is said only if the printer may not have got
+the command yet.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
 so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For

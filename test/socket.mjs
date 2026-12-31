@@ -1648,6 +1648,19 @@ await test('374: on the page of the readings, too', 'control=1', async (p, { s }
   await p.see('Ready'); const as = swallows(s, /SCREEN_HOME/); await p.js('dockside.acts.readings();0'); await p.see('Live'); await p.js('dockside.acts.home();0'); await p.see('No connection'); await p.see(`${HANDS}. It may still do this: Home.`); eq(await p.audit(), [], 'too small or cut'); await p.shot('unconfirmed-readings'); as();
   await p.see('confirmed this: Home.', 9000); await p.tap('OK'); await p.gone(HANDS);
 });
+// ... and what was lost at a dock, where a hand has just been, is said before anything asks for that hand again
+await test('374: Measure dock that went out with the connection is said, and read before the page asks for a hand again', 'control=1', async (p, { s }) => {
+  await hand280(p); await sleep(700); eq(await asks280(p), [true, true, true], 'asked for'); const as = swallows(s, /INDX_DOCK_ACCEPT/); await p.tap('Measure dock'); await p.see('Printer connection lost'); await p.see('confirmed this: Measure dock 2.'); await p.see(HANDS); eq(await p.audit(), [], 'too small or cut'); as();
+  await p.gone('Printer connection lost', 9000); await p.see('confirmed this: Measure dock 2.'); await sleep(2500); eq(await asks280(p), [false, false, false], 'no hand is asked for, also behind it'); await p.shot('unconfirmed-dock'); await p.tap('OK'); await p.see(PUSH280, 3000); eq([await asks280(p), await errs(p)], [[true, true, true], []], 'read: asked for again');
+  // the control: measured, and then the connection goes
+  await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await sleep(400); s.cut(); await p.see('Printer connection lost'); await sleep(300); eq((await p.text()).includes(HANDS), false, 'nothing is open'); await p.gone('Printer connection lost', 9000); await p.see('Calibration', 9000); await sleep(400); eq([await errs(p), (await p.text()).includes(HANDS)], [[], false], 'nor after it');
+});
+await test('374: ... and so with a dock of the printer’s own setup', 'control=1', async (p, { s }) => {
+  const push = 'Push the head straight into dock 0', says = async () => (await p.text()).includes(push); await p.see('Ready'); void s.sim.script('CALIBRATE_PRINTER STEP=docks').catch(() => {}); await p.see('2 of 9: Docks'); await sleep(700); await p.tap('Start'); await p.see(push, 30000); await sleep(700);
+  const as = swallows(s, /_CAL_DOCK_MEASURE/); await p.tap('Measure'); await p.see('Printer connection lost'); await p.see('confirmed this: Answer to a question.'); as(); await p.gone('Printer connection lost', 9000); await p.see(HANDS); await sleep(1500); eq(await says(), false, 'not asked for yet'); await p.tap('OK'); await p.see(push, 3000);
+  // the control: a connection that goes with nothing on its way
+  s.cut(); await p.see('Printer connection lost'); await p.see(push, 9000); eq(await errs(p), [], 'nothing to say');
+});
 // 404: "Pause sent" is only said of a pause that has gone out
 const HELD404 = 'not sent yet. Checking the connection.', shows404 = async (p, s, ms, got) => { const seen = []; for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) { const t = await p.text(), said = /[^\n]*(?:finishes the current step|not sent yet)[^\n]*/i.exec(t)?.[0] || ''; if (seen.at(-1)?.[0] !== said) seen.push([said, got().length]); } return seen; };
 const prints404 = async (p, s) => { await p.see('Ready'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"').catch(() => {}); await p.see('Cancel print'); await p.see('Printing'); await sleep(500); };

@@ -263,11 +263,12 @@ const owed = (no) => {
 };
 // What moves or heats can still do that after the connection was lost, when nobody expects it any more: also when it was sent
 // into a silence that nobody knew of yet, and arrives when that is over.  So it is said, by the name of what was pressed, on the
-// page of the lost connection (inDoubt), and until somebody has read it.  A pause, a cancel, the start of a print and a
-// scheduled one have words of their own.  And what is in GO_ON has a page that comes back with the connection: that is said only
-// if the printer may not have it yet.  (nor is SCREEN_FEED in here: the head stands still in it, and nothing heats)
+// page of the lost connection (inDoubt), and until somebody has read it: before that no page asks for a hand (trouble, heardNow).
+// A pause, a cancel, the start of a print and a scheduled one have words of their own.  And what is in GO_ON has a page that
+// comes back with the connection: that is said only if the printer may not have it yet.  (nor is SCREEN_FEED in here: the head
+// stands still in it, and nothing heats)
 const MOVES = [[/^SCREEN_HOME\b/, 'Home'], [/^SCREEN_MOVE\b/, 'Move'], [/^(?:SCREEN_PICK|INDX_PICK_TOOL) TOOL=(\d+)/, 'Pick up T$1'], [/^(?:SCREEN_PARK|INDX_PARK_NOZZLE)\b/, 'Park nozzle'],
-  [/^SET_INDX_TOOL_TEMPERATURE TOOL=(\d+) TARGET=([1-9]\d*)/, 'Heat T$1 to $2 °C'], [/^M1[49]0 S([1-9]\d*)/, 'Heat bed to $1 °C'], [/^(?!INDX_FILAMENT_SENSOR_)\w*(?:CALIBRATE|SELFTEST)(?!_PRINTER)/, 'Calibration']];
+  [/^SET_INDX_TOOL_TEMPERATURE TOOL=(\d+) TARGET=([1-9]\d*)/, 'Heat T$1 to $2 °C'], [/^M1[49]0 S([1-9]\d*)/, 'Heat bed to $1 °C'], [/^INDX_DOCK_ACCEPT DOCK=(\d+)/, 'Measure dock $1'], [/^(?!INDX_FILAMENT_SENSOR_)\w*(?:CALIBRATE|SELFTEST)(?!_PRINTER)/, 'Calibration']];
 const GO_ON = [[/^(?:RESUME|M24)\b|^printer\.print\.resume$/, 'Resume'], [/^INDX_RETRY_CHANGE (?!.*ASK=1)/, 'Finish tool change'], [/^(?:_AUTOLOAD_)?LOAD_/, 'Load'], [/^UNLOAD_/, 'Unload'], [/^(?:CHANGE_|M600\b)/, 'Change filament'], [/^PURGE_/, 'Purge'], [/^COLD_PULL\b/, 'Cold pull'],
   [/^(?:SETUP|CALIBRATE|SELFTEST)_PRINTER\b/, 'Printer setup'], [/^_(?!(?:PRINT|SCREEN)_CHECK|\w*_(?:CLOSE|DISMISS|ABORT|CANCEL|LATER|NEVER|SPOOL)\b)/, 'Answer to a question']];
 export const doubtful = (what, there) => [...new Set(what.split('\n').map((l) => { for (const [is, name] of there ? MOVES : [...MOVES, ...GO_ON]) { const m = is.exec(l); if (m) return name.replace(/\$(\d)/g, (_, i) => m[i]); } }).filter(Boolean))];
