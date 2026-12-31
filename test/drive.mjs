@@ -14,6 +14,12 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
 export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Several runs at the same time, on one computer: each has ports of its own (PORTS=100 adds that to every one), and takes
+// its part of the tests (PART=2/8: every eighth, from the second one on)
+export const PORT = (n) => n + +(process.env.PORTS || 0);
+const [nth, of] = (process.env.PART || '1/1').split('/').map(Number); let count = 0;
+if (!(nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
+export const myPart = () => count++ % of === nth - 1;
 
 // Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
 // beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)

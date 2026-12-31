@@ -1,11 +1,11 @@
 // The client for the real Moonraker, against a websocket on this machine
-import { open, sleep } from './drive.mjs';
+import { open, sleep, PORT as port, myPart } from './drive.mjs';
 import { serve } from './fake-moonraker.mjs';
 import { next } from '../app/sim/next.js';
 import { relay } from './fake-go2rtc.mjs';
-const PORT = +(process.env.FAKE_PORT || 7199), only = process.argv.slice(2); let bad = 0;
+const PORT = +(process.env.FAKE_PORT || port(7199)), only = process.argv.slice(2); let bad = 0;
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
-const test = async (name, query, fn, { before = () => {}, at = 'localhost', ...more } = {}) => { if (only.length && !only.some((x) => name.includes(x))) return; const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=${at}:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
+const test = async (name, query, fn, { before = () => {}, at = 'localhost', ...more } = {}) => { if ((only.length && !only.some((x) => name.includes(x))) || !myPart()) return; const s = serve(PORT, { speed: 4, ...more }); before(s.sim); const box = { s }; const p = await open(`printer=${at}:${PORT}&${query}`); try { await fn(p, box); if (p.problems.length) throw new Error(p.problems.join()); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); } await p.close(); box.s.stop(); await sleep(200); };
 await test('status over the websocket', '', async (p) => { await p.see('Galaxy Black'); await p.see('T3 in printhead'); });
 // --- 75: a screen that only looks says so before a button is pressed ---------
 const LOOKS = 'View-only mode. This screen can’t send printer commands';
@@ -472,17 +472,17 @@ const lists = (s, ...w) => { s.sim.cams = w.map((x) => ({ ...CAM, ...x })); s.si
 const asksAt = (p) => p.js(`dockside.s.cams.map((w)=>[w.stream,w.relay,w.snap])`), asksFor = async (p, want, what) => { let got; for (let i = 0; i < 100; i++) { got = await asksAt(p); if (JSON.stringify(got) === JSON.stringify(want)) return; await sleep(100); } eq(got, want, what); };
 const byName = (s, u, snap = '') => lists(s, { stream_url: u, snapshot_url: snap });
 await test('camera: listed by the home name, played by the name that the page came by', '', async (p, { s }) => {
-  const r = relay(7311); try {
-    await p.see('Galaxy Black'); byName(s, 'http://klipper.local:7311/stream.html?src=testcam'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); eq([r.open(), r.asked.length], [1, 1], 'one connection, to the printer as this page knows it'); await p.shot('camera-away');
+  const r = relay(port(7311)); try {
+    await p.see('Galaxy Black'); byName(s, `http://klipper.local:${port(7311)}/stream.html?src=testcam`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); eq([r.open(), r.asked.length], [1, 1], 'one connection, to the printer as this page knows it'); await p.shot('camera-away');
   } finally { r.stop(); }
 }, { at: AWAY });
 // (and the page of the camera is open already when the printer says what it is called)
 await test('camera: open before the name of the printer is known, and it plays by itself when it is', '', async (p, { s }) => {
-  const r = relay(7331); try {
+  const r = relay(port(7331)); try {
     await p.ready('Camera', 15000); await p.tap('Camera'); await p.see('The camera isn’t responding', 15000); eq(r.asked.length, 0, 'asked by a name that nothing answers to'); s.sim.said = true;
     await p.see('Live', 20000); eq([r.open(), await p.js('dockside.s.cams.length'), (await p.text()).includes('isn’t responding')], [1, 1, false], 'one camera, one connection, nothing to choose');
   } finally { r.stop(); }
-}, { at: AWAY, before: (sim) => { sim.cams = [{ ...CAM, stream_url: 'http://klipper.local:7331/stream.html?src=testcam' }]; const call = sim.call.bind(sim); sim.call = async (m, a) => { if (m === 'printer.info' && !sim.said) throw new Error('Not now'); return call(m, a); }; } });
+}, { at: AWAY, before: (sim) => { sim.cams = [{ ...CAM, stream_url: `http://klipper.local:${port(7331)}/stream.html?src=testcam` }]; const call = sim.call.bind(sim); sim.call = async (m, a) => { if (m === 'printer.info' && !sim.said) throw new Error('Not now'); return call(m, a); }; } });
 await test('camera: every name of the printer itself, and no other computer', '', async (p, { s }) => {
   await p.see('Galaxy Black'); await p.js(`(async()=>{for(let i=0;i<50&&!dockside.s.sys?.network;i++)await new Promise(r=>setTimeout(r,100))})()`);
   for (const own of ['klipper.local', 'klipper', 'KLIPPER.local', 'klipper.local.', 'localhost', '127.0.0.1', '[::1]', '192.0.2.42']) { byName(s, `http://${own}:1984/stream.html?src=a`, `http://${own}/webcam/?action=snapshot`); await asksFor(p, [[`http://${AWAY}:1984/stream.html?src=a`, `ws://${AWAY}:1984/api/ws?src=a`, `http://${AWAY}/webcam/?action=snapshot`]], own); }

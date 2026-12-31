@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { open, sleep, BESIDE } from './drive.mjs';
+import { open, sleep, BESIDE, PORT, myPart } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 const only = process.argv.slice(2);
 let bad = 0, unopened = 0;
@@ -14,7 +14,7 @@ const LISTED = NEWEST ? '&port=needs' : '';   // (for a file that is another one
 // (what a printer that looks itself is told beside the command: NEEDS.md, 45, 47 and 49 to 52.  The tests of that are in socket.mjs)
 const alone = (l) => (AS === 'needs' || NEWEST ? l.filter((x) => !/^_PRINT_CHECK [^\n]*$/.test(x)).map((x) => x.replace(/^(_PRINT_CHECK [^\n]*\n)+/, '').replace(/ MAX_BACK=\S+| PAUSE=\d+| FAN=0$| SIZE=\d+ MODIFIED=[\d.]+( SEEN=[\d.]+)?/g, '')) : l);
 async function test(name, query, fn) {
-  if (only.length && !only.some((o) => name.includes(o))) return;
+  if ((only.length && !only.some((o) => name.includes(o))) || !myPart()) return;
   let p; try { p = await open(AS && !/\b(port|keep)=/.test(query) ? `${query}&port=${AS}` : query); unopened = 0; }
   catch (e) { bad++; console.log('FAILED', name, '\n', e.message); if (++unopened > 2) { console.log('\nThe page does not come. Does the server run (node serve.mjs)?'); process.exit(1); } return; }
   p.look = async (shot) => { await p.shot(shot); const a = await p.audit(); if (a.length) audits[shot] = a; };
@@ -2592,7 +2592,7 @@ await test('the page around it: more files and a camera can be asked for below t
 const listCam = (p, url, more = '') => p.js(`sim.cams=[{name:'Buddy3D',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(url)},snapshot_url:''${more}}];sim.notify('notify_webcams_changed',{})`);
 const clip = (p) => p.js(`(()=>{const v=document.querySelector('video[data-cam]');return v?{t:v.currentTime,w:v.videoWidth,src:v.getAttribute('src')||''}:null})()`);
 await test('the live camera: from Home at any time, its moving picture, and nothing while nobody looks', 'speed=4', async (p) => {
-  const r = relay(7311);
+  const r = relay(PORT(7311));
   try {
     await p.see('Ready'); eq(await p.js(`!!document.querySelector('[data-act=viewcam]')`), false, 'no camera, no button');
     await listCam(p, r.url); await p.ready('Camera', 8000); await p.look('livecam-home'); eq(r.open(), 0, 'nothing asked of the camera before somebody looks');
@@ -2615,7 +2615,7 @@ await test('the live camera: from Home at any time, its moving picture, and noth
     r.refuse = true; r.cut(); await p.see('The camera isn’t responding', 5000); await sleep(4000); if (r.asked.length < 4) throw new Error(`not asked again after an error: ${r.asked.length}`);
     r.refuse = false; await p.see('Live', 15000);
     // another camera in its place: the one that was played is ended, the other one is played and named
-    const r2 = relay(7314, { name: 'other' });
+    const r2 = relay(PORT(7314), { name: 'other' });
     try {
       await p.js(`sim.cams=[{name:'Chamber',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(r2.url)},snapshot_url:''}];sim.notify('notify_webcams_changed',{})`);
       await p.see('Chamber', 5000); await sleep(600); eq([r.open(), r2.open()], [0, 1], 'the old connection ended at once, the new one made'); await p.see('Live', 15000); eq((await p.text()).includes('Buddy3D'), false, 'not the old one under its name');
@@ -2631,12 +2631,12 @@ await test('the live camera: from Home at any time, its moving picture, and noth
   } finally { r.stop(); }
 });
 await test('the live camera: a relay that is not there, and a browser that can not play it', 'speed=4', async (p) => {
-  await listCam(p, 'http://127.0.0.1:7312/stream.html?src=buddy'); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('The camera isn’t responding', 8000); eq(await clip(p), null, 'no picture');
+  await listCam(p, `http://127.0.0.1:${PORT(7312)}/stream.html?src=buddy`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('The camera isn’t responding', 8000); eq(await clip(p), null, 'no picture');
   await p.tap('Back'); await p.js(`window.couldPlay=MediaSource.isTypeSupported;MediaSource.isTypeSupported=()=>false`); await p.tap('Camera'); await p.see('This browser can’t play the camera stream', 5000);
   // a kind of camera that this screen does not know says so, and is not taken for one without pictures
-  await p.tap('Back'); await p.js(`sim.cams=[{name:'Other',enabled:true,service:'hlsstream',stream_url:'http://127.0.0.1:7313/stream.m3u8',snapshot_url:''}];sim.notify('notify_webcams_changed',{})`); await sleep(500); await p.tap('Camera'); await p.see('Dockside doesn’t support hlsstream yet', 5000);
+  await p.tap('Back'); await p.js(`sim.cams=[{name:'Other',enabled:true,service:'hlsstream',stream_url:'http://127.0.0.1:${PORT(7313)}/stream.m3u8',snapshot_url:''}];sim.notify('notify_webcams_changed',{})`); await sleep(500); await p.tap('Camera'); await p.see('Dockside doesn’t support hlsstream yet', 5000);
   // and when a camera that can be played takes its place, the page says Live, and nothing of the other one
-  const r = relay(7315);
+  const r = relay(PORT(7315));
   try { await p.js(`MediaSource.isTypeSupported=window.couldPlay`); await listCam(p, r.url); await p.see('Live', 15000); const s = await p.text(); eq([s.includes('doesn’t support'), s.includes('No image')], [false, false], 'nothing said of the camera before'); } finally { r.stop(); }
 });
 // --- 72: what a screen reader is told -------------------------------------------
@@ -5658,7 +5658,7 @@ await test('488: its file is gone: said before anybody clears the plate', 'port=
 const IPHONE = `(()=>{const M=window.MediaSource;window.kinds=[];delete window.MediaSource;window.ManagedMediaSource=class extends M{constructor(){super();this.addEventListener('sourceopen',()=>window.kinds.push(document.querySelector('video[data-cam]')?.hasAttribute('disableremoteplayback')?'managed':'an iPhone would not open this'))}}})()`;
 const OLDPHONE = `delete window.MediaSource;delete window.ManagedMediaSource`;
 await test('the camera on an iPhone: its own kind of player, live as everywhere, and nothing while nobody looks', 'speed=4', async (p) => {
-  const r = relay(7316); r.still = true;
+  const r = relay(PORT(7316)); r.still = true;
   try {
     await p.js(IPHONE); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000); await sleep(1200); const a = await clip(p);
     if (!(a.w === 320 && a.t > .3 && a.src.startsWith('blob:'))) throw new Error('no moving picture: ' + JSON.stringify(a));
@@ -5668,16 +5668,16 @@ await test('the camera on an iPhone: its own kind of player, live as everywhere,
   } finally { r.stop(); }
 });
 await test('the camera on a computer or an iPad: the usual player, also where the iPhone kind is there too', 'speed=4', async (p) => {
-  const r = relay(7317); r.still = true;
+  const r = relay(PORT(7317)); r.still = true;
   try {
     await p.js(`(()=>{const M=window.MediaSource;window.kinds=[];window.MediaSource=class extends M{constructor(){super();window.kinds.push('usual')}};window.ManagedMediaSource=class extends M{constructor(){super();window.kinds.push('managed')}}})()`);
     // (with a snapshot address too, which is no reason to show pictures; and a play() that something else ended is no refusal)
     await p.js(`(()=>{HTMLMediaElement.prototype.play=()=>Promise.reject(new DOMException('no','AbortError'));window.told=0;new MutationObserver(()=>{if(document.querySelector('.camplay'))window.told++}).observe(document.body,{subtree:true,childList:true})})()`);
-    await listCam(p, r.url, `,snapshot_url:'http://127.0.0.1:7317/api/frame.jpeg?src=testcam'`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000);
+    await listCam(p, r.url, `,snapshot_url:'http://127.0.0.1:${PORT(7317)}/api/frame.jpeg?src=testcam'`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Live', 15000);
     eq([await p.js('window.kinds'), await p.js(`document.querySelector('video[data-cam]').hasAttribute('disableremoteplayback')`), r.stills, await p.js('window.told')], [['usual'], false, 0, 0], 'as before');
   } finally { r.stop(); }
 });
-for (const [who, size, port] of [['an older iPhone', [390, 844, true], 7318], ['a browser that can play nothing', null, 7323]]) await test(`the camera in ${who}: single pictures, one after the other, and only while it is looked at`, size ? 'speed=4&page&narrow' : 'speed=4', async (p) => {
+for (const [who, size, port] of [['an older iPhone', [390, 844, true], PORT(7318)], ['a browser that can play nothing', null, PORT(7323)]]) await test(`the camera in ${who}: single pictures, one after the other, and only while it is looked at`, size ? 'speed=4&page&narrow' : 'speed=4', async (p) => {
   const r = relay(port); r.still = true;
   try {
     if (size) await p.size(...size); await p.js(size ? OLDPHONE : `MediaSource.isTypeSupported=()=>false`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 8000);
@@ -5692,17 +5692,17 @@ for (const [who, size, port] of [['an older iPhone', [390, 844, true], 7318], ['
   } finally { r.stop(); }
 });
 await test('the camera in a browser that can play nothing, from a go2rtc that gives no single pictures: said, as before', 'speed=4', async (p) => {
-  const r = relay(7319);
+  const r = relay(PORT(7319));
   try { await p.js(OLDPHONE); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('This browser can’t play the camera stream', 8000); await p.look('cam-cant'); await sleep(2500); eq([(await p.text()).includes('isn’t responding'), r.open()], [false, 0], 'and it stays with that');
     // where the pictures are, also behind https and in a folder: beside its websocket
-    await listCam(p, 'https://127.0.0.1:7319/go2rtc/stream.html?src=testcam'); await sleep(600); eq(await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('&dockside=')[0]`), 'https://127.0.0.1:7319/go2rtc/api/frame.jpeg?src=testcam', 'the address'); } finally { r.stop(); }
+    await listCam(p, `https://127.0.0.1:${PORT(7319)}/go2rtc/stream.html?src=testcam`); await sleep(600); eq(await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('&dockside=')[0]`), `https://127.0.0.1:${PORT(7319)}/go2rtc/api/frame.jpeg?src=testcam`, 'the address'); } finally { r.stop(); }
 });
 await test('the camera with a snapshot address of its own: that one is shown where the video can not be played', 'speed=4', async (p) => {
-  const r = relay(7320), own = new URL('sim/camera.svg', process.env.DOCKSIDE || 'http://localhost:8127/app/').href;
+  const r = relay(PORT(7320)), own = new URL('sim/camera.svg', process.env.DOCKSIDE || 'http://localhost:8127/app/').href;
   try { await p.js(OLDPHONE); await p.js(`sim.cams=[{name:'Buddy3D',enabled:true,service:'webrtc-go2rtc',stream_url:${JSON.stringify(r.url)},snapshot_url:${JSON.stringify(own)}}];sim.notify('notify_webcams_changed',{})`); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 8000); eq([await p.js(`document.querySelector('img[data-cam]').getAttribute('src').split('?')[0]`), r.stills], [own, 0], 'its own'); } finally { r.stop(); }
 });
 await test('the camera whose picture the browser takes and can not play: single pictures instead', 'speed=4', async (p) => {
-  const r = relay(7321); r.still = true;
+  const r = relay(PORT(7321)); r.still = true;
   try { await p.js(`window.add=MediaSource.prototype.addSourceBuffer;MediaSource.prototype.addSourceBuffer=()=>{throw new DOMException('no','NotSupportedError')}`); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see('Snapshots only', 10000); const n = r.stills; await sleep(5000); if (!(r.stills >= n + 2 && r.stills <= n + 4)) throw new Error(`${r.stills - n} pictures in 5 s`); eq([r.asked.length, r.open(), await clip(p)], [1, 0, null], 'asked for the video once, and not again and again');
     await p.tap('Back'); await p.js('MediaSource.prototype.addSourceBuffer=window.add'); await p.tap('Camera'); await p.see('Live', 15000); } finally { r.stop(); }
 });
@@ -5710,7 +5710,7 @@ await test('the camera whose picture the browser takes and can not play: single 
 const SAVES = `(()=>{const P=HTMLMediaElement.prototype,play=P.play;window.may=false;window.asks=0;P.play=function(){window.asks++;if(window.may==='tap'&&window.event?.type==='click')window.may=true;return window.may===true?play.call(this):Promise.reject(new DOMException('no','NotAllowedError'))};document.addEventListener('play',(e)=>{if(window.may!==true)e.target.pause()},true)})()`;
 const TAPPLAY = 'Tap Play to start the video';
 await test('the camera on a phone that saves its battery: it says that it waits for a tap, and Play starts it', 'speed=4&page&narrow', async (p) => {
-  const r = relay(7322); r.endless = true;
+  const r = relay(PORT(7322)); r.endless = true;
   try {
     await p.size(390, 844, true); await p.js(SAVES); await p.js(`(()=>{const P=MediaSource.prototype,add=P.addSourceBuffer;P.addSourceBuffer=function(m){return window.sb=add.call(this,m)}})()`);
     await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TAPPLAY, 10000); await p.shot('cam-play');
@@ -5724,7 +5724,7 @@ await test('the camera on a phone that saves its battery: it says that it waits 
   } finally { r.stop(); }
 });
 await test('the camera on a phone that saves its battery: without a tap when it may again, and a camera that goes silent is not waited for', 'speed=4', async (p) => {
-  const r = relay(7324); r.endless = true;
+  const r = relay(PORT(7324)); r.endless = true;
   try {
     await p.js(SAVES); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TAPPLAY, 10000); await p.look('cam-play-wide');
     // no more pieces, and the connection stays: it is the camera now, and it is asked again
@@ -5735,7 +5735,7 @@ await test('the camera on a phone that saves its battery: without a tap when it 
   } finally { r.stop(); }
 });
 await test('the camera on a phone that saves its battery: a second tap on Play does not meet Pause', 'speed=4', async (p) => {
-  const r = relay(7325); r.endless = true;
+  const r = relay(PORT(7325)); r.endless = true;
   const pause = () => p.js(`(()=>{const b=document.querySelector('[data-act=pause]')?.getBoundingClientRect();return b&& [b.x,b.y,b.width].map(Math.round)})()`);
   try {
     await p.js(SAVES); await listCam(p, r.url); await p.sim('print'); await p.see('Printing'); await p.tap('Camera'); await p.see(TAPPLAY, 10000); await p.find('Pause'); const was = await pause();
@@ -6106,7 +6106,7 @@ await test('324: a tap on Pause that was meant for the print before does nothing
 });
 // (the camera of 325: video over go2rtc and a place for its single pictures)
 const both325 = (port) => `,snapshot_url:'http://127.0.0.1:${port}/api/frame.jpeg?src=testcam'`, TRY = 'Try snapshots', bar325 = (p) => p.js(`document.querySelector('.obar span span').innerText.replace(/\\s+/g,' ')`), quiet325 = async (p, r, what) => { await sleep(600); const n = [r.asked.length, r.stills]; await sleep(4500); eq([r.asked.length, r.stills, r.open()], [...n, 0], what); };
-for (const [more, where, port] of [['&page&narrow', ' on a phone', 7341], ['', '', 7342]]) await test(`325: a stream that fails again and again: snapshots are offered, and the way back${where}`, `${PRINT324}${more}`, async (p) => {
+for (const [more, where, port] of [['&page&narrow', ' on a phone', PORT(7341)], ['', '', PORT(7342)]]) await test(`325: a stream that fails again and again: snapshots are offered, and the way back${where}`, `${PRINT324}${more}`, async (p) => {
   const r = relay(port); r.still = r.refuse = true;
   try {
     if (more) await p.size(...PHONE); await runsL(p); await listCam(p, r.url, both325(port)); await p.ready('Camera', 8000); await listen314(p); await p.tap('Camera'); await p.see('The camera isn’t responding', 8000); eq((await p.text()).includes(TRY), false, 'once is no reason'); await p.see(TRY, 8000); eq([r.asked.length, r.stills, await bar325(p)], [2, 0, 'Buddy3D No image'], 'after the second time, and nothing was asked for by itself'); await (more ? fine(p, 'cam-offer') : p.look('cam-offer'));
@@ -6125,7 +6125,7 @@ for (const [more, where, port] of [['&page&narrow', ' on a phone', 7341], ['', '
   } finally { r.stop(); }
 });
 await test('325: neither video nor snapshots: that is said, and the way back stays', PRINT324, async (p) => {
-  const r = relay(7343); r.refuse = true;
+  const r = relay(PORT(7343)); r.refuse = true;
   try {
     await runsL(p); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await p.see('The camera isn’t sending video or snapshots', 8000); eq([(await p.text()).includes('can’t play'), await bar325(p)], [false, 'Buddy3D No image'], 'this browser can'); await p.find('Live video'); await p.look('cam-neither');
     const n = r.asked.length; await sleep(2500); eq(r.asked.length, n, 'one of them at a time'); await p.tap('Live video'); await p.see('The camera isn’t responding', 8000); await p.see(TRY, 1000); eq(r.asked.length, n + 1, 'back at the video, and the snapshots are offered at once');
@@ -6133,7 +6133,7 @@ await test('325: neither video nor snapshots: that is said, and the way back sta
   } finally { r.stop(); }
 });
 await test('325: snapshots are chosen for one camera, for as long as it is open', NEXT324, async (p) => {
-  const a = relay(7344), b = relay(7345, { name: 'side' }); a.still = b.still = a.refuse = true; const both = `sim.cams=[['Front','${a.url}'],['Side','${b.url}']].map(([name,stream_url])=>({name,enabled:true,service:'webrtc-go2rtc',stream_url,snapshot_url:''}));sim.notify('notify_webcams_changed',{});0`;
+  const a = relay(PORT(7344)), b = relay(PORT(7345), { name: 'side' }); a.still = b.still = a.refuse = true; const both = `sim.cams=[['Front','${a.url}'],['Side','${b.url}']].map(([name,stream_url])=>({name,enabled:true,service:'webrtc-go2rtc',stream_url,snapshot_url:''}));sim.notify('notify_webcams_changed',{});0`;
   try {
     await p.see('Ready'); await p.js(both); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await p.see('Front Snapshots'.slice(6), 8000); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`);
     await p.tap('Next camera'); await p.see('Live', 15000); eq([b.open(), b.stills], [1, 0], 'the other one plays'); const n = a.asked.length; await p.tap('Next camera'); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(500); eq([a.asked.length, b.open()], [n, 0], 'the first one as it was chosen');
@@ -6143,7 +6143,7 @@ await test('325: snapshots are chosen for one camera, for as long as it is open'
   } finally { a.stop(); b.stop(); }
 });
 await test('325: a stream that waits for a tap has not failed, and one that breaks off again and again has', 'speed=4', async (p) => {
-  const r = relay(7346); r.endless = r.still = true;
+  const r = relay(PORT(7346)); r.endless = r.still = true;
   try {
     await p.js(SAVES); await listCam(p, r.url); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TAPPLAY, 10000); await sleep(11000); eq([(await p.text()).includes(TRY), r.stills], [false, 0], 'it waits');
     for (let i = 0; i < 2; i++) { r.cut(); await p.see('The camera isn’t responding', 5000); eq((await p.text()).includes(TRY), false, 'the first time since it was there'); await p.see(TAPPLAY, 10000); }
@@ -6184,7 +6184,7 @@ await test('329: also at Preview and Bed of the print, and not at a file of the 
   await p.js(`sim.o.indx_fan_watch.stopped=['print'];sim.o.exclude_object.excluded_objects=[];sim.publish();dockside.acts.go('files')`); await p.tap('fan_duct'); await p.ready('Enlarge preview', 8000); await p.tap('Enlarge preview'); await sleep(500); eq(await line329(p), '', 'about a file');
 });
 await test('329: a warning without a page of its own leads to the print, and the camera ends', 'speed=4&port=needs', async (p) => {
-  const r = relay(7347); r.endless = true;
+  const r = relay(PORT(7347)); r.endless = true;
   const hot = (state, t) => p.js(`sim.o.chamber_protection={state:'${state}',get temperature(){return ${t}},set temperature(v){}};sim.publish();0`);
   try {
     // from Home, without a print
@@ -6360,9 +6360,9 @@ await test('338: a fan that stops once more while “Is the heat break fan fixed
 // --- 341: what is said of the camera's picture is about the one that is there ------------------------------------------------
 const look341 = (p, how) => p.js(`(()=>{Object.defineProperty(document,'visibilityState',{value:'${how}',configurable:true});document.dispatchEvent(new Event('visibilitychange'))})()`), pic341 = (p) => p.js(`(()=>{const i=document.querySelector('img[data-cam]');return !!i&&i.complete&&i.naturalWidth>0})()`), says341 = (p) => p.js(`document.querySelector('.stage.cam').innerText.replace(/\\s+/g,' ').trim()`);
 for (const [more, where] of CAMS) await test(`341: back at the camera, a picture that isn’t there is asked for, and not said to be there${where}`, `${PRINT324}${more}`, async (p) => {
-  const r = relay(more ? 7351 : 7352); r.still = r.refuse = true;
+  const r = relay(PORT(more ? 7351 : 7352)); r.still = r.refuse = true;
   try {
-    if (more) await p.size(...PHONE); await runsL(p); await listCam(p, r.url, both325(more ? 7351 : 7352)); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(400);
+    if (more) await p.size(...PHONE); await runsL(p); await listCam(p, r.url, both325(PORT(more ? 7351 : 7352))); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(400);
     // away, and the next picture takes its time
     await look341(p, 'hidden'); await sleep(1500); r.hold = true; await look341(p, 'visible'); await sleep(2600); eq([await pic341(p), /Requesting snapshot/.test(await says341(p)), await inWindow(p, 'pause', 'estop')], [false, true, []], 'asked for'); await p.shot(more ? 'narrow-cam-back' : 'cam-back');
     await sleep(6500); eq([await pic341(p), /Last image received/.test(await says341(p))], [false, false], 'nothing of a last image, for there is none');
@@ -6378,9 +6378,9 @@ await test('341: the same with ordinary snapshots', `${PRINT324}&page&narrow`, a
 });
 // a picture that stays on the glass while the camera says nothing is called what it is
 await test('341: a camera that stops answering keeps its last picture, with its age', `${PRINT324}`, async (p) => {
-  const r = relay(7353); r.still = r.refuse = true;
+  const r = relay(PORT(7353)); r.still = r.refuse = true;
   try {
-    await runsL(p); await listCam(p, r.url, both325(7353)); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(2600);
+    await runsL(p); await listCam(p, r.url, both325(PORT(7353))); await p.ready('Camera', 8000); await p.tap('Camera'); await p.see(TRY, 15000); await p.tap(TRY); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`); await sleep(2600);
     r.hold = true; await p.see('The camera isn’t responding', 20000); await p.see(/Last image received 1\d s ago/); eq(/No image/.test(await bar325(p)), false, 'it is there'); await p.shot('cam-kept');
     // one that answers with nothing takes the picture away
     r.still = false; r.hold = false; await p.see(/No image, last one \d+ s ago/, 20000); r.still = true; await p.gone('No image', 20000); await till(p, `document.querySelector('img[data-cam]')?.naturalWidth===320`, 20000);
