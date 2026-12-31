@@ -290,7 +290,8 @@ comes from outside may become markup.
 | Names and messages: files, filaments, objects, questions, errors | written as text, with `esc()` |
 | Any other field of the printer's status (`statusIn`) | `<`, `>` and `"` become characters that only look like them, before a page has it. A new field with a name or a message in it belongs on the list there |
 | The outline and the center of an object | drawn if they are numbers. Otherwise the object is in the list *Position unknown* |
-| Grams, colors and what the screens keep at the printer | a number or a color, or not known |
+| What the screens keep at the printer and write as it is: the settings, the dock that the head was put into, the tools of a scheduled print. And the input shaper in the printer's configuration | the same, where it is read (`harmless`). What isn't a number there is still shown, as text, and a dock with such a name still counts as one |
+| Grams, colors, and how many filaments a brand of the catalog has | a number or a color. Otherwise no grams, the usual color, and 0 |
 
 ## The benchmark
 

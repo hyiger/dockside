@@ -6588,6 +6588,29 @@ await test('366: the grams of a spool are a number as before, or not known', 'sp
   for (const [v, want] of VALUES) { await p.js(`sim.fdb.items[0].spools[0].left_g=${JSON.stringify(v)};dockside.acts.fdbread().then(()=>0)`); await drawn(p); eq(await says(), [0, want], `in Filament DB: ${v}`); }
   await p.js(`dockside.acts.tool(1)`); for (const [v, want] of VALUES) { await p.js(`dockside.s.spools[1]={type:'PLA',name:'Night',vendor:'Nord',color:'#1c2f6b',left:${JSON.stringify(v)}};dockside.set({})`); await p.see('Night'); await drawn(p); eq(await says(), [0, want], `in the page's own list: ${v}`); }
 });
+// (a head that was put into a dock by hand is kept there for all screens: in this one the page about it opens by itself)
+await test('366: the dock that is kept at the printer brings nothing else into a page, and stays a dock', 'speed=4', async (p) => {
+  await p.see('Ready');
+  for (const [dock, says] of [[3, '3'], [0, '0'], [MARK, '”›‹i class=”mark”›‹/i›']]) {
+    await p.js(`dockside.set({cal:null,view:'home'});sim.db.plate={clear:true,dock:${JSON.stringify(dock)}};sim.o.toolhead.homed_axes='';sim.publish();sim.notify('notify_klippy_ready');0`);
+    await p.see(RegExp(`Move the printhead away from dock\\s${says}`)); await drawn(p); eq(await marks(p), 0, says);
+  }
+  // somebody says that it is out: then it is, and that is kept
+  await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await till(p, 'sim.db.plate.dock===null'); eq(await p.js('dockside.s.errors.length'), 0, 'and nothing went wrong');
+});
+// (a color in a style: other text there could move or cover what it stands on.  In the grid of the tools, for a load that the printer leads, and for a spool that was held to the reader)
+await test('366: a color is a color or the usual one, wherever it comes from', NFC, async (p) => {
+  const BAD = 'red;position:fixed', USUAL = 'rgb(143, 166, 173)', look = (at) => p.js(`(({background,position})=>[background,position])(document.querySelector(${JSON.stringify(at)}).style)`), spool = (color) => ({ type: 'PLA', vendor: 'Nord', name: 'Night', color });
+  await p.see('Ready');
+  for (const [color, want] of [['#1c2f6b', 'rgb(28, 47, 107)'], [BAD, USUAL]]) {
+    await p.js(`dockside.s.spools[1]=${JSON.stringify(spool(color))};dockside.set({view:'home',picker:null,flow:null})`); await drawn(p); eq(await look('#screen [data-act="tool"][data-arg="1"] .sw'), [want, ''], `in a tool: ${color}`);
+    await chooses(p); await held423(p, { spool: spool(color) }); await till(p, `!!document.querySelector('#screen .swap i')`); await drawn(p); eq(await look('#screen .swap i'), [want, ''], `on a tag: ${color}`); await p.js('dockside.set({picker:null})');
+  }
+  await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA')`); await p.see('Push the filament into the tool');
+  for (const [color, want, drawing] of [['#1c2f6b', 'rgb(28, 47, 107)', '#1c2f6b'], [BAD, USUAL, '#8fa6ad']]) {
+    await p.js(`sim.o['gcode_macro LOAD_FILAMENT']={...sim.o['gcode_macro LOAD_FILAMENT'],spool:${JSON.stringify(spool(color))}};sim.publish()`); await till(p, `dockside.s.p['gcode_macro LOAD_FILAMENT'].spool?.color===${JSON.stringify(color)}`); await drawn(p); eq([await look('#screen .forit i'), await p.js(`document.querySelector('#screen .art rect[rx="3"]').getAttribute('fill')`)], [[want, ''], drawing], `for a load: ${color}`);
+  }
+});
 
 // --- The plate, and prints that are scheduled ---
 // (plate)

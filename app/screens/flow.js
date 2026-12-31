@@ -659,7 +659,7 @@ export function flow() {
   const now = ui.flow.tools?.length > 1 && /\bT(\d+)$/.exec(s.p.display_status?.message || '')?.[1];
   const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
   // (coming: a load that has not fed yet, and the tool has what it had)
-  const lf = macro('LOAD_FILAMENT'), coming = lf.fed === false && f.step === 'push' && f.kind !== 'cold' ? lf.spool?.color || '#8fa6ad' : null;
+  const lf = macro('LOAD_FILAMENT'), coming = lf.fed === false && f.step === 'push' && f.kind !== 'cold' ? tint(lf.spool?.color) || '#8fa6ad' : null;
   const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = ofTool(f, f.tool).to?.color || coming || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>

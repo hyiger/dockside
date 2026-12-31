@@ -1330,7 +1330,8 @@ export function setPlate(o, only = null) {
 // printer could do that is asked for as ever
 export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
 export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
-export const putIn = () => toldIn() ?? s.plate?.dock ?? null;
+// (pages write it as it is, and that record can be from anybody who reaches the printer.  Text in it is still a head in a dock)
+export const putIn = () => toldIn() ?? harmless(s.plate?.dock) ?? null;
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
 export const dockRead = () => keepsDock() || dockOf === turn;

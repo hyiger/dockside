@@ -1593,6 +1593,11 @@ await test('366: text in the place of a number is no markup, whichever way the s
   st.changes = 12; s.sim.publish(); eq(await care('12 tool changes'), 0, 'a number by itself'); st.changes = MARK; s.sim.publish(); await p.gone('12 tool changes'); eq(await care('3 nozzle drops'), 0, 'text by itself');
   put = 14; await p.js('dockside.acts.resense();0'); eq(await care('14 tool changes'), 0, 'a number that was asked for'); put = MARK; await p.js('dockside.acts.resense();0'); await p.gone('14 tool changes'); eq(await care('3 nozzle drops'), 0, 'text that was asked for');
 }, { before: (sim) => { Object.assign(sim.o.indx_toolchanger.stats, { changes: MARK, lost_nozzles: 3 }); } });
+// (what one screen keeps at the printer all of them show, also one that only looks)
+await test('366: the dock that is kept at the printer is no markup on the page of a file', '', async (p, { s }) => {
+  const sent = sendsOf(s); await p.see('View only'); await p.tap('Files'); await p.see('cable_clip'); await p.tap('cable_clip'); await p.see('may be in dock ”›‹i class=”mark”›‹/i›'); await sleep(300); eq([await marks(p), sent.n], [0, 0], 'text');
+  s.sim.db.plate = { clear: true, dock: 3 }; s.sim.notify('notify_klippy_ready', []); await p.see('may be in dock 3'); eq([await marks(p), sent.n], [0, 0], 'a number');
+}, { before: (sim) => { sim.o.toolhead.homed_axes = ''; sim.db.plate = { clear: true, dock: MARK }; } });
 
 // --- The plate, and prints that are scheduled ---
 // (plate)
