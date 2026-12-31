@@ -12,10 +12,9 @@ const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '..', '.
 const only = process.argv.slice(2);
 let bad = 0;
 // The printer as it is now, with everything that a picture could show; and always the same time of day, so
-// that a picture that is made again is the same one.  (With a touch: by the new clock the last one is days ago,
-// and the display would go dark)
+// that a picture that is made again is the same one
 const NOW = 'port=next&beeper=1';
-const CLOCK = `(()=>{const D=Date,off=new D(2026,11,28,10,24,5).getTime()-D.now();window.Date=class extends D{constructor(...a){super(...(a.length?a:[D.now()+off]))}static now(){return D.now()+off}};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;
+const CLOCK = `(()=>{const D=Date,off=new D(2026,11,28,10,24,5).getTime()-D.now();window.Date=class extends D{constructor(...a){super(...(a.length?a:[D.now()+off]))}static now(){return D.now()+off}};dockside.set({})})()`;
 async function scene(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
   const p = await open(`${NOW}&${query}`);

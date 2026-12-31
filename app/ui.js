@@ -1,11 +1,12 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
-import { byHandFirst, motors, handStep } from './rules.js';
+import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt } from './store.js';
+import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
-export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
-//   (a question keeps what it was asked about: see standsOn)
-export const set = (o) => { if (o.sheet) o.sheet.stands ??= standsOn(); Object.assign(ui, o); changed('ui'); };
+export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, unarmed: 0, halt: null, toast: null, hushed: null };
+//   (a question keeps what it was asked about: see standsOn.  And it has a number: the same words once more are another question)
+let asked = 0;
+export const set = (o) => { if (o.sheet) { o.sheet.stands ??= standsOn(); o.sheet.nth ??= ++asked; } Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What
 // would send is shown as not there before somebody presses it, and a press
@@ -13,7 +14,7 @@ export const acts = {};
 // printer, and the plain buttons below.  (A button that is missing here still
 // sends nothing: the client refuses it, and the screen says so afterwards.)
 export const LOOK = 'View-only mode. This screen can’t send printer commands.';
-const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'changefree', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear',
+const SENDS = new Set(['pullend', 'forget', 'record', 'zstep', 'takeoutgo', 'nozoff', 'changefree', 'setup', 'light', 'pause', 'cancel', 'nochange', 'closejob', 'unlater', 'pendno', 'laterrun', 'unwait', 'plateok', 'jog', 'motors', 'park', 'sendto', 'bedoff', 'calsave', 'calskip', 'coldrun', 'emptied', 'binpause', 'del', 'feedgo', 'nzset', 'pauto', 'pbeep', 'power', 'hgo', 'feedheat', 'calrun', 'prompt', 'autopick', 'cooldown', 'dockabort', 'pickup', 'filsave', 'fildel', 'filshide', 'fdbswitch', 'fdbrecord', 'endpause', 'dockfree', 'dockaside', 'headclear', 'loosened',
   'slide-fan', 'slide-chamber', 'slide-filter', 'slide-light', 'slide-speed', 'slide-flow']);
 export const sends = (name) => lookOnly() && SENDS.has(name);
 export const commands = (el) => SENDS.has(el.dataset.act);
@@ -63,9 +64,13 @@ export const pressed = (on) => `aria-pressed="${!!on}"`;
 // says yes to and does not read on the button itself (which tool is in the head, what is loaded, for
 // which print): when that changes the hold is over (gestures.js).
 // (tag: these, as one text)
+//   Who hears the button is told how to press it (hold-how: app.js has that text).  The second line of some says it to
+// the eye, and "Resume" says nothing of it
+export const HOLD = 'Press and hold this button, or hold Enter.';
 export const seen = (...what) => JSON.stringify(what);
+// (sub: the line below it.  When the button is off it says why, and stays readable: style.css.  "how" is one that says how to hold it)
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag, name = '' } = {}) =>
-  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1" aria-describedby="hold-how"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small ${/^Hold\b/.test(sub) ? 'class="how"' : ''}>${esc(sub)}</small>` : ''}</span></button>`;
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
@@ -162,8 +167,17 @@ export function estimate() {
 export const timeLeft = () => { const e = estimate(); return e.sec === null ? null : e; };
 export const leftText = (l) => (l ? (l.about && !l.nearly ? 'about ' : '') + hm(l.sec) : '--');
 // When it is done, '' if nobody can say: a pause has no end that anybody knows
-export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + clock(new Date(Date.now() + l.sec * 1000)) : '');
+export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + timeCell(Date.now() + l.sec * 1000) : '');
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+// ... with its day, unless that is today: a moment that is over tells it as well (yesterday), and one that is a week away tells the date,
+// as its weekday is the one of today
+const DAY = 864e5, midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
+export const daysTo = (at) => Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+const dayOf = (at) => { const n = daysTo(at); return { [-1]: 'yesterday', 0: '', 1: 'tomorrow' }[n] ?? `on ${Math.abs(n) < 7 ? weekday(at) : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`; };
+export const timeText = (at) => `${clock(new Date(at))} ${dayOf(at)}`.trim();
+// ... and where it stands beside other times: the day has a line of its own there
+export const timeCell = (at) => `${clock(new Date(at))}${dayOf(at) && ` <small class="day">${dayOf(at)}</small>`}`;
 const bare = (p) => (p || '').split('/').pop().replace(/\.gcode$/i, '');
 export const fname = (p) => esc(bare(p));
 // Files of one name in several folders look the same.  Where there is another one, as much of its folder goes
@@ -209,10 +223,10 @@ export function tool(n) {
   // (away: Filament DB does not answer or is off, or was not read since the connection.  What it said last
   // is shown then as what it is, and nothing if it said nothing)
   const gone = fdb && !db && (away || Array.isArray(s.fdb.items));
-  return { n, empty, type: empty ? null : type, color: empty ? null : spool?.color || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
+  return { n, empty, type: empty ? null : type, color: empty ? null : tint(spool?.color) || '#8fa6ad', name: empty ? '' : spool ? spool.name : 'No color set', vendor: spool?.vendor || '',
     // (a spool of Filament DB: what it has now, which the printer may have taken prints off; weighed: only as it was weighed)
     // (for a spool of Filament DB its own number only, whether it answers now or not: the copy from when it was chosen can be more than there is now)
-    left: empty ? null : db ? db.left_g ?? null : fdb ? null : spool?.left ?? null, weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
+    left: empty || (fdb && !db) ? null : finite(db ? db.left_g : spool?.left), weighed: !!db && !away && !s.fdb?.record?.on, away: !empty && away, gone: !empty && gone,
     nozzle: noz ? `${noz.diameter} mm${noz.high_flow ? ' HF' : ''}` : '', hard: !!noz?.hardened, noz, stale: !!p.indx_nozzles?.stale_offsets?.[n], undocked: undocked(n), active: p.indx_toolchanger?.tool === n,
     target: p.indx_toolchanger?.targets?.[n] || 0, seen: sensed(n), sid: spool?.id || null, db: spool?.db || null };   // (db: which filament and roll of Filament DB.  sid: which of your own filaments the spool is, if one)
 }
@@ -270,10 +284,28 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
 // and until the last move of them is over)
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
+// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
+let works = null;
+export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = clocks(); setTimeout(() => set({}), 1020); } return !!works && Math.max(...ages(works)) > 1000; };
+// What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
+// through it was loaded anew, or had lost the printer
+export const KEEP_OUT = 'Keep your hands out of the printer';
+export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.message || '') : ''; return worksOn() ? `<span class="late">${word ? `<span class="still">${word}</span>` : ''}<span class="w out">${KEEP_OUT}</span></span>` : word; };
+// Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
+// feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
+let last = null, steps = 0;
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = clocks(); setTimeout(() => set({}), TAIL + 20); } };
+// (sent: asked for a command that is under way itself, right before it goes out)
+export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? Math.max(...ages(last)) : null }); };
+export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
+// (why they are off, where it isn't one of those steps itself)
+export const heldBack = () => !steps && waitsNow(true) && worksOn();
+// (true: said, and nothing is sent)
+export const stillMoves = (again) => { if (!waitsNow(again)) return false; toast(WAIT); return true; };
 // Heat goes off, unless a print has it (turnOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
   const no = await turnOff(script); if (!no) return true;
-  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the heaters.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${no.gone}Check the heaters${no.gone === LOST ? ', then try again' : ''}.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
   return false;
 }
 // What is said when another print can have got what was sent for the one before, or for the time without one (other of
@@ -300,21 +332,24 @@ let homedAt = 0, homedIn = '';
 export function homeDone() {
   if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
   if (lostHome()) { homedAt = 0; return false; }
-  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
-  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
+  if (!homedAt) { homedAt = steady(); setTimeout(() => set({}), 1600); }
+  return steady() - homedAt > (atWork() ? 90000 : 1500);
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
+  nozzle: () => [faultText(), `${faultText()}. Recover it first.`],
   dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
   record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
+  tight: () => ['Dock screws are tight', `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them first.' : ''}`],
+  unsure: () => ['Check the dock screws', 'Couldn’t check whether the dock screws are still tight. Check them first.'],
 };
 // Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
 // it was said at this screen since it was connected), or a dock that a question of the printer hides
-let looked = '';
+let looked = '', loose = '';   // (loose: the same, of the screws)
 export const headAsks = () => { const h = handFirst(false); return ['dock', 'record'].includes(h?.k) ? h : null; };
 // The motors of X and Y, 'on', 'off' or 'unknown'.  With them on nobody has moved the head out of a dock
 export const xy = () => motors(s.p.stepper_enable?.steppers);
@@ -325,9 +360,10 @@ export const headHeld = () => !!headAsks() && xy() === 'on';
 // counts for a moment, from when it was asked for, and one that was long on its way counts for nothing.
 export const FRESH = 1500;
 let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
-const heardNow = () => (heard && heard.of === session() && Date.now() - heard.at < FRESH ? heard.p : null);
+// (nor does any as long as something that was lost with the connection may still move the head, and nobody has read that)
+const heardNow = () => (heard && heard.of === session() && steady() - heard.at < FRESH && !inDoubt() ? heard.p : null);
 export async function askNow() {
-  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (Date.now() - at);
+  const of = session(), at = steady(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (steady() - at);
   if (!p || of !== session() || left <= 0) return null;
   if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
   heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)
@@ -337,8 +373,9 @@ export const runsCommand = (p) => (typeof p.idle_timeout?.state === 'string' ? p
 const factsOf = (p, prints) => { const v = p.motion_report?.live_velocity, tc = p.indx_toolchanger || {}; return { printing: p.print_stats?.state ? prints : null, waiting: tc.calibrating, busy: tc.busy, working: runsCommand(p), moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, motors: motors(p.stepper_enable?.steppers) }; };
 // Why nobody may put a hand to the head now, for dock n or for no dock ('': go on): the status and the last answer
 // both have to say that it is fine.  sent: a command of this screen that is under way counts, too
-export function handWhy(n, sent = false) {
-  const p = heardNow(), at = { live: live(), fresh: !!p }, of = (x) => handStep(n, { ...x, ...at });
+// (free: for a hand that doesn't push the head, motors that are on are no matter)
+export function handWhy(n, sent = false, free = false) {
+  const p = heardNow(), at = { live: live(), fresh: !!p, ...(free ? { motors: 'off' } : {}) }, of = (x) => handStep(n, { ...x, ...at });
   return (sent && s.running > 0 ? 'moving' : '') || of(factsOf(s.p, occupied())) || of(factsOf(p || {}, ['printing', 'paused'].includes(p?.print_stats?.state) || !!p?.indx_toolchanger?.print_active || !!p?.indx_toolchanger?.host_print));
 }
 // The heater of the nozzle, for a hand that goes to the head: its target, 0 only when the status and the last answer both
@@ -353,11 +390,42 @@ export function restWhy() {
 // (by itself, and not by the drawings of the page, which come often or not at all.  still: is that page open?)
 export function watchHand(still) {
   if (eye) return; let was = '', asks = 0;
-  const ask = async () => { asks++; try { await askNow(); } finally { asks--; } const now = `${handWhy()} ${restWhy()} ${heatNow()} ${heard?.p.indx_toolchanger?.calibrating}`; if (now !== was) { was = now; set({}); } };
+  const ask = async () => { asks++; try { await Promise.all([askNow(), handDock() !== null && askWhose()]); } finally { asks--; } const now = `${handWhy()} ${restWhy()} ${heatNow()} ${heard?.p.indx_toolchanger?.calibrating} ${whose(handDock())}`; if (now !== was) { was = now; set({}); } };
   // (the next question doesn't wait for the answer: with a slow connection there would be a gap after each)
   const round = () => { if (!still()) { eye = 0; return; } eye = setTimeout(round, 500); if (asks < 3) ask(); };
   eye = setTimeout(round, 0);
 }
+// Whose step at a dock it is (whoseHand in rules.js): the note of all screens, and what was done here.  This page has a name
+// for as long as it is open: it is kept nowhere, as a tab that is copied would take it along.
+//   Times are taken by two clocks: one can be set meanwhile, and the other can stand still while a computer sleeps.  The
+// note is as old as the older says, and the wait after a take-over as short as the shorter
+const ME = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, clocks = () => [Date.now(), performance.now()], ages = (at) => clocks().map((t, i) => t - at[i]);
+let holds = null, noted = null, lapse = 0;   // holds: { dock, of, from, took, seen, lost }, begun or taken over (took) here.  noted: { of, at, note }, the last answer
+const young = (at) => ages(at).every((x) => x >= 0 && x < FRESH);
+export const handDock = () => { const step = s.p['gcode_macro CALIBRATE_PRINTER']?.step; return step && step !== 'none' ? 'setup' : s.p.indx_toolchanger?.calibrating ?? null; };
+export function whose(dock) { const mine = holds?.dock === dock, fresh = !!noted && noted.of === session() && young(noted.at); return whoseHand({ dock, note: noted?.note, me: mine ? ME : null, fresh, since: mine && holds.took ? Math.min(...ages(holds.took)) : null }); }
+export const handLost = (dock) => holds?.dock === dock && whose(dock) === 'theirs';
+export async function askWhose() {
+  const of = session(), at = clocks(), r = await readHand(); if (!r.read || of !== session() || !young(at) || (noted?.of === of && noted.at[1] > at[1])) return;
+  if (holds && at[1] < holds.from) return;   // (asked before this screen had it)
+  // (it was gone from here, and is back: a take-over that the printer has kept late, after this page had said that it didn't.
+  // Another screen may have a hand in there by now, so the wait begins then)
+  if (holds && r.value?.by !== ME) holds.lost = true; else if (holds?.lost) Object.assign(holds, { took: clocks(), lost: false });
+  noted = { of, at, note: r.value }; clearTimeout(lapse); lapse = setTimeout(() => set({}), FRESH - Math.max(...ages(at)) + 20);
+}
+// (took: over from another screen.  False: the printer didn't keep it, and all is as it was)
+export async function takeHand(dock, took = true) { if (!(await keepHand({ dock, by: ME }))) return false; holds = { dock, of: session(), from: performance.now(), took: took ? clocks() : null, seen: took, lost: false }; await askWhose(); set({}); return true; }
+// (done with, once the printer has waited for that dock and does no longer.  The next one that waits can have been begun
+// anywhere.  A connection that was lost on the way there ends nothing: the printer goes on to that dock.  When it is at rest
+// after that and waits for none, it never got there)
+export const dropHand = () => { holds = null; };
+export function followHand() { if (!holds || !live()) return; if (handDock() === holds.dock) holds.seen = true; else if (holds.seen || (holds.of !== session() && !atWork())) holds = null; }
+export const TAKE = 'Take over only if nobody else is at the printer, for example after this page was loaded again.';
+export const WHOSE = { unread: 'Checking whether another screen is calibrating this dock.', theirs: 'This dock is being calibrated at another screen.', soon: 'Taking over. The other screen has to see that first.' };
+acts.docktake = async (a) => {
+  const dock = a === 'setup' ? a : +a; if (occupied()) return toast('Print in progress'); if (handDock() !== dock || whose(dock) !== 'theirs') return set({});
+  if (!(await takeHand(dock))) toast('The printer didn’t save that. Nothing has changed. Try again.');
+};
 // What is said about it, and what a command that was not sent for it says
 export const HANDS = {
   contact: 'The printer isn’t answering.', quiet: 'Waiting for the printer to say that it’s standing still.', print: 'Print in progress.', job: 'Couldn’t check whether a print is active.',
@@ -367,7 +435,7 @@ export const HANDS = {
 // Push it straight out of the dock ..., then run INDX_DOCK_ASIDE").  Such a message is kept until somebody reads it, by then
 // the head may move, and in a print a hand has nothing to do there but what the page itself says.  So every page shows kept
 // words through this: that sentence only while the printer still waits for a hand and says that it stands still with its
-// motors and the heater of its nozzle off.  What went wrong is always said, and so is what Dockside has put behind it, as the
+// motors and the heater of its nozzle off, and at the screen whose hand it is.  What went wrong is always said, and so is what Dockside has put behind it, as the
 // printer's words often end without a period.  (it goes by the direction, and not by the name of the command: "Dock 3 is
 // being calibrated by hand. Run INDX_DOCK_ACCEPT or INDX_DOCK_ABORT first." asks for no hand)
 const HANDWORK = /\bpush (it|the head)\b/i, STEP = /\s*(?:They're off now\.\s*)?\bpush (?:it|the head)\b[^.\n]*?(?:\bINDX_\w+(?: \([^)\n]*\))?\.?|\.|(?=\n|$))/gi;
@@ -375,7 +443,7 @@ export function messageOf(text) {
   if (!HANDWORK.test(text || '')) return text || '';
   const waits = () => live() && !occupied() && (toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null), kept = () => [...s.errors.map((e) => e.text), s.prompt?.why, ui.flow?.note, ui.cal?.note].some((x) => HANDWORK.test(x || ''));
   if (waits()) watchHand(() => waits() && kept());
-  return waits() && handWhy() === '' && heatNow() === 0 ? text : text.replace(STEP, '');
+  return waits() && handWhy() === '' && heatNow() === 0 && (handDock() === null || !whose(handDock())) ? text : text.replace(STEP, '');
 }
 // (a dock that could not be measured leaves them on, and then nobody can move the head.  With a question of the
 // printer open they stay on, and it says which: see turnOff)
@@ -386,7 +454,7 @@ acts.dockfree = async () => {
   if (occupied()) return toast('Print in progress');
   clearErrors();   // (tried again: what the last try said is over)
   const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0', { motors: true }); if (!no) return;
-  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${no.gone}${no.gone === LOST ? 'Try again. ' : ''}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
 };
 // Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
 // refuse it: another dock by now, or motors that are on
@@ -400,14 +468,44 @@ export async function headOut(at) {
 }
 acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
-// tools: is one to be fetched or put away?  null, or { k, label, text }
-export function handFirst(tools = true) {
-  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+// (another screen can have said it since: that is read as the question comes up)
+acts.screwask = () => { set({ sheet: { k: 'screws' } }); syncPlate(); };
+// Somebody says that the screws are loose: that is the only thing that takes the note away.  (not while a dock waits for
+// the head, which is measured with tight ones, and not to a printer that moves: a hand has just been in there)
+acts.loosened = async () => {
+  const o = ui.sheet; if (occupied()) return toast('Print in progress'); if (atWork() || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return set({});
+  loose = session(); if (ui.sheet === o && o?.k === 'screws') set({ sheet: null });
+  if (!tightNoted()) return; const of = loose, kept = await noteLoose(); if (session() !== of) return;   // (after a lost connection it is asked again, if need be)
+  if (kept && tightNoted()) toast('Another screen is calibrating docks. The dock screws still count as tight.'); else if (!kept) addError('The printer didn’t save that the dock screws are loose. Dockside tries again. Until then, other screens still say that they’re tight.', 'Not saved yet');
+};
+// (said to the printer's own setup, it goes for this note, too)
+let bySetup = '', rereads = 0;
+export function followScrews() {
+  const v = s.p.save_variables?.variables?.calibrate_screws; if (v) bySetup = session(); else if (v === 0 && bySetup === session()) { bySetup = ''; if (tightNoted()) noteLoose(); }
+  // (nobody tells a screen that another one has said so: it reads the record now and then, for as long as it has the note)
+  if (tightNoted() && !rereads) rereads = setTimeout(() => { rereads = 0; if (tightNoted() && live()) syncPlate(); }, 4000);
+}
+// tools: is one to be fetched or put away?  print: does a print start by it, now or later?  (In a print a lost nozzle has
+// its own page, and nothing else starts.)  null, or { k, label, text }
+export function handFirst(tools = true, print = false) {
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, nozzle: !occupied() && !!fault(), print, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tight: tightNoted(), tools, read: dockRead() || looked === session(), noted: noteRead() || [looked, loose].includes(session()) });
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
-export const byHand = (tools = true) => handFirst(tools)?.label || '';
+export const byHand = (tools = true, print = false) => handFirst(tools, print)?.label || '';
+// The docks that are still to be measured: never so far, or picked for it at the screen that measures them
+export const docksLeft = () => { const due = docksDue(); return (s.p.indx_toolchanger?.docks || []).map((d, i) => (d && !due.includes(i) ? -1 : i)).filter((i) => i >= 0); };
+// (is it time to loosen the screws?  Not while anything works, and not before the last dock is measured)
+export const looseNow = () => !atWork() && !docksLeft().length;
+// May a hand go to the screws of the docks now?  '' yes, or why not, in the words of HANDS.  (watchHand has to run for it)
+export const screwsWhy = () => handWhy(undefined, false, true) || (atWork() ? 'moving' : '');
+// What no page asks for gets a question of its own: the head, or the screws of the docks
+export const askHand = (k) => { if (['dock', 'record'].includes(k)) acts.headask(); else if (['tight', 'unsure'].includes(k)) acts.screwask(); else return false; return true; };
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
-export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+export const heldUp = (tools = true, print = false) => { const h = handFirst(tools, print); if (!h) return false; if (h.k === 'nozzle') acts.recover(); else if ((h.k === 'dock' && (toldIn() === null || ui.cal?.state === 'aside')) || !askHand(h.k)) toast(h.text); return true; };
+// Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away
+const FULL = { tool: () => `T${held()} is in the printhead. Park it before you tighten the dock screws.`, nozzle: () => 'A nozzle that the printer can’t identify is in the printhead. Park it before you tighten the dock screws.', unread: () => 'Couldn’t read whether the printhead is empty.' };
+export const headFull = () => FULL[headEmpty(s.p.indx_toolchanger)]?.() || '';
+export const parkFirst = () => (held() >= 0 ? btn(`Park T${held()}`, 'park', { cls: 'primary', hold: true, tag: seen(held(), fault()), off: occupied() || waitsNow(), sub: 'Hold' }) : '');
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
 // older one never does, nor one that is paused with M25, or whose last tool change failed)
 export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };
@@ -421,9 +519,11 @@ export function wrongTool() {
 // A filament change of this pause that isn't done, by the printer's own rule (its M600, which goes on with it then).  What
 // is left of one of an earlier pause, or of another print, is none: M600 would begin a new one, and take the filament out.
 // waits: RESUME is refused before its end.  lost: its nozzle came off.  The printer fetches it by itself, an older one only when it is told to
+// (changeOpen: its macro, also in a print that a computer sends.  That one doesn't go on from this screen)
+export const changeOpen = () => { const m = macro('M600'), p = s.p.pause_resume || {}; return m.step && p.is_paused && m.pause >= 0 && m.pause === p.pause_count && m.job === s.p.indx_toolchanger?.job ? m : null; };
 export function changeLeft() {
-  const m = macro('M600'), p = s.p.pause_resume || {}, tc = s.p.indx_toolchanger || {}, n = held(), fetches = p.paused_tool !== undefined, last = m.step === 'resuming';
-  if (!m.step || !p.is_paused || s.p.print_stats?.state !== 'paused' || !(m.pause >= 0) || m.pause !== p.pause_count || m.job !== tc.job) return null;
+  const m = changeOpen(), p = s.p.pause_resume || {}, tc = s.p.indx_toolchanger || {}, n = held(), fetches = p.paused_tool !== undefined, last = m?.step === 'resuming';
+  if (!m || s.p.print_stats?.state !== 'paused') return null;
   if (n >= 0 ? n !== m.tool : last || tc.state === 'unknown_nozzle') return null;
   if (last && !fetches) return null;   // (an older one doesn't ask its last question again)
   // (M600 goes on with it, or begins a new one if it is over by then: the filament would come out again.  So the

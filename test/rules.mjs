@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, whoseHand, HANDOVER, waitsBehind, TAIL, statusIn, finite, tint, heatAfter, changeHeat } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -23,7 +23,24 @@ is('hand: dock 0 is one', handStep(0, { ...FINE, waiting: 0 }), '');
 // every combination: "yes" for that one only
 let yes = 0; for (const live of [true, false]) for (const fresh of [true, false]) for (const moves of [true, false, null]) for (const printing of [true, false, undefined]) for (const waiting of [2, 3, null]) for (const busy of [true, false, undefined]) for (const working of [true, false]) for (const m of ['on', 'off', 'unknown']) if (handStep(2, { live, fresh, moves, printing, waiting, busy, working, motors: m }) === '') yes++;
 is('hand: one combination of 1944', yes, 1);
+// (whose hand it is: every value of each fact, and only with all of them right it is this screen's)
+{
+  const OURS = { dock: 2, note: { dock: 2, by: 'a' }, me: 'a', fresh: true, since: null }, of = (o) => whoseHand({ ...OURS, ...o });
+  is('whose: begun here', of({}), ''); is('whose: dock 0', of({ dock: 0, note: { dock: 0, by: 'a' } }), ''); is('whose: the setup', of({ dock: 'setup', note: { dock: 'setup', by: 'a' } }), '');
+  for (const [what, o, want] of [['nobody has noted it', { note: null }, 'theirs'], ['another screen', { note: { dock: 2, by: 'b' } }, 'theirs'], ['another dock', { note: { dock: 5, by: 'a' } }, 'theirs'], ['a dock of the setup', { note: { dock: 'setup', by: 'a' } }, 'theirs'], ['not begun here', { me: null }, 'theirs'], ['neither has a name', { me: null, note: { dock: 2, by: null } }, 'theirs'], ['nor a note', { me: undefined, note: { dock: 2 } }, 'theirs'],
+    ['not read', { fresh: false }, 'unread'], ['nothing said of that', { fresh: undefined }, 'unread'], ['just taken over', { since: 0 }, 'soon'], ['a moment too early', { since: HANDOVER - 1 }, 'soon'], ['a clock that went back', { since: -9000 }, 'soon'], ['no time', { since: NaN }, 'soon'], ['long enough ago', { since: HANDOVER }, '']]) is(`whose: ${what}`, of(o), want);
+  is('whose: the wait is longer than an answer counts', HANDOVER > 2 * 1500, true);
+}
 is('hand: about no dock', [handStep(undefined, { ...FINE, waiting: null }), handStep(undefined, { ...FINE, waiting: undefined, moves: true })].join(), ',moving');
+// (nothing that moves the head is sent behind a command that runs.  Only what is tapped several times in a row may go out in the
+// half second in which the printer still says "Printing" after the last of those)
+{
+  const REST = { mine: false, busy: false, working: false, moves: false, since: null }, of = (o) => waitsBehind({ ...REST, ...o });
+  is('behind: at rest', of({}), false); is('behind: at rest, after an arrow', of({ since: 100 }), false); is('behind: a hand that moves the head is no command', of({ moves: true }), false);
+  for (const [what, o] of [['a command of this screen', { mine: true }], ['the changer', { busy: true }], ['a command of another screen', { working: true }], ['the same, long after an arrow', { working: true, since: TAIL }], ['the same, and the head moves', { working: true, since: 100, moves: true }], ['the same, and nobody says whether it does', { working: true, since: 100, moves: null }], ['the same, with a clock that was set back', { working: true, since: -9000 }], ['an arrow that is under way itself', { mine: true, working: true, since: 100 }], ['the changer, right after an arrow', { busy: true, working: true, since: 100 }]]) is(`behind: ${what}`, of(o), true);
+  is('behind: the end of an arrow', of({ working: true, since: 100 }), false);
+  for (const x of NOT_KNOWN) is(`behind: what is not known (${x}) is no rest`, ['mine', 'busy', 'working'].map((k) => [of({ [k]: x }), of({ [k]: x, since: 100 })]).flat(), Array(6).fill(true));
+}
 
 // --- what a hand has to do first
 const FREE = { waiting: null, dock: null, homed: false, aside: false, screws: false, tools: true, read: true };
@@ -31,8 +48,16 @@ is('first: nothing', byHandFirst(FREE), '');
 for (const [o, want] of [
   [{ waiting: 0 }, 'measuring'], [{ waiting: 5, homed: true }, 'measuring'], [{ dock: 0 }, 'dock'], [{ dock: 7 }, 'dock'], [{ dock: 7, homed: true }, ''], [{ dock: 7, homed: undefined }, 'dock'],
   [{ aside: true }, 'setup'], [{ aside: true, homed: true }, ''], [{ screws: true }, 'screws'], [{ screws: true, homed: true }, 'screws'], [{ screws: true, tools: false }, ''], [{ dock: 1, aside: true, screws: true }, 'dock'],
+  [{ tight: true }, 'tight'], [{ tight: true, homed: true }, 'tight'], [{ tight: true, tools: false }, ''], [{ tight: true, screws: true }, 'screws'], [{ tight: true, dock: 2 }, 'dock'], [{ tight: true, read: false }, 'tight'], [{ tight: true, read: false, tools: false }, 'record'],
+  [{ noted: false }, 'unsure'], [{ noted: false, homed: true }, 'unsure'], [{ noted: false, tools: false }, ''], [{ noted: false, read: false }, 'record'], [{ noted: false, read: false, homed: true }, 'unsure'], [{ noted: false, tight: true }, 'tight'],
+  [{ nozzle: true, print: true }, 'nozzle'], [{ nozzle: true, print: true, homed: true }, 'nozzle'], [{ nozzle: true, print: true, dock: 3, told: true }, 'nozzle'], [{ nozzle: true, print: true, waiting: 1 }, 'measuring'], [{ nozzle: true }, ''], [{ nozzle: true, homed: true }, ''], [{ nozzle: true, dock: 3 }, 'dock'], [{ print: true }, ''],
+  [{ nozzle: true, print: true, tight: true }, 'nozzle'], [{ nozzle: true, tight: true }, 'tight'],
   [{ read: false }, 'record'], [{ read: false, homed: true }, ''], [{ read: false, dock: 3 }, 'dock'], [{ waiting: 1, dock: 1, read: false }, 'measuring'],
 ]) is(`first: ${JSON.stringify(o)}`, byHandFirst({ ...FREE, ...o }), want);
+
+// --- an empty printhead, before a dock is measured
+for (const [said, want] of [[{ tool: -1, state: 'ready' }, ''], [{ tool: -1, state: 'unchecked' }, ''], [{ tool: -1 }, ''], [{ tool: 0, state: 'ready' }, 'tool'], [{ tool: 7 }, 'tool'], [{ tool: -1, state: 'unknown_nozzle' }, 'nozzle'], [{ tool: 3, state: 'unknown_nozzle' }, 'nozzle'],
+  [{ tool: null, state: 'ready' }, 'unread'], [{ state: 'ready' }, 'unread'], [{ tool: '-1' }, 'unread'], [{}, 'unread'], [undefined, 'unread']]) is(`empty head: ${JSON.stringify(said)}`, headEmpty(said), want);
 
 // --- a dock that was given up, for a print that is due
 const UP = { waiting: null, dock: 2, homed: false, working: false, printing: false };
@@ -125,6 +150,24 @@ let may = 0; for (const live of [true, false]) for (const fresh of [true, false]
 is('change: one single state of all lets somebody push the head', may, 1);
 for (const x of NOT_KNOWN) is(`change: nothing is known (${x})`, changeStep({ live: x, fresh: x, same: x, busy: x, working: x, moves: x, heater: x, push: true, motors: x }) !== '', true);
 for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, fresh: x, moves: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+// --- what others have said: nothing of the status can begin an element or end an attribute, and names stay to the letter
+const M = '"><i class="mark"></i>', L = '”›‹i class=”mark”›‹/i›';
+is('status: text where a number or a word belongs', statusIn({ indx_toolchanger: { tool: M, head_in_dock: M, stats: { changes: M, lost_nozzles: 0 }, docks: [[M, 1], null] }, print_stats: { info: { current_layer: M, total_layer: 90 } }, 'gcode_macro COLD_PULL': { tool: M }, new_module: { says: M } }),
+  { indx_toolchanger: { tool: L, head_in_dock: L, stats: { changes: L, lost_nozzles: 0 }, docks: [[L, 1], null] }, print_stats: { info: { current_layer: L, total_layer: 90 } }, 'gcode_macro COLD_PULL': { tool: L }, new_module: { says: L } });
+// (what is a name or a message there is compared, and said to the printer again)
+for (const st of [{ exclude_object: { objects: [{ name: M }], excluded_objects: [M], current_object: M } }, { print_stats: { filename: M, message: M } }, { display_status: { message: M } }, { filaments: { loaded: [M], slots: [{ name: M }] } }, { save_variables: { variables: { fil_spool0: { name: M } } } }, { 'gcode_macro PRINT_AFTER': { file: M } }, { 'gcode_macro LOAD_FILAMENT': { material: M, spool: { name: M } } },
+  // and what it says as a rule is not touched at all
+  { indx_toolchanger: { tool: -1, state: 'ready', targets: [0, 215.5], notice: null, print_active: false, change_due: { tool: 2, number: 1 } }, toolhead: { homed_axes: 'xyz' }, empty: {} }]) is(`status: ${Object.keys(st)[0]} as it is`, statusIn(st), st);
+is('status: none', [statusIn(undefined), statusIn({}), statusIn({ webhooks: null })], [undefined, {}, { webhooks: null }]);
+for (const [v, want] of [[0, 0], [-1, -1], [740.5, 740.5], ['740', 740], [' 1e2 ', 100], ['', null], [' ', null], [M, null], ['740 g', null], [Infinity, null], ['1e999', null], [NaN, null], [null, null], [undefined, null], [true, null], [[5], null], [{}, null]]) is(`number: ${JSON.stringify(v)}`, finite(v), want);
+for (const [v, want] of [['#FF8000', '#FF8000'], ['#ff8000ff', '#ff8000ff'], ['ff8000', 'ff8000'], ['orange', 'orange'], [' #ff8000 ', '#ff8000'], ['', null], [M, null], ['red;inset:0', null], ['url(x)', null], [null, null], [undefined, null], [7, null]]) is(`color: ${v}`, tint(v), want);
+// --- a nozzle temperature that is set in a pause: what Resume does with it.  Nothing that isn't known counts as "it stays"
+for (const [x, want] of [[{ pause: '', noted: 215, off: true }, ''], [{ pause: 'PAUSE', noted: 215, off: true }, 'back'], [{ pause: 'PAUSE', noted: 215, off: false }, 'till'], [{ pause: 'PAUSE', noted: 0, off: false }, 'keeps'], [{ pause: 'PAUSE', noted: 0, off: true }, 'unknown'],
+  [{ pause: 'M25', noted: 0, off: true }, 'keeps'], [{ pause: 'M25', noted: 215, off: false }, 'least'], ...NOT_KNOWN.flatMap((v) => [[{ pause: 'PAUSE', noted: v, off: false }, 'unknown'], [{ pause: 'PAUSE', noted: 215, off: v }, 'unknown'], [{ pause: 'PAUSE', noted: v, off: v }, 'unknown']])]) is(`heat in a pause: ${JSON.stringify(x)}`, heatAfter(x), want);
+// (a filament change that isn't finished comes first.  Only its last moves can be left out, and then nobody can say it)
+for (const [x, want] of [[{ change: true }, 'change'], [{ change: true, off: true }, 'change'], [{ change: true, noted: undefined }, 'change'], [{ change: false }, 'unknown'], [{ change: null }, 'till'], [{ change: true, pause: '' }, '']]) is(`heat in a filament change: ${JSON.stringify(x)}`, heatAfter({ pause: 'PAUSE', noted: 215, off: false, ...x }), want);
+for (const [x, want] of [[{}, [215, 215]], [{ off: true }, [215, 215]], [{ temp: 235, own: 235 }, [235, 235, 215]], [{ temp: 235, own: 235, off: true }, [235, 215]], [{ own: 205, noted: 205 }, [215, 205]], [{ own: 0, noted: 170, off: true }, [215, 170]], [{ own: 0, noted: 0 }, [215, 215]], [{ own: undefined }, [215, 215]],
+  [{ temp: 0 }, []], ...NOT_KNOWN.flatMap((v) => [[{ temp: v }, []], [{ noted: v }, []], [{ off: v }, []]])]) is(`what a filament change goes on at: ${JSON.stringify(x)}`, changeHeat({ temp: 215, own: 215, noted: 215, off: false, ...x }), want);
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {
@@ -138,6 +181,51 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
     for (const t of code) for (const b of t.matchAll(new RegExp(`(\\bbtn\\([^\\n]{0,160}?, '${name}'|data-act="${name}")([^\\n]{0,160})`, 'g'))) if (!/^(?:(?!\bbtn\().)*(hold: true|data-hold=)/.test(b[2])) open.push(name);
   }
   is('buttons that send something: found in the code', seen > 40, true); is('... and each is on the list, or is held', [...new Set(open)], []);
+}
+// --- 353: the clock that ages go by (steady in app/store.js): the larger of what the two clocks of the device say, and never back
+{
+  const own = [Date.now, performance.now]; let wall = 1e12, run = 5000; Date.now = () => wall; performance.now = () => run;
+  const { steady } = await import('../app/store.js'), goes = (w, r) => { const was = steady(); wall += w; run += r; return Math.round(steady() - was); };
+  is('353: it begins with the time of the device', steady(), 1e12);
+  for (const [what, w, r, want] of [['both go on', 1000, 1000, 1000], ['set back by a minute', -60000 + 40, 40, 40], ['... and then as ever', 3000, 3000, 3000], ['set back by a second', -1000 + 10, 10, 10], ['set back by a day, with the next answer a second later', -864e5 + 1000, 1000, 1000],
+    ['set forward', 3600e3, 40, 3600e3], ['the screen slept for a minute, and the other clock stood still', 60000, 0, 60000], ['nothing passes', 0, 0, 0]]) is(`353: ${what}`, goes(w, r), want);
+  // (each of them is rounded in its own way: that adds up to nothing)
+  let sum = 0; for (let i = 0; i < 1000; i++) sum += goes(i % 2 ? 100 : -90, 5); is('353: two clocks that are a little apart, a thousand times', sum, 5000);
+  const from = steady(); wall -= 60000; const at = steady(); wall += 45000; is('353: set back, and then asleep for 45 s', [Math.round(at - from), Math.round(steady() - from)], [0, 45000]);
+  [Date.now, performance.now] = own;
+}
+// --- 427: what comes out of the database (app/store.js) is of the kind that it has to be, or counts as not set
+{
+  const { spoolIn, ownIn, prefsIn, plateIn } = await import('../app/store.js'), FULL = { vendor: 'Acme', type: 'PLA', name: 'Coral', color: '#11aAfF', left: 5, id: 'abc', db: { filament: 'f', spool: 's' }, more: [1] };
+  is('spool: a complete one is as it was', spoolIn(FULL), FULL); is('spool: one that was never weighed', spoolIn({ name: 'Coral', color: '#112233', left: null, vendor: '' }), { name: 'Coral', color: '#112233', left: null, vendor: '' });
+  for (const x of [undefined, null, 5, 'Coral', [], {}, [FULL], ...[undefined, null, '', '  ', 5, {}, ['a']].map((name) => ({ ...FULL, name })), ...[undefined, null, '', 'red', '#123', '112233', 112233, ['#112233'], {}].map((color) => ({ ...FULL, color }))]) is(`spool: ${JSON.stringify(x)}`, spoolIn(x), null);
+  for (const [k, v] of [['vendor', 5], ['type', {}], ['id', 7], ['left', '12'], ['left', NaN], ['db', 'sp-1'], ['db', { spool: 5 }]]) { const { [k]: _, ...rest } = FULL; is(`spool: ${k} of another kind`, spoolIn({ ...FULL, [k]: v }), rest); }
+  is('own: a complete one is as it was', ownIn(FULL), FULL); is('own: nothing in it that can be used', ownIn({ type: 5, name: 7, vendor: {}, color: 1, at: 'x', opt: 3 }), { type: '', name: 'No color set', vendor: '', color: '#8d9399' }); for (const x of [null, 5, 'x', []]) is(`own: ${JSON.stringify(x)}`, ownIn(x), null);
+  is('settings: good ones', prefsIn({ bright: 40, sleep: 0, print: 'on', h24: false, autoload: false }), { bright: 40, sleep: 0, print: 'on', h24: false, autoload: false }); is('settings: of another kind, and ones that are none', prefsIn({ bright: null, sleep: '10', print: 'x', h24: 1, autoload: null, toString: 1 }), {}); for (const x of [null, 5, 'abc', []]) is(`settings: ${JSON.stringify(x)}`, prefsIn(x), {});
+  for (const bright of [0, -5, 101, NaN, '50']) is(`settings: a light of ${bright}`, prefsIn({ bright }), {});
+  const WAIT = { file: 'a.gcode', at: 5 }; is('plate: a good one', plateIn({ clear: true, wait: WAIT, due: null, dock: 3 }), { clear: true, wait: WAIT, due: null, dock: 3 }); is('plate: not known is not clear', plateIn({ clear: 'yes', wait: 5, due: { file: 3 }, dock: 'x' }), { clear: false, wait: null, due: null, dock: 'x' }); is('plate: none', plateIn('abc'), {});
+}
+
+// --- 374: what may still move or heat after the connection was lost, by name.  there: the printer has it, and its page comes back
+{
+  const { doubtful } = await import('../app/store.js');
+  for (const [script, want, there = want] of [['SCREEN_HOME', ['Home']], ['SCREEN_MOVE X=10', ['Move']], ['SCREEN_PICK TOOL=2', ['Pick up T2']], ['_PRINT_CHECK JOB=3 STATE=PAUSE\nINDX_PICK_TOOL TOOL=4', ['Pick up T4']], ['SCREEN_PARK', ['Park nozzle']], ['INDX_PARK_NOZZLE DOCK=1', ['Park nozzle']], ['SCREEN_FEED TOOL=1 LENGTH=-10', []],
+    ['_SCREEN_CHECK\nSCREEN_PICK TOOL=1\nM140 S60\nSET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=215', ['Pick up T1', 'Heat bed to 60 °C', 'Heat T1 to 215 °C']], ['SCREEN_HOME\nBED_MESH_CALIBRATE\nM140 S0', ['Home', 'Calibration']], ['SCREEN_PICK TOOL=0\nINDX_HEATER_SELFTEST', ['Pick up T0', 'Calibration']], ['INDX_DOCK_ACCEPT DOCK=3', ['Measure dock 3']], ['INDX_DOCK_ABORT DOCK=3', []], ['INDX_DOCK_ASIDE DOCK=3', []],
+    ['M140 S0', []], ['SET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=0', []], ['TURN_OFF_HEATERS', []], ['M84', []], ['PAUSE JOB=1', []], ['CANCEL_PRINT JOB=1', []], ['printer.print.pause', []], ['printer.print.cancel', []], ['PRINT_AFTER CANCEL=1', []], ['SET_LED LED=chamber_light WHITE=0.5\nSET_PIN PIN=aux_light VALUE=1', []], ['INDX_RETRY_CHANGE CHANGE=2 ASK=1', []], ['INDX_FILAMENT_SENSOR_CALIBRATE FILAMENT=1', []], ['EXCLUDE_OBJECT NAME=a', []],
+    ['_LOAD_FILAMENT_ABORT LOAD=2', []], ['_AUTOLOAD_DISMISS TOOL=1', []], ['LOAD_FILAMENT TOOL=6 FILAMENT=PLA', ['Load'], []], ['UNLOAD_ALL TOOLS=1,2', ['Unload'], []], ['RESUME JOB=1 PAUSE=1', ['Resume'], []], ['printer.print.resume', ['Resume'], []], ['INDX_RETRY_CHANGE CHANGE=2', ['Finish tool change'], []], ['_LOAD_FILAMENT_RUN LOAD=2', ['Answer to a question'], []], ['CALIBRATE_PRINTER', ['Printer setup'], []]]) {
+    is(`374: not confirmed: ${script.replace(/\n/g, ' | ')}`, doubtful(script, false), want); is(`374: ... and the printer has it: ${script.replace(/\n/g, ' | ')}`, doubtful(script, true), there);
+  }
+}
+// --- 406: which address the browser refuses, and why.  fails: the constructor throws that, or the attempt ends without having opened (null)
+{
+  const { Moonraker } = await import('../app/api/moonraker.js'), own = ['location', 'WebSocket', 'setTimeout', 'setInterval'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]), put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  for (const [protocol, host, fails, want, again] of [['http:', '127.0.0.1:71250', 'SyntaxError', 'address', false], ['http:', '127.0.0.1:22', 'SecurityError', 'address', false], ['http:', 'http://192.0.2.7:7125', null, 'address', false], ['http:', '192.0.2.7:7125', null, '', true],
+    ['https:', '192.0.2.7:7125', 'SecurityError', 'https', false], ['https:', '192.0.2.7:7125', null, 'https', true], ['https:', '192.0.2.7:71250', 'SyntaxError', 'address', false], ['https:', '127.0.0.1:7125', null, '', true], ['https:', 'localhost:7125', null, '', true], ['https:', '[::1]:7125', null, '', true], ['https:', 'localhost.example:7125', null, 'https', true]]) {
+    let tries = 0, closes = 0, last; put('location', { protocol }); put('setInterval', () => 0); put('setTimeout', () => { tries++; }); put('WebSocket', class { constructor() { if (fails) throw Object.assign(new Error('refused'), { name: fails }); last = this; this.readyState = 0; } });
+    const m = new Moonraker(host).on('close', () => { closes++; }); m.start(); last?.onclose(); is(`406: ${protocol} ${host} ${fails || 'without an answer'}`, [m.barred, closes, tries > 0], [want, 1, again]);
+    if (last) { m.start(); last.onopen(); last.onclose(); is(`406: ${protocol} ${host}, once it has opened`, m.barred, ''); }
+  }
+  for (const [k, d] of own) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
 }
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);

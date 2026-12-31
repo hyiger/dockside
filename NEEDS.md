@@ -66,8 +66,9 @@ somebody at the printer.
 9. **Colour, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. The list to choose from is one's own, made on the
    screen and kept in the same database: each one as a field of its own, `filaments.<id>` =
-   `{ type, name, vendor, color, at }`, so that two screens never write over each other, and
-   `examples_hidden`.
+   `{ type, name, vendor, color, at }`, so that two screens never write over each other's filaments, and
+   `examples_hidden`. For an edit of the same one the screen reads it first, keeps what another one has changed
+   since, and asks where both have changed the same or it was deleted there.
    **From Filament DB**, when the printer has the bridge to it (`coreone/host/filament_db_bridge.py`
    of the Klipper port, a Moonraker agent; `filament-db.sh` installs it): with it switched on, the
    list is the spools of Filament DB (`server.extensions.request`, agent `filament_db`: `inventory`,
@@ -94,8 +95,9 @@ somebody at the printer.
 13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
    was to be. Better: tool into its dock, filament cleared. *Both done: the dock in the port on the printer, the
    filament with hyiger/coreone-indx-klipper#417, which notes it only when the load feeds. The screen goes
-   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has no
-   way out at all except STOP.
+   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has
+   no way out of its own that keeps the print: its prompts have only the way on. *The printer takes `CANCEL_PRINT` at both of
+   them and closes the prompt with it, so the screen has **Cancel print** there.*
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
    another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
    kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one
@@ -163,7 +165,9 @@ somebody at the printer.
    begun since. With the screen off or its connection lost in that moment, the heat stays until the
    idle timeout. A command of the printer that cleans up after itself would be better.
 19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
-   sends it again at every start.
+   sends it again once after every start, also after one that no screen has seen (`extruded_id` of
+   `indx_toolchanger` tells). What is said at the printer after that stays until the next start.
+   Without `extruded_id` a saved choice that differs from the printer's default is sent with every connection.
 
 ## For preheat, history, readings, feeding, the plate and the stock
 
@@ -258,8 +262,17 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - **Open:** `_PRINT_AFTER_START` doesn't look at the screws that the guided setup has left tight
      (`calibrate_screws`), and fetches a tool from a dock that can't give way. `_SCREEN_CHECK` and the start of
      a file let that through as well. (The head in a dock, `calibrate_aside` before: done with #415.)
+     Docks that are calibrated from Care or a console leave the screws tight, too, and the printer notes nothing then:
+     only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself.
    - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
      Y is on. Without a number it measures whichever dock waits by then.
+   - **Open:** whose hand it is. The screens settle that among themselves (`whoseHand`), but a command that was sent before another
+     screen took the dock over, and arrives after it, is measured. With a word of the screen that has the dock, such as
+     `INDX_DOCK_ACCEPT DOCK=<n> BY=<name>`, the printer could refuse it.
+   - **Open:** a move that waits behind another command. `_SCREEN_CHECK` looks when its turn comes, and by then the printer is at
+     rest again. The screens send nothing while something works (`waitsBehind`), but two that send in the same moment both
+     move the head, one after the other. A word such as `SCREEN_HOME IDLE=1`, looked at when the command comes in, could refuse
+     the second one.
    - **Open:** turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a
      load waits, too, so the screen asks a second time and sends `TURN_OFF_HEATERS` without a check.
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
@@ -357,6 +370,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
    empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
    warning went while the same print ran on.
+   And why it has paused a print whose filament doesn't come, since 2026-12-25: **`indx_stuck_filament.stuck_tool`**,
+   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. The page of the print
+   says it for that long, also when the printer's message is closed. Without them that message is all there is.
 
 ## A backup that doesn't fit any more, in a print
 
@@ -539,7 +555,8 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     schedule it again.` It does that before it asks whether the plate is clear, and again right before the start. A `SEEN` that is
     missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside asks
     for the time before it reads the file (`machine.proc_stats`), and sends no start and no schedule without it: a file that is
-    replaced by one of the same size and time would not be found (hyiger/dockside#339).
+    replaced by one of the same size and time would not be found (hyiger/dockside#339). That time is kept with a scheduled print. When
+    it is set again, as the plate is clear, it goes with the time of the first look, and not with the one of that tap (#369).
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
@@ -587,6 +604,21 @@ hyiger/coreone-indx-klipper#523, which isn't merged yet.*
 54. **`_PRINT_CHECK … TOOL=<n> NOZZLE=<diameter>`** (`tool_nozzle`). Refused when `indx_nozzles.nozzles[<n>].diameter` is another one by
     then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
     lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.
+
+## What only the printer can check, the fifth part
+
+*Asked for on 2026-12-31 (hyiger/dockside#348). Not in the port, and not in the simulator.*
+
+55. **No print starts while a nozzle is off the head or unknown.** `_check_can_start` of `virtual_sdcard.py` and
+    `_PRINT_AFTER_START` of `print_delay.cfg` ask `get_unfinished()` what waits for a hand. A nozzle that came off (`notice`) and
+    one that nobody knows (`state: unknown_nozzle`) aren't part of it. So a scheduled print starts at its time, homes and fetches a
+    tool while a screen asks somebody to put the nozzle back into its dock. With an unknown nozzle it fails at the first tool
+    change. Wanted: the refusal that a dock gets, `The delayed print of ... wasn't started because the head lost the nozzle of T3`,
+    and the same for `SDCARD_PRINT_FILE` and `M24`, except to go on with a paused print. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and
+    `INDX_SET_TOOL` end both states already, and must stay possible.
+
+    Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
+    connected nobody does.
 
 ## For the Pi, when the display is there
 
