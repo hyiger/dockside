@@ -13,13 +13,29 @@ const here = dirname(dirname(fileURLToPath(import.meta.url)));
 // in the Dock brings up the copy without a window.
 const OWN = join(here, '.browser', 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
 export const CHROME = process.env.CHROME || (existsSync(OWN) ? OWN : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+// The page that is tested: that of serve.mjs, if no other one is named
+export const PAGE = process.env.DOCKSIDE || 'http://localhost:8127/app/';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// (after a drag Chromium on Linux takes no tap for a moment, whatever is on the page: docs/TEST_PLAN.md, "On Linux")
+const AFTER_DRAG = process.platform === 'linux' ? 1000 : 250;
 // Several runs at the same time, on one computer: each has ports of its own (PORTS=100 adds that to every one), and takes
 // its part of the tests (PART=2/8: every eighth, from the second one on)
 export const PORT = (n) => n + +(process.env.PORTS || 0);
 const [nth, of] = (process.env.PART || '1/1').split('/').map(Number); let count = 0;
 if (!(nth >= 1 && nth <= of)) { console.error(`PART=${process.env.PART} is no part: it is 2/8, for example`); process.exit(1); }
 export const myPart = () => count++ % of === nth - 1;
+// Which tests: those that have one of these words in their name (none: all), and of them this part.  A word that no test has is a
+// mistake, and not a run without a failure: whoever gave it thinks that it was tried.  (Another part can have that test: it is there)
+export function chosen(words) {
+  const left = new Set(words), it = { ran: 0,
+    mine: (name) => { const by = words.filter((x) => name.includes(x)); for (const x of by) left.delete(x); const yes = (!words.length || by.length > 0) && myPart(); if (yes) it.ran++; return yes; },
+    unknown: (file, more = '') => { for (const x of left) console.log(`\nNo test of ${file} has "${x}" in its name${more}`); return left.size; } };
+  return it;
+}
+// The versions of the simulated printer that all tests can be run with (PRINTER=, and --fan of order.mjs), as the app has them (?port=, in
+// app.js).  One that it doesn't know is the one without them, and nobody would see that.  ?port=old is only for the tests that name it: its
+// safety check knows prints of a file alone, and its questions have no numbers
+export const PRINTERS = ['414', '415', 'next', 'needs', 'asks', 'fan'];
 
 // Words that stand out at the left or right of the box they are in: a button, or what has a ground or a border of its own, or cuts what is
 // beside it, and every box around that.  (nothing here is meant to be scrolled sideways; what ends with "…" is all right)
@@ -41,7 +57,7 @@ for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
 // A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
 // an hour (2026-12-27, twice).  That has nothing to do with the test, so another one gets a try.  start: how long it has
-export async function open(query, base = process.env.DOCKSIDE || 'http://localhost:8127/app/', ms = 15000, start = 30000) {
+export async function open(query, base = PAGE, ms = 15000, start = 30000) {
   for (let tries = 2; ; tries--) try { return await openOne(query, base, ms, start); }
   catch (e) { if (!e.silent || !tries) throw e; console.warn(`${e.message}. Trying another one`); }
 }
@@ -94,16 +110,17 @@ async function start(own, close, query, base, ms, silent) {
     reload: () => send('Page.reload'),   // as the button of the browser does
     text: () => js(`document.getElementById('screen').innerText`),
     // what the browser gives a screen reader: every part with its role, its name and its state
-    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
+    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', about: n.description?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
     // until the screen says it
     async see(words, ms = 15000) {
       const end = Date.now() + ms;
       for (;;) { const t = await p.text().catch(() => ''); if (words instanceof RegExp ? words.test(t) : t.includes(words)) return t; if (Date.now() > end) throw new Error(`Not seen: ${words}\n--- screen ---\n${t}`); await sleep(60); }
     },
     async gone(words, ms = 15000) { const end = Date.now() + ms; while ((await p.text()).includes(words)) { if (Date.now() > end) throw new Error('Still there: ' + words); await sleep(60); } },
+    // (the page takes no tap on what has only just come up, and a hand is there later than a test: so what is found has been looked at.  seen in gestures.js)
     async find(label) {
       const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button, #screen [data-act]')].filter(b=>!b.disabled&&(b.innerText??b.textContent).replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
-        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y)))return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}return null})()`);
+        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y))){dockside.seen?.();return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}}return null})()`);
       if (!at) throw new Error(`No button "${label}" that can be pressed\n--- screen ---\n${await p.text()}`);
       return at;
     },
@@ -119,14 +136,17 @@ async function start(own, close, query, base, ms, silent) {
       await touch('Start', at(0).slice(0, 1), 0);
       if (paths.length > 1) await touch('Start', at(0), 0);
       for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
-      await touch('End', [], n - 1); await sleep(250);
+      await touch('End', [], n - 1); await sleep(AFTER_DRAG);
     },
     // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
     async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
+    // thumb: a finger that the browser itself takes apart into taps, long presses and glides (its own touches of above have none
+    // of that): [down, move or up, x, y, ms until the next].  Every touch of this page is one from then on.  (It gives no answer to them)
+    async thumb(steps) { await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' }); for (const [what, x, y, ms = 60] of steps) { send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[what], x, y, button: 'left', buttons: what === 'up' ? 0 : 1, clickCount: 1 }).catch(() => {}); await sleep(ms); } },
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
     async press(label) { const b = await p.find(label); await p.touch(b.x, b.y, 650); return b; },
-    async slide(name, dx) { const b = await js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
+    async slide(name, dx) { const b = await js(`(()=>{dockside.seen?.();const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
     async brush(label) { const b = await p.find(label); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
     // a key: down, down again as often as it repeats, and up
     async key(key, { repeat = 0, ms = 60 } = {}) {
@@ -138,6 +158,7 @@ async function start(own, close, query, base, ms, silent) {
     async mouse([x, y], [x2, y2], ms = 80) { const at = (type, x, y, o) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o }); await at('mousePressed', x, y, { buttons: 1 }); await sleep(ms); await at('mouseMoved', x2, y2, { buttons: 1 }); await at('mouseReleased', x2, y2); await sleep(120); },   // pressed here, let go there
     safe: (insets) => send('Emulation.setSafeAreaInsetsOverride', { insets }),   // what the camera and the round corners of a phone take
     zone: (timezoneId) => send('Emulation.setTimezoneOverride', { timezoneId }),   // the time zone of the display
+    slow: (rate) => send('Emulation.setCPUThrottlingRate', { rate }),   // a computer that is so many times slower
     // Another window.  In one of a phone's size the page has to have a phone's layout: else what is looked at then is the
     // left edge of the wide screen, and says nothing about a phone.  A real printer's page has it by itself, the simulated one
     // with &page&narrow.  is: 'wide' for what keeps the whole screen in every window (the display's page, the prototype
@@ -167,6 +188,6 @@ async function start(own, close, query, base, ms, silent) {
   };
   // (STOP, and what Home is headed with when the printer is there)
   // (busy=1 in the address: a page that is opened in the middle of something, which has another headline)
-  await p.see('STOP', ms); if (!/\bbusy=1/.test(query)) await p.see(/Ready|Printing|Not set up|Setup (needs your input|stopped)/, ms); await sleep(150);
+  await p.see('STOP', ms); if (!/\bbusy=1/.test(query)) await p.see(/Ready|Not ready|Printing|Not set up|Setup (needs your input|stopped)/, ms); await sleep(150);
   return p;
 }
