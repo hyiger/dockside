@@ -1005,14 +1005,16 @@ await test('308: ... and says which tool nobody could name, on a printer that ke
   empty308(s); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { await other308(s); await till308(() => lf308(s).tool === 6 && lf308(s).waiting, 'the next tool'); });
   await p.see('into tool 6', 30000); await feeds308(p, 6); await p.see(`${LOST308}0. Set it on the tool’s page.`, 12000); await p.shot('load-unsure'); await p.tap('OK'); eq([s.sim.o.filaments.slots.filter((x, n) => T308.includes(n)).map((x) => x.name), await says308(p, LOST308)], [[null, 'Prusament PLA Jungle Green'], false], 'the last one has its filament, and nothing is written for the other');
 }, OLD308);
+// (the tool is parked a moment before the printer says that it is loaded: a page that is back in between hears it, and rightly names the spool)
+const loaded308 = (s, n) => { const from = s.sim.store.length; return () => s.sim.store.slice(from).some((x) => x.message.includes(`Tool ${n} is loaded.`)); };
 await test('308: ... and when all of it was over by then, and nobody or somebody has named it', 'control=1', async (p, { s }) => {
   for (const by of [null, 'Somebody’s Red']) {
     empty308(s, [6]); await sleep(600); await choose308(p, false, 'load', [6]); await p.see('into tool 6', 20000); await sleep(900);
-    await away308(p, s, async () => { await other308(s); await till308(() => !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); if (by) { s.sim.keepSpool(6, { type: 'PLA', name: by, vendor: '', color: '#aa0000' }); await s.sim.script(`SET_FILAMENT_SPOOL TOOL=6 NAME="${by}" COLOR=aa0000`); } });
+    await away308(p, s, async () => { const said = loaded308(s, 6); await other308(s); await till308(() => said() && !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); if (by) { s.sim.keepSpool(6, { type: 'PLA', name: by, vendor: '', color: '#aa0000' }); await s.sim.script(`SET_FILAMENT_SPOOL TOOL=6 NAME="${by}" COLOR=aa0000`); } });
     await p.see('Ready', 30000); if (by) { await sleep(9500); eq([await says308(p, LOST308), s.sim.o.filaments.slots[6].name], [false, by], 'somebody has named it'); } else { await p.see(`${LOST308}6. Set it on the tool’s page.`, 12000); await p.tap('OK'); eq(s.sim.o.filaments.slots[6].name, null, 'nothing is written'); }
   }
   // (a row of two, and all of it)
-  empty308(s); await sleep(600); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { for (const n of T308) { await till308(() => lf308(s).tool === n && lf308(s).waiting, 'its question'); await other308(s); } await till308(() => !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); });
+  empty308(s); await sleep(600); await choose308(p, false); await p.see('into tool 0', 20000); await sleep(900); await away308(p, s, async () => { const said = loaded308(s, 6); for (const n of T308) { await till308(() => lf308(s).tool === n && lf308(s).waiting, 'its question'); await other308(s); } await till308(() => said() && !lf308(s).check && !s.sim.busy && s.sim.o.indx_toolchanger.tool !== 6, 'parked'); });
   await p.see('Couldn’t confirm which spools are in T0, T6. Set each one on its tool’s page.', 40000); await p.see('Check the spool in T0, T6');
 }, OLD308);
 // (each: a spool for each tool, which the printer notes with the load.  done: the first tool was loaded before the row was given up)
