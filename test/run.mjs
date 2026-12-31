@@ -25,7 +25,7 @@ async function test(name, query, fn) {
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 
 // The clock of the page goes on by that many seconds.  (What is due is counted from when it was set, by this clock)
-const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch, or the display goes dark)
+const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch: before #420 the display went dark by the clock)
 // ... until a scheduled print is that many milliseconds ahead
 const TILL = (p, ms) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);const on=(window.clockOn||0)+dockside.s.plate.due.at-Date.now()-${ms};window.clockOn=on;Date.now=()=>clock0()+on;dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`);
 await test('home, 8 and 4 tools', 'tools=8', async (p) => { await p.see('Galaxy Black'); await p.look('home-8'); });
@@ -1673,7 +1673,7 @@ await test('171: the cleaning is for the tool and the filament that it names', '
   await p.js('sim.hold(-1);sim.publish()'); await sleep(400); await p.tap('Clean the nozzle'); await p.see('Pick up a tool first'); await p.js('sim.hold(3);sim.publish()'); await p.see('T3 heats up'); await p.tap('Clean Hold'); await p.see('Clean tool 3'); eq((await ran(p, '/SCREEN_PICK|INDX_CLEAN/')).slice(0, 2), ['SCREEN_PICK TOOL=3', 'INDX_CLEAN_NOZZLE FOR_PROBING=1'].slice(0, (await ran(p, '/SCREEN_PICK|INDX_CLEAN/')).length), 'T3');
 });
 await test('175: the display stays on, or sleeps, for a print of a host too', 'speed=4', async (p) => {
-  const later = (min) => p.js(`(()=>{const R=window.RealDate||=Date;window.by=(window.by||0)+${min}*60000;window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}}})()`), asleep = () => p.js('dockside.ui.sleep');
+  const later = (min) => p.js(`(()=>{const R=window.RealDate||=Date;window.by=(window.by||0)+${min}*60000;window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}};window.perf0||=performance.now.bind(performance);performance.now=()=>perf0()+by})()`), asleep = () => p.js('dockside.ui.sleep');
   await p.js(`dockside.s.prefs.print='on'`); await p.js(BEGINS.host[0]); await knows(p); await sleep(1200); await later(12); await sleep(1500); eq(await asleep(), false, 'a host prints');
   // its end wakes nobody, and counts as a touch: the time runs from there
   await p.js(BEGINS.host[1]); await knows(p, false); await sleep(1500); eq(await asleep(), false, 'right after it'); await later(6); await sleep(1300); eq(await asleep(), false, 'six minutes'); await later(6); await sleep(1300); eq(await asleep(), true, 'twelve minutes');
@@ -6595,6 +6595,15 @@ await test('414: what had the focus has it again after the dark, and the wake bu
   await p.tap('Home'); await p.focus('.k[data-arg="3"]'); await p.key('Enter'); const title = await p.at(); eq(title, 'Tool 3 In printhead', 'the title'); await night(p); await p.key('a'); eq(await p.at(), title, 'the title again'); await p.focus('.dlg [data-act=nzone]'); await night(p); await p.key('Escape'); eq(await p.js('[!!dockside.ui.sheet,document.activeElement.dataset.act]'), [true, 'nzone'], 'a button of it'); await sleep(800); await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg]'), [null, '3'], 'what opened it');
   // the printer wakes it with a question: STOP keeps the focus.  And what isn't there any more has none
   await p.focus('.stop'); await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'a question of the printer'); await sleep(550); await p.tap('Not now'); await p.focus('.k[data-arg="3"]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'nothing', 'another page');
+});
+// by: how many minutes pass without a touch.  sets: the clock of the computer is another one by so many hours, and no time has passed
+const passes420 = (p, min) => p.js(`(()=>{window.perf0||=performance.now.bind(performance);window.by=(window.by||0)+${min}*60000;performance.now=()=>perf0()+by})()`), sets420 = (p, h) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${h}*3600000})()`);
+for (const [what, Q] of [['with nothing printing', 'port=asks'], ['in a print', 'port=asks&scene=print']]) await test(`420: a clock that is put forward or back leaves the screen as it is, and time without a touch makes it dark (${what})`, Q, async (p) => {
+  if (Q.includes('scene')) await runsL(p); else await p.see('Ready'); await sleep(1200); const asleep = () => p.js('dockside.ui.sleep'); eq(await p.js('dockside.s.prefs.sleep'), 10, 'as delivered');
+  await sets420(p, 8); await sleep(2500); eq(await asleep(), false, 'eight hours forward'); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'nine minutes'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'eleven minutes');
+  await p.touch(640, 360); await sleep(800); eq(await asleep(), false, 'a touch'); await sets420(p, -20); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'set back, nine minutes'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'set back, eleven minutes');
+  // a print that begins or ends is a touch
+  await p.js(Q.includes('scene') ? BEGINS.file[1] : BEGINS.file[0]); await sleep(2000); eq(await asleep(), false, 'a print ends or begins'); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'nine minutes after it'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'eleven minutes after it');
 });
 
 // --- Small windows, contrast and focus ---

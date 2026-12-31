@@ -58,8 +58,9 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
 } } }); };
 
 // --- the dark screen ---------------------------------------------------
-let touched = Date.now(), was = null;
-export const touch = () => { touched = Date.now(); };
+// (not by the clock: a Raspberry Pi gets the time from the network, and that can put its clock forward by hours while somebody stands here)
+let touched = performance.now(), was = null;
+export const touch = () => { touched = performance.now(); };
 acts.dark = () => set({ sleep: true });
 acts.wake = () => { touch(); set({ sleep: false }); };
 // Any key wakes it as well, and does nothing else.  It is still down when the page comes up and what had the focus has it again:
@@ -80,7 +81,7 @@ export function nap() {
   if (was === null) was = st;
   if (calls() || st !== was) { was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
   const min = s.prefs.sleep, on = occupied() && s.prefs.print === 'on';
-  if (!ui.sleep && min && !on && Date.now() - touched > min * 60000) set({ sleep: true });
+  if (!ui.sleep && min && !on && performance.now() - touched > min * 60000) set({ sleep: true });
 }
 const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
 // On the Raspberry Pi the display's own light is set, by pi/kiosk.py (?light=1).

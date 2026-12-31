@@ -28,47 +28,47 @@ let drawn = false;
 const arrived = () => { drawn = true; const el = document.getElementById('unread'); if (el) el.style.top = 'auto'; if (!waits) try { sessionStorage.removeItem('tries'); } catch {} };
 </script>
 <!-- The version numbers are put in by stamp.mjs -->
-<link rel="stylesheet" href="style.css?v=cc96a381bb" onerror="again()">
+<link rel="stylesheet" href="style.css?v=6ed3c59e04" onerror="again()">
 <script type="importmap">{
  "imports": {
-  "./api/moonraker.js": "./api/moonraker.js?v=cc96a381bb",
-  "./catalogue.js": "./catalogue.js?v=cc96a381bb",
-  "./gestures.js": "./gestures.js?v=cc96a381bb",
-  "./library.js": "./library.js?v=cc96a381bb",
-  "./morph.js": "./morph.js?v=cc96a381bb",
-  "./rules.js": "./rules.js?v=cc96a381bb",
-  "./screens/bed.js": "./screens/bed.js?v=cc96a381bb",
-  "./screens/calibrate.js": "./screens/calibrate.js?v=cc96a381bb",
-  "./screens/cam.js": "./screens/cam.js?v=cc96a381bb",
-  "./screens/care.js": "./screens/care.js?v=cc96a381bb",
-  "./screens/catalogue.js": "./screens/catalogue.js?v=cc96a381bb",
-  "./screens/charts.js": "./screens/charts.js?v=cc96a381bb",
-  "./screens/control.js": "./screens/control.js?v=cc96a381bb",
-  "./screens/fdb.js": "./screens/fdb.js?v=cc96a381bb",
-  "./screens/feed.js": "./screens/feed.js?v=cc96a381bb",
-  "./screens/filament.js": "./screens/filament.js?v=cc96a381bb",
-  "./screens/files.js": "./screens/files.js?v=cc96a381bb",
-  "./screens/fils.js": "./screens/fils.js?v=cc96a381bb",
-  "./screens/flow.js": "./screens/flow.js?v=cc96a381bb",
-  "./screens/heat.js": "./screens/heat.js?v=cc96a381bb",
-  "./screens/height.js": "./screens/height.js?v=cc96a381bb",
-  "./screens/home.js": "./screens/home.js?v=cc96a381bb",
-  "./screens/keys.js": "./screens/keys.js?v=cc96a381bb",
-  "./screens/plate.js": "./screens/plate.js?v=cc96a381bb",
-  "./screens/problem.js": "./screens/problem.js?v=cc96a381bb",
-  "./screens/readings.js": "./screens/readings.js?v=cc96a381bb",
-  "./screens/scan.js": "./screens/scan.js?v=cc96a381bb",
-  "./screens/settings.js": "./screens/settings.js?v=cc96a381bb",
-  "./screens/setup.js": "./screens/setup.js?v=cc96a381bb",
-  "./screens/sheets.js": "./screens/sheets.js?v=cc96a381bb",
-  "./screens/times.js": "./screens/times.js?v=cc96a381bb",
-  "./sim/calibrations.js": "./sim/calibrations.js?v=cc96a381bb",
-  "./sim/data.js": "./sim/data.js?v=cc96a381bb",
-  "./sim/next.js": "./sim/next.js?v=cc96a381bb",
-  "./sim/printer.js": "./sim/printer.js?v=cc96a381bb",
-  "./sim/setup.js": "./sim/setup.js?v=cc96a381bb",
-  "./store.js": "./store.js?v=cc96a381bb",
-  "./ui.js": "./ui.js?v=cc96a381bb"
+  "./api/moonraker.js": "./api/moonraker.js?v=6ed3c59e04",
+  "./catalogue.js": "./catalogue.js?v=6ed3c59e04",
+  "./gestures.js": "./gestures.js?v=6ed3c59e04",
+  "./library.js": "./library.js?v=6ed3c59e04",
+  "./morph.js": "./morph.js?v=6ed3c59e04",
+  "./rules.js": "./rules.js?v=6ed3c59e04",
+  "./screens/bed.js": "./screens/bed.js?v=6ed3c59e04",
+  "./screens/calibrate.js": "./screens/calibrate.js?v=6ed3c59e04",
+  "./screens/cam.js": "./screens/cam.js?v=6ed3c59e04",
+  "./screens/care.js": "./screens/care.js?v=6ed3c59e04",
+  "./screens/catalogue.js": "./screens/catalogue.js?v=6ed3c59e04",
+  "./screens/charts.js": "./screens/charts.js?v=6ed3c59e04",
+  "./screens/control.js": "./screens/control.js?v=6ed3c59e04",
+  "./screens/fdb.js": "./screens/fdb.js?v=6ed3c59e04",
+  "./screens/feed.js": "./screens/feed.js?v=6ed3c59e04",
+  "./screens/filament.js": "./screens/filament.js?v=6ed3c59e04",
+  "./screens/files.js": "./screens/files.js?v=6ed3c59e04",
+  "./screens/fils.js": "./screens/fils.js?v=6ed3c59e04",
+  "./screens/flow.js": "./screens/flow.js?v=6ed3c59e04",
+  "./screens/heat.js": "./screens/heat.js?v=6ed3c59e04",
+  "./screens/height.js": "./screens/height.js?v=6ed3c59e04",
+  "./screens/home.js": "./screens/home.js?v=6ed3c59e04",
+  "./screens/keys.js": "./screens/keys.js?v=6ed3c59e04",
+  "./screens/plate.js": "./screens/plate.js?v=6ed3c59e04",
+  "./screens/problem.js": "./screens/problem.js?v=6ed3c59e04",
+  "./screens/readings.js": "./screens/readings.js?v=6ed3c59e04",
+  "./screens/scan.js": "./screens/scan.js?v=6ed3c59e04",
+  "./screens/settings.js": "./screens/settings.js?v=6ed3c59e04",
+  "./screens/setup.js": "./screens/setup.js?v=6ed3c59e04",
+  "./screens/sheets.js": "./screens/sheets.js?v=6ed3c59e04",
+  "./screens/times.js": "./screens/times.js?v=6ed3c59e04",
+  "./sim/calibrations.js": "./sim/calibrations.js?v=6ed3c59e04",
+  "./sim/data.js": "./sim/data.js?v=6ed3c59e04",
+  "./sim/next.js": "./sim/next.js?v=6ed3c59e04",
+  "./sim/printer.js": "./sim/printer.js?v=6ed3c59e04",
+  "./sim/setup.js": "./sim/setup.js?v=6ed3c59e04",
+  "./store.js": "./store.js?v=6ed3c59e04",
+  "./ui.js": "./ui.js?v=6ed3c59e04"
  }
 }</script>
 </head>
@@ -132,6 +132,6 @@ more.onclick = () => scrollTo({ top: down() ? 0 : document.getElementById('bench
 addEventListener('scroll', () => { more.textContent = down() ? (more.classList.contains('side') ? 'Back ▴' : 'Back to touchscreen ▴') : more.classList.contains('side') ? 'Try ▾' : 'Things to try ▾'; }, { passive: true });
 if (box.requestFullscreen) full.onclick = () => box.requestFullscreen().catch(() => {}); else full.hidden = true;
 </script>
-<script type="module" src="app.js?v=cc96a381bb" onerror="again()"></script>
+<script type="module" src="app.js?v=6ed3c59e04" onerror="again()"></script>
 </body>
 </html>
