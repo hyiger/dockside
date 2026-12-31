@@ -187,7 +187,8 @@ Placeholder:
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
   Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
   which has it again after a lost connection. Any key wakes the dark screen, does nothing else until it
-  lifts, and leaves the focus where it was. A dashed line is around the button, the bar or the object on the bed
+  lifts, and leaves the focus where it was. For 0.8 seconds after the dark no key does anything, whoever has lit the
+  screen, but Enter and the space bar on *STOP*. A dashed line is around the button, the bar or the object on the bed
   that the next key goes to. A title that has the focus has none. The line around a tool in the
   printhead, and around what is selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
@@ -474,7 +475,7 @@ Placeholder:
   connects undoes it. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. What is wrong with
   a print that goes on, such as a fan that stopped, wakes it once and then stands on it, also with **Screen off**. Any touch
-  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**.
+  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**, or three presses of a key where it has the focus.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

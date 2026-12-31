@@ -12,6 +12,7 @@
 // corrects it, and Done keeps it.  (a pad: by itself.  A digit behind the old number would make another one that nobody meant)
 // hints: words to take with one tap.  done(value): what is done with it.
 import { ui, set, acts, esc, btn, back } from '../ui.js';
+import { blind } from '../gestures.js';
 
 const LAYERS = { abc: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], num: ['1234567890', '-+_/.,#&()', "'!?:%@="] };
 export const openKeys = (o) => set({ keys: { layer: 'abc', max: 30, hints: [], ...o, value: String(o.value || ''), shift: !o.value && !o.plain && !o.secret, ...(o.pad ? { layer: 'num', only: /\d/, shift: false } : {}), old: !!(o.pad || o.over) && !!o.value } });
@@ -64,7 +65,7 @@ export function typing() {
 // is no key of it: STOP and the pages at the left are pressed with them, and
 // so are Back, which must not save what somebody gives up, and a suggestion.
 addEventListener('keydown', (e) => {
-  if (!ui.keys || (ui.woke && e.repeat) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!ui.keys || blind(e) || e.ctrlKey || e.metaKey || e.altKey) return;
   const page = document.querySelector('main.v-keys');
   if (!page || page.hasAttribute('inert')) return;
   const own = e.target instanceof Element && e.target !== document.body && (!page.contains(e.target) || e.target.matches('button:not(.key)'));

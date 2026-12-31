@@ -207,7 +207,8 @@ onChange((why) => {
 setInterval(() => !due && draw(), 15000);   // the clock
 setInterval(nap, 1000);
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
-for (const n of ['keydown', 'keyup']) addEventListener(n, (e) => { if (wakeKey(e) && slept) slept.seen = true; }, true);
+// (drawn at once: a page that is busy hears of several keys together, and the next one is for STOP if that had the focus)
+for (const n of ['keydown', 'keyup']) addEventListener(n, (e) => { if (!wakeKey(e)) return; if (slept) slept.seen = true; draw(); }, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.  Whether the printer has

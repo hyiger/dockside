@@ -108,9 +108,11 @@ function shoot() {
   while (shots[1]?.t < t - 2 * ROW) shots.shift();   // (a page that is busy hears of a finger later)
 }
 const follows = (e) => { const p = point(e), t = e.timeStamp, near = !!tapped && dist(p, tapped) < PLACE, on = near && t - tapped.t < NEW; return { ...p, t, near, from: on ? tapped.from : t, again: on ? tapped.key : null, was: tapped?.t, key: null }; };
+// (was it dark at some moment of the last 0.8 seconds?  Whoever has lit it)
+const dusk = (t) => shots.some((q, i) => q.dark && !(shots[i + 1]?.t < t - AWAKE));
 function early(el, e, { near, from, again, was } = follows(e)) {
   const t = e.timeStamp; if (!el || isStop(el) || ui.sleep) return false;
-  if (shots.some((q, i) => q.dark && !(shots[i + 1]?.t < t - AWAKE))) return true;
+  if (dusk(t)) return true;
   if (KEYS.has(el.dataset.act) || (!near && (el.dataset.hold || el.dataset.slide || !(commands(el) || el.closest('.over'))))) return false;
   const key = which(el), now = shots.at(-1)?.all.find((o) => o.el === el), i = shots.findLastIndex((q) => q.t <= (key === again ? was : Math.max(t - ROW, Math.min(t - NEW, from)))); if (i < 0 || now?.key !== key) return true;
   // (what has moved it since the last drawing was somebody's finger)
@@ -120,6 +122,18 @@ function early(el, e, { near, from, again, was } = follows(e)) {
 }
 // (one that is held or dragged: has it been there for long enough by now, since the finger came down there?)
 const looked = (el, { clientX, clientY }, t) => !early(el, { clientX, clientY, timeStamp: t }, { near: true, from: t });
+// The same for a keyboard that is there.  What had the focus has it again after the dark, and nobody has seen yet what that is.  So for as
+// long as a finger presses nothing, no key does either: it would move the head, pause the print, close a dialog or take the focus on.  And
+// one that came down before that does nothing until it lifts: not its repeats, and not the lift, which is what presses a button with the
+// space bar.
+//   But STOP: Enter and the space bar press that where it has the focus.  With the key that wakes the screen it takes three.
+// (true: this key is not for the page.  keys.js hears it before wakeKey in settings.js does: it can be asked twice for one)
+const idle = new Set();        // the keys that are down and do nothing
+export function blind(e) {
+  const key = e.code || e.key; if (e.type === 'keyup') return idle.delete(key);
+  if (ui.sleep || (dusk(e.timeStamp) && !((e.key === 'Enter' || e.key === ' ') && isStop(document.activeElement)))) idle.add(key); else if (!e.repeat) idle.delete(key);
+  return idle.has(key);
+}
 // (for the tests, that are faster than a hand: what is there now has been looked at)
 export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; };
 // After every drawing: lets go of what is not there any more, and marks a
