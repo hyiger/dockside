@@ -7096,6 +7096,14 @@ await test('378: ... and all of that is in sight on a phone, with STOP', 'speed=
     }
     await p.js(`dockside.set({sheet:null});0`); }
 });
+// (whether they are tight can't be read: the question that comes when it is started asks for it, and knows whether there is time for it)
+for (const [w, h] of [[1280, 720], [360, 740]]) await test(`348: no calibration asks to check the dock screws while a scheduled print can start, as whether they’re tight can’t be read (${w} x ${h})`, `speed=4&port=next${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  const TIGHT = 'Couldn’t check whether the dock screws are still tight.', CHECK = 'Check them first.', open = async (k) => { await p.js(`dockside.set({cal:null,sheet:null});dockside.s.errors=[];dockside.acts.cal('${k}');0`); await p.see('Step '); await sleep(150); }, all = ['heaters', 'bin', 'offsets', 'bed', 'shaper', 'pa'];
+  if (w < 1280) await p.size(w, h); await p.see('Ready'); await sched157(p); await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('home');0`); await noPlate378(p);
+  for (const k of all) { await open(k); await p.see(TIGHT); eq((await p.text()).includes(CHECK), false, `${k}: an hour before`); } await soonDue(p, 500000);
+  for (const k of all) { await open(k); await p.see(CAN348); { let { cut } = await start348(p); for (let i = 0; i < 10 && cut > 1; i++) { await sleep(150); ({ cut } = await start348(p)); } const text = await p.text(); eq([text.includes(TIGHT), cut > 1], [false, false], `${k}: it isn’t asked for, and all of the text is in sight: ${cut} px, ${text}`); } if (w < 1280) await small(p, `348-due-screws-${k}`); else await p.look(`348-due-screws-${k}`); }
+  await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(`${TIGHT} ${CHECK}`);
+});
 await test('378: the printer’s own setup fetches no tool then, and its "All loosened" goes for all', 'speed=8&port=next', async (p) => {
   await p.see('Ready'); await measured378(p); await p.tap('Done'); await ear(p); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=tools').catch(()=>{});0`); await p.see(/of 9: /, 20000); await sleep(700); await p.tap('Start'); await p.see(LOOSE378); await sleep(400); eq(await ran(p, '/_CAL_TOOLS|SCREEN_PICK|INDX_PICK/'), [], 'nothing is fetched'); await p.tap('Back'); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await till(p, '!dockside.s.prompt', 9000);
   await p.js(`sim.keep('calibrate_screws',1);sim.publish()`); await sleep(500); await p.js(`sim.keep('calibrate_screws',0);sim.publish()`); await till(p, '!dockside.s.plate.screws', 5000);
