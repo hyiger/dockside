@@ -292,6 +292,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
 | CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
 | CTL-7 | Tap **Home** after a print whose plate isn't cleared yet | It asks whether the plate is clear before Z is homed | S R | `plate: Home and a cold pull` |
+| CTL-8 | Tap an arrow several times in a row, with 1 mm | Each tap moves, without a wait in between | S R | `368: an arrow is tapped` |
 
 ### Maintenance
 
@@ -402,6 +403,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | SCR-2 | **Plate is clear**, a scheduled print and your own filaments, set on one | The same on the other within seconds | R D | `test/socket.mjs` |
 | SCR-3 | Open a file on one. Start another print on the other. *Hold* **Start print** on the first | Refused, with the reason. The print that runs isn't touched | R D | `test/order.mjs` |
 | SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
+| SCR-5 | **Bed mesh** on one. Look at Home, **Control** and the page of a tool on the other. Then load the first one anew in the browser | Both say *Working* and to keep your hands out until the printer is at rest. **Home**, the arrows and everything that fetches a tool are off until then, and nothing moves afterwards by itself | S R | `352:` `368:` |
 
 ### On a phone
 

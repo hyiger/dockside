@@ -61,7 +61,8 @@ The bar on the left goes to the five pages: **Home**, **Files**, **Control**, **
 
 ![Home: temperatures on the left, a card for each tool on the right](tutorial/home.png)
 
-- **At the top:** what the printer is doing (*Ready*) and which tool is in the printhead. On the
+- **At the top:** what the printer is doing (*Ready*) and which tool is in the printhead. While it says
+  *Working*, also because of another screen, keep your hands out of the printer. On the
   right: the light bulb switches the chamber light on and off, then the clock. A printer with a
   camera also has a camera button there.
 - **On the left:** the temperatures of the nozzle, the bed and the chamber. **Preheat** and

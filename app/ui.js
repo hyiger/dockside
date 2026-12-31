@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteTight, tightNoted, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand } from './store.js';
-import { byHandFirst, headEmpty, motors, handStep, whoseHand } from './rules.js';
+import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -270,6 +270,23 @@ export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
 // and until the last move of them is over)
 export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
+// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
+let works = 0;
+export const worksOn = () => { if (!atWork()) works = 0; else if (!works) { works = Date.now(); setTimeout(() => set({}), 1020); } return works > 0 && Date.now() - works > 1000; };
+// What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
+// through it was loaded anew, or had lost the printer
+export const KEEP_OUT = 'Keep your hands out of the printer';
+export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.message || '') : ''; return worksOn() ? `<span class="late">${word ? `<span class="still">${word}</span>` : ''}<span class="w out">${KEEP_OUT}</span></span>` : word; };
+// Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
+// feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
+let last = null, steps = 0;
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = Date.now(); setTimeout(() => set({}), TAIL + 20); } };
+export const waitsNow = (again = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > 0, busy, working, moves, since: again && last ? Date.now() - last : null }); };
+export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
+// (why they are off, where it isn't one of those steps itself)
+export const heldBack = () => !steps && waitsNow(true) && worksOn();
+// (true: said, and nothing is sent)
+export const stillMoves = (again) => { if (!waitsNow(again)) return false; toast(WAIT); return true; };
 // Heat goes off, unless a print has it (turnOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
   const no = await turnOff(script); if (!no) return true;
@@ -462,7 +479,7 @@ export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) re
 // Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away
 const FULL = { tool: () => `T${held()} is in the printhead. Park it before you tighten the dock screws.`, nozzle: () => 'A nozzle that the printer can’t identify is in the printhead. Park it before you tighten the dock screws.', unread: () => 'Couldn’t read whether the printhead is empty.' };
 export const headFull = () => FULL[headEmpty(s.p.indx_toolchanger)]?.() || '';
-export const parkFirst = () => (held() >= 0 ? btn(`Park T${held()}`, 'park', { cls: 'primary', hold: true, tag: seen(held(), fault()), off: occupied() || s.running > 0, sub: 'Hold' }) : '');
+export const parkFirst = () => (held() >= 0 ? btn(`Park T${held()}`, 'park', { cls: 'primary', hold: true, tag: seen(held(), fault()), off: occupied() || waitsNow(), sub: 'Hold' }) : '');
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
 // older one never does, nor one that is paused with M25, or whose last tool change failed)
 export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };

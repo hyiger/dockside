@@ -105,6 +105,16 @@ export function byHandFirst({ waiting = null, dock = null, told = false, homed, 
 //   nozzle  one that the printer can't name (state)
 //   unread  nobody knows
 export const headEmpty = ({ tool, state } = {}) => (state === 'unknown_nozzle' ? 'nozzle' : !Number.isInteger(tool) ? 'unread' : tool >= 0 ? 'tool' : '');
+// Would a command that moves the head wait behind another one now?  Klipper runs them one after the other, whoever sent
+// them, and what it checks of one it checks only when its turn comes.  So the head would move just as the one before has
+// ended, and that is when somebody else is asked to reach in.  It isn't sent then.
+//   mine     a command of this screen is under way      busy     the changer
+//   working  the printer says that commands run (null: it doesn't say).  It goes on saying so for half a second after
+//            the last move, and that is no other command where the same button is tapped several times in a row:
+//   since    ms since the last tap of an arrow, or of a feed by hand, has ended here (null: this is neither of them)
+//   moves    the speed that the printer measures is not 0 (null: it doesn't say)
+export const TAIL = 1000;
+export const waitsBehind = ({ mine, busy, working, moves, since = null }) => mine !== false || busy !== false || (working !== false && !(working === true && moves === false && since !== null && since < TAIL));
 // Has a dock been given up, so that a print which is due would start into it?  Not while the printer waits
 // at the dock (it refuses a start by itself then), and not in the middle of something: that may home
 export const givenUp = ({ waiting = null, dock = null, homed, working, printing }) => dock !== null && waiting === null && homed === false && working === false && printing === false;

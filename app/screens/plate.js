@@ -400,7 +400,7 @@ acts.plateok = async () => {
   setting = true; try { await setAgain(e, seen, said); } finally { setting = false; set({}); }
 };
 const TWICE = 'Another screen has scheduled this print meanwhile. Check it on the Home page.';
-const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
+export const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
 const elsewhere = (w) => toast(w ? 'The scheduled print was changed on another screen. Check it, then confirm the plate again.' : 'Another screen already canceled or started the scheduled print');
 async function setAgain(e, seen, said) {
   // (a print since then, also one that is over by now: the plate is not clear any more, and it stays waiting)

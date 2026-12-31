@@ -126,7 +126,7 @@ function tell() {
   // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
   const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
   // (the other calibrations change their title many times a second)
-  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w, header .out'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
 // Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
 // was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top

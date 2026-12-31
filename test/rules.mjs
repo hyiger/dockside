@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, whoseHand, HANDOVER } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, whoseHand, HANDOVER, waitsBehind, TAIL } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -32,6 +32,15 @@ is('hand: one combination of 1944', yes, 1);
   is('whose: the wait is longer than an answer counts', HANDOVER > 2 * 1500, true);
 }
 is('hand: about no dock', [handStep(undefined, { ...FINE, waiting: null }), handStep(undefined, { ...FINE, waiting: undefined, moves: true })].join(), ',moving');
+// (nothing that moves the head is sent behind a command that runs.  Only what is tapped several times in a row may go out in the
+// half second in which the printer still says "Printing" after the last of those)
+{
+  const REST = { mine: false, busy: false, working: false, moves: false, since: null }, of = (o) => waitsBehind({ ...REST, ...o });
+  is('behind: at rest', of({}), false); is('behind: at rest, after an arrow', of({ since: 100 }), false); is('behind: a hand that moves the head is no command', of({ moves: true }), false);
+  for (const [what, o] of [['a command of this screen', { mine: true }], ['the changer', { busy: true }], ['a command of another screen', { working: true }], ['the same, long after an arrow', { working: true, since: TAIL }], ['the same, and the head moves', { working: true, since: 100, moves: true }], ['the same, and nobody says whether it does', { working: true, since: 100, moves: null }], ['an arrow that is under way itself', { mine: true, working: true, since: 100 }], ['the changer, right after an arrow', { busy: true, working: true, since: 100 }]]) is(`behind: ${what}`, of(o), true);
+  is('behind: the end of an arrow', of({ working: true, since: 100 }), false);
+  for (const x of NOT_KNOWN) is(`behind: what is not known (${x}) is no rest`, ['mine', 'busy', 'working'].map((k) => [of({ [k]: x }), of({ [k]: x, since: 100 })]).flat(), Array(6).fill(true));
+}
 
 // --- what a hand has to do first
 const FREE = { waiting: null, dock: null, homed: false, aside: false, screws: false, tools: true, read: true };

@@ -1,6 +1,6 @@
 // Care: what keeps the printer printing
 import { s, gcode } from '../store.js';
-import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist, binAsks } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tool, occupied, head, toast, tabIs, tablist, binAsks, atWork, stillMoves, workLine } from '../ui.js';
 import { startFlow, asTheyAre, pullOpen } from './flow.js';
 import { calibration, calibrate, unsaved } from './calibrate.js';
 import { outdated } from './sheets.js';
@@ -10,10 +10,10 @@ export const binFill = () => { const v = s.p.save_variables?.variables || {}; re
 export function care() {
   if (ui.cal) return calibrate();
   const tabs = `<div class="tabs" ${tablist('Care')}>${[['up', 'Maintenance'], ['cal', 'Calibration']].map(([k, l]) => `<button class="${ui.care === k ? 'on' : ''}" ${tabIs(ui.care === k)} data-act="caretab" data-arg="${k}">${l}${k === 'cal' && unsaved().length ? '<i class="dot" role="img" aria-label="not saved"></i>' : ''}</button>`).join('')}</div>`;
-  if (ui.care === 'cal') return head('Care', '', tabs) + calibration();
-  const fill = binFill(), off = occupied() || s.running > 0;
+  if (ui.care === 'cal') return head('Care', occupied() ? '' : workLine(), tabs) + calibration();
+  const fill = binFill();
   const c = (k, ico, title, sub, w = '') => `<button class="cc" data-act="sheet" data-arg="${k}">${icon(ico, 44)}<strong>${title}</strong><span class="${w}">${sub}</span></button>`;
-  return head('Care', occupied() ? 'Most maintenance tasks are unavailable during a print' : s.running ? esc(s.p.display_status?.message || 'Working') : '', tabs) + `<div class="care">
+  return head('Care', occupied() ? 'Most maintenance tasks are unavailable during a print' : atWork() ? workLine() || 'Working' : '', tabs) + `<div class="care">
    ${pullOpen() ? c('pullopen', 'nozzle', 'Cold pull', `T${pullOpen().tool} isn’t finished`, 'w') : c('cold', 'nozzle', 'Cold pull', 'For a clogged nozzle')}
    ${c('clean', 'brush', 'Clean the nozzle', 'Purge and wipe')}
    ${c('stuck', 'target', 'Stuck nozzle', 'Nozzle won’t release from the printhead')}
@@ -23,7 +23,7 @@ export function care() {
 }
 acts.caretab = (k) => set({ care: k });
 // (its first step homes Z, unless that is homed)
-acts.coldrun = (n) => { const go = () => startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `${asTheyAre([+n])}COLD_PULL TOOL=${n}`); set({ sheet: null }); if ((s.p.toolhead?.homed_axes || '').includes('z') || !plateFirst(go)) go(); };
+acts.coldrun = (n) => { if (!occupied() && stillMoves()) return; const go = () => startFlow({ kind: 'cold', tool: +n, tools: [+n] }, `${asTheyAre([+n])}COLD_PULL TOOL=${n}`); set({ sheet: null }); if ((s.p.toolhead?.homed_axes || '').includes('z') || !plateFirst(go)) go(); };
 // The macro for the whole of it: home if need be, into the bin, heat and
 // wait, purge, brush, out of the bin, and the tool into its dock.  (The
 // sequence of the cleaner alone heats nothing, and stays in the bin.)
@@ -33,7 +33,7 @@ acts.coldrun = (n) => { const go = () => startFlow({ kind: 'cold', tool: +n, too
 // cool further, wipe again, and out of the bin by itself.  It leaves the nozzle warm.
 const CLEAN = (n) => `SCREEN_PICK TOOL=${n}\nINDX_CLEAN_NOZZLE FOR_PROBING=1\nM104 S0\nSCREEN_PARK`;
 // (the tool that the dialog names, with the filament that it had then)
-acts.cleanrun = () => { const o = ui.sheet, n = o?.tool; if (o?.k !== 'clean' || outdated(o) || !(n >= 0) || tool(n).empty || occupied()) return set({}); set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, asTheyAre([n]) + CLEAN(n)); };
+acts.cleanrun = () => { const o = ui.sheet, n = o?.tool; if (o?.k !== 'clean' || outdated(o) || !(n >= 0) || tool(n).empty || occupied()) return set({}); if (stillMoves()) return; set({ sheet: null }); startFlow({ kind: 'clean', tool: n, tools: [n], from: [tool(n)] }, asTheyAre([n]) + CLEAN(n)); };
 // (in a pause for the full bin it is not the answer to that question: the print stays paused)
 acts.emptied = () => { set({ sheet: null }); gcode('WASTEBIN EMPTIED=1').then((ok) => ok && toast(`Waste bin count reset to 0${binAsks() ? '. Resume the print when you’re ready.' : ''}`)); };
 // Whether a print pauses when the bin is full.  The printer keeps it (undefined: it doesn't do that yet)

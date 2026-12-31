@@ -242,7 +242,7 @@ await test('calibration: a result that is not saved is lost', 'speed=8&tools=4',
 });
 await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=fresh', async (p) => {
   await p.see('is starting'); await p.see('Not set up', 20000); await p.see('Setup starts with a self-test', 20000); await p.tap("Don't ask again"); await sleep(300); await calDocks(p); await p.see('Not measured'); await p.look('cal-docks'); await p.see('Measure 8 docks'); await p.tap('Measure 8 docks'); await p.see('Push the printhead into dock 0', 20000); await p.js('sim.more.slip.call(sim)'); await p.tap('Measure dock'); await p.see('more than 1.0 mm from where it should be', 20000); await p.look('cal-dock-refused');
-  await p.tap('Retry dock 0'); await p.see('Push the printhead into dock 0', 20000); await p.tap('Measure dock'); await p.see('Dock 0 measured', 20000); await p.look('cal-dock-next'); await p.tap('Continue to dock 1'); await p.see('Push the printhead into dock 1', 20000); await p.tap('Cancel calibration'); await p.see(/Move the printhead away from dock\s1/); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('1 dock measured'); await p.look('cal-docks-done'); await p.tap('Done'); await p.see('7 of 8 still unmeasured');
+  await p.tap('Retry dock 0'); await p.see('Push the printhead into dock 0', 20000); await p.tap('Measure dock'); await p.see('Dock 0 measured', 20000); await p.look('cal-dock-next'); await p.ready('Continue to dock 1'); await p.tap('Continue to dock 1'); await p.see('Push the printhead into dock 1', 20000); await p.tap('Cancel calibration'); await p.see(/Move the printhead away from dock\s1/); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.see('1 dock measured'); await p.look('cal-docks-done'); await p.tap('Done'); await p.see('7 of 8 still unmeasured');
   await p.look('cal-new');
 });
 await test('calibration: sensors, homing, bin', 'speed=6', async (p) => {
@@ -264,7 +264,7 @@ await test('calibration: nothing moves before the way out of the bin', 'speed=8'
   // As on the printer today: it does not have the SCREEN_ macros
   await p.js(`(()=>{window.ran=[];const run=sim.run.bind(sim);sim.run=(l)=>{const c=l.trim().split(/\s/)[0];if(!c)return run(l);ran.push(c);if(c.startsWith('SCREEN_'))return Promise.reject(new Error('Unknown command:"'+c+'"'));return run(l)}})()`);
   for (const [name, go] of [['2 Homing', 'Start'], ['3 Docks', 'All docks'], ['4 Heater test', 'Start'], ['5 Bin position', 'Start'], ['6 Tool offsets', 'Measure all'], ['7 Bed mesh', 'Start'], ['8 Vibrations', 'Start'], ['9 Pressure advance', 'Measure 7 tools']]) {
-    await p.js('sim.hold(3);sim.publish()'); await (go === 'All docks' ? calDocks(p) : cal(p, name)); await p.js('ran.length=0'); await p.tap(go); if (go === 'All docks') await p.tap('Measure 8 docks'); await p.see('No result'); await p.see('Unknown command'); const ran = await p.js('ran'); if (ran.length !== 1 || !ran[0].startsWith('SCREEN_')) throw new Error(`${name} sent ${ran}`); await p.tap('Back to calibration'); if (go === 'All docks') await loosened(p);
+    await p.js('sim.hold(3);sim.publish()'); await (go === 'All docks' ? calDocks(p) : cal(p, name)); await p.js('ran.length=0'); await p.ready(go); await p.tap(go); if (go === 'All docks') await p.tap('Measure 8 docks'); await p.see('No result'); await p.see('Unknown command'); const ran = await p.js('ran'); if (ran.length !== 1 || !ran[0].startsWith('SCREEN_')) throw new Error(`${name} sent ${ran}`); await p.tap('Back to calibration'); if (go === 'All docks') await loosened(p);
   }
   eq(await p.js('[sim.o.extruder.target,sim.o.heater_bed.target,sim.o.toolhead.homed_axes]'), [0, 0, ''], 'the printer');
 });
@@ -1796,7 +1796,7 @@ await test('198: a configuration that can not be read in this moment is not one 
   await p.js('ran.length=0;window.no=false'); await till(p, 'dockside.s.limits?.nozzle===225', 9000); await p.js('dockside.set({sheet:null});dockside.acts.feed(3)'); await p.see('225 °C at most'); await p.js('dockside.acts.feedheat(230)'); await sleep(300); eq(await heats(), [], 'and it is too hot for this printer');
 });
 // --- 186, 187, 189, 194, 195: hands on: what a question, a choice and a tool are about -------
-const onlyPa = async (p, n) => { await cal(p, '9 Pressure advance'); await p.js(`dockside.set({cal:{...dockside.ui.cal,pick:${JSON.stringify([n].flat())}}})`); await p.tap('Measure '); };
+const onlyPa = async (p, n) => { await cal(p, '9 Pressure advance'); await p.js(`dockside.set({cal:{...dockside.ui.cal,pick:${JSON.stringify([n].flat())}}})`); await p.ready('Measure '); await p.tap('Measure '); };
 const BUSY186 = 'Print in progress. You can continue after it ends.';
 const inPrint186 = async (p, labels, cmds, look) => {
   await sleep(600); await p.js('sim.hostJob(true);sim.publish();calls.length=0'); await p.see(BUSY186); for (const l of labels) await dead(p, l); if (look) await p.look(look);
@@ -2503,7 +2503,7 @@ await test('66: on a phone every dialog fits, idle and during a print', 'page&na
 await test('66: on a phone the results of vibrations and pressure advance fit', 'page&narrow&speed=5', async (p) => {
   await p.size(390, 844, true); await sleep(600);
   await p.js(`dockside.acts.cal('shaper')`); await p.tap('Start'); await p.see(/X at \d+ Hz/, 30000); await fine(p, 'shaper-run'); await p.see('Resonance measured', 40000); await fine(p, 'shaper-done'); await p.tap('Done');
-  await p.js(`dockside.acts.cal('pa')`); await p.tap('0 PLA'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await fine(p, 'pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await fine(p, 'pa-done');
+  await p.js(`dockside.acts.cal('pa')`); await p.tap('0 PLA'); await p.ready('Measure 6 tools'); await p.tap('Measure 6 tools'); await p.see('Stop after this tool', 20000); await fine(p, 'pa-run'); await p.tap('Stop after this tool'); await p.see('1 tool measured', 40000); await fine(p, 'pa-done');
 });
 await test('66: the page of the prototype keeps the whole screen in the window', 'page&speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq(await p.js(`[document.documentElement.className,document.getElementById('screen').getBoundingClientRect().width<=innerWidth+1,getComputedStyle(document.getElementById('more')).display!=='none']`), ['', true, true], 'not narrow: all of the screen, and the button to the things to try');
@@ -3946,11 +3946,11 @@ await test('plate: Home and a cold pull ask for it after a print', 'speed=20&sce
   await p.js(`ran.length=0;dockside.acts.coldrun(2)`); await p.see('Is the plate clear?'); eq(await homes(), [], 'cold pull'); await p.tap('Plate is clear'); await p.see('Have light-colored PLA ready'); eq(await homes(), ['COLD_PULL TOOL=2'], 'and then it begins');
 });
 await test('plate: Home with Z homed for a cold pull, and a print that waits for the plate', 'speed=20&scene=print', async (p) => {
-  await p.see('Printing'); await ear(p); await p.js(`sim.finish('complete');sim.o.toolhead.homed_axes='xyz';sim.publish();0`); await sleep(300); await p.js(`dockside.acts.coldrun(2)`); await p.see('Have light-colored PLA ready'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.gone('Have light-colored PLA ready');
+  await p.see('Printing'); await ear(p); await p.js(`sim.finish('complete');sim.o.toolhead.homed_axes='xyz';sim.publish();0`); await sleep(300); await p.js(`dockside.acts.coldrun(2)`); await p.see('Have light-colored PLA ready'); await p.js(`sim.script('_COLD_PULL_ABORT')`); await p.gone('Have light-colored PLA ready'); await till(p, `dockside.s.p.idle_timeout.state==='Ready'`);
   // that one is not set again by the way: it goes on waiting
   await p.js(`dockside.s.plate=sim.db.plate={...sim.db.plate,wait:{file:'cable_clip_4x.gcode',at:Date.now()+9e6,rev:null}};dockside.acts.home();0`); await p.see('Is the plate clear?'); await p.see('Hold to continue'); await p.tap('Plate is clear'); await till(p, 'ran.some(l=>/SCREEN_HOME/.test(l))'); eq([await p.js('dockside.s.plate.wait?.file'), await ran(p, '/PRINT_AFTER/')], ['cable_clip_4x.gcode', []], 'it waits still');
   // a print that begins while the question is open answers it
-  await till(p, '!dockside.s.running'); await p.js(`ran.length=0;dockside.acts.home()`); await p.see('Is the plate clear?'); await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"');0`); await p.see('A new print has started'); await p.js('dockside.acts.platego()'); await sleep(300); eq(await ran(p, '/SCREEN_HOME/'), [], 'a print has begun');
+  await till(p, `!dockside.s.running&&dockside.s.p.idle_timeout.state==='Ready'`); await p.js(`ran.length=0;dockside.acts.home()`); await p.see('Is the plate clear?'); await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"');0`); await p.see('A new print has started'); await p.js('dockside.acts.platego()'); await sleep(300); eq(await ran(p, '/SCREEN_HOME/'), [], 'a print has begun');
 });
 await test('chamber: too hot is said in a print, and what it did stays until it was read', 'speed=2&scene=print', async (p) => {
   await p.see('Printing'); const is = ({ temperature, ...o }) => p.js(`sim.o.chamber_protection={...${JSON.stringify(o)},get temperature(){return ${temperature}},set temperature(v){}};sim.publish();0`);   // (the simulated chamber has a temperature of its own)
@@ -6628,6 +6628,67 @@ for (const q of ['port=next', '']) await test(`355: the docks of the printer’s
   await p.ready('Take over'); await p.tap('Take over'); await p.see('Taking over.'); eq((await off355(p, 'Measure'))[0], true); await p.see(ASKS, 12000); await p.ready('Measure'); await p.tap('Measure'); await p.see('Push the head straight into dock 1', 30000); await p.ready('Measure'); eq((await ran(p, '/_CAL_DOCK_MEASURE/')).length, 1, 'taken over, with the docks that follow');
   // (begun here: asked for at once)
   await p.tap('Stop'); await p.see('Calibration stopped'); await at('_CAL_CLOSE DOCK=1'); await at('INDX_DOCK_ASIDE'); await at('_CAL_CLOSE'); await p.gone('Calibration stopped'); await at('G28 X Y'); await sleep(3500); await at('CALIBRATE_PRINTER STEP=docks'); await p.see('2 of 9: Docks', 20000); await sleep(600); await p.tap('Start'); await p.see(ASKS, 30000); eq((await off355(p, 'Take over'))[0] ?? null, null, 'begun here');
+});
+
+// 368: what another screen has begun (at: it goes on until over() is called)
+// (a button with a name of its own is found by it, also while it is off: so an arrow is looked at itself)
+const xm368 = (p, on, ms = 4000) => till(p, `document.querySelector('.jog.Xm').disabled===${!on}`, ms), WAIT368 = 'The printer is still moving. Try again when it stops.', begins368 = (p) => p.js(`sim.BED_MESH_CALIBRATE=()=>new Promise((r)=>window.over=r);void sim.script('BED_MESH_CALIBRATE').catch(()=>{});0`).then(() => till(p, `dockside.s.p.idle_timeout.state==='Printing'`)).then(() => sleep(300)), over368 = (p) => p.js('over();0').then(() => till(p, `dockside.s.p.idle_timeout.state==='Ready'&&!dockside.s.running`));
+for (const q of ['port=next', '']) await test(`368: nothing that moves the head is sent behind the command of another screen (${q || 'as before'})`, `speed=6&${q}`, async (p) => {
+  const MOVE = '/SCREEN_|M84|FILAMENT|PURGE|COLD_PULL|INDX_/', off = (...labels) => p.js(`${JSON.stringify(labels)}.map((l)=>[...document.querySelectorAll('#screen button')].findLast((b)=>b.innerText.replace(/\\s+/g,' ').trim().startsWith(l)||b.getAttribute('aria-label')===l)?.disabled)`);
+  const none = async (what, ...run) => { for (const x of run) { await p.js(`calls.length=0;dockside.s.errors=[];dockside.acts.${x};0`); await p.see(WAIT368, 3000); await sleep(150); eq(await calls(p, MOVE), [], `${what}: ${x}`); } };
+  await p.see('Ready'); await p.js(`sim.script('G28');0`); await till(p, `dockside.s.p.toolhead.homed_axes==='xyz'&&!dockside.s.running`); await spy(p); await p.js(`dockside.acts.go('control');0`); await xm368(p, true); await p.tap('X minus'); await till(p, '!dockside.s.running'); eq((await calls(p, '/SCREEN_MOVE/')).length, 1, 'at rest: an arrow');
+  // (the temperatures of a material can't be read while something runs: so that dialog is open before)
+  await p.js(`dockside.acts.preheat();dockside.acts.phon(1);0`); await p.see('The printer will pick up T1 first'); await p.ready('Heat bed and T1'); await begins368(p); await p.see('The printer is still moving'); eq(await off('Heat bed and T1'), [true]); await p.look('368-preheat'); await none('Preheat', 'phgo()'); await p.js(`dockside.set({sheet:null});0`); await over368(p);
+  await begins368(p); await p.see(WAIT368); eq(await off('Home Hold', 'X minus', 'Bed up', 'Motors off', 'STOP'), [true, true, true, true, false], 'Move, and STOP stays'); await p.look('368-move');
+  await none('Move', 'home()', `jog('X-1')`, 'motors()', 'park()', 'pickup(1)', `sendto('',{x:50,y:50})`);
+  await p.js(`Object.assign(sim.o.extruder,{temperature:220,target:220,can_extrude:true});sim.publish();dockside.acts.ctab('feed');0`); await p.see(WAIT368); eq(await off('Extrude', 'Retract', 'Turn off heater'), [true, true, false], 'Extruder, and heat can be turned off'); await p.look('368-extruder'); await none('Extruder', `feedgo('1,3')`);
+  await p.js(`dockside.acts.go('home');dockside.acts.tool(3);0`); await p.see('Park tool'); await p.see(WAIT368); eq(await off('Park tool', 'Change', 'Unload', 'Purge', 'Close'), [true, true, true, true, false], 'the tool in the head'); await p.look('368-tool'); await p.js(`dockside.acts.tool(1);0`); await p.see('Pick up tool'); eq(await off('Pick up tool'), [true], 'one in its dock'); await none('its dialog', 'tpark()');
+  await p.js(`dockside.set({sheet:null});dockside.acts.tfil('unload,1');0`); await p.see('Unload tool 1'); await p.see(WAIT368); eq(await off('Unload tool 1', 'Back'), [true, false]); await p.look('368-unload'); await none('its page', 'run()'); await p.js('dockside.set({picker:null});0');
+  await p.js(`dockside.acts.sheet('clean');0`); await p.see('Clean the nozzle'); await p.see('The printer is still moving'); eq(await off('Clean'), [true]); await p.look('368-clean'); await none('Clean', 'cleanrun()'); await p.js(`dockside.set({sheet:null});0`);
+  // (the same elsewhere: they fetch a tool, or home, or start a print)
+  await none('Cold pull', 'coldrun(1)'); await none('Stuck nozzle', 'stuckgo()');
+  await p.js(`dockside.acts.cal('homing');0`); await p.see('Keep your hands out until it stops.'); await p.look('368-calibration'); await none('a calibration', 'calrun()'); await p.js('dockside.acts.uncal();0');
+  await openFile(p, 'cable_clip_4x.gcode', 'cable_clip_4x'); await p.see('The printer is still moving'); eq(await off('Start print'), [true]); await p.js(`calls.length=0;dockside.acts.start('cable_clip_4x.gcode');0`); await p.see(WAIT368); await sleep(500); eq(await calls(p, '/SDCARD|print.start/'), [], 'nor a print');
+  // and with the end of it everything is there again
+  await p.js(`dockside.acts.go('home');dockside.acts.tfil('unload,1');calls.length=0;0`); await over368(p); await sleep(600); eq(await calls(p, MOVE), [], 'nothing has waited'); await p.ready('Unload tool 1'); await p.tap('Unload tool 1'); await sleep(300); eq((await calls(p, '/UNLOAD_FILAMENT TOOL=1/')).length, 1, 'sent');
+});
+await test('368: a hold that began before looks again when it ends', 'speed=6&port=next', async (p) => {
+  await p.see('Ready'); await p.js(`sim.script('G28');0`); await till(p, `dockside.s.p.toolhead.homed_axes==='xyz'&&!dockside.s.running`); await spy(p);
+  for (const [open, label, what] of [[`dockside.acts.go('control')`, 'Home Hold', '/SCREEN_HOME/'], [`dockside.acts.go('home');dockside.acts.tfil('unload,1')`, 'Unload tool 1', '/UNLOAD/']]) {
+    await p.js(`${open};calls.length=0;0`); await p.ready(label); const b = await p.find(label); await p.hands([['Start', [[b.x, b.y]], 250]]); await p.js(`sim.BED_MESH_CALIBRATE=()=>new Promise((r)=>window.over=r);void sim.script('BED_MESH_CALIBRATE').catch(()=>{});0`); await sleep(700); await p.hands([['End', []]]); await sleep(300); eq(await calls(p, what), [], `${label}: begun under the finger`); await over368(p); await sleep(400); eq(await calls(p, what), [], `${label}: and not afterwards`);
+    if (label === 'Home Hold') { await p.ready(label); await p.tap(label); await sleep(200); eq((await calls(p, what)).length, 1, 'a hold at rest'); await till(p, '!dockside.s.running', 9000); }
+  }
+});
+await test('368: an arrow is tapped several times in a row while the printer still counts its last move', 'speed=6&port=next', async (p) => {
+  await p.see('Ready'); await p.js(`sim.script('G28');0`); await till(p, `dockside.s.p.toolhead.homed_axes==='xyz'&&!dockside.s.running`); await spy(p); await p.js(`dockside.acts.go('control');0`); await xm368(p, true);
+  // (Klipper says "Printing" for half a second after the last move)
+  await p.js(`(()=>{const c=sim.script.bind(sim);let n=0;sim.script=async(t)=>{const i=++n;try{return await c(t)}finally{sim.o.idle_timeout.state='Printing';sim.publish();setTimeout(()=>{if(i===n){sim.o.idle_timeout.state='Ready';sim.publish()}},600)}}})()`);
+  for (let i = 1; i <= 4; i++) { await p.tap('X minus'); await till(p, '!dockside.s.running'); const t0 = Date.now(); await xm368(p, true, 550); eq([await p.js('sim.o.idle_timeout.state'), Date.now() - t0 < 500], ['Printing', true], `tap ${i}`); await dead(p, 'Home Hold'); await dead(p, 'Motors off'); }
+  eq((await calls(p, '/SCREEN_MOVE/')).length, 4, 'four moves'); eq((await p.text()).includes(WAIT368), false, 'and no word of it'); await p.ready('Home Hold', 3000);
+  // what another screen begins right behind an arrow is another thing: as soon as the head moves, or a second later
+  await p.js(`calls.length=0;sim.BED_MESH_CALIBRATE=()=>new Promise((r)=>window.over=r);0`); await p.tap('X minus'); await p.js(`void sim.script('BED_MESH_CALIBRATE').catch(()=>{});0`); await till(p, '!dockside.s.running'); await sleep(1300); await xm368(p, false, 100); await p.js(`dockside.acts.jog('X-1');0`); await p.see(WAIT368); eq((await calls(p, '/SCREEN_MOVE/')).length, 1, 'the first one only'); await p.js('over();0'); await xm368(p, true); await p.tap('X minus'); await sleep(200); eq((await calls(p, '/SCREEN_MOVE/')).length, 2, 'at rest again');
+});
+await test('368: the ways out of a load, and STOP, stay', 'speed=6&port=next', async (p) => {
+  await p.see('Ready'); await spy(p); await p.js(`dockside.acts.tool(1);0`); await p.tap('Unload'); await p.ready('Unload tool 1'); await p.tap('Unload tool 1'); await p.see('by hand', 30000); await p.ready('Done'); await p.tap('Done'); await p.js(`void sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA').catch(()=>{});0`); await p.see('Load PLA into tool 1', 30000); await p.ready('Abort'); await p.find('STOP'); await p.tap('Abort'); await sleep(300); eq((await calls(p, '/ABORT/')).length, 1, 'aborted');
+});
+// 352: who has not begun it reads what the printer does
+const OUT352 = 'Keep your hands out of the printer', titles352 = (p) => p.js(`(()=>{let from=0;window.titles=new Set();clearInterval(window.look352);window.look352=setInterval(()=>{const on=dockside.s.p.idle_timeout?.state==='Printing',h=document.querySelector('main h1');if(!on)return void(from=0);from||=Date.now();if(h&&Date.now()-from>400)titles.add(h.textContent)},40)})()`), seen352 = (p) => p.js(`[...titles]`);
+for (const [q, what] of [['port=asks', 'SHAPER_CALIBRATE'], ['port=next', 'BED_MESH_CALIBRATE'], ['', 'BED_MESH_CALIBRATE'], ['port=next', 'INDX_TOOL_OFFSET_CALIBRATE']]) await test(`352: Home isn’t "Ready" while another screen measures (${what}, ${q || 'as before'})`, `speed=5&${q}`, async (p) => {
+  await p.see('Ready'); await p.see('T3 in printhead'); await listen314(p); eq((await p.text()).includes(OUT352), false, 'at rest'); await titles352(p);
+  // (a light is over at once: no reason to warn)
+  await p.tap('Chamber light'); await sleep(1200); eq([await news314(p), (await p.text()).includes('Ready')], [[], true], 'the light');
+  await p.js(`window.done=false;void sim.script('SCREEN_HOME\n${what}').catch(()=>{}).then(()=>{window.done=true});0`.replace('\n', '\\n')); await p.see('Working', 3000); await p.see(OUT352, 5000); await p.look(`352-${what.slice(0, 4).toLowerCase()}`); await till(p, 'done', 60000); eq(await seen352(p), ['Working'], 'all the time'); await p.see('Ready', 3000); await p.gone(OUT352); await p.see(/T\d in printhead|No tool in printhead/); eq((await news314(p)).filter((x) => x.includes(OUT352)), [OUT352], 'heard once');
+});
+await test('352: the titles of a print, a computer’s print and the guided setup stay, and a summary warns, too', 'speed=5&port=next', async (p) => {
+  await p.see('Ready'); await p.js('sim.hostJob(true);sim.publish()'); await p.see('A computer is sending this print'); await begins368(p); await sleep(1300); eq(await p.js(`document.querySelector('main h1').textContent`), 'Printing', 'a computer'); eq((await p.text()).includes(OUT352), false); await p.js('sim.hostJob(false);sim.publish()'); await over368(p); await p.see('Ready');
+  await p.js(`void sim.script('CALIBRATE_PRINTER STEP=home').catch(()=>{});0`); await p.see(/of 9: /, 20000); await sleep(1200); eq((await p.js(`document.querySelector('main h1').textContent`)), 'Setup needs your input', 'the setup'); await p.tap('Stop'); await p.see('Ready', 9000);
+  // (a print that is over and not closed yet)
+  await p.sim('print'); await p.see('Printing'); await p.js(`sim.finish('complete');sim.publish()`); await p.see('Finished'); await till(p, '!dockside.s.running'); await p.ready('Plate is clear', 9000); await p.tap('Plate is clear'); await p.see('The plate is clear'); await begins368(p); await p.see(OUT352); eq(await p.js(`document.querySelector('main h1').textContent`), 'Finished'); await p.look('352-finished'); await over368(p); await p.gone(OUT352);
+});
+await test('352: on a phone the warning is in sight', 'speed=6&port=next&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await p.js(`sim.script('G28');0`); await till(p, `dockside.s.p.toolhead.homed_axes==='xyz'&&!dockside.s.running`); await p.js(`dockside.acts.go('control');0`); await p.see('Touch and hold');
+  await begins368(p); await p.js(`sim.o.display_status.message='Probing the bed';sim.publish()`); await p.see(WAIT368); await reads(p, WAIT368); await fine(p, '368-move-phone');
+  for (const [open, what, name] of [[`dockside.acts.go('home')`, OUT352, '352-home-phone'], [`dockside.acts.tool(3)`, WAIT368, '368-tool-phone'], [`dockside.set({sheet:null});dockside.acts.tfil('unload,1')`, WAIT368, '368-unload-phone'], [`dockside.set({picker:null});dockside.acts.go('care')`, OUT352, '352-care-phone'], [`dockside.acts.caretab('cal')`, OUT352, '352-list-phone'], [`dockside.acts.cal('bed')`, 'Keep your hands out until it stops.', '352-bed-phone']]) { await p.js(`${open};0`); await p.see(what); await fine(p, name); }
 });
 
 // --- Filament changes, faults and typing ---

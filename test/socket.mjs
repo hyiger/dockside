@@ -1610,6 +1610,22 @@ await test('378: tight dock screws hold back the tools at every screen, also aft
   await q.gone(TIGHT, 9000); await q.js('dockside.acts.pickup(1);0'); await sleep(500); eq(picks(), 2, 'goes for both');
 }));
 
+// 352, 368: what one screen has begun, at another one, and at the same after it lost the printer or was loaded anew
+const OUT352 = 'Keep your hands out of the printer', STILL368 = 'The printer is still moving. Try again when it stops.', h1of = (p) => p.js(`document.querySelector('main h1').textContent`), rest352 = async (s, p, ms = 60000) => { for (const end = Date.now() + ms; s.sim.o.idle_timeout.state === 'Printing'; await sleep(50)) if (Date.now() > end) throw new Error('It goes on'); await sleep(700); await p.js(`dockside.acts.go('home');0`); await p.see('Ready', 5000); await p.gone(OUT352); };
+for (const [name, start] of [['Bed mesh', '7 Bed mesh'], ['Vibrations', '8 Vibrations']]) await test(`352: ${name}: a second screen, one that lost the printer and one that was loaded anew say that it works`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const got = sentTo(s), begin = async () => { await p.js(`dockside.acts.go('care');dockside.acts.caretab('cal');0`); await p.see('Pressure advance'); await p.tap(start); await p.ready('Start', 9000); await p.tap('Start'); await sleep(600); await q.see('Working', 9000); await q.see(OUT352, 5000); };
+  await q.see('Ready'); await begin(); eq((await p.text()).includes('Keep your hands out of the printer.'), true, 'the first one, on its page'); await q.shot(`352-second-${name.slice(0, 3).toLowerCase()}`);
+  // the second one: an arrow, a home and a tool are not sent behind it
+  await q.js(`dockside.acts.go('control');0`); await q.see(STILL368); const n = got(/SCREEN_|UNLOAD/).length; for (const x of [`jog('X-1')`, 'home()', 'pickup(1)', 'park()', 'motors()']) await q.js(`dockside.acts.${x};0`); await q.js(`dockside.acts.go('home');0`);
+  // the first one loses the printer, and is loaded anew
+  s.cut(); await p.see('Pressure advance', 20000); await p.see(OUT352, 5000); await p.js(`dockside.acts.go('home');0`); await p.see(OUT352); eq(await h1of(p), 'Working', 'after a cut'); await p.reload(); await p.see('Working', 20000); await p.see(OUT352, 5000); await p.shot(`352-anew-${name.slice(0, 3).toLowerCase()}`);
+  await rest352(s, p); await q.see('Ready', 5000); await q.gone(OUT352); await sleep(500); eq([got(/SCREEN_|UNLOAD/).length - n, got(/M84/).length], [0, 0], 'and nothing has waited');
+  await q.js(`dockside.acts.go('control');0`); await q.see('Touch and hold'); await q.js(`dockside.acts.jog('X-1');0`); await sleep(400); eq(got(/SCREEN_MOVE/).length, 1, 'at rest it moves');
+}));
+await test('352: a screen that only looks says so, too', '', async (p, { s }) => {
+  await p.see('Ready'); s.sim.script('SCREEN_HOME\nBED_MESH_CALIBRATE').catch(() => {}); await p.see('Working', 5000); await p.see(OUT352, 5000); await p.shot('352-look'); await p.reload(); await p.see('Working', 20000); await p.see(OUT352, 5000); await rest352(s, p); await p.see('T3 in printhead');
+});
+
 // --- Filament changes, faults and typing ---
 // (flow)
 
