@@ -2025,11 +2025,15 @@ for (const [what, damage] of [['a number as the clock of its time', (d) => { d.b
 });
 // (q only looks: it hears what the other one has noted of it)
 const NOTIME427 = 'cable_clip_4x was scheduled, but its start time can’t be read. The printer restarted, which cancels a scheduled print. If it hasn’t been printed yet, schedule it again.';
-for (const [what, damage, want] of [['a number as the clock of its time', (d) => { d.by = 5; }], ['a text in that clock', (d) => { d.by.time = 'x'; }], ['a text as its number', (d) => { d.id = 'x'; }], ['a text as its time', (d) => { d.at = 'x'; }, NOTIME427], ['all of it, the control', () => {}]]) await test(`427: a restart of Klipper is said to cancel a scheduled print with ${what} in its note`, 'control=1', async (p, { s }) => {
+for (const [what, damage, want] of [['a number as the clock of its time', (d) => { d.by = 5; }], ['a text in that clock', (d) => { d.by.time = 'x'; }], ['a text as its number', (d) => { d.id = 'x'; }], ['a text as its time', (d) => { d.at = 'x'; }, NOTIME427], ['a number as its file', (d) => { d.file = 5; }, NOTIME427], ['all of it, the control', () => {}]]) await test(`427: a restart of Klipper is said to cancel a scheduled print with ${what} in its note`, 'control=1', async (p, { s }) => {
   const q = await open(`printer=localhost:${PORT}`); try {
-    await inHour(p); await q.see(/is scheduled for \d+:\d\d/, 20000); await sleep(900); damage(s.sim.db.plate.due); await p.reload(); await p.see('is scheduled', 20000); await sleep(1500); s.sim.restart();
+    await inHour(p); await q.see(/is scheduled for \d+:\d\d/, 20000); await sleep(900); damage(s.sim.db.plate.due); await p.reload(); await p.see(/is scheduled|scheduled, but/, 20000); await sleep(1500); s.sim.restart();
     const said = await allSay([p, q], want, 25000); if (!want && !/^cable_clip_4x was scheduled for \d+:\d\d and won’t start\. The printer restarted/.test(said)) throw new Error(said); eq(s.sim.db.plate.due, null, 'and the note is gone'); if (q.problems.length) throw new Error(q.problems.join());
   } finally { await q.close(); }
+});
+await test('427: a note that can’t be read goes with its print, and a later one from the console is told as what it is', 'control=1', async (p, { s }) => {
+  await inHour(p); await sleep(900); s.sim.db.plate.due.file = 5; await p.reload(); await p.see('what was noted about it can’t be read', 20000); await s.sim.script('PRINT_AFTER CANCEL=1'); await p.gone('what was noted about it'); await till370(() => s.sim.db.plate.due === null, 'the note is gone');
+  await s.sim.script('PRINT_AFTER FILE="m600_test.gcode" MINUTES=60'); await p.see('is scheduled'); await sleep(1500); await p.gone('what was noted about it'); await p.tap('m600_test'); await p.see('Scheduled outside Dockside');
 });
 // 411: the same filament of your own, at two screens
 const RED411 = { r1: { type: 'PLA', name: 'Red', vendor: 'Acme', color: '#ff0000', at: 5 } }, red411 = (s) => s.sim.db.filaments?.r1, is411 = (s, want, what) => eq(['type', 'name', 'vendor', 'color', 'at'].map((k) => red411(s)?.[k]), want, what);

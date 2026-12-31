@@ -6835,12 +6835,28 @@ for (const [what, rev, sent] of [['a number that isn’t its time', '5', true], 
   if (rev === 'time') { await sleep(1500); await p.see(/is scheduled for \d+:\d\d/); } if (sent) await replace(p, 'cable_clip_4x.gcode', {}); else { await TILL(p, 75000); await sleep(6500); return eq([await armed157(p), await p.js('dockside.s.errors.length')], ['cable_clip_4x.gcode', 0], 'it stays'); }
   await p.see('was replaced after it was scheduled, so the scheduled print was canceled.'); eq(await armed157(p), '', 'canceled');
 });
-await test('427: a note of a scheduled print that can’t be read at all is said, and is no print from somewhere else', 'port=asks&speed=4', async (p) => {
-  const ODD = 'scheduled, but what was noted about it can’t be read'; await p.see('Ready'); await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); const has = (due) => p.js(`(async()=>{sim.db.plate={...sim.db.plate,due:${due}};dockside.acts.go('home');await (await import('./store.js')).syncPlate()})()`);
-  for (const due of ['5', '{...sim.db.plate.due,file:5}']) { await has(due); await p.see(ODD); } await p.tap('cable_clip_4x'); await p.see('It’s scheduled, but what was noted about it can’t be read.'); await p.see('Dockside can’t check its tools before it starts.'); await p.look('note-unreadable'); await p.js('dockside.set({sheet:null})');
-  await has('null'); await p.gone(ODD); await p.see('is scheduled'); await has('5'); await p.see(ODD); await p.js(`sim.script('PRINT_AFTER CANCEL=1')`); await p.gone('is scheduled'); await p.gone(ODD);
+// (a printer that names the look at the file (SEEN) says by that who has set the print.  own: so this one is Dockside's, and isn't started unchecked)
+const ODD427 = 'scheduled, but what was noted about it can’t be read', has427 = (p, due) => p.js(`(async()=>{sim.db.plate={...sim.db.plate,due:${due}};dockside.acts.go('home');await (await import('./store.js')).syncPlate()})()`);
+for (const [port, own] of [['414', false], ['asks', true]]) await test(`427: a note of a scheduled print that can’t be read at all is said, and is no print from somewhere else: port=${port}`, `port=${port}&speed=4`, async (p) => {
+  await p.see('Ready'); await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); const has = (due) => has427(p, due);
+  for (const due of ['5', '{...sim.db.plate.due,file:5}']) { await has(due); await p.see(ODD427); } await p.tap('cable_clip_4x'); await p.see('It’s scheduled, but what was noted about it can’t be read.'); await p.see(own ? 'Dockside can’t check its tools, so it cancels this print shortly before its time.' : 'Dockside can’t check its tools before it starts.'); await p.look(`note-unreadable-${port}`); await p.js('dockside.set({sheet:null})');
+  await has('null'); await p.gone(ODD427); await p.see('is scheduled'); await has('5'); await p.see(ODD427); await p.js(`sim.script('PRINT_AFTER CANCEL=1')`); await p.gone('is scheduled'); await p.gone(ODD427);
   // the next one: its note takes the place of that
   await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); await p.js(`dockside.acts.go('home');0`); await p.see(/is scheduled for \d+:\d\d/); eq(await p.js('[sim.db.plate.due.file,sim.db.plate.due.has[1].type]'), ['cable_clip_4x.gcode', 'PLA'], 'noted');
+});
+const loaded427 = (p, n, type) => p.js(`sim.o.filaments.loaded[${n}]='${type}';sim.publish();0`), errs427 = (p) => p.js(`dockside.s.errors.map((e)=>e.text)`);
+for (const [port, due, what] of [['asks', '5', 'all of it is a number'], ['fan', '{...sim.db.plate.due,file:5}', 'its file is a number'], ['asks', `{...sim.db.plate.due,file:'x.gcode'}`, 'it names another file']]) await test(`427: a scheduled print whose note can’t be read is canceled shortly before its time where the printer says that Dockside has set it: port=${port}, ${what}`, `port=${port}&speed=4`, async (p) => {
+  await p.see('Ready'); await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); await has427(p, due); await p.see(ODD427); await p.js(LATER(3600 - 115)); await sleep(6500); eq([await armed157(p), await errs427(p)], ['cable_clip_4x.gcode', []], 'before that it stays'); await p.js(LATER(3600 - 80));
+  await p.see('Scheduled print canceled', 15000); eq([await armed157(p), await errs427(p)], ['', ['cable_clip_4x can’t be checked because what was noted about it can’t be read, so the scheduled print was canceled. Schedule it again.']], 'canceled in time, and why'); await p.look(`note-canceled-${port}`); await till(p, 'sim.db.plate.due===null', 12000);
+});
+await test('427: a scheduled print whose note can’t be read stays where the printer doesn’t say who has set it, and Home names what doesn’t fit', 'port=414&speed=4', async (p) => {
+  await p.see('Ready'); await sched157(p); await till(p, 'sim.db.plate.due?.id!=null'); await has427(p, '5'); await p.see(ODD427); await loaded427(p, 1, 'PETG'); await p.see('scheduled, but T1 needs PLA · PETG loaded'); await p.look('note-unreadable-unfit');
+  await p.tap('cable_clip_4x'); await p.see('It’s scheduled, but what was noted about it can’t be read. T1 needs PLA · PETG loaded.'); await p.look('note-unreadable-unfit-dialog'); await p.js('dockside.set({sheet:null})'); await p.js(LATER(3600 - 75)); await sleep(6500); eq([await armed157(p), await errs427(p)], ['cable_clip_4x.gcode', []], 'it can be one from somewhere else');
+  await loaded427(p, 1, 'PLA'); await p.see(ODD427);
+});
+await test('427: ... with the tools that were chosen for it, as the printer keeps them', 'port=414&speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print'); await p.js(`dockside.acts.maptool('1')`); await sleep(200); await p.js(`dockside.acts.mapto('1,0')`); await sleep(200); await p.tap('Done'); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled'); await till(p, 'sim.db.plate.due?.id!=null'); eq(await p.js('sim.o.indx_tool_mapping.kept_tools.slice(0,3)'), [1, 0, 2], 'at the printer');
+  await has427(p, '5'); await p.see(ODD427); await loaded427(p, 1, 'PETG'); await sleep(900); await p.see(ODD427); await loaded427(p, 0, 'PETG'); await p.see('scheduled, but T0 needs PLA for file tool 1 · PETG loaded');
 });
 // 411: a filament of your own that was deleted or changed at another screen meanwhile
 await test('411: what another screen did is asked after the printer’s own question, too, and who went back is told that nothing was saved', 'speed=4', async (p) => {

@@ -217,12 +217,13 @@ function begun(file, id) {
 // it.  (What is noted here, or at another screen, can come before the printer's status: only what stays so counts)
 let odd = { key: '', at: 0 };
 function restarted(id) {
-  // (lost: it was numbered, as it has no delay any more, and that number can't be read now.  This screen may have seen it)
-  const d = s.plate.due, key = `${s.era} ${id} ${d?.file} ${d?.id}`, lost = !!d && id != null && d.id == null && d.delay == null, num = lost && shown?.file === d.file ? shown.id : d?.id;
+  // (lost: it was numbered, as it has no delay any more, and that number can't be read now, or nothing of the note.  This screen may have
+  // seen which one it was.  The note goes in any case: it would be held against the next print, whoever sets that)
+  const d = s.plate.due ?? (oddNote() ? {} : null), key = `${s.era} ${id} ${d?.file} ${d?.id}`, lost = !!d && d.id == null && d.delay == null && (id != null || !d.file), was = lost && (!d.file || shown?.file === d.file) ? shown : d, file = d?.file ?? was?.file;
   if (!(d?.id || lost) || (id !== 0 && !lost && id !== d.id) || own || adrift || cutOff || setting || occupied() || lookOnly() || waiting()) return void (odd.key = '');
   if (odd.key !== key) { odd = { key, at: performance.now() }; setTimeout(() => set({}), 3100); return; }
   if (!odd.at || performance.now() - odd.at < 3000) return;
-  odd.at = 0; const g = id === 0 && (!timed(d, left(d)) || left(d) >= 0) ? { file: d.file, id: num ?? null, at: d.at, ...(d.by ? { by: d.by } : {}), mark: mark(), restart: true } : null;
+  odd.at = 0; const g = id === 0 && file && (!timed(d, left(d)) || left(d) >= 0) ? { file, id: was?.id ?? null, at: d.at ?? null, ...(d.by ? { by: d.by } : {}), mark: mark(), restart: true } : null;
   if (g) setPlate({ dropped: g }); forget(d.file, d.id, d); if (g) tell(g);
 }
 // (said before a restart that somebody asks for)
@@ -311,7 +312,16 @@ const isIt = (m, d, ids = []) => m?.file === d.file && (m.delay == null || Math.
 // that the printer never got, and this is another one that waits as long: hardly a command stands behind others for that long
 const LONG = 900000, tooOld = (d) => { const by = byIts(d); return by != null && !macro('PRINT_AFTER').asking && (toStart() ?? 0) - by > LONG; };
 const inTime = (m, d) => m.delay == null || (m.delay < d.delay + 1 && m.delay > d.delay - 20);
-const fits = (m, d) => m?.file === d.file && (d.looked && typeof m.seen === 'string' && looksFor('file') ? Math.abs((/ SEEN=([\d.]+)/.exec(m.seen)?.[1] ?? 0) - d.looked) < .01 : inTime(m, d) && !tooOld(d));
+const lookOf = (m) => +(/ SEEN=([\d.]+)/.exec(m.seen)?.[1] ?? 0), fits = (m, d) => m?.file === d.file && (d.looked && typeof m.seen === 'string' && looksFor('file') ? Math.abs(lookOf(m) - d.looked) < .01 : inTime(m, d) && !tooOld(d));
+// Is what is noted of the print that the printer has now nothing that can be read?  Where the printer says that Dockside has set it
+// (ours), that one can't be checked before it starts, so it is canceled in time, as every one that can't.  Its number is there only once
+// at such a printer: with that number and another file the note is of it, too.  Another printer doesn't tell it from a print of
+// somewhere else, which is nothing to cancel.  So Home says it, and what doesn't fit of its tools: as the printer keeps them for
+// it, or as it was sliced
+const ours = () => looksFor('file') && lookOf(macro('PRINT_AFTER')) > 0, unreadable = (file, id) => !!file && !itsDue(file, id) && (oddNote() || (ours() && id != null && s.plate?.due?.id === id));
+function unfitOdd(file) {
+  const f = fileOf(file), { kept, kept_tools: to, kept_joins: joins } = s.p.indx_tool_mapping || {}; return f ? unfitNow({ file, ...(kept && Array.isArray(to) ? { plan: { to, join: Object.fromEntries(joins || []) } } : {}) }, f, true) : '';
+}
 const numbered = ({ delay, ...d }, id) => ({ ...d, ...(id == null ? {} : { id }) });
 // (the printer counts from when it got to it, and that can have been behind another command: whoever sees that moment
 // puts right by how much the clock of that page was ahead.  A few seconds don't matter, and are left as they are: so two
@@ -448,14 +458,14 @@ function askSoon(file, id, of) {
 }
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
-  if (!why || (REASON[why] && ![KEPT, LOST].includes(why))) return doubt = null, why;   // (a delayed print is told of a moment before what is kept with it)
+  if (!why || (REASON[why] && ![KEPT, LOST, ODD].includes(why))) return doubt = null, why;   // (a delayed print is told of a moment before what is kept with it)
   if (doubt?.key !== key || doubt.why !== why) { doubt = { key, why, at: performance.now() }; setTimeout(() => set({}), ms + 200); }
   return performance.now() - doubt.at > ms ? why : '';
 };
 const SOONEST = 90000;
 function outdated(d, file, id, tell) {
   if (own?.era === s.era) return '';   // (it is being set at this moment, by this screen, and has its tools only after that)
-  if (!d && tell && file && oddNote()) return ODD;
+  if (unreadable(file, id)) return tell || (ours() && (toStart() ?? 0) < SOONEST) ? ODD : '';
   if (!d || d !== itsDue(file, id) || !s.listed) return d?.rev === 'replaced' && d === itsDue(file, id) ? 'was replaced' : '';
   const f = s.files?.find((x) => x.path === file);
   if (!f) return 'was deleted';
@@ -475,7 +485,7 @@ function outdated(d, file, id, tell) {
 }
 const late = (file, id) => (nozzleOff() ? NOZZLE : dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
-const ODD = 'What was noted about it can’t be read', LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
+const ODD = 'What was noted about it can’t be read', LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [ODD]: ['can’t be checked because what was noted about it can’t be read', ' Schedule it again.'], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
 const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
 // (one that has waited for the plate waits on, and is set again behind that answer)
 const reason = (x) => (x === NOZZLE ? [fault() === 'unknown' ? 'can’t start while the nozzle in the printhead is unknown' : 'can’t start while a nozzle is off the printhead', ' Recover the nozzle, then schedule it again.'] : x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
@@ -672,7 +682,8 @@ const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was rep
 let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = outdated(d, f, id, true); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
 // (what is left to do for it, below its time.  What is new and nobody has seen comes in place of that, and in amber)
 const still = (d, file) => { const x = toDo(d, fileOf(file)); return x ? ` <span class="still">${esc(x)}</span>` : ''; };
-export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${timed(d) ? ` for ${timeText(startOf(d, until(d)))}` : ''}`}`}</span>${lateNow(d, f, id) ? '' : still(d, f)}</button>`; };
+// (one whose note can't be read, and that stays: what doesn't fit is what somebody can put right)
+export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id), no = f ? lateNow(d, f, id) : '', why = (no === ODD && !ours() && unfitOdd(f)) || no; return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${no ? ` class="w">${esc(lateWhy(why))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${timed(d) ? ` for ${timeText(startOf(d, until(d)))}` : ''}`}`}</span>${no ? '' : still(d, f)}</button>`; };
 export const waitText = () => { const w = waiting(); return !w ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(w.file, 24))}</span> <span class="w">${due(w) ? `due ${timeText(startOf(w))}, needs a clear plate` : 'needs a clear plate'}</span>${still(w, w.file)}</button>`; };
 // ... the same for who hears the screen, with the name of the file.  It is a line of its own there: so nothing else is
 // read again when it goes, and it isn't when Home has something else to say for a while
@@ -682,8 +693,8 @@ export const leftToDo = () => { const w = waiting(), { file, id } = macro('PRINT
 export function pending() {
   const w = waiting(); if (w) return { file: w.file, d: w, id: null, plate: true, text: due(w) ? `Due at ${timeText(startOf(w))}. It needs a clear plate.` : 'It needs a clear plate.' };
   const m = macro('PRINT_AFTER'), d = itsDue(m.file, m.id); if (!m.file) return null;
-  const no = lateNow(d, m.file, m.id);
-  return { file: m.file, d, id: m.id ?? null, plate: false, warn: no ? `It ${lateWhy(no)}.`.replace('It scheduled, but ', 'It’s scheduled, but ') : '', text: m.asking ? 'It needs a clear plate.' : timed(d) ? `Starts at ${timeText(startOf(d, until(d)))} if the printer is free then.` : no === ODD ? 'Dockside can’t check its tools before it starts. Check them yourself, or cancel it and schedule it again.' : d ? 'Its start time isn’t known here.' : !s.plate || s.plate.unread ? 'Dockside couldn’t read its start time yet.' : 'Scheduled outside Dockside, so its start time isn’t known here.' };
+  const no = lateNow(d, m.file, m.id), unfit = no === ODD ? unfitOdd(m.file) : '';
+  return { file: m.file, d, id: m.id ?? null, plate: false, warn: no ? `It ${lateWhy(no)}.`.replace('It scheduled, but ', 'It’s scheduled, but ') + (unfit && ` ${unfit[0].toUpperCase()}${unfit.slice(1)}.`) : '', text: m.asking ? 'It needs a clear plate.' : timed(d) ? `Starts at ${timeText(startOf(d, until(d)))} if the printer is free then.` : no === ODD ? (ours() ? 'Dockside can’t check its tools, so it cancels this print shortly before its time. Cancel it now, then schedule it again.' : 'Dockside can’t check its tools before it starts. Check them yourself, or cancel it and schedule it again.') : d ? 'Its start time isn’t known here.' : !s.plate || s.plate.unread ? 'Dockside couldn’t read its start time yet.' : 'Scheduled outside Dockside, so its start time isn’t known here.' };
 }
 
 // On the page of a print that is over

@@ -290,8 +290,10 @@ and the filament change of a print have their own line there.
 doesn't stop the print. *Home* keeps saying it in a quiet line until the tool is right. What nobody has seen is an alarm, and
 the print is canceled shortly before its time. The same goes for what can't be read any more in Dockside's note of that print, as
 after a script or a damaged backup has written it: which filament was in a tool, or which tools were chosen. If it no longer
-says which version of the file was looked at, the print is canceled at once, as for a file that was replaced. And a note that can't
-be read at all is said on *Home*: the tools of that print aren't checked then.
+says which version of the file was looked at, the print is canceled at once, as for a file that was replaced. And where
+the note can't be read at all, the print is canceled shortly before its time too, if the printer says that Dockside has set it
+(`SEEN` in `PRINT_AFTER`). A printer that doesn't say so can have it from somewhere else, so the print stays: *Home* says that
+its note can't be read, and which tool doesn't fit the file, but nobody checks it before it starts.
 
 **The large pictures of a print.** The camera, the preview and the bed that were opened from a print go along with the print
 that runs, and say so when a new one has begun. A preview that was opened from *Files* stays with its file. What is wrong with
