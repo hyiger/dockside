@@ -7329,6 +7329,22 @@ await test('388: a title has the focus again after a dialog that came up over it
   await p.see('Ready'); await p.focus('nav [data-arg="care"]'); await p.key('Enter'); await title388(p, 'Care', 'its page'); await p.js(`dockside.s.errors.push({text:'!! Something went wrong',at:Date.now(),id:99});dockside.set({});0`); await p.see('Something went wrong'); await sleep(300); eq((await has388(p)).slice(0, 2), 'H2', 'the message'); await p.key('Escape'); await p.gone('Something went wrong'); await sleep(200); eq(await has388(p), 'H1 Care', 'after the message'); await inPage('Tab goes on from there');
   await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await title388(p, 'Files', 'another page'); await p.sim('push'); await p.see('Choose the material'); await sleep(700); eq((await has388(p)).slice(0, 2), 'H2', 'the question'); await p.focus('.dlg [data-arg^="_AUTOLOAD_SKIP"],.dlg .acts button'); await p.tap('Not now'); await p.gone('Choose the material'); await sleep(300); eq(await has388(p), 'H1 Files', 'after the answer'); await inPage('and from there, too');
 });
+// (without a connection STOP is off, and the browser takes the focus from it)
+const link388 = async (p, up, more = '') => { await p.js(`dockside.s.link='${up ? 'up' : 'down'}';${more};dockside.set({});0`); await p[up ? 'gone' : 'see']('Printer connection lost'); await sleep(400); };
+await test('388: STOP has the focus again once the connection is back, whatever is there by then', 'speed=4&scene=print', async (p) => {
+  await runsL(p); await p.focus('.stop'); await link388(p, false); eq([await has388(p), await p.js(`document.querySelector('.stop').disabled`)], ['nothing', true], 'it is off'); await link388(p, true); eq(await has388(p), 'BUTTON estop', 'the same page'); await p.focus('[data-act=adjust]'); await link388(p, false); await link388(p, true); eq(await has388(p), 'BUTTON adjust', 'the control: another button');
+  // from an open dialog that the lost connection has put away; and with a question that is there with the connection
+  await p.key('Enter'); await p.see('Adjust this print'); await p.focus('.stop'); await link388(p, false); await link388(p, true); eq(await has388(p), 'BUTTON estop', 'and not what had opened the dialog');
+  await link388(p, false); await ask380(p, ...HEAT380); await link388(p, true); await p.see('Waiting for the chamber'); await sleep(300); eq(await has388(p), 'BUTTON estop', 'a question has come'); await sleep(600); await p.tap('Later'); await sleep(300); await p.focus('.stop');
+  // the print has ended meanwhile: another page
+  await link388(p, false); await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await link388(p, true); await p.see('Finished'); await sleep(300); eq(await has388(p), 'BUTTON estop', 'another page');
+  await p.key('Enter'); await p.see('AGAIN'); eq(await p.js('sim.o.webhooks.state'), 'ready', 'the first press'); await p.key('Enter'); await p.see('Emergency stop activated');
+});
+// (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
+await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
+  await runsL(p); await p.js(`(()=>{const c=sim.call.bind(sim);sim.call=(m,...r)=>/emergency/.test(m)?new Promise(()=>{}):c(m,...r)})()`); await p.focus('.stop'); await p.key('Enter'); await sleep(200); await p.key('Enter'); await p.see('STOP sent'); await link388(p, false).catch(() => {}); await till(p, `dockside.ui.halt?.state==='late'`, 6000); await sleep(300); eq((await has388(p)).slice(0, 2), 'H2', 'its title');
+  await p.focus('.over [data-act=unhalt]'); await p.key('Enter'); await sleep(300); await link388(p, true); eq(await has388(p), 'BUTTON estop', 'given back');
+});
 // (a second press, 1.5 s after the first, by a key and by a finger, with the wide layout and on a phone.  by: how "Turn motors off" is pressed twice)
 const motors388 = `${SHOWS}={...${SHOWS},stepper_x:true,stepper_y:true};sim.publish()`, twice388 = { 'Enter': async (p, label) => { await p.ready(label); await p.js(`[...document.querySelectorAll('#screen button')].findLast((e)=>e.innerText.startsWith('${label}')).focus()`); await p.key('Enter'); await sleep(1500); await p.key('Enter'); }, 'a finger': async (p, label) => { const b = await p.ready(label); for (const x of [b.x - b.w * .4, b.x, b.x + b.w * .4]) { await p.touch(x, b.y); await sleep(700); } } };
 for (const [how, press] of Object.entries(twice388)) for (const phone of [false, true]) {

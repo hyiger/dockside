@@ -149,20 +149,22 @@ const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const
 // dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
+//   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
+// Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
 let open = '', opener = null, waits = null, shown = '';
 const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
 const focused = () => { const e = document.activeElement; return e === document.body ? waits : root.contains(e) ? mark(e) : null; };
 function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
-  const o = (!d && !turns && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
+  const o = (!d && !turns && !had?.el.matches('.stop') && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
-  if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
+  if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
   // (a switch says in its arg what it would do next)
   const same = (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
-  const to = asks ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
-  const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
+  const is = !o ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
+  const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
   if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: true });
