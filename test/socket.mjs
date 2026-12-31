@@ -1725,6 +1725,48 @@ for (const how of ['reloaded', 'left open']) await test(`370: “Plate is clear�
   await till370(() => !s.sim.db.plate.wait, 'it doesn’t wait any more', 20000); await sleep(1500); h.go(); await sleep(1500); for (const w of [p, q]) { await w.js(`dockside.acts.go('home');0`); await w.see(/is scheduled for \d+:\d\d/, 20000); }
   eq([timer(s).file, due370(s)?.id, s.sim.db.plate.wait ?? null, await errs(q)], [CLIP, timer(s).id, null, []], 'it is set, once');
 }), ASKS333);
+// --- 371: a screen that was away when the printer didn't start a scheduled print ---
+const NOT371 = `The delayed print of ${CLIP} wasn't started because a print is running or paused.`, heard371 = (w) => w.js(`dockside.s.errors.filter((e)=>/^Scheduled print/.test(e.title)).map((e)=>[e.title,e.text])`), SAYS371 = [['Scheduled print didn’t start', NOT371]];
+const refuse371 = async (s) => { await s.sim.script('SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'); s.sim.publish(); await sleep(300); await s.sim.script('_PRINT_AFTER_START'); s.sim.publish(); await sleep(500); };
+// (away: its page was left and is loaded anew, or it stays open and has lost its connection.  Nobody else is there, or q is)
+const leaves371 = async (w, s, how, fn, q = null) => {
+  if (how === 'is loaded anew') return away369(w, fn);
+  await w.js(`window.WS=WebSocket;window.WebSocket=class{constructor(){setTimeout(()=>this.onclose?.({}),50)}send(){}close(){}};0`); s.cut(); await w.see('Printer connection lost'); if (q) await till370(() => q.js('dockside.s.synced&&!dockside.s.plate.unread&&!!dockside.s.listed'), 'the other one is there again', 20000);
+  await fn(); await w.js('window.WebSocket=WS;0'); await w.gone('Printer connection lost', 20000);
+};
+const HOW371 = ['is loaded anew', 'only lost its connection'], back371 = async (w) => { await till370(() => w.js('!!window.dockside&&!!dockside.s.synced&&!!dockside.s.plate&&!dockside.s.plate.unread'), 'it is back', 20000); };
+for (const how of HOW371) {
+  await test(`371: a page that ${how} says that a scheduled print didn’t start, as another screen has heard it`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+    await bothShow(p, q); const id = timer(s).id; await leaves371(p, s, how, async () => { await refuse371(s); await q.see('Scheduled print didn’t start'); s.sim.store.length = 0; }, q); await p.see('Scheduled print didn’t start', 20000); await sleep(4500);
+    eq([await heard371(p), await heard371(q), s.sim.db.plate.dropped?.id, s.sim.db.plate.dropped?.said], [SAYS371, SAYS371, id, NOT371], 'once at each, in the words of the printer'); await p.shot('371-back');
+    // it was said: not again, with the page loaded anew or not
+    await okAt([p, q]); await p.reload(); await back371(p); await sleep(4500); eq([await heard371(p), await heard371(q)], [[], []], 'not again');
+  }), ASKS333);
+  await test(`371: ... from the console, as no screen was there when the page ${how}`, 'control=1', async (p, { s }) => {
+    await inHour(p); await p.see(/for \d+:\d\d/); await leaves371(p, s, how, async () => { await refuse371(s); for (let i = 0; i < 300; i++) s.sim.store.push({ message: `// line ${i}`, type: 'response', time: Date.now() / 1000 }); }); await p.see('Scheduled print didn’t start', 20000); await sleep(4500);
+    eq([await heard371(p), s.sim.db.plate.dropped?.said], [SAYS371, NOT371], 'once, and noted for the others'); await okAt([p]); await p.reload(); await back371(p); await sleep(4500); eq(await heard371(p), [], 'not again');
+  }, ASKS333);
+  const over = async (s) => { await s.sim.script('CANCEL_PRINT'); s.sim.publish(); await sleep(300); };
+  for (const [name, then] of [['it has begun', async (s) => { const m = timer(s), f = m.file; m.file = ''; await s.sim.late(f); s.sim.publish(); await sleep(500); eq(s.sim.o.print_stats.filename, CLIP, 'it prints'); }],
+    ['somebody has canceled it by hand', async (s) => { await s.sim.script('PRINT_AFTER CANCEL=1'); s.sim.publish(); }],
+    ['it was scheduled again since', async (s) => { await refuse371(s); await over(s); await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); s.sim.publish(); await sleep(300); }],
+    ['... and that one was canceled', async (s) => { await refuse371(s); await over(s); await s.sim.script(`PRINT_AFTER FILE="${CLIP}" MINUTES=60`); await s.sim.script('PRINT_AFTER CANCEL=1'); s.sim.publish(); await sleep(300); }],
+    ['the console doesn’t go back to then', async (s) => { await refuse371(s); s.sim.store = s.sim.store.filter((l) => !/delayed print|will start in/.test(l.message)); }]]) await test(`371: a page that ${how} says nothing of a scheduled print when ${name}`, 'control=1', async (p, { s }) => {
+    await inHour(p); await p.see(/for \d+:\d\d/); await leaves371(p, s, how, () => then(s)); await back371(p); await sleep(7000); eq([await heard371(p), s.sim.db.plate.dropped ?? null], [[], null], 'nothing');
+  }, ASKS333);
+  await test(`371: a page that ${how} says nothing of a scheduled print that waits for a clear plate`, 'control=1', async (p, { s }) => two(p, s, async (q) => {
+    await bothShow(p, q); await leaves371(p, s, how, async () => { await more327(s, 'canceled'); await q.see('needs a clear plate'); await sleep(600); }, q); await p.see('needs a clear plate', 20000); await sleep(5000); eq([await heard371(p), await heard371(q)], [[], []], 'nothing');
+  }), ASKS333);
+}
+await test('371: ... also after that print, another one and a restart of the printer', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await bothShow(p, q); await leaves371(p, s, 'is loaded anew', async () => { await refuse371(s); await q.see('Scheduled print didn’t start'); await sleep(500); await s.sim.script('CANCEL_PRINT'); await more327(s, 'canceled'); await s.sim.call('printer.firmware_restart'); await q.see('Ready', 20000); await sleep(1500); }, q);
+  await p.see('Scheduled print didn’t start', 20000); await sleep(4500); eq(await heard371(p), SAYS371, 'once');
+}), ASKS333);
+await test('371: a page that is loaded anew says that a scheduled print was canceled meanwhile, and why', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await bothShow(p, q); await leaves371(p, s, 'is loaded anew', () => dropsAt(q, s), q); await p.see('Scheduled print canceled', 20000); await sleep(4500); eq([await goneAt(p), await goneAt(q)], [[REPLACED], []], 'once');
+  // ... and one that has never shown it says nothing
+  const r = await open(`printer=localhost:${PORT}&control=1`); try { await r.see('Ready', 20000); await sleep(5000); eq(await goneAt(r), [], 'not at a screen that never showed it'); } finally { await r.close(); }
+}));
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)

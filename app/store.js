@@ -261,11 +261,21 @@ function line(text) {
   if (!promptLine(text)) {
     s.log.push(text); if (s.log.length > 60) s.log.shift();
     // (a scheduled print that didn't start is nobody's answer, whatever its reason: it waits until somebody has read it.  A
-    // lost nozzle has a page of its own, from the status)
-    if (no !== null) { if (/^The delayed print of [^]+ wasn't started\b/.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); if (no === PAUSED) kept = no; }
+    // lost nozzle has a page of its own, from the status.  The printer says it once: plate.js notes it for the screens that are away)
+    if (no !== null) { if (NOT_STARTED.test(no)) addError(no, 'Scheduled print didn’t start'); else if (!/lost its nozzle/.test(no) && !itsStop(no) && (!TO_ONE.test(no) || owed(no))) heardError(no); if (no === PAUSED) kept = no; }
   }
   for (const fn of lineListeners) fn(spoken(no === null ? text : `!! ${no}`));
   changed('line');
+}
+
+// (the printer takes no name with a quotation mark for it, so the name ends there)
+export const NOT_STARTED = /^The delayed print of (.+?) wasn't started\b/;
+// The same from the console that Moonraker keeps, for a screen that was away then.  Only what was said after the last print
+// was scheduled is about that one.  '': it isn't there, or not any more.  null: no answer
+export async function whyNotStarted() {
+  const r = await soon(api.call('server.gcode_store', { count: 1000 }), 5000).catch(() => null); if (!r) return null;
+  const said = (r.gcode_store || []).filter((l) => l.type === 'response').map((l) => (l.message.startsWith('!! ') ? unwrap(l.message.slice(3)) : spoken(l.message)));
+  return said.slice(said.findLastIndex((x) => /^The print of .+ will start in \d+ h\b/.test(x)) + 1).findLast((x) => NOT_STARTED.test(x)) || '';
 }
 
 // What the printer refuses it says on the console, and only then as the answer to who has asked.  Some of what
@@ -1243,6 +1253,11 @@ export const keepKept = (key, value) => (s.link !== 'up' || lookOnly() ? Promise
 const full = () => `dockside.plate.full ${api.host}`;
 const mark = (on) => { try { if (api.host) on ? localStorage.setItem(full(), '1') : localStorage.removeItem(full()); } catch { /* no place for it */ } };
 const marked = () => { try { return !!api.host && !!localStorage.getItem(full()); } catch { return false; } };
+// The scheduled print that this screen has shown, for a page that is loaded anew: only who has seen it wants to hear what
+// became of it.  (Also on a screen that only looks: it says nothing of the plate)
+const seenHere = () => `dockside.plate.shown ${api.host}`;
+export const keepShown = (text) => { try { if (api.host) text ? localStorage.setItem(seenHere(), text) : localStorage.removeItem(seenHere()); } catch { /* no place for it */ } };
+export const keptShown = () => { try { return api.host ? JSON.parse(localStorage.getItem(seenHere())) : null; } catch { return null; } };
 // Every field of it is written by itself ("plate.wait"): Moonraker sets one field of a record in one
 // step, so what this screen says of the plate can not put back a delayed print that another screen has
 // canceled since, and the other way round.  Nothing tells a screen that the record has changed: who is
