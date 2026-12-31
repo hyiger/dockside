@@ -134,6 +134,8 @@ export function watchPlate() {
   // that question too.)  Not while the printer has not said what was kept
   // here: nothing is known of the plate then, and the printer's own check
   // stays as it is.
+  // (who only looks can't say that the plate is clear, and nobody tells it that somebody has)
+  if (lookOnly() && !s.plate.unread && isFull() && !occupied()) readAgain();
   let why; const { file, id } = macro('PRINT_AFTER'), key = file ? `${file} ${id ?? ''}` : '';
   clocked(key, macro('PRINT_AFTER').delay);
   if (!s.plate.unread) { named(); if (file) confirmed(file, id); else restarted(id); }
@@ -158,6 +160,8 @@ export function watchPlate() {
   else if (dropping !== key && (why = lasts(key, outdated(s.plate.due, file, id)))) { dropping = key; dropLate(file, id, key); }
   else if (s.listed && itsDue(file, id) && looked !== `${s.era} ${key}`) look(file, id, looked = `${s.era} ${key}`);
 }
+let reading = false;
+function readAgain() { if (reading) return; reading = true; setTimeout(async () => { if (isFull() && !occupied() && live()) await syncPlate(); reading = false; set({}); }, 10000); }
 // One that was set with tools of its own has begun: does it print with them?  Not every printer says what it has
 // kept, and somebody can have made it keep something else since.  (Not when its beginning was not seen here)
 let theirs = null;

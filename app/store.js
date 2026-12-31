@@ -1263,6 +1263,9 @@ async function loadPlate(old, first = true) {
 // It was asked for now, right before a start, and there was no answer: what is known of it does not hold
 // until there is one, or until somebody says that the plate is clear
 export function doubtPlate() { if (s.plate?.unread) return; const t = turn; s.plate = { ...s.plate, unread: true }; changed('ui'); loadPlate(() => t !== turn, false).then(() => changed('ui')); }
+// Was it said to be clear after the last print that there was?  The record has what the printer had counted then.  (A printer
+// that doesn't count, or a record from before there was a mark: that isn't known)
+const saidNow = ({ clear, mark: m }) => { const tc = s.p.indx_toolchanger, n = s.p.print_stats?.job_count; return clear === true && !!m?.id && m.id === tc?.extruded_id && Number.isInteger(n) && m.jobs === n && Number.isInteger(tc.host_prints) && m.hosts === tc.host_prints; };
 // (first: on a new connection.  What was said here before it and is not kept yet stays, but a full
 // plate wins: another screen may know more.  What was said since, while nobody could read it, is the later word)
 let dockOf = 0;   // the connection in which the record was read last
@@ -1273,7 +1276,8 @@ function takePlate(value, first = false) {
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
-  // (noted here as full and not kept yet: unless somebody has said since that it is clear)
+  // (noted here as full and not kept yet: unless somebody has said since that it is clear, here or at another screen)
+  if (marked() && saidNow(kept)) mark(false);
   if (marked() && s.plate.clear !== false && toKeep.get('clear') !== true) return void setPlate({ clear: false, job: null });
   if (toKeep.size) savePlate();
 }
@@ -1318,8 +1322,9 @@ export function setPlate(o, only = null) {
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
-  // (a screen that only looks keeps nothing: what the others say counts when it is read again)
-  if (lookOnly()) { if (o.clear === false) mark(true); return Promise.resolve(false); }
+  // (a screen that only looks keeps nothing, and notes nothing in the browser either: the page with control has the same
+  // address, and would take that note for its own.  What the others say counts when it is read again)
+  if (lookOnly()) return Promise.resolve(false);
   for (const [k, v] of Object.entries(o)) { toKeep.set(k, v ?? null); if (only) onlyFor.set(k, only); else onlyFor.delete(k); }
   return savePlate();
 }

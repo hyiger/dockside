@@ -1601,6 +1601,25 @@ await test('349: a print that was scheduled elsewhere is not taken back as nobod
   // a print that has run since is another matter
   await p.js(`dockside.acts.go('home')`); s.sim.o.print_stats.job_count++; s.sim.db.plate = { clear: true, job: null, mark: { id: s.sim.o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } }; s.sim.publish(); await p.reload(); await p.see('needs a clear plate', 9000); await sleep(400); eq([m.file, sent.length], ['', 1], 'taken back');
 }, new349((o) => { Object.assign(o['gcode_macro PRINT_AFTER'], { file: 'm600_test.gcode', id: 41, delay: 7200 }); }));
+// (one browser, first with the page that only looks, then with the one that has control.  And another browser with control)
+const NOTE351 = `localStorage.getItem('dockside.plate.full 127.0.0.1:${PORT}')`, printed351 = async (a, b, s) => { await a.see('View only', 20000); await b.see('Ready', 20000); s.sim.scenarios.print(); for (const w of [a, b]) await w.see('Printing'); await s.sim.script('CANCEL_PRINT'); for (const w of [a, b]) await w.see('Canceled'); await sleep(900); await b.tap('Plate is clear'); await b.see('The plate is clear'); await sleep(300); eq(s.sim.db.plate.clear, true, 'said at the other screen'); };
+// (what goes to the printer about it, and what is written of the plate)
+const goes351 = (s) => { const out = [], call = s.sim.call.bind(s.sim); s.sim.call = (m, q) => { if (/PRINT_AFTER/.test(q?.script)) out.push(q.script); if (m === 'server.database.post_item' && q.key === 'plate.clear') out.push([q.key, q.value]); return call(m, q); }; return out; };
+const later351 = async (b) => { await b.js(`dockside.acts.go('files')`); await b.tap('m600_test, 9 min'); await b.tap('Start later'); await b.tap('1 h'); await b.see('is scheduled'); await sleep(400); }, control351 = async (a) => { await a.js(`setTimeout(()=>{location.search+='&control=1'});0`); await sleep(500); await a.see('is scheduled'); await sleep(2500); };
+await test('351: what a page has seen that only looks cancels no scheduled print when its browser has control', '', async (a, { s }) => { const b = await open(`printer=127.0.0.1:${PORT}&control=1`); try {
+  await printed351(a, b, s); await later351(b); const sent = goes351(s), id = timer(s).id; await control351(a); eq([sent, timer(s).file, timer(s).id, s.sim.db.plate.clear, await a.js(NOTE351)], [[], 'm600_test.gcode', id, true, null], 'nothing is canceled, and nothing written');
+  // (a print that has run since is another matter)
+  s.sim.o.print_stats.job_count++; s.sim.publish(); await a.see('needs a clear plate'); eq(sent.some((x) => /CANCEL=1/.test(x)), true, 'taken back then');
+} finally { await b.close(); } }, { at: '127.0.0.1' });
+await test('351: a note that an older version has left in the browser is over once somebody has said that the plate is clear', '', async (a, { s }) => { const b = await open(`printer=127.0.0.1:${PORT}&control=1`), old = () => a.js(`localStorage.setItem('dockside.plate.full 127.0.0.1:${PORT}','1')`); try {
+  await printed351(a, b, s); await later351(b); await old(); await a.reload(); await a.see('View only'); await sleep(900); eq([(await a.text()).includes('Remove the print from the plate'), await a.js('dockside.s.plate.clear')], [false, true], 'loaded anew, it asks for nothing');
+  await old(); const sent = goes351(s); await control351(a); eq([sent, timer(s).file, await a.js(NOTE351)], [[], 'm600_test.gcode', null], 'nor with control');
+  // (without the counts of the printer nobody can say which of the two is the later word: the plate counts as full)
+  delete s.sim.o.print_stats.job_count; s.sim.db.plate = { ...s.sim.db.plate, mark: { ...s.sim.db.plate.mark, jobs: null } }; await old(); await a.reload(); await a.see('needs a clear plate', 9000);
+} finally { await b.close(); } }, { at: '127.0.0.1' });
+await test('351: a page that only looks hears that the plate was confirmed at another screen', '', async (a, { s }) => { const b = await open(`printer=127.0.0.1:${PORT}&control=1`); try {
+  await printed351(a, b, s); await a.see('The plate is clear', 14000);
+} finally { await b.close(); } }, { at: '127.0.0.1' });
 await test('348: a screen that only looks asks for no hand while a scheduled print can start', '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');

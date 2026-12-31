@@ -285,6 +285,7 @@ the print stands there too, and *Pause* and *STOP* keep their place.
 | What the printer does with offsets that aren't measured | *Checking* or *Couldn't read the printer's offset setting* | a start with such a tool, or such a backup |
 | Filament sensors | the board doesn't answer: *Last: filament*. Read only when Klipper started: *At start: filament* | that tool can't hand over to a backup |
 | Which tool has a spool | the page says so. The spool is noted as *maybe* here, and whichever screen can read the record next settles it | the weight isn't tracked until it is known |
+| Whether the plate is clear | nobody has said anything of it yet, or the record of all screens can't be read: that isn't "clear" | a start, now or later, *Home* and a cold pull ask for it. A screen that only looks reads the record again every 10 seconds while it takes the plate for full, and nothing that it has seen counts for another page |
 | Trend of a temperature | *Collecting readings* after a change of tool or target | nothing |
 | Nozzle sizes in a file with several tools | *Checking the nozzle size* while they are being read. If that fails: *Check the nozzle size of T*n, and *Print anyway* | a start that was pressed in the meantime waits for them, and shows the page again if they can't be read. Noted with a scheduled print as something that was seen. One that an older version of Dockside has scheduled isn't canceled for it: nobody could have seen it then |
 
