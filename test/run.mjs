@@ -6764,6 +6764,21 @@ await test('433: on a phone a finger that begins on the drawing of the bed scrol
   await p.js(`dockside.acts.ctab('move');0`); await p.size(844, 390); await sleep(400); await p.js('ran.length=0;0'); await all('held sideways', 15);
 });
 
+await test('372: one step on a bar is one step, also from a value that the bar doesn’t have', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(600); const sent = async () => (await ran(p, '/M22[01]/')).map((x) => x.split('\n').at(-1)), says = () => p.js(`document.querySelector('.toast')?.textContent||''`);
+  const touch = async (n, f) => { const b = await barOf(p, n); await p.touch(b.left + b.w * f, b.y); }, press = async (n, how) => { if (typeof how === 'number') return touch(n, how); await p.focus(`[data-slide=${n}]`); await p.key(how); }, set = async (n, v) => { await p.js(`sim.script('${n === 'speed' ? 'M220' : 'M221'} S${v}');0`); await till(p, `document.querySelector('[data-slide="${n}"] output').textContent==='${v}%'`); await sleep(200); await p.js('ran.length=0;dockside.set({toast:null});0'); };
+  // no step from there leads onto the bar: on neither side, nor with the arrow keys
+  for (const [n, v, range] of [['speed', 30, '50 to 150%'], ['speed', 200, '50 to 150%'], ['flow', 70, '80 to 120%'], ['flow', 135, '80 to 120%']]) { await set(n, v); for (const how of [.05, .4, .6, .95, 'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp']) { await p.js('dockside.set({toast:null});0'); await press(n, how); await sleep(450); eq([await sent(), await says(), (await barOf(p, n)).says.slice(0, 2)], [[], `${n === 'speed' ? 'Speed' : 'Flow'} is ${v}%, outside the range of this bar (${range}). Slide the bar to change it.`, [`${v}%`, `${v}%`]], `${n} ${v} %, ${how}`); } }
+  // (nor does a finger that slips a little)
+  await set('speed', 30); { const b = await barOf(p, 'speed'); await p.fingers([p.line([b.left + 60, b.y], [b.left + 48, b.y])], 250); await sleep(300); eq([await sent(), /outside the range/.test(await says())], [[], true], 'a slip'); }
+  // the last step onto it, and none away from it.  One that begins between two steps is no longer than one either
+  for (const [n, v, how, to] of [['speed', 45, .95, 'M220 S50'], ['speed', 45, 'ArrowRight', 'M220 S50'], ['speed', 45, .05], ['speed', 155, 'ArrowLeft', 'M220 S150'], ['speed', 155, .95], ['speed', 152, .05, 'M220 S150'], ['flow', 79, .95, 'M221 S80'], ['flow', 121, 'ArrowLeft', 'M221 S120'], ['speed', 103, .95, 'M220 S105'], ['speed', 102, .05, 'M220 S100'], ['speed', 103, 'ArrowRight', 'M220 S105']]) { await set(n, v); await press(n, how); await sleep(500); eq([await sent(), /outside the range/.test(await says())], [to ? [to] : [], !to], `${n} ${v} %, ${how}`); await sleep(1100); }
+  // within it all is as it was
+  await set('speed', 90); await touch('speed', .05); await sleep(1700); await touch('speed', .95); await sleep(1700); eq(await sent(), ['M220 S85', 'M220 S90'], 'a step down, and one up'); await set('flow', 95); await touch('flow', .05); await sleep(300); eq(await sent(), ['M221 S94'], 'the flow'); await set('speed', 100); await sleep(1500); for (let i = 0; i < 3; i++) await touch('speed', .97); await sleep(500); eq((await sent()).at(-1), 'M220 S115', 'three quick ones'); await sleep(1500);
+  await set('speed', 30); await p.slide('speed', .3); await sleep(400); eq(await sent(), ['M220 S60'], 'slid from there'); for (const [v, key, to] of [[30, 'Home', 50], [200, 'End', 150], [100, 'Home', 50], [100, 'End', 150]]) { await sleep(1500); await set('speed', v); await press('speed', key); await sleep(500); eq(await sent(), [`M220 S${to}`], `${key} from ${v} %`); }
+  await set('speed', 200); { const b = await placeOf(p, '.dlg [data-act=slide-speed]:not([data-slide])'); await p.touch(b.x, b.y); } await sleep(400); eq(await sent(), ['M220 S100'], 'the button');
+});
+
 // --- The dark screen ---
 // (dark)
 

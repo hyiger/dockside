@@ -427,7 +427,7 @@ Placeholder:
   | Pinch, drag, double tap | the picture of a print, and its bed: zoom | − and + |
   | Tap an object | the bed of a print: skip it, the rest goes on | |
   | Pinch | files: 2 to 6 in a row | "Tile size" |
-  | Slide | fans, light, temperatures, speed, flow | a tap is one step |
+  | Slide | fans, light, temperatures, speed, flow | a tap is one step. A value from another screen or a console can be outside the bar: then it says so, and a tap sends nothing |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |
   | Flick sideways | Control: the next tab | the tabs |

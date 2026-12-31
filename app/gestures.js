@@ -162,6 +162,13 @@ export function slideTo(el, v) {
   return v;
 }
 
+// A step of a bar: the next of its values on that side.  Something else can have set one that the bar doesn't have: another
+// screen, a console or the file.  Then a step counts only if it leads onto the bar.  The nearest end of the bar would be further
+// than anybody has asked for, and can be on the other side
+const outside = ({ dataset: { min, max } }, v) => v < +min || v > +max;
+const stepOf = (el, v, n) => { const { step } = el.dataset, to = ((n > 0 ? Math.floor : Math.ceil)(v / step) + n) * step; return outside(el, v) && outside(el, to) ? null : to; };
+const beyond = (el, v) => { const { min, max, unit } = el.dataset; toast(`${el.getAttribute('aria-label')} is ${v}${unit}, outside the range of this bar (${min} to ${max}${unit}). Slide the bar to change it.`); };
+
 // The arrows on a bar.  It shows every step at once and sends the last one
 // when the keys rest, so that a key held down is one command and not fifty.
 const STEP = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 4, PageDown: -4 };
@@ -171,9 +178,10 @@ let typed = null;              // { el, id, v, seen, timer, t }: t is when it wa
 const value = (el) => +el.dataset.value;
 const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (Date.now() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
 function slideKey(el, key) {
-  const { min, max, step } = el.dataset, was = pending(el);
+  const { min, max } = el.dataset, was = pending(el), v = was ? was.v : value(el), to = key === 'Home' ? +min : key === 'End' ? +max : stepOf(el, v, STEP[key]);
+  if (to === null) return beyond(el, v);
   clearTimeout(typed?.timer);
-  typed = { el, id: id(el), step: key in STEP, seen: was?.seen || new Set([value(el)]), v: slideTo(el, key === 'Home' ? +min : key === 'End' ? +max : (was ? was.v : value(el)) + STEP[key] * step), timer: setTimeout(rest, 350) };
+  typed = { el, id: id(el), step: key in STEP, seen: was?.seen || new Set([value(el)]), v: slideTo(el, to), timer: setTimeout(rest, 350) };
 }
 function rest() {
   if (!typed || typed.t) return;
@@ -227,7 +235,7 @@ export function listen(root, fresh) {
     const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
     if (slide && looks(slide)) { spent = true; toast(LOOK); }
     else if (slide && isNew(slide)) spent = true;
-    else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, seen: was?.seen || new Set([value(slide)]) }; }
+    else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, tap: true, least: outside(slide, v) ? slide.clientWidth * slide.dataset.step / (slide.dataset.max - slide.dataset.min) : 0, seen: was?.seen || new Set([value(slide)]) }; }
     else if (el?.dataset.hold) { if (!looks(el) && !isNew(el)) hold(el, { p, y: top(el) }); }   // (a screen that only looks: the lift says why)
     else if (long && !long.disabled && !isNew(long)) {
       long.dataset.held = '1';
@@ -247,10 +255,11 @@ export function listen(root, fresh) {
       else { const n = Math.min(6, Math.max(2, Math.round(g.cols * g.d / d))); if (n !== ui.cols) set({ cols: n }); }
     } else if (g.kind === 'slide') {
       // (one that goes more up or down than sideways is there to scroll, whether there is something to scroll or not.  It means no
-      // other value, so the bar shows what it had)
+      // other value, so the bar shows what it had.  least: from a value outside of the bar it takes a step's width to be a slide, as
+      // that brings it to the end of the bar at once)
       if (far > 8) g.moved = true;
-      g.side = Math.abs(dx) > Math.abs(dy);
-      if (!g.side) unslide(); else if (g.moved) { const r = g.el.clientWidth, { min, max } = g.el.dataset; g.now = slideTo(g.el, g.v + dx / r * (max - min)); }
+      g.side = Math.abs(dx) > Math.abs(dy); g.tap = !g.moved || (g.side && Math.abs(dx) < g.least);
+      if (!g.side || g.tap) unslide(); else { const r = g.el.clientWidth, { min, max } = g.el.dataset; g.now = slideTo(g.el, g.v + dx / r * (max - min)); }
     } else if (g.kind === 'hold') { if (far > 60) drop(), spent = true; }
     else if (g.kind === 'long') { if (far > 14) { const q = g; drop(); g = { kind: 'free', p: q.p, t: q.t, can: null }; } }
     else if (g.kind === 'pan') { if (far > 8) { spent = true; zoomTo(g.zoom, ui.zoom.k, 0, 0, p.x - g.last.x, p.y - g.last.y); } g.last = p; }
@@ -264,15 +273,20 @@ export function listen(root, fresh) {
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
-    const sends = !cancelled && q.kind === 'slide' && (!q.moved || q.side); if (sends) ui.slide = null;   // (it goes on showing what goes out)
+    const sends = !cancelled && q.kind === 'slide' && (q.tap || q.side); if (sends) ui.slide = null;   // (it goes on showing what goes out)
     drop();
     if (cancelled) return;
     if (q.kind === 'slide') {
       spent = true; if (!sends) return;
-      // a touch that does not slide: one step towards the finger
-      if (!q.moved) { const r = q.el.getBoundingClientRect(), { min, max, step } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()); q.now = slideTo(q.el, q.v + (x > (q.v - min) / (max - min) ? 1 : -1) * step); ui.slide = null; }
+      // a touch that does not slide: one step towards the finger.  (outside of the bar its knob says nothing of the value: then it is the
+      // half of the bar that is touched)
+      if (q.tap) {
+        const r = q.el.getBoundingClientRect(), { min, max } = q.el.dataset, x = (p.x - r.x / k()) / (r.width / k()), to = stepOf(q.el, q.v, x > (outside(q.el, q.v) ? .5 : (q.v - min) / (max - min)) ? 1 : -1);
+        if (to === null) return beyond(q.el, q.v);
+        q.now = slideTo(q.el, to); ui.slide = null;
+      }
       // (nor does one that slips a little and ends where it began)
-      send({ el: q.el, id: q.id, v: q.now, seen: q.seen, step: !q.moved || Math.abs(q.now - q.v) <= +q.el.dataset.step });
+      send({ el: q.el, id: q.id, v: q.now, seen: q.seen, step: q.tap || Math.abs(q.now - q.v) <= +q.el.dataset.step });
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };
