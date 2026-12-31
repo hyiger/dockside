@@ -1644,6 +1644,10 @@ await test('374: what goes with one connection is one message, and what has word
   // STOP and Pause: as they were
   await p.js('dockside.s.errors=[];0'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Cancel print'); const as = swallows(s, /print\.pause/); await p.js('dockside.acts.pause();0'); await p.see('Printer connection lost'); eq((await p.text()).includes(HANDS), false, 'a pause moves nothing'); as(); await p.see('Print not paused', 20000);
 });
+await test('374: on the page of the readings, too', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); const as = swallows(s, /SCREEN_HOME/); await p.js('dockside.acts.readings();0'); await p.see('Live'); await p.js('dockside.acts.home();0'); await p.see('No connection'); await p.see(`${HANDS}. It may still do this: Home.`); eq(await p.audit(), [], 'too small or cut'); await p.shot('unconfirmed-readings'); as();
+  await p.see('confirmed this: Home.', 9000); await p.tap('OK'); await p.gone(HANDS);
+});
 // 404: "Pause sent" is only said of a pause that has gone out
 const HELD404 = 'not sent yet. Checking the connection.', shows404 = async (p, s, ms, got) => { const seen = []; for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) { const t = await p.text(), said = /[^\n]*(?:finishes the current step|not sent yet)[^\n]*/i.exec(t)?.[0] || ''; if (seen.at(-1)?.[0] !== said) seen.push([said, got().length]); } return seen; };
 const prints404 = async (p, s) => { await p.see('Ready'); void s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"').catch(() => {}); await p.see('Cancel print'); await p.see('Printing'); await sleep(500); };
