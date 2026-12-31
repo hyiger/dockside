@@ -81,6 +81,22 @@ export function byHandFirst({ waiting = null, dock = null, told = false, homed, 
 // at the dock (it refuses a start by itself then), and not in the middle of something: that may home
 export const givenUp = ({ waiting = null, dock = null, homed, working, printing }) => dock !== null && waiting === null && homed === false && working === false && printing === false;
 
+// --- heat ----------------------------------------------------------------
+// What does Resume do with a temperature that somebody sets for the nozzle in this pause?  The printer notes the one of the
+// moment that it pauses.  If it turns the nozzle off in the pause, for the idle timeout, a heat break fan that stopped or a
+// full waste bin, Resume goes back to what was noted, whatever was set since: the same for a pause before the first layer.
+// pause: 'PAUSE', 'M25' for one of the file alone or of a computer (what was noted is a lower limit there), or '' for none
+// noted: that temperature, 0 for none.  off: did it turn the nozzle off?
+//   back   Resume goes back to what was noted        till   it keeps this one, until the printer turns the nozzle off
+//   keeps  it keeps this one                         least  it keeps this one, unless what was noted is more
+//   unknown  this printer doesn't say it             ''     there is no pause
+export function heatAfter({ pause, noted, off }) {
+  if (pause === 'M25') return noted > 0 ? 'least' : 'keeps';
+  if (!pause) return '';
+  if (noted == null || off == null || (off && !(noted > 0))) return 'unknown';
+  return off ? 'back' : noted > 0 ? 'till' : 'keeps';
+}
+
 // --- tools ---------------------------------------------------------------
 // Offsets that are not measured for the nozzle of a tool.  policy: what the printer does with those,
 // 'error', 'warn' or 'off', 'none' (it knows no such thing), or 'reading' and 'failed': not known yet

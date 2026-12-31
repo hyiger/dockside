@@ -6,6 +6,7 @@ import { openPicker } from './filament.js';
 import { openKeys } from './keys.js';
 import { choices, choice } from './fils.js';
 import { fdbOn, rollIn } from './fdb.js';
+import { heatAfter } from '../rules.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { far, feedSheet } from './feed.js';
 import { startFlow, asTheyAre, overwrites, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
@@ -110,9 +111,9 @@ const SHEETS = {
       ${scans() ? '<p>Or hold the spool to the reader.</p>' : ''}${ui.sheet.note ? `<p class="w err">${icon('warn', 30)}<span>${esc(ui.sheet.note)}</span></p>` : ''}<div class="spin" ${radios('Spool')}>${old.name && old.name !== 'No color set' && (!db || kind) ? one('same', old.color, db ? 'Same filament, unlisted spool' : 'Same filament, new spool', old.name, to?.same) : ''}${list.map((x) => one(x.key, x.color, x.name, sub(x), is(x), rollIn(x.db?.spool, [f.tool]))).join('')}${one('none', '', `Other ${type || 'filament'}`, 'No color', !!to?.plain)}</div>`, btn('Back', 'sheet'), 'wide');
   },
   heat: ({ what, value, tool: n, back }) => {
-    const bed = what === 'bed', now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
-    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>currently ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, off: v > most(what), sub: v > most(what) ? `${v}°, max. ${most(what)}°` : v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="Decrease by 1 °C" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Enter a temperature. Current target is ${value ? value + ' degrees' : 'off'}.">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Enter temperature</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="Increase by 1 °C" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}${!s.limits && value > 0 ? `<p class="w">${notHot(what, value)}</p>` : ''}`,
-      btn('Back', back ? 'hback' : 'sheet') + btn(value ? `Heat to ${value} °C` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, tag: seen(what, n, value), off: !s.limits && value > 0, sub: value ? 'Hold' : '' }));
+    const bed = what === 'bed', then = bed ? { way: '', text: '' } : resumeHeat(value), now = (bed ? s.p.heater_bed : s.p.extruder)?.temperature, sets = [['Off', 0], ...['PLA', 'PETG', 'ASA', 'TPU'].filter((m) => materials().includes(m)).map((m) => [m, profileOf(m)?.[bed ? 'bed' : 'nozzle']]).filter(([, v]) => v).sort((a, b) => a[1] - b[1])];   // (the printer's own: none, if it has not said them)
+    return box(`${bed ? 'Bed' : `Nozzle T${n}`}<em>currently ${deg(now)}</em>`, `<div class="group" ${radios('Heat to')}>${sets.map(([l, v]) => btn(l, 'hset', { arg: v, on: v === value, off: v > most(what), sub: v > most(what) ? `${v}°, max. ${most(what)}°` : v ? v + '°' : '' })).join('')}</div><div class="exact"><button class="chip sq" data-act="hstep" data-arg="-1" aria-label="Decrease by 1 °C" ${value > 0 ? '' : 'disabled'}>−</button><button class="chip" data-act="hkeys" aria-label="Enter a temperature. Current target is ${value ? value + ' degrees' : 'off'}.">${icon('adjust', 30)}${value ? value + '°' : 'Off'}<small>Enter temperature</small></button><button class="chip sq" data-act="hstep" data-arg="1" aria-label="Increase by 1 °C" ${value < most(what) ? '' : 'disabled'}>+</button></div>${slider('heat', 'Heat to', value, { max: most(what), unit: '°', zero: 'Off' })}${!s.limits && value > 0 ? `<p class="w">${notHot(what, value)}</p>` : ''}${then.text ? `<p>${then.text}</p>` : ''}`,
+      btn('Back', back ? 'hback' : 'sheet') + btn(value ? `Heat to ${value} °C` : 'Turn off', 'hgo', { cls: 'primary', hold: value > 0, tag: seen(what, n, value, then.way), off: !s.limits && value > 0, sub: value ? 'Hold' : '' }));
   },
   // Both heaters for a material.  "on" is the tool, -1 for the bed alone.
   // The temperatures are the printer's, of the entry that the title names;
@@ -244,6 +245,21 @@ acts.tfil = (a) => { const [k, n] = a.split(','); openPicker(k, [+n]); };
 acts.tname = (n) => openPicker('name', [+n]);
 acts.tpark = () => { set({ sheet: null }); acts.park(); };
 acts.hset = acts['slide-heat'] = (v) => { if (+v <= most(ui.sheet?.what)) set({ sheet: { ...ui.sheet, value: +v } }); else set({}); };
+const OFF_REST = 'Set a temperature again before you resume the print.';
+// What becomes of a nozzle temperature that is set in a pause, once the print goes on: heatAfter in rules.js.  (The printer
+// decides that and says it nowhere.  A nozzle that is turned off is the only one that it doesn't go on with: it says so then)
+function resumeHeat(value) {
+  const tc = s.p.indx_toolchanger || {}, st = s.p.print_stats || {}, pr = s.p.pause_resume || {}, r = macro('RESUME'), m = macro('M24'), last = r.last_extruder_temp;
+  const file = st.state === 'paused', pause = !occupied() || tc.pause_without_print ? '' : pr.is_paused ? 'PAUSE' : file || tc.host_paused ? 'M25' : '';
+  const noted = pause !== 'M25' ? last && (last.restore ? last.temp : 0) : !file ? tc.host_pause_temp || 0 : m.job === st.job_count && m.pause === pr.pause_count ? m.temp : 0;
+  const way = heatAfter({ pause, noted, off: r.idle_state }), t = `${Math.round(noted)} °C`, min = s.idle ? `, as it does after ${Math.round(s.idle / 60)} min without use` : '';
+  return { way, text: {
+    back: `Resume heats the nozzle back to ${t}, the temperature from before the pause. To print at another temperature, set it after you resume.`,
+    least: `Resume heats the nozzle to at least ${t}, the temperature from before the printer turned it off.`,
+    unknown: 'Resume can go back to the temperature from before the pause. Check it after you resume.',
+    ...(value > 0 ? { till: `Resume keeps this temperature. But if the printer turns the nozzle off during this pause${min}, Resume goes back to ${t}.`, keeps: 'Resume keeps this temperature.' } : { till: OFF_REST, keeps: OFF_REST }),
+  }[way] || '' };
+}
 // One degree more or less, and a number that is typed: the bar goes in steps of 5
 acts.hstep = (d) => { const o = ui.sheet; if (o?.k === 'heat') set({ sheet: { ...o, value: Math.min(most(o.what), Math.max(0, o.value + +d)) } }); };
 acts.hkeys = () => {

@@ -6614,6 +6614,27 @@ for (const port of ['old', 'asks', 'fan']) {
     await change381(p); await p.js(`sim.o.indx_filament_sensors.filament_detected[sim.o['gcode_macro M600'].tool]=true;sim.publish();0`); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color', 20000); await p.ready('Purge more'); await p.find('Resume print'); await sleep(600); await fits(p, 'change-cancel-last'); await p.size(390, 844, true); await fine(p, 'change-cancel-last-phone'); await p.size(1280, 720, false); await ends381(p, 'check', 'Is only the new color');
   });
 }
+// 383: what Resume does with a nozzle temperature that is set in a pause.  (off: the ten minutes of the idle timeout are over.  The simulator has a macro of the printer for it since then)
+const off383 = `(sim.timeout?sim.timeout():(sim.o.extruder.target=0),sim.publish(),0)`, target383 = (p) => p.js('sim.o.extruder.target');
+const set383 = async (p, says, v = '235') => { await p.js(`dockside.acts.heat('nozzle')`); await p.see('Enter temperature'); await p.js(`dockside.acts.hset(${v})`); await p.see(`Heat to ${v} °C`); await p.see(says); };
+const go383 = async (p, v) => { await p.tap('Resume'); await p.see('Printing', 20000); await sleep(600); eq([await p.js('sim.o.print_stats.state'), await target383(p)], ['printing', v], 'the print goes on at'); };
+await test('383: after the idle timeout the sheet says that Resume goes back to the temperature from before the pause', `${LATE}&page&narrow`, async (p) => {
+  await p.see('Printing'); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); eq(await target383(p), 215, 'before'); await p.js(off383); await set383(p, 'Resume heats the nozzle back to 215 °C'); await fits(p, 'heat-pause-back'); await p.size(390, 844, true); await fine(p, 'heat-pause-back-phone'); await p.size(1280, 720, false);
+  await p.tap('Heat to 235 °C'); await till(p, 'sim.o.extruder.target===235'); await p.js(`dockside.acts.heat('bed')`); await p.see('currently'); eq((await p.text()).includes('Resume '), false, 'the bed stays as it is set'); await p.tap('Back'); await go383(p, 215);
+  await set383(p, 'Enter temperature'); eq(/Resume/.test(await p.js(`document.querySelector('.dlg').innerText`)), false, 'in no pause'); await p.tap('Heat to 235 °C'); await till(p, 'sim.o.extruder.target===235'); await p.tap('Pause'); await p.see('Paused'); await p.js(off383); await set383(p, 'Resume heats the nozzle back to 235 °C', 200); await p.tap('Back'); await go383(p, 235);
+});
+await test('383: ... and without one, that it stays, unless the printer turns the nozzle off later', `${LATE}&page&narrow`, async (p) => {
+  await p.see('Printing'); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await set383(p, 'Resume keeps this temperature. But if the printer turns the nozzle off during this pause, as it does after 10 min without use, Resume goes back to 215 °C.'); await fits(p, 'heat-pause-till'); await p.size(390, 844, true); await fine(p, 'heat-pause-till-phone'); await p.size(1280, 720, false); await p.tap('Heat to 235 °C'); await till(p, 'sim.o.extruder.target===235'); await go383(p, 235);
+  await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await set383(p, 'Resume keeps this temperature', 200); await p.tap('Off'); await p.see('Set a temperature again before you resume the print.'); await p.js(off383); await p.see('Resume heats the nozzle back to 235 °C'); await p.gone('Resume keeps this temperature'); await p.tap('Back'); await go383(p, 235);
+});
+await test('383: after an M25, that a higher one stays', LATE, async (p) => {
+  await p.see('Printing'); await p.js(`sim.script('M25')`); await p.see('Paused'); await p.ready('Resume'); await set383(p, 'Resume keeps this temperature.'); await p.gone('But if'); await p.tap('Back'); await p.js(off383); await set383(p, 'Resume heats the nozzle to at least 215 °C'); await p.tap('Heat to 235 °C'); await till(p, 'sim.o.extruder.target===235'); await go383(p, 235);
+  await p.js(`sim.script('M25')`); await p.see('Paused'); await p.js(off383); await set383(p, 'Resume heats the nozzle to at least 235 °C', 200); await p.tap('Heat to 200 °C'); await till(p, 'sim.o.extruder.target===200'); await go383(p, 235);
+});
+await test('383: a full waste bin and a fan that stopped turn the nozzle off as well, and a printer that doesn’t say what it does', 'speed=8&port=fan&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('binfull'); await p.see('The waste bin is full'); await p.ready('Later'); await p.tap('Later'); await set383(p, 'Resume heats the nozzle back to 215 °C'); await p.tap('Back'); await p.js(`sim.script('RESUME')`); await p.see('Printing', 9000); eq(await target383(p), 215, 'after the bin');
+  await p.sim('fan'); await p.see('Close'); await p.ready('Close'); await p.tap('Close'); await p.see('Paused'); await set383(p, 'Resume heats the nozzle back to 215 °C'); await p.js(`delete sim.o['gcode_macro RESUME'].last_extruder_temp;dockside.s.p['gcode_macro RESUME']={};dockside.set({});0`); await p.see('Resume can go back to the temperature from before the pause.');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

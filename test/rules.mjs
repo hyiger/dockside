@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool, heatAfter } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -125,6 +125,9 @@ let may = 0; for (const live of [true, false]) for (const fresh of [true, false]
 is('change: one single state of all lets somebody push the head', may, 1);
 for (const x of NOT_KNOWN) is(`change: nothing is known (${x})`, changeStep({ live: x, fresh: x, same: x, busy: x, working: x, moves: x, heater: x, push: true, motors: x }) !== '', true);
 for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, handStep(2, { live: x, fresh: x, moves: x, printing: x, waiting: x, busy: x, working: x, motors: x }) !== '', true);
+// --- a nozzle temperature that is set in a pause: what Resume does with it.  Nothing that isn't known counts as "it stays"
+for (const [x, want] of [[{ pause: '', noted: 215, off: true }, ''], [{ pause: 'PAUSE', noted: 215, off: true }, 'back'], [{ pause: 'PAUSE', noted: 215, off: false }, 'till'], [{ pause: 'PAUSE', noted: 0, off: false }, 'keeps'], [{ pause: 'PAUSE', noted: 0, off: true }, 'unknown'],
+  [{ pause: 'M25', noted: 0, off: true }, 'keeps'], [{ pause: 'M25', noted: 215, off: false }, 'least'], ...NOT_KNOWN.flatMap((v) => [[{ pause: 'PAUSE', noted: v, off: false }, 'unknown'], [{ pause: 'PAUSE', noted: 215, off: v }, 'unknown'], [{ pause: 'PAUSE', noted: v, off: v }, 'unknown']])]) is(`heat in a pause: ${JSON.stringify(x)}`, heatAfter(x), want);
 // --- a button that sends something is on the list for that (SENDS in app/ui.js), or has to be held each time.  A page
 // that only looks goes by it: without it the button looks usable there, and a tap ends in an error
 {

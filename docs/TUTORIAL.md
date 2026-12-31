@@ -309,7 +309,10 @@ tomorrow's; the dialog says which day it is.
 - The big number is how far it is. Next to it are the time left, when it will be done, and the layer.
   Tap them to see how long the print has run and how the time left is estimated.
 - **Pause** stops the print for a while; **Resume** goes on. If another tool is in the head by then, **hold**
-  **Pick up T1** first: a print goes on only with the tool that it was paused with.
+  **Pick up T1** first: a print goes on only with the tool that it was paused with. You can tap the nozzle and set
+  another temperature in the pause. The page that opens says whether **Resume** keeps it. After about ten minutes the
+  printer turns the nozzle off, and **Resume** then goes back to the temperature from before the pause: set the new one
+  after you resume.
 - **Change filament on T1** changes the filament of the tool that prints now, in the middle of the
   print. The steps are those of a [filament change](#change-the-filament-of-a-tool).
 - **Adjust** changes the speed, the flow and the part cooling of this print:
