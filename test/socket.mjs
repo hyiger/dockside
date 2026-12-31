@@ -1581,6 +1581,10 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- The plate, and prints that are scheduled ---
 // (plate)
+await test('348: a screen that only looks asks for no hand while a scheduled print can start', '', async (p, { s }) => { const sent = sendsOf(s), set = (x) => { s.sim.o['gcode_macro PRINT_AFTER'].file = x; s.sim.publish(); };
+  await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios.lost(); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes('Return it by hand'), false, 'it can start at any moment');
+  eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see('Return it by hand to its original dock (3)', 9000); eq(sent.n, 0, 'nothing was sent');
+});
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)

@@ -140,7 +140,8 @@ Placeholder:
 - **A file can be started, now or later, only when the printer has said what is in it.** Until then
   the page says "Reading file…"; without an answer, "Couldn’t read this file" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
-  stays on Home, Print and Control, and the next loss asks again. To put it back by hand is only asked
+  stays on Home, Print and Control, and the next loss asks again. Until it is recovered no print starts from
+  here and none is scheduled, and one that is scheduled is canceled: somebody may have a hand in there. To put it back by hand is only asked
   when the print has paused and the head has stood still for a second.
 - **A tool change of a print that failed** has a page of its own: what to look at in the dock, whether the
   nozzle is heated, and **Try again**, which is held. The printer then repeats that change and goes on. Until
@@ -370,7 +371,7 @@ Placeholder:
   just opened.
 - **A scheduled print that is canceled without anybody asking for it is said on every screen that showed it.**
   The screen that cancels it (the file was replaced or deleted, the tools do not match any more, the printhead
-  may be in a dock) notes which one it was and why next to the plate (`dropped` in `plate.js`), and so does
+  may be in a dock, a nozzle is off the head) notes which one it was and why next to the plate (`dropped` in `plate.js`), and so does
   one that sees that a restart of Klipper has. The other screens say the same, once, also when they were
   away for a while. Nothing is said when it began, when it waits for the plate, or when somebody canceled it
   by hand; and without a note no reason is guessed.

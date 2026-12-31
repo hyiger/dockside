@@ -546,7 +546,7 @@ const DOCKHAND = /^\s*(_CAL_DOCK_(MEASURE|ASIDE)\b|_CAL_CLOSE\b.*\bDOCK=\d)/i, a
 const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (!['', 'motors'].includes(why)) return `Keep your hands out of the printer. ${HANDS[why]}`; } return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
-const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
+const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets, cmd === '_PRINT_AFTER_CLEAR') : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up
@@ -570,7 +570,7 @@ acts.prompt = async (g) => {
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
   // setup asks for its hands itself)
   const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = hands(g);
-  if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
+  if (first?.k === 'nozzle') return acts.recover(); if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];

@@ -307,6 +307,7 @@ export function homeDone() {
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
+  nozzle: () => [faultText(), `${faultText()}. Recover it first.`],
   dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
@@ -400,14 +401,15 @@ export async function headOut(at) {
 }
 acts.headclear = async () => { const h = headAsks(), o = ui.sheet; if (headHeld() || occupied()) return set({}); if (h && !atWork()) { looked = session(); if (h.k === 'dock') await headOut(); } if (ui.sheet === o) set({ sheet: null }); };
 acts.headask = () => set({ sheet: { k: 'head' } });
-// tools: is one to be fetched or put away?  null, or { k, label, text }
-export function handFirst(tools = true) {
-  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
+// tools: is one to be fetched or put away?  print: does a print start by it, now or later?  (In a print a lost nozzle has
+// its own page, and nothing else starts.)  null, or { k, label, text }
+export function handFirst(tools = true, print = false) {
+  const at = s.p.indx_toolchanger?.calibrating ?? null, dock = putIn(), k = byHandFirst({ waiting: at, nozzle: !occupied() && !!fault(), print, dock, told: toldIn() !== null, homed: homeDone(), aside: asideNoted(), screws: !!left().calibrate_screws, tools, read: dockRead() || looked === session() });
   if (!k) return null; const [label, text] = HAND[k](k === 'measuring' ? at : dock); return { k, label, text };
 }
-export const byHand = (tools = true) => handFirst(tools)?.label || '';
+export const byHand = (tools = true, print = false) => handFirst(tools, print)?.label || '';
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
-export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+export const heldUp = (tools = true, print = false) => { const h = handFirst(tools, print); if (!h) return false; if (h.k === 'nozzle') acts.recover(); else if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
 // older one never does, nor one that is paused with M25, or whose last tool change failed)
 export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };

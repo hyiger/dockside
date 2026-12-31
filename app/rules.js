@@ -64,14 +64,18 @@ export function changeStep({ live, fresh, same, busy, working, moves, heater, pu
 // What has to be done by hand before anything here moves the head, or lets it be moved later: a print,
 // now or at its time, a tool, a calibration.  '' nothing, or:
 //   measuring  the printer waits for a hand at a dock (waiting)
+//   nozzle     a nozzle is off the head and not back in its dock, or nobody knows which one the head holds (nozzle):
+//              somebody is asked to put it back by hand.  Only for a print (print: does one start by it, now or at
+//              its time?), as the tools that are fetched and put away meanwhile are the way out of it
 //   dock       the head was put into a dock (dock: the record of all screens), and nothing says it is out
 //              (told: the printer keeps that itself, and moves nothing until somebody has told it)
 //   setup      the same, by the printer's own setup (aside)
 //   screws     the docks are screwed tight: no tool may be fetched or put away (tools: is one?)
 //   record     that record can not be read (read: false), and X and Y are not homed
 // homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
-export function byHandFirst({ waiting = null, dock = null, told = false, homed, aside, screws, tools = true, read = true }) {
+export function byHandFirst({ waiting = null, nozzle = false, print = false, dock = null, told = false, homed, aside, screws, tools = true, read = true }) {
   if (waiting !== null) return 'measuring';
+  if (print && nozzle) return 'nozzle';
   if (dock !== null && (told || homed !== true)) return 'dock';
   if (homed !== true && aside) return 'setup';
   if (tools && screws) return 'screws';

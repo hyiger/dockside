@@ -26,7 +26,7 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, askTime, NOTIME, samePlate, sameVersion } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
@@ -145,6 +145,8 @@ export function watchPlate() {
   if (!file) return;
   if (!itsDue(file, id) && learning !== key && !s.plate.unread) learn(file, id, key);
   if (occupied() || lookOnly()) return;
+  // (this one the printer says, and not the record of the plate.  Somebody may have a hand in there at any moment)
+  if (nozzleOff()) { if (dropping !== key) { dropping = key; dropLate(file, id, key); } return; }
   askSoon(file, id, key); if (s.plate.unread) return;
   // (whoever has set it: it would home with the head in there)
   const hand = dockLeft() ? DOCK : itsDue(file, id) ? '' : setupLeft(); if (hand) { if (dropping !== key && lasts(key, hand, hand === DOCK ? 1500 : 5000)) { dropping = key; dropLate(file, id, key); } return; }
@@ -320,6 +322,9 @@ const waitOf = (file, id, d) => ({ file, at: d?.at ?? null, rev: d?.rev ?? null,
 // would home for the print.  Nobody can tell when somebody will move it away, so the print is not kept.  (One
 // that keeps the dock itself starts nothing: there is time to move the head until shortly before.  See outdated)
 const DOCK = 'dock', dockLeft = () => !keepsDock() && givenUp({ waiting: s.p.indx_toolchanger?.calibrating ?? null, dock: putIn(), homed: !lostHome(), working: atWork(), printing: occupied() });
+// A nozzle that came off, or that nobody knows: its page asks somebody to put it back by hand, and the printer starts at
+// the time all the same.  So that one isn't kept either
+const NOZZLE = 'nozzle', nozzleOff = () => handFirst(true, true)?.k === NOZZLE;
 // The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
 // that is known here is kept until shortly before (outdated)
 const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS].includes(k) ? k : ''; };
@@ -353,17 +358,17 @@ function outdated(d, file, id, tell) {
   if (nearly(d) && othersSet() && !canTidy() && (s.cmds || until(d) < 20000)) return 'other tool assignments are set';
   // (what somebody has to do by hand first, too.  At a dock that is being calibrated the printer refuses a
   // start by itself, and a dock that was given up is looked at before all of this)
-  const hand = handFirst(); if (tell && hand && hand.k !== 'measuring') return hand.label;
+  const hand = handFirst(true, true); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
   if (!tell && until(d) < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
   return tell || until(d) < SOONEST ? unfitNow(d, f, !tell) : '';
 }
-const late = (file, id) => (dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
+const late = (file, id) => (nozzleOff() ? NOZZLE : dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
 const LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
 const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
 // (one that has waited for the plate waits on, and is set again behind that answer)
-const reason = (x) => (x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
+const reason = (x) => (x === NOZZLE ? [fault() === 'unknown' ? 'can’t start while the nozzle in the printhead is unknown' : 'can’t start while a nozzle is off the printhead', ' Recover the nozzle, then schedule it again.'] : x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
 // (why: as it is by then, and not as it was when it began.  Is there no reason any more, it stays)
 async function dropLate(file, id, key, tries = 0) {
   const e = s.era, again = (t) => setTimeout(() => dropping === key && s.era === e && dropLate(file, id, key, tries + 1), t), name = file.replace(/\.gcode$/i, '');
@@ -406,7 +411,7 @@ async function setAgain(e, seen, said) {
   const read = await syncPlate(); if (s.era !== e) return;   // STOP or a stop of the printer meanwhile: it stays waiting
   if (printed()) return full();
   if (!read) return addError('Couldn’t check the scheduled print with the printer. Try again.', 'Print wasn’t scheduled');
-  if (waiting() && heldUp()) return;   // (it stays waiting, and the plate is said again after that)
+  if (waiting() && heldUp(true, true)) return;   // (it stays waiting, and the plate is said again after that)
   const w = waiting(); if (w && !sameWait(w, seen)) return elsewhere(w);
   const kept = setPlate(said); if (!w) return elsewhere(null);
   // Its time is over: somebody starts it, or not.  And so it is when the

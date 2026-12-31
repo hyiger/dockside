@@ -59,10 +59,14 @@ within a print don't.
 | What is so | What is shown | Way out |
 | --- | --- | --- |
 | The printer waits for a hand at a dock | Dock *n* is being calibrated | finish or cancel it |
+| A nozzle came off the head and isn't back, or the head holds one that nobody knows (a print only, now or at its time) | The head lost the nozzle of T*n*, or Unknown nozzle in the printhead | *Recover nozzle*. *Start print* and *Start later* lead there too, and send nothing |
 | A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
 | The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
 | The dock screws are tight (tool changes only) | Dock screws are tight | *Resume setup* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
+
+Tool changes and Home aren't held for a nozzle that came off: picking one up or parking it is the way out, and ends
+the hold.
 
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
@@ -70,9 +74,11 @@ to the nozzle then. Dockside never homes to find out where the head is. *It's cl
 an X or Y motor is on: nobody can have moved the head then, so *Turn motors off* is there instead.
 
 A print that is **already scheduled** is canceled when a dock is given up, whichever screen or console scheduled
-it, and also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
+it, and at once when a nozzle comes off or an unknown one is found, as that page asks for a hand at the docks. It is
+canceled also when the guided setup left the head in a dock or the screws tight and it is nearly time. If the
 printer refuses to cancel it, the page says that the print may still start by itself, and tries again for as long
-as that reason holds. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
+as that reason holds. As long as it can start, also on a screen that only looks, nobody is told to put a nozzle back:
+*Keep your hands out of the printer*, with *Cancel scheduled print*. A dock that is being calibrated is no reason, as the printer refuses the start itself. A
 record that can't be read isn't one either: *Is the printhead clear of the docks?* is asked in time instead.
 STOP and every *Cancel* stay available in all of these states.
 
@@ -95,7 +101,7 @@ begins with `_SCREEN_CHECK`: the printer looks once more in the same script, and
 | *Emptied*, *Go on anyway* and *Extended bin*, while a print is paused for the full waste bin (#469) | held, as they heat the nozzle and go on with the print. With the heat break fan standing still it is asked for first. *Bin emptied* in Care only sets the count | an answer to an earlier question (`WARNING=<n>`), and one while a filament change waits in that pause | a tap: they only set the count then |
 | *Save* for the filament of a loaded tool (`SET_FILAMENT`, `SET_FILAMENT_SPOOL`) | no print, nothing at work, the tool has what it had when it was opened. Not a material that the printer has no temperatures for | `_SCREEN_CHECK` for another material, and where it lists `tool_record` (`NEEDS.md`, 52), another filament or spool in that tool by then, another reading of its sensor, or a load of it. The spool alone changes no heat, and is taken in a print too | asked anew right before. What somebody else has recorded while this one is on its way, a material or that the tool is empty, is overwritten by a printer that doesn't look for it: the page sees that, and says to check the tool |
 | `INDX_DOCK_ACCEPT` | dock, motors, movement, print: read right before | no dock waits. Since #415 also another dock than the one that is sent along (`DOCK=<n>`), and motors that are on. Before, the number isn't read | as before |
-| A scheduled print that is due | hands, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
+| A scheduled print that is due | hands, a nozzle that is off or unknown, tools and dock screws, for as long as a screen is connected | a print runs, a pause, a dock that waits, since #415 a dock that was given up, and since #474 dock screws that are still tight | same |
 | Speed, flow, part cooling and heat in a print (`M220`, `M221`, `M106`, `M140`, `SET_INDX_TOOL_TEMPERATURE`) | asked anew each time: still that print. Speed and flow also: not in a pause, as *Resume* brings back what was before it. (After an `M25` they are kept.) Heat for the nozzle also: with the heat break fan standing still somebody says first that it is fixed, as for *Resume*. Heater off and the bed need no such word | where it lists `print_check` (`NEEDS.md`, 45): another print, for speed and flow a pause, and for the nozzle a heat break fan that has stopped since | the print that is on when it arrives takes it. The page looks afterwards, and says which value to check |
 | Part cooling, *Mark as empty* and the nozzle of a tool, without a print (`M106`, `CLEAR_FILAMENT`, `SET_NOZZLE`) | asked anew each time: no print has begun. *Mark as empty* also: the tool has the filament that was shown, and its sensor sees the same | where it lists `print_check`, with `JOB=none`: a print that has begun. *Mark as empty* also, where it lists `tool_record` (`NEEDS.md`, 52): another filament or spool in that tool, another reading of its sensor, or a load of it | same. *Mark as empty* on its way clears whatever the tool has by then |
 | *Extrude* and *Retract* (`SCREEN_FEED`, #453) | asked anew each time: the same tool in the head, with the same material. A tap also: it doesn't bring the filament past 50 mm back. A pull that is held may | a print, a pause, another tool in the head, a nozzle that is too cold, more than its limits. Where it lists `feed_max_back` (`NEEDS.md`, 47): a tap that would bring it past 50 mm, also in a tool that was shown as empty | a tap on its way while another screen pulls can unload the tool |
@@ -235,6 +241,8 @@ run with the new version before it goes on a printer.
 
 A printer with both of them refuses that print by itself, and says why.
 
+- A nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled print: it homes and
+  fetches a tool while somebody may be putting the nozzle back (asked for: `NEEDS.md`, 55).
 - Which filament is in the tools of a scheduled print is looked at by the screens only. With none connected it starts with
   what is in them then.
 

@@ -6520,6 +6520,51 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- The plate, and prints that are scheduled ---
 // (plate)
+// (a nozzle comes off, or there is one that nobody knows: what its page says, what everything else calls it, and the way out of it)
+const OFF348 = { lost: ['sim.scenarios.lost();sim.publish()', 'fell off', 'The head lost the nozzle of T3', 'SCREEN_PICK TOOL=3', 'can’t start while a nozzle is off the printhead'], unknown: ['sim.scenarios.unknown();sim.publish()', 'Which nozzle is in the printhead?', 'Unknown nozzle in the printhead', 'INDX_PARK_NOZZLE DOCK=3', 'can’t start while the nozzle in the printhead is unknown'] };
+const main348 = (p) => p.js(`document.querySelector('main').innerText`), opens348 = async (p, press, page) => { await p.tap(press); await p.see(page); await p.tap('Later'); await p.gone(page); };
+// (what the printer does at the time of a scheduled print, if it has one by then)
+const comes348 = (p) => p.js(`(async()=>{const m=sim.o['gcode_macro PRINT_AFTER'],f=m.file;if(f){m.file='';sim.late(f);sim.publish()}})()`);
+for (const [kind, [off, page, name, back, why]] of Object.entries(OFF348)) {
+  await test(`348: no print starts, and none is scheduled, with a nozzle that is ${kind}`, 'speed=4', async (p) => {
+    await ear(p); await openFile(p, 'cable_clip_4x.gcode'); await p.see('Ready to print'); await p.js(off); await p.see(page); await p.tap('Later'); await p.gone(page); await sleep(300);
+    const text = await main348(p); eq([text.includes(name), text.includes('Ready to print')], [true, false], 'what its page says'); await p.look(`file-${kind}`);
+    for (const press of ['Recover nozzle', 'Start print', 'Start later']) await opens348(p, press, page);
+    // (what was pressed before that was drawn)
+    await p.js(`dockside.acts.start('cable_clip_4x.gcode')`); await p.see(page); await p.tap('Later'); await p.js(`dockside.acts.later('cable_clip_4x.gcode');dockside.acts.laterrun(60)`); await p.see(page); await p.tap('Later'); await sleep(400);
+    eq([await moves(p), await armed157(p), await p.js('sim.printing')], [[], '', false], 'nothing was sent');
+    // the way out of it, and then it starts
+    await p.js(`void sim.script('${back}')`); await p.see('Ready to print', 15000); await p.ready('Start print', 9000); await p.tap('Start print'); await p.see('Preparing'); eq((await ran(p, '/SDCARD/')).length, 1, 'started');
+  });
+  await test(`348: ... also when it is ${kind} while Dockside still looks at the print`, 'speed=4', async (p) => {
+    await ear(p); await openFile(p, 'cable_clip_4x.gcode'); await holdBack(p, '/objects.query.*indx_filament_sensors/'); await p.tap('Start print'); await till(p, 'held>0'); await p.js(off); await p.see(page); await p.js('letGo()'); await sleep(900); eq([await moves(p), await p.js('sim.printing')], [[], false], 'not started');
+    await p.see(page); await p.js(`void sim.script('${back}')`); await p.see('Ready to print', 15000); await p.ready('Start later', 9000); await p.js('ran.length=0'); await p.tap('Start later'); await holdBack(p, '/objects.query.*indx_filament_sensors/'); await p.tap('1 h'); await till(p, 'held>0'); await p.js(kind === 'lost' ? off : 'sim.scenarios.unknown();sim.publish()'); await sleep(300); await p.js('letGo()'); await p.see(page); await sleep(900); eq([await moves(p), await armed157(p)], [[], ''], 'not scheduled');
+  });
+  await test(`348: a scheduled print is canceled when a nozzle is ${kind}, before a hand goes in`, 'speed=4', async (p) => {
+    await ear(p); await sched157(p); const id = await p.js(`sim.o['gcode_macro PRINT_AFTER'].id`); await sleep(1500); eq(await armed157(p), 'cable_clip_4x.gcode', 'with the nozzle in the head it stays');
+    await p.js(`sim.o.toolhead.homed_axes='';${off}`); await p.see(page); await sleep(1200); await comes348(p); await sleep(700); eq([await p.js('[sim.o.print_stats.state,sim.o.toolhead.homed_axes]'), await ran(p, '/PRINT_AFTER CANCEL|SDCARD|G28/')], [['standby', ''], [`PRINT_AFTER CANCEL=1 ID=${id}`]], 'its time comes, and nothing moves');
+    await p.see(`cable_clip_4x ${why}, so the scheduled print was canceled. Recover the nozzle, then schedule it again.`); await p.look(`late-${kind}`); eq(await p.js('sim.db.plate.dropped.what'), why, 'the other screens say so, too');
+    // it is recovered, and one that is scheduled then stays
+    await p.js(`void sim.script('${back}')`); await p.gone(page, 15000); await p.js('dockside.s.errors=[]'); await sleep(400); await sched157(p); await sleep(1500); eq(await armed157(p), 'cable_clip_4x.gcode', 'nothing holds the next one');
+  });
+}
+await test('348: a scheduled print that the printer does not cancel is said, and no hand is asked for until it is gone', 'speed=4', async (p) => {
+  await sched157(p); await p.js(`window.real=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)throw new Error('Busy');return real.call(sim,a)}`); await p.js(OFF348.lost[0]); await p.see('It may still start by itself', 12000); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500);
+  eq([await armed157(p), (await p.text()).includes('Return it by hand')], ['cable_clip_4x.gcode', false], 'it can start at any moment'); await p.shot('lost-scheduled');
+  await p.js('sim.PRINT_AFTER=real'); await p.ready('Cancel scheduled print', 9000); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see('Return it by hand to its original dock (3)', 9000);
+});
+await test('348: a print that waits for a clear plate waits on while a nozzle is off', 'speed=4', async (p) => {
+  await ear(p); await waitsPlate(p, 'cable_clip_4x.gcode'); await p.js(`dockside.acts.go('home');${OFF348.lost[0]}`); await p.see(OFF348.lost[1]); await p.tap('Later'); await p.gone(OFF348.lost[1]); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await p.see(OFF348.lost[1]); await sleep(600);
+  eq([await moves(p), await p.js('[dockside.s.plate.wait?.file,dockside.s.errors.map((e)=>e.title)]')], [[], ['cable_clip_4x.gcode', []]], 'it isn’t set again, and stays');
+  await p.js(`void sim.script('SCREEN_PICK TOOL=3')`); await p.gone(OFF348.lost[1], 15000); await p.ready('Plate is clear', 9000); await p.tap('Plate is clear'); await p.see('is scheduled for'); eq(await armed157(p), 'cable_clip_4x.gcode', 'after that it is');
+});
+await test('348: the printer’s own question about the plate starts no print with a nozzle off', 'speed=4', async (p) => {
+  await ear(p); await sched157(p); await p.js(`window.real=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)throw new Error('Busy');return real.call(sim,a)}`); await p.js(`sim.script('_PRINT_AFTER_START')`); await p.see('is due to start'); await p.js(OFF348.lost[0]); await p.see(OFF348.lost[1]); await p.tap('Later'); await p.see('is due to start'); await sleep(600); await p.tap('Start print'); await p.see(OFF348.lost[1]); await sleep(500); eq([await ran(p, '/_PRINT_AFTER_CLEAR/'), await p.js('sim.printing')], [[], false], 'no answer');
+});
+await test('348: a nozzle that was lost in a print: canceled, and the next one waits for it', 'speed=4', async (p) => {
+  await ear(p); await p.sim('print'); await p.see('Printing'); await till(p, 'sim.o.indx_toolchanger.tool>=0', 20000); await p.js(OFF348.lost[0]); await p.see('fell off'); await p.tap('Later'); await p.see('Paused'); await cancel(p); await p.see('Canceled', 15000); await p.ready('Plate is clear', 15000); await p.tap('Plate is clear'); await p.ready('Close'); await p.tap('Close'); await p.js('ran.length=0');
+  await openFile(p, 'cable_clip_4x.gcode'); eq((await main348(p)).includes('Ready to print'), false, 'not ready'); await p.see('The head lost the nozzle of T'); await p.tap('Start print'); await p.see('fell off'); await sleep(400); eq(await moves(p), [], 'nothing is started');
+});
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)

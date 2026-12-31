@@ -588,6 +588,21 @@ hyiger/coreone-indx-klipper#523, which isn't merged yet.*
     then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
     lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.
 
+## What only the printer can check, the fifth part
+
+*Asked for on 2026-12-31 (hyiger/dockside#348). Not in the port, and not in the simulator.*
+
+55. **No print starts while a nozzle is off the head or unknown.** `_check_can_start` of `virtual_sdcard.py` and
+    `_PRINT_AFTER_START` of `print_delay.cfg` ask `get_unfinished()` what waits for a hand. A nozzle that came off (`notice`) and
+    one that nobody knows (`state: unknown_nozzle`) aren't part of it. So a scheduled print starts at its time, homes and fetches a
+    tool while a screen asks somebody to put the nozzle back into its dock. With an unknown nozzle it fails at the first tool
+    change. Wanted: the refusal that a dock gets, `The delayed print of ... wasn't started because the head lost the nozzle of T3`,
+    and the same for `SDCARD_PRINT_FILE` and `M24`, except to go on with a paused print. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and
+    `INDX_SET_TOOL` end both states already, and must stay possible.
+
+    Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
+    connected nobody does.
+
 ## For the Pi, when the display is there
 
 *Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*

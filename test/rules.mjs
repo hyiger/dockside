@@ -31,6 +31,7 @@ is('first: nothing', byHandFirst(FREE), '');
 for (const [o, want] of [
   [{ waiting: 0 }, 'measuring'], [{ waiting: 5, homed: true }, 'measuring'], [{ dock: 0 }, 'dock'], [{ dock: 7 }, 'dock'], [{ dock: 7, homed: true }, ''], [{ dock: 7, homed: undefined }, 'dock'],
   [{ aside: true }, 'setup'], [{ aside: true, homed: true }, ''], [{ screws: true }, 'screws'], [{ screws: true, homed: true }, 'screws'], [{ screws: true, tools: false }, ''], [{ dock: 1, aside: true, screws: true }, 'dock'],
+  [{ nozzle: true, print: true }, 'nozzle'], [{ nozzle: true, print: true, homed: true }, 'nozzle'], [{ nozzle: true, print: true, dock: 3, told: true }, 'nozzle'], [{ nozzle: true, print: true, waiting: 1 }, 'measuring'], [{ nozzle: true }, ''], [{ nozzle: true, homed: true }, ''], [{ nozzle: true, dock: 3 }, 'dock'], [{ print: true }, ''],
   [{ read: false }, 'record'], [{ read: false, homed: true }, ''], [{ read: false, dock: 3 }, 'dock'], [{ waiting: 1, dock: 1, read: false }, 'measuring'],
 ]) is(`first: ${JSON.stringify(o)}`, byHandFirst({ ...FREE, ...o }), want);
 
