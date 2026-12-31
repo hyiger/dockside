@@ -6691,6 +6691,21 @@ await test('352: on a phone the warning is in sight', 'speed=6&port=next&page&na
   for (const [open, what, name] of [[`dockside.acts.go('home')`, OUT352, '352-home-phone'], [`dockside.acts.tool(3)`, WAIT368, '368-tool-phone'], [`dockside.set({sheet:null});dockside.acts.tfil('unload,1')`, WAIT368, '368-unload-phone'], [`dockside.set({picker:null});dockside.acts.go('care')`, OUT352, '352-care-phone'], [`dockside.acts.caretab('cal')`, OUT352, '352-list-phone'], [`dockside.acts.cal('bed')`, 'Keep your hands out until it stops.', '352-bed-phone']]) { await p.js(`${open};0`); await p.see(what); await fine(p, name); }
 });
 
+// 386: what a calibration asks for, why it failed and that it is done, for who hears it.  (What is heard at once begins with "!")
+const OUT386 = '! Keep your hands out of the printer.', since386 = async (p) => { await sleep(500); return news314(p); };
+await test('heard: 386: a temperature that is asked for, a result, and a failure with its reason', 'speed=6&port=next', async (p) => {
+  await p.see('Ready'); await p.js(`sim.o.filaments.loaded[0]='PEEK';sim.publish()`); await listen314(p); await onlyPa(p, 0); await p.see('Set the nozzle temperature for T0', 20000); await p.look('386-temp');
+  eq(await since386(p), ['Set the nozzle temperature for T0'], 'asked for, and nothing of the way there'); await sleep(1200); eq(await news314(p), [], 'once'); await p.tap('Skip T0'); await p.see('0 tools measured', 20000); eq(await since386(p), ['0 tools measured'], 'a result'); await p.tap('Done');
+  await cal(p, '2 Homing'); await p.ready('Start'); await p.tap('Start'); await p.see('Homing calibrated', 30000); eq(await since386(p), ['Homing calibrated'], 'another one: its titles while it runs are not read'); await p.tap('Done');
+  await p.js(`sim.COREXY_HOME_CALIBRATE=()=>Promise.reject(new Error('The belts are too loose'));0`); await cal(p, '2 Homing'); await p.ready('Start'); await p.tap('Start'); await p.see('No result', 30000); eq(await since386(p), ['No result', 'The belts are too loose'], 'a failure'); await sleep(1200); eq(await news314(p), [], 'once');
+});
+await test('heard: 386: between two docks, and a print that begins while a page of a calibration is open', 'speed=6&port=next', async (p) => {
+  await p.see('Ready'); await calDocks(p); await p.js(`dockside.set({cal:{...dockside.ui.cal,pick:[0,1]}})`); await p.tap('Measure 2 docks'); await p.see('Push the printhead into dock 0', 30000); await p.ready('Measure dock'); await listen314(p); await p.tap('Measure dock'); await p.see('Dock 0 measured', 20000); await p.ready('Continue to dock 1'); const l = await since386(p); eq(l.filter((x) => /measured/.test(x)), ['Dock 0 measured'], 'the wait between them'); eq(l.filter((x) => /Measuring|Moving/.test(x)), [], 'not the way there');
+  const print = async (what, there) => { await news314(p); await p.js('sim.hostJob(true);sim.publish()'); await p.see('Print in progress'); await p.see('Keep your hands out of the printer.'); const l = await since386(p); eq([l.filter((x) => x === OUT386).length, l.includes('Keep your hands out of the printer.')], [1, false], `${what}: at once, and once`); await p.js('sim.hostJob(false);sim.publish()'); if (there) await p.see(there); else await p.gone('Print in progress'); await sleep(300); eq(await said314(p, true), [], `${what}: over`); };
+  await print('between two docks', 'Dock 0 measured'); await p.tap('Stop here'); await p.see('1 dock measured'); await print('a result', '1 dock measured'); await loosened(p);
+  await p.js(`dockside.acts.cal('homing');0`); await print('before it begins'); await p.js(`sim.COREXY_HOME_CALIBRATE=()=>Promise.reject(new Error('The belts are too loose'));0`); await p.ready('Start'); await p.tap('Start'); await p.see('No result', 30000); await print('a failure', 'The belts are too loose');
+});
+
 // --- Filament changes, faults and typing ---
 // (flow)
 

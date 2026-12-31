@@ -116,17 +116,17 @@ function tell() {
   // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
   // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
   // are open, and the focus is on the title all the time)
-  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ['head', 'screws', 'fan', 'fans'].includes(ui.sheet?.k);
+  const cal = ui.cal?.state, asks = (fault() && ui.hushed !== fault()) || ['head', 'screws', 'fan', 'fans'].includes(ui.sheet?.k);
   // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
   // STOP or about a hand in the printer)
   const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;
-  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(hand ? all(ui.cal.state === 'aside' ? '.calp .say p' : '.calp .say p.w') : [])];
+  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(cal === 'aside' ? all('.calp .say p') : cal === 'hand' || (occupied() && !['run', 'temp'].includes(cal)) ? all('.calp .say p.w') : [])];
   say(loud, urgent);
   // (while the printer is gone or has stopped, that is all there is to say: how its print stands then is what it said last,
   // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
   const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
-  // (the other calibrations change their title many times a second)
-  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w, header .out'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+  // (a calibration that runs changes its title many times a second.  When it asks, fails or is done, that is said, and why it failed)
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w, header .out, .calp .say .out'), ...(cal === 'run' ? [] : all(cal === 'failed' ? '.calp .say :is(h2, h2 + p)' : '.calp .say h2')), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
 // Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
 // was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top
