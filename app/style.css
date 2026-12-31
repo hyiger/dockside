@@ -72,7 +72,8 @@ header .r{margin-left:auto;display:flex;gap:14px;align-items:center}header .r b{
 .k.head{box-shadow:0 0 0 4px var(--acc);background:var(--up)}.k.on{box-shadow:0 0 0 5px var(--ink);background:var(--up)}
 .pill{font-style:normal;font-size:20px;font-weight:600;background:var(--acc-ink);color:var(--acc);padding:5px 12px;border-radius:99px}.tick{background:var(--ink);color:var(--bg);border-radius:99px;padding:5px}
 .tools{display:grid;gap:14px;min-height:0;flex:1;grid-auto-rows:1fr}.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:repeat(3,1fr)}.c4{grid-template-columns:repeat(4,1fr)}
-.c2 .sw{padding:18px 22px}.c2 .sw b{font-size:68px}.c2 .b{column-gap:18px;padding:16px 22px 20px;grid-template-columns:1fr auto;align-items:baseline}.c2 strong{font-size:40px;grid-column:1/3}.c2 .b span{font-size:24px}.c2 .pill{font-size:23px;padding:7px 16px}
+/* (up to four tools have large tiles, but not on a phone: there the grid is another one, and a tile is as wide as with eight) */
+:where(html:not(.narrow)) .c2 .sw{padding:18px 22px}:where(html:not(.narrow)) .c2 .sw b{font-size:68px}:where(html:not(.narrow)) .c2 .b{column-gap:18px;padding:16px 22px 20px;grid-template-columns:1fr auto;align-items:baseline}:where(html:not(.narrow)) .c2 strong{font-size:40px;grid-column:1/3}:where(html:not(.narrow)) .c2 .b span{font-size:24px}:where(html:not(.narrow)) .c2 .pill{font-size:23px;padding:7px 16px}
 
 .home{display:grid;grid-template-columns:368px 1fr;gap:18px;flex:1;min-height:0}.left{display:flex;flex-direction:column;gap:14px;min-height:0}
 .temps{display:flex;flex-direction:column;gap:14px;flex:1}
@@ -331,8 +332,10 @@ html.narrow .move,html.narrow .move{grid-template-columns:minmax(0,1fr) 140px;ga
 html.narrow .move .side{grid-area:2/1;padding:0;background:none}html.narrow .zpad{grid-area:2/2}html.narrow .move .pad{min-height:330px}html.narrow .zpad{padding:12px}html.narrow .move .stepr{grid-template-columns:1fr}
 html.narrow header .tabs.three{flex:1 1 100%}html.narrow header .tabs.three button{padding:0 8px}@media (max-width:339px){html.narrow header .tabs{flex:1 1 100%;width:auto}html.narrow header .tabs .dot{top:5px;right:5px}}
 html.narrow .feed{grid-template-columns:minmax(0,1fr)}html.narrow .feed .ft{min-height:110px}html.low .feed{grid-template-columns:200px minmax(0,1fr)}
-html.narrow .feedp{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .feedp .ft{min-height:120px}html.narrow .feedp .fs .pair .btn{min-height:120px;font-size:28px}html.narrow .nofeed .picks{grid-template-columns:1fr 1fr}
+html.narrow .feedp{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .feedp h2 small{white-space:normal}html.narrow .feedp .ft{min-height:120px}html.narrow .feedp .fs .pair .btn{min-height:120px;font-size:28px}html.narrow .nofeed .picks{grid-template-columns:1fr 1fr}
 html.narrow .air{flex:none}html.narrow .air .slider{flex:none;min-height:112px}
+/* (five lengths are as wide as the smallest phones, upright or on their side: smaller there, and in a second line where that isn't enough) */
+html.narrow .fs .seg{flex-wrap:wrap}@media (max-width:359px),(orientation:landscape) and (max-width:666px){html.narrow .fs .seg button{padding:0 2px;font-size:20px}}
 /* Care, and the list of calibrations */
 html.narrow .care,html.narrow .care{grid-template:none/1fr 1fr;grid-auto-rows:minmax(200px,auto);flex:none}
 html.narrow .cals{grid-template:none/1fr;flex:none}html.narrow .cal{min-height:104px}
@@ -347,7 +350,9 @@ html.narrow .see,html.narrow .set{grid-template-columns:minmax(0,1fr);flex:none}
 html.narrow .set .srow{grid-template-columns:1fr}html.narrow .set .seg button{white-space:normal}
 /* the filaments, and the editor of one */
 html.narrow .types{flex-wrap:wrap}html.narrow .types .chip,html.narrow .types.many .chip{flex:1 0 96px}html.narrow .types.many{max-height:none;overflow:visible}
-html.narrow .spools{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));grid-auto-rows:220px;flex:none}
+/* (which of several tools it is for: what doesn't fit goes on in a second line, and seven or eight of them are five to a line, or the last one would stand there alone) */
+html.narrow .eacht{flex-wrap:wrap}@media (max-width:699px){html.narrow:not(.low) .eacht:has(:nth-child(8)) button{flex-basis:18%}}
+html.narrow .spools{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));grid-auto-rows:220px;flex:none}html.narrow .sp strong{overflow-wrap:anywhere}
 html.narrow .filed{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .filed .sp.show{height:240px}
 html.narrow .brands{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .brands .trow span{min-width:0;overflow-wrap:anywhere}
 html.narrow .hue{grid-template-columns:minmax(0,1fr);flex:none}html.narrow .hue .big{min-height:200px}html.narrow .swatches{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
@@ -448,4 +453,6 @@ html.narrow:not(.low) .obar.cam:has(.btn:nth-of-type(4))>span b{white-space:nowr
 /* A name in the history has two lines, and the name of a folder over its files as many as it takes on a phone: its end can be what
    tells it from the next one */
 .job strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.15}.jobs{grid-auto-rows:max-content}html:not(.narrow) .job{min-height:92px}
-html.narrow header:has(>[data-act=dir]) h1{flex:1 1 60%;white-space:normal;overflow-wrap:anywhere}
+html.narrow header:has(>[data-act=dir]) h1,html.narrow header:has(>[data-act=unpick]) h1{flex:1 1 60%;white-space:normal;overflow-wrap:anywhere}
+/* (which tools a filament is chosen for stands at the end of the heading: so that wraps, too, also on the display, where the line about the reader is beside it) */
+html:not(.narrow) header:has(>[data-act=unpick]) h1{white-space:normal;line-height:1.05}html:not(.narrow) header:has(>[data-act=unpick]) .sub{flex:none}

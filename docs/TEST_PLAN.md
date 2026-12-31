@@ -406,7 +406,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
-| PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` `sizes:` |
+| PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` `sizes:` `400:` `428:` |
 | PHO-2 | A load, a print and a calibration step from the phone | What the hands have to do comes first. Every button can be reached | P | `66: on a phone the steps of a load` |
 | PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed | It scrolls, and nothing starts | P | `66: on a phone a finger scrolls the page` |
 | PHO-4 | Lock the phone for 10 minutes during a print, unlock it | The numbers are those of now, or it says that it is connecting | P | – |

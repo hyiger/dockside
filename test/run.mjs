@@ -6538,6 +6538,28 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Small windows, contrast and focus ---
 // (layout)
+// (the phones of SIZES, and the widest of those that are held upright)
+const PHONES = [...SIZES, [414, 896]];
+// What of these words is not there to read: their box is narrower than they are, or something cuts them off at the window
+const cut348 = (p, sel) => p.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e)=>{const g=document.createRange();g.selectNodeContents(e);const r=g.getBoundingClientRect(),b=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>Math.min(b.right,innerWidth)+1||r.bottom>b.bottom+3}).map((e)=>e.innerText.replace(/\\s+/g,' ').trim())`);
+// The buttons of a row: too small, or not under the finger that taps their middle.  (Each is brought into the window first, as somebody would)
+const lost348 = (p, sel) => p.js(`(()=>{const out=[],W=document.documentElement.scrollWidth;if(W>innerWidth+1)out.push('the page has '+W);const box=document.querySelector('.dlg .body');if(box&&box.scrollWidth>box.clientWidth+1)out.push('the dialog has '+box.scrollWidth+' for '+box.clientWidth);
+  for(const b of document.querySelectorAll(${JSON.stringify(sel)})){b.scrollIntoView({block:'center'});scrollTo(0,scrollY);const r=b.getBoundingClientRect(),say=b.innerText.replace(/\\s+/g,' ').trim();if(r.width<43.5||r.height<43.5)out.push(say+' '+Math.round(r.width)+'x'+Math.round(r.height));if(r.left<-1||r.right>innerWidth+1||!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))out.push(say+' at '+Math.round(r.left)+' to '+Math.round(r.right))}scrollTo(0,0);return out})()`);
+const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7];
+await test('400: each of two to eight tools of a row can be seen and tapped on every phone', EACH + '&page&narrow', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); const bad = [];
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) { await picksE(p, 'load', ...EIGHT.slice(0, n)); for (const z of PHONES) { await sizeOf(p, z); const [there, no] = [await p.js(`document.querySelectorAll('.eacht button').length`), await lost348(p, '.eacht button')]; eq(there, n + 1, 'the row'); if (no.length) bad.push(`${n} tools at ${z[0]}: ${no.join(', ')}`); } await p.js('dockside.set({picker:null})'); }
+  eq(bad, [], 'not to be tapped');
+});
+await test('400: the choice for eight tools at once works on the smallest phones', EACH + '&page&narrow', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); await ear(p);
+  for (const z of [[320, 568], [360, 640], [390, 844], [568, 320]]) { await sizeOf(p, z); await picksE(p, 'load', ...EIGHT); await sized(p, `narrow-each-eight-${z[0]}`); await tapE(p, 'T7'); await p.see('go in tool 7?'); await tapE(p, 'T3'); await p.see('go in tool 3?'); await tapE(p, 'All 8 tools'); await p.see('tools 0, 1, 2, 3, 4, 5, 6, 7?');
+    await tapE(p, 'Azure Blue'); await p.see('Load 8 tools'); await sized(p, `narrow-each-eight-review-${z[0]}`); await p.js('dockside.set({picker:null})'); }
+  eq(await rowE(p), [], 'nothing was started');
+});
+await test('400: on the display the tools stay in one row', EACH, async (p) => {
+  await emptyE(p, ...EIGHT); for (const n of [2, 4, 8]) { await picksE(p, 'load', ...EIGHT.slice(0, n)); eq([await p.js(`new Set([...document.querySelectorAll('.eacht button')].map((b)=>Math.round(b.getBoundingClientRect().top))).size`), await lost348(p, '.eacht button')], [1, []], `${n} tools`); await p.js('dockside.set({picker:null})'); }
+});
 // How a thing looks: the line around it (of an object on the bed its edge), and what kind of line that is, however wide.  A ring that a shadow draws is one, too
 const LOOK415 = `window.look=(e)=>{const o=e.querySelector('polygon'),c=getComputedStyle(o||e),ring=[...c.boxShadow.matchAll(/(rgb\\([^)]*\\)) 0px 0px 0px \\d+px(?! inset)/g)].at(-1);return o?{line:[c.stroke,c.strokeDasharray,c.strokeWidth].join(' '),kinds:[c.stroke+' '+c.strokeDasharray],wide:parseFloat(c.strokeWidth)}:{line:c.outlineStyle==='none'?'':[c.outlineStyle,c.outlineColor,c.outlineWidth].join(' '),kinds:[c.outlineStyle==='none'?'':c.outlineStyle+' '+c.outlineColor,ring?'solid '+ring[1]:''].filter(Boolean),wide:parseFloat(c.outlineWidth)}},window.can=()=>[...document.querySelectorAll('#screen button:not(:disabled),#screen .slider,#screen .obj')].filter((e)=>e.getBoundingClientRect().width);0`;
 // With Tab through all of a page: each looks different with the focus, and as nothing looks without it.  (marks: what has to be among them)
@@ -6590,6 +6612,32 @@ await test('416: ... also for a length, an empty tool and a calibration that thi
   await p.js(`dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
   await p.js(`dockside.acts.cal('pa');0`); await p.see('Empty'); await sleep(200); await legible(p, 'Empty');
   await p.js(`dockside.acts.uncal();0`); await p.js(`dockside.s.have.delete('indx_nozzle_cleaner');dockside.set({});0`); await p.see('Unavailable on this printer'); const n = await p.js(`document.querySelectorAll('.cal.off').length`); await legible(p, 'Unavailable on this printer', n); eq(n > 0, true, 'some of them'); await faint(p, 'Bin position');
+});
+await test('428: which tool a filament is chosen for can be read on every phone, for one and for eight', EACH + '&page&narrow&reader=1', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); const bad = [], all = async (what) => { for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, 'header h1'); if (no.length) bad.push(`${what} at ${z[0]}`); } };
+  await p.js(`dockside.set({sel:new Set([5])});dockside.acts.pick('load')`); await p.see('go in tool 5?'); await all('one'); for (const z of [[320, 568], [568, 320]]) { await sizeOf(p, z); await sized(p, `narrow-pick-one-${z[0]}`); } await p.js('dockside.set({picker:null})');
+  await picksE(p, 'load', ...EIGHT); await p.see('go in tools 0, 1, 2, 3, 4, 5, 6, 7?'); await all('eight'); await tapE(p, 'T6'); await p.see('go in tool 6?'); await all('one of eight'); eq(bad, [], 'cut');
+});
+await test('428: ... and on the display, beside the line about the reader', EACH + '&reader=1', async (p) => {
+  await emptyE(p, ...EIGHT); await p.js(`dockside.set({sel:new Set([5])});dockside.acts.pick('load')`); await p.see('go in tool 5?'); await p.see('Or hold the spool to the reader'); const lines = () => p.js(`Math.round(document.querySelector('header h1').getBoundingClientRect().height/36)`); eq([await cut348(p, 'header h1,header .sub'), await lines()], [[], 1], 'one'); await p.js('dockside.set({picker:null})');
+  await picksE(p, 'load', ...EIGHT); await sleep(200); eq([await cut348(p, 'header h1,header .sub'), await lines()], [[], 2], 'eight'); await fits(p, 'pick-eight-reader');
+});
+await test('428: the lengths of the extruder are in the window on every phone, on its page and in Manual feed', FED60 + '&page&narrow', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await openFeed(p); await p.see('Retract'); const bad = []; for (const where of ['page', 'dialog']) { if (where === 'dialog') { await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); }
+    for (const z of PHONES) { await sizeOf(p, z); const in_ = where === 'dialog' ? '.dlg ' : '', no = [...await lost348(p, `${in_}[data-act="feedmm"],${in_}[data-act="feedgo"]`), ...await cut348(p, `${in_}[data-act="feedmm"]`)]; if (no.length) bad.push(`${where} at ${z[0]}: ${no.join(', ')}`); } }
+  eq(bad, [], 'the lengths'); for (const z of [[320, 568], [568, 320]]) { await sizeOf(p, z); await sized(p, `narrow-ext-dialog-${z[0]}`); await p.js('dockside.set({sheet:null})'); await sized(p, `narrow-ext-${z[0]}`); await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); } await p.js('dockside.set({sheet:null})');
+  // and they work there
+  await sizeOf(p, [320, 568]); await p.tap('60 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '60', '60 mm'); await p.tap('2 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '2', '2 mm');
+});
+for (const n of [1, 2, 3, 4, 5]) await test(`428: the filaments on Home have their whole names on every phone, with ${n} tool${n > 1 ? 's' : ''}`, `page&narrow&speed=4&tools=${n}&port=asks`, async (p) => {
+  await p.see('Ready'); await sleep(300); const bad = []; eq(await p.js(`document.querySelectorAll('.k').length`), n, 'the tools'); if (n > 2) await p.see('Check offsets');
+  for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.k strong,.k .b span'); if (no.length) bad.push(`${z[0]}: ${no.join(', ')}`); } eq(bad, [], 'cut'); await sizeOf(p, [360, 640]); await sized(p, `narrow-home-${n}`);
+});
+await test('428: ... and so have the spools, also with the long name of a maker', 'page&narrow&speed=4&port=asks&fdb=on', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.js('dockside.acts.fils();0'); await p.see('Examplevendor PETG'); const bad = []; for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.sp strong'); if (no.length) bad.push(`${z[0]}: ${no.join(', ')}`); } eq(bad, [], 'cut');
+});
+await test('428: ... and on the display up to four tools keep their large tiles', 'speed=4&tools=4', async (p) => {
+  await p.see('Ready'); const size = (sel) => p.js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).fontSize`); eq([await size('.k .sw b'), await size('.k strong'), await cut348(p, '.k strong,.k .b span')], ['68px', '40px', []], 'four'); await p.look('home-four');
 });
 
 // --- The simulated printer and the tests themselves ---
