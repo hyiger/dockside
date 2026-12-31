@@ -2180,15 +2180,6 @@ for (const [what, other, names] of [['named at the other screen', true, true], [
   } finally { await q?.close(); }
 }, o);
 
-// --- Fingers: STOP, second taps, long presses and bars ---
-// (touch)
-
-// --- The dark screen ---
-// (dark)
-
-// --- Small windows, contrast and focus ---
-// (layout)
-
 // --- The simulated printer and the tests themselves ---
 // (tests)
 const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');

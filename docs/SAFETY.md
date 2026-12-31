@@ -474,6 +474,99 @@ The ones after that, from the review of `a36c782` (#318). *Before* is that versi
 | The setup leaves out what the docks need while the X and Y motors are on (only between the fixes of this review) | `once: the setup says` | passes |
 | *STOP* and the bar lie under the camera of a phone held sideways | `once: nothing to tap` | fails |
 
+From the review of `b99f2b5` (#348 to #433). *Before* is that version. A name in `test/rules.mjs` or `pi/test_kiosk.py` is a
+part of the name of a case there. #394 (the tests that GitHub runs) and #421 (what `NEEDS.md` says of the port) have none.
+
+| Bug | Tests | Before |
+| --- | --- | --- |
+| 348 a print starts, or is scheduled, with a nozzle off the head or an unknown one in it, and a scheduled one starts while its page asks for a hand at the dock | `348:` in both files; in `test/rules.mjs`: `first:` | fails |
+| 349 a printer without a record of the plate counts as one with a clear plate: a print starts onto a part, and Home raises the bed without the question | in `test/socket.mjs`: `349:` | fails |
+| 350 a scheduled print starts hours off, or with the wrong filament, when the clock of a screen is wrong or is put right while it waits | in `test/socket.mjs`: `350:` | fails, with equal clocks it passes |
+| 351 a browser that has shown a print in view-only mode cancels a scheduled print when it has control later | in `test/socket.mjs`: `351:` | fails |
+| 352 Home says "Ready" while another screen's calibration moves the head, also on the page that began it, after a reload or a lost connection | `352:` in both files | fails |
+| 353 after the clock of the device is set back, a silent printer counts as live, *Home* goes out late, and the buttons of a question do nothing | `353:` in both files; in `test/rules.mjs`: `353:` | fails |
+| 354 Measure dock parks the tool that is in the head into a dock whose screw was just tightened, and the docks of the printer's setup do too | `354:`; in `test/rules.mjs`: `empty head` | fails |
+| 355 a second screen, also one in another room, can measure a dock while somebody else has a hand on the printhead | `355:` in both files; in `test/rules.mjs`: `whose:` | fails |
+| 356 a second tap on *Retry STOP* presses the move arrow or *Extrude* below it, while the STOP is not confirmed | `356:` | fails |
+| 356 to 410 a finger presses the button that a longer text has just pushed under it | `356 to 410:` | fails |
+| 357 *STOP* does nothing while another finger scrolls the page | `357:` | fails |
+| 358 a second quick tap on *Delete* or *Start later* answers the question that the first one has brought up | `358:` | fails |
+| 358 a second quick tap, or a second Enter, says once more that the heat break fan is fixed when that question comes up again at once | `358: the question about` | fails |
+| 359 a finger that stops a gliding page and rests there starts what has slid under it | `359:` | fails |
+| 360 a plain button that is pressed for longer than the browser's long press does nothing, and nothing is said | `360:` | fails |
+| 360 a finger that comes down just beside *STOP* and is moved onto it by the browser does nothing | `360: a finger that comes` | fails |
+| 361 a second quick tap on the dark display presses *Pause* or a move arrow of the page that comes up | `361:` | fails |
+| 362 the dark screen, which has no *STOP*, wakes only for a clean tap, and not for the heel of the hand, a finger that slips or a long press | `362:` | fails |
+| 363 on a phone a finger that scrolls from a bar changes the speed, the flow or the fan | `363:` | fails |
+| 364 a link brings an element of its own into the page, in `view` | `364:` in both files | fails |
+| 365 what a file says of the outline or the center of an object is markup on the bed | `365:`, `names from the printer` | fails |
+| 366 text in the place of a number of the status, of a spool, or of what is kept at the printer is markup | `366:` in both files, `names from the printer`; in `test/rules.mjs`: `status:`, `number:`, `color:` | fails |
+| 367 two builds of Dockside have the same version in *About* | `367:`; all of `test/cache.mjs` | fails |
+| 368 Home, arrows, tool changes, an unload and more are sent behind another screen's command, and the head moves when that one ends | `368:`; in `test/socket.mjs`: `352:`; in `test/rules.mjs`: `behind:` | fails |
+| 369 *Plate is clear* schedules a file that was replaced while the print waited, without another look | in `test/socket.mjs`: `369:` | fails |
+| 370 a print that is scheduled from a page that closes before the answer has no start time and no filament check | in `test/socket.mjs`: `370:` | fails |
+| 371 a screen that was away doesn't say that a scheduled print didn't start | in `test/socket.mjs`: `371:` | fails |
+| 372 one tap on the bar for the speed takes a print from 30% to 50% | `372:` | fails |
+| 373 a refused *Resume* takes the word about a lost nozzle off the page | `373:` | fails |
+| 374 Home, a tool change and *Measure dock* that went out just before the connection was lost, and a page that asks for a hand after it | in `test/socket.mjs`: `374:`; in `test/rules.mjs`: `374:` | fails |
+| 375 an attempt to connect that is accepted and never answered | in `test/socket.mjs`: `375:` | fails |
+| 376 a spool that was chosen for one filament change is written at the end of the next one of that tool | in `test/socket.mjs`: `376:` | fails, controls pass |
+| 377 the printer's setup says "Push the head into dock n" and "The motors are off" in a print, and Measure can be tapped while the motors can't be read | `377:` | fails |
+| 378 after a dock calibration from Care nothing remembers that the dock screws are tight: tools are picked up, prints start | `378:` in both files; in `test/rules.mjs`: `first:` | fails |
+| 379 the page after STOP or a shutdown sends a hand to the printer without a word about what is hot | `379:` | fails |
+| 380 a prompt without a usable button locks the page, and a running print can only be stopped | `380:` in both files | fails |
+| 381 a filament change of a print can only be left with STOP when there is no filament to push in | `381:` | fails |
+| 382 a temperature typed over the old one is put behind it, or dropped | `382:` | fails |
+| 383 a nozzle temperature that is set in a long pause is gone after Resume, and nothing says so | `383:`; in `test/rules.mjs`: `heat in a pause:` | fails |
+| 384 a print fan that stops, or a chamber that is too warm, leaves the screen dark. With *Screen off* nothing on it says so | `384:` | fails |
+| 385 a button that has to be held says nothing to a screen reader, a voice or the space bar | `385:` | fails |
+| 386 a calibration that asks for a temperature, waits between two docks, fails or is done says nothing to a screen reader, and neither does a print that begins then | `heard: 386:` | fails |
+| 387 Enter on Back of the typing page saves, or sends, what was typed | `387:` | fails |
+| 388 Enter twice on *Select tools* switches the light, and two presses on *Turn motors off* say that the head is out of the dock | `388:` | fails |
+| 389 running the Pi's installer again without `--user` moves the display to another account | in `pi/test_kiosk.py`: `389` | fails |
+| 390 the watchdog, the restart and the light at the end could be taken out of the display's program, and its tests passed | in `pi/test_kiosk.py`: `390` | - (the program was right) |
+| 391 an empty `printer:` puts the simulated printer on the real display | in `pi/test_kiosk.py`: `391`, `no_use` | fails |
+| 392 the demo that the tutorial links to doesn't have what the tutorial describes | `392:` | fails |
+| 393 the tutorial doesn't say what to do at a full bin in a print, or at a tool change that failed | `393:` | fails |
+| 395 two tests of the tools after a print end it before the page has seen it | `233: what tidies up`, `233: ... and is not sent at all` | - |
+| 396 the random-order test takes away the printer's look at which print a command is for | `396:` | - |
+| 397 the random-order test accepts a start and a home onto a finished print, and looks away in a silence | `397:`; four sequences of `test/order.mjs` | - |
+| 398 *Files* with 3010 files: each status builds every tile, and STOP answers after most of a second | `398:` | fails |
+| 399 autoload that was switched at the printer is undone by the next screen that connects | `399:` in both files | fails |
+| 400 the last of six to eight tools in the row of a filament choice are beside the window of a phone, and the page is wider than it | `400:` | fails, the row on the display passes |
+| 401 on a phone two fingers don't enlarge the page | `401:` | fails |
+| 402 a screen that only looks takes a spool in a filament change, and shows it as loaded | in `test/socket.mjs`: `402:` | fails |
+| 403 two taps on *STOP* on a busy page are one | `403:` | fails |
+| 404 a pause, another command of a print or an answer that a silent connection holds back is said to be sent | in `test/socket.mjs`: `404:` | fails |
+| 405 *Cool down* and five other places say after a lost connection that *STOP* was pressed | in `test/socket.mjs`: `405:` | fails |
+| 406 with an address that the browser refuses the page is empty, and then says *Connecting* for good | `406:`; in `test/rules.mjs`: `406:` | fails |
+| 407 the simulated printer takes commands and old buttons that a real one refuses, and keeps what a cold pull has emptied | `407:` in both files | fails, control passes |
+| 408 a lost connection or a reload ends pressure advance of several tools without a word, and leaves a tool in the head | `408:` in both files | fails |
+| 409 a pause for a filament that is stuck says only *Paused* once its message is closed | `409:` in both files | fails |
+| 410 a second quick tap on *Later* answers the printer's question that was below it | `410:` | fails |
+| 411 an edit of one of your own filaments that another screen has changed or deleted since | `411:` in both files | fails |
+| 412 the page of an unknown nozzle says to pause the print there, and has no button for it | `412:` | fails |
+| 413 a swipe on the dark screen leaves it dark and changes the page behind it. On the lit screen a flick over the editor of a filament closes the choice behind it | `413:` | fails |
+| 414 no key but Tab and then Enter wakes the dark screen, and the focus is lost | `414:` | fails |
+| 415 the keyboard focus can't be seen on the tool in the printhead and on what is selected or chosen, or looks as the mark of these | `415:` | fails |
+| 416 why a button is off is written in it with a contrast of 2:1 | `416:` | fails, a button that can be pressed passes |
+| 417 the server for development ends after an address that it can't read | in `test/driver.mjs`: `417:` | fails, controls pass |
+| 418 a display program that is damaged, gone or not readable counts as "no display" | in `pi/test_kiosk.py`: `418` | fails, a whole one passes |
+| 419 a pause without a print is called the print of a host | in `pi/test_kiosk.py`: `419`, `host_print`, `refusal` | fails |
+| 420 the display goes dark in front of somebody when the clock of the computer is put forward | `420:` | fails |
+| 422 the documents say that a display has the wide page however it is mounted | in `test/socket.mjs`: `422:` | - (the page was right) |
+| 423 two cases of the test plan share their number with another one | `423:` | fails |
+| 424 the tests stop at the first suite that fails, and don't say what never ran | in `test/driver.mjs`: `424:` | fails |
+| 425 a test, a printer or a seed that isn't there ends in a green run | in `test/driver.mjs`: `425:` | fails, control passes |
+| 426 a finish or a start on another day is shown without its day | `426:` | fails |
+| 427 a record of a spool in the database without a name, or with a number as its color | `427:` in both files; in `test/rules.mjs`: `427:` | fails |
+| 428 on a phone the tool number in the heading, the lengths of the extruder and the filament names with up to four tools are cut off or beside the window | `428:` | fails, five tools and the display pass |
+| 429 *Resume* and *Pause fully* while the printer is asked how the print is paused | in `test/socket.mjs`: `429:` | fails |
+| 430 *Shut down Pi*, a restart and *Save* wait unseen behind the command of another screen, and come when that ends | `430:` | fails |
+| 431 what STOP says after its first tap covers *Pause*, *Resume* and *Cancel print* | `431:` | fails |
+| 432 the display goes dark while pressure advance asks for a temperature, or while a tool change that failed waits and its question is lost | `432:` | fails |
+| 433 on a phone a finger that begins on the drawing of the bed doesn't scroll the page | `433:` | fails |
+
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
 It looks at every command in the moment in which the printer runs it, and at the end of each sequence it asks for
