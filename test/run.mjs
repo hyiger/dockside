@@ -6605,6 +6605,21 @@ for (const [what, Q] of [['with nothing printing', 'port=asks'], ['in a print', 
   // a print that begins or ends is a touch
   await p.js(Q.includes('scene') ? BEGINS.file[1] : BEGINS.file[0]); await sleep(2000); eq(await asleep(), false, 'a print ends or begins'); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'nine minutes after it'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'eleven minutes after it');
 });
+await test('432: the screen stays on while pressure advance asks for a temperature, for each tool', 'port=asks&speed=8', async (p) => {
+  await p.see('Ready'); await spy(p); await p.js(`sim.o.filaments.loaded[1]='PEI-1010';sim.o.filaments.loaded[2]='WOOD';sim.publish()`); await sleep(400); const asleep = () => p.js('dockside.ui.sleep'), short = () => p.js('dockside.s.prefs.sleep=.05'), long = () => p.js('dockside.s.prefs.sleep=10');
+  // before the start nothing waits: it goes dark after three seconds
+  await cal(p, '9 Pressure advance'); await short(); await till(p, 'dockside.ui.sleep', 6000); await long(); await p.touch(640, 360); await p.see('Measure'); await sleep(800); await p.js(`dockside.set({cal:null});0`);
+  await onlyPa(p, [1, 2]); for (const n of [1, 2]) { await p.see(`Set the nozzle temperature for T${n}`, 30000); await short(); for (let i = 0; i < 12; i++) { await sleep(500); eq(await asleep(), false, `T${n}, after ${(i + 1) / 2} s`); } await long(); await p.see(`Set the nozzle temperature for T${n}`); await p.tap(`Skip T${n}`); }
+  // the result may go dark
+  await p.see('Skipped', 30000); await till(p, `dockside.ui.cal.state==='result'`, 30000); await short(); await till(p, 'dockside.ui.sleep', 8000); await long(); await p.touch(640, 360); await sleep(800); await p.js(`dockside.set({cal:null});0`);
+  // a print that begins ends the question, and the screen isn't on for the whole of it
+  await onlyPa(p, 1); await p.see('Set the nozzle temperature for T1', 30000); await p.sim('print'); await p.see('A print started, so the calibration stopped', 20000); await sleep(1500); await short(); await till(p, 'dockside.ui.sleep', 9000); eq(await calls(p, '/INDX_PA/'), [], 'nothing was measured');
+});
+for (const kind of ['nopark', 'nopick']) await test(`432: a tool change that failed keeps the screen on too, also when its question is lost (${kind})`, 'port=asks&speed=4&scene=print', async (p) => {
+  await runsL(p); await p.js(`dockside.s.prefs.sleep=.05;sim.more['${kind}'].call(sim);0`); const title = kind === 'nopark' ? 'wasn’t parked' : 'wasn’t picked up'; await p.see(title, 20000); await sleep(4500); eq(await p.js('[dockside.ui.sleep,!!dockside.s.prompt]'), [false, true], 'asked');
+  // Moonraker starts anew, and has none of the lines that were said before
+  await p.js(`sim.store.length=0;sim.up=false;sim.emit('close')`); await p.see('Printer connection lost'); await p.js('sim.start()'); await till(p, 'dockside.s.synced&&!dockside.s.prompt'); await sleep(5500); eq(await p.js('[dockside.ui.sleep,!!dockside.s.prompt]'), [false, false], 'its question is lost'); await p.see(title);
+});
 
 // --- Small windows, contrast and focus ---
 // (layout)

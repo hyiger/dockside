@@ -321,7 +321,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | CAL-8 | **Tool offsets**, one tool, then all | Close to the last ones. A two-color print fits together | S R | `calibration: list, offsets, save` |
 | CAL-9 | **Bed mesh** | The picture has the hills where a ruler or Mainsail shows them | S R | `calibration: bed` `115:` |
 | CAL-10 | **Vibrations** | A result for X and Y. No loose part rattles | S R | `calibration: vibrations` |
-| CAL-11 | **Pressure advance**, one tool | A number is kept for this tool and no other | S R | `calibration: pressure advance` `189:` |
+| CAL-11 | **Pressure advance**, one tool. Then one whose material has no temperature on the printer, and leave its question alone for longer than **Sleep after** | A number is kept for this tool and no other. The screen stays on until the question is answered | S R | `calibration: pressure advance` `189:` `432:` |
 | CAL-12 | **Save** after a result. Again, and leave without it | Klipper restarts, and the value is there. Without it: the page says that it is lost | S R | `calibration: a result that is not saved is lost` |
 | CAL-13 | Stop a calibration in the middle, with **Stop** and once with STOP | It ends. No heat stays on | S R | `calibration: stop in the middle` `126:` |
 | CAL-14 ◆ | **Repeat setup** from the start to the end | Self-test, then nine steps. **Skip**, **Stop** and **Resume setup** do what they say, also after a restart in between | S R | `74:` |
