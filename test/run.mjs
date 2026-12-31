@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
+import { JUDGE } from './order.mjs';
 const only = chosen(process.argv.slice(2));
 let bad = 0, unopened = 0;
 const audits = {};
@@ -6545,6 +6546,23 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- The simulated printer and the tests themselves ---
 // (tests)
+// (what the printer says to a command that is sent from this page, as the page sends it, and that from another screen)
+const say396 = (p, l) => p.js(`sim.call('printer.gcode.script',{script:${JSON.stringify(l)}}).then(()=>'taken',(e)=>e.message.split('\\n')[0])`), other396 = (p, l) => p.js(`sim.script(${JSON.stringify(l)}).then(()=>'taken',(e)=>e.message.split('\\n')[0])`);
+for (const port of ['next', 'needs', 'asks', 'fan', '415']) await test(`396: the random-order test leaves the printer its look at which print a command is for, port ${port}`, `scene=print&speed=4&port=${port}`, async (p) => {
+  await p.see('Printing'); const looks = port !== '415', pauses = ['asks', 'fan'].includes(port), state = () => p.js('sim.o.print_stats.state'), OTHER = (how) => `Another print has started since, so it wasn't ${how}. Try again if you mean this one`, job = await p.js('sim.o.indx_toolchanger.job');
+  // the same commands without the runner's code and with it.  (with 415 the printer has no such look: there each of them is taken)
+  const all = async () => {
+    const out = {}, no = async (l, how) => { out[l.replace(/=.*/, '')] = [await say396(p, l), await state()]; if (looks) eq(out[l.replace(/=.*/, '')][0], OTHER(how), l); };
+    await no(`PAUSE JOB=${job + 7}`, 'paused'); await say396(p, `PAUSE JOB=${job}`); eq(await state(), 'paused', 'its own pause'); await no(`RESUME JOB=${job + 7}`, 'resumed');
+    if (pauses) eq([await say396(p, `RESUME JOB=${job} PAUSE=99`), await state()], ["The print went on and was paused again since, so it wasn't resumed. Try again if you mean this pause", 'paused'], 'another pause');
+    if (port === 'fan') { await p.js('sim.o.indx_heatbreak_fan.stalled=true;0'); eq(await say396(p, `RESUME JOB=${job} FAN=0`), "The heat break fan isn't turning, so the print wasn't resumed. Check the fan first", 'the fan'); await p.js('sim.o.indx_heatbreak_fan.stalled=false;0'); }
+    await say396(p, `RESUME JOB=${job}`); eq(await state(), 'printing', 'its own resume'); if (looks) await no(`CANCEL_PRINT JOB=${job + 7}`, 'canceled'); eq(await state(), 'printing', 'it prints on'); return out;
+  };
+  const plain = await all(); await p.js(JUDGE); eq(await all(), plain, 'with the code of the runner in the page');
+  // and it still knows whose command it is, and which are for a start: those of this page are listed, and of these two only the first is one that puts tools back
+  await p.js('truth.sent.length=0;truth.bad.length=0;0'); await other396(p, 'M105 ; elsewhere'); await say396(p, 'M400 \n\n G4 P1'); eq(await p.js('truth.sent'), ['M400', 'G4 P1'], 'what this page has sent');
+  await p.js(`truth.tools='other';sim.finish('complete');sim.publish();0`); await say396(p, 'M864 R\nSDCARD_PRINT_FILE FILENAME="nothing.gcode"'); eq(await p.js('truth.bad'), [], 'a start sets its own tools'); await other396(p, 'M864 R'); eq(await p.js('truth.bad'), [], 'nor another screen'); await say396(p, 'M864 R'); eq(await p.js('truth.bad'), ['puts tools back that somebody else has set: M864 R'], 'and tidying up');
+});
 
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;
 if (only.ran) console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');

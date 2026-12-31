@@ -20,6 +20,7 @@
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
 // port so far), and every fourth seed one that can not.  And a third, for some of the fixed seeds: the one
 // that also knows in which dock the head was left, and whose tools it has.  And the newest, for some more.
+import { pathToFileURL } from 'node:url';
 import { open, sleep, myPart } from './drive.mjs';
 
 // What it has found, as the fewest events that show it (each fails in Dockside 01f58f9, unless it says another), and
@@ -61,15 +62,17 @@ const STORIES = [
   ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],
   ['a failed tool change whose question is gone', 1, 'print runs 800ms,tool change fails 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Try again', 'home'], sent: 'INDX_RETRY_CHANGE' }],
   ['a head that nobody knows the place of', 1, 'print runs 800ms,head gets stuck 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Printhead is out', 'home'], sent: 'INDX_RETRY_CHANGE' }],
-  ['a full bin whose question is gone', 1, 'print runs 800ms,bin is full 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Resume', 'home'], sent: 'RESUME' }],
+  ['a full bin whose question is gone', 1, 'print runs 800ms,bin is full 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Resume', 'home'], sent: 'RESUME JOB=1' }],
   ['a pause without a print', 1, 'other pauses 800ms,lost 1500ms', '415', { by: ['End pause', 'End pause', 'home'], sent: 'CLEAR_PAUSE' }],
 ];
 const FIXED = [1, 2, 3, 4, 5, 6, 7, 8], FIXED_415 = [1, 2, 3, 4], FIXED_414 = [5, 6, 7], FIXED_NEEDS = [9, 10, 11], LENGTH = 16;
-const args = process.argv.slice(2), at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
+// (test/run.mjs has the judge from here, and is not told what to run with these words)
+const main = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const args = main ? process.argv.slice(2) : [], at = args.indexOf('--events'), given = at >= 0 ? args.splice(at, 2)[1].split(',').map((x) => x.trim()) : null;
 const short = args.includes('--short'), PORTS = ['next', 'needs', 'asks', 'fan', '415', '414'], ahead = PORTS.find((x) => args.includes(`--${x}`)) || process.env.PRINTER || '', seeds = args.filter((x) => /^\d/.test(x)).flatMap((x) => { const [a, b] = x.split('..').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
 
 // (a printer that is not known would be the old one, and what is no seed would be all of them, and nobody would see that)
-const odd = [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => !/^\d+(\.\.\d+)?$/.test(x) && !['--short', ...PORTS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: 4711 (a seed), 100..160, --events, --short, ${PORTS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }
+const odd = main && [...args, ...(ahead ? [`--${ahead}`] : [])].find((x) => !/^\d+(\.\.\d+)?$/.test(x) && !['--short', ...PORTS.map((n) => `--${n}`)].includes(x)); if (odd) { console.log(`There is no ${odd}.  There are: 4711 (a seed), 100..160, --events, --short, ${PORTS.map((n) => `--${n}`).join(', ')}`); process.exit(1); }
 
 // (mulberry32: the same numbers for the same seed, on every machine)
 const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -78,7 +81,10 @@ const dice = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5)
 // It knows what is really so (truth), also what no screen is told: where the head stands, and whose job
 // runs with which tools and which heat.  Commands of this screen are looked at in the moment in which the
 // printer runs them, since that is where a check that was right a second ago can be wrong
-const JUDGE = `(() => {
+//   Whose command it is stands behind each line of this screen, as a tab, or a vertical tab for a start or a schedule: the
+// printer takes both for a space there, also where it looks at a whole script as it comes in (which print a PAUSE, a RESUME
+// or a CANCEL_PRINT is for), and its answer to the line is the one that it has for it without this
+export const JUDGE = `(() => {
   const truth = window.truth = { head: null, job: null, tools: 'none', bad: [], sent: [], homes: 0 }, say = (x) => truth.bad.push(x);
   const o = sim.o, tc = () => sim.o.indx_toolchanger, map = () => { const m = sim.o.indx_tool_mapping; return JSON.stringify([m.enabled, m.gcode_to_tool, m.joins]); };
   const free = () => !sim.occupied, MOVES = /^(G28|SCREEN_HOME|SCREEN_PICK|SCREEN_PARK|INDX_PICK_TOOL|INDX_DOCK_CALIBRATE|SDCARD_PRINT_FILE|LOAD_FILAMENT|UNLOAD_FILAMENT|CHANGE_FILAMENT|PURGE_FILAMENT|_PRINT_AFTER_CLEAR|_COLD_PULL_PICK|SCREEN_MOVE|G1|G0)\\b/;
@@ -87,21 +93,21 @@ const JUDGE = `(() => {
   // whose command it is
   let mine = false; const answer = sim.answer.bind(sim), script = sim.script.bind(sim), run = sim.run.bind(sim);
   sim.answer = (m, q) => { mine = m === 'printer.gcode.script'; try { return answer(m, q); } finally { mine = false; } };
-  sim.script = (t) => script(mine ? t.split('\\n').map((l) => (l.trim() ? (/SDCARD_PRINT_FILE|PRINT_AFTER FILE/.test(t) ? '\\u0002' : '\\u0001') + l : l)).join('\\n') : t);
-  sim.run = async (l) => {
-    const by = l.charCodeAt(0); if (by > 2) return run(l); l = l.slice(1).trim(); truth.sent.push(l);
+  sim.script = (t) => script(mine ? t.split('\\n').map((l) => (l.trim() ? l + (/SDCARD_PRINT_FILE|PRINT_AFTER FILE/.test(t) ? '\\v' : '\\t') : l)).join('\\n') : t);
+  sim.run = async (line) => {
+    const by = line.at(-1), l = line.trim(); if (by !== '\\t' && by !== '\\v') return run(line); truth.sent.push(l);
     if (truth.head !== null && tc().calibrating === null && MOVES.test(l)) say('moves with the printhead in dock ' + truth.head + ': ' + l);
     if (truth.head !== null && /^PRINT_AFTER FILE/.test(l)) say('schedules a print with the printhead in dock ' + truth.head);
     // (but for the nozzle in a tool change that failed: somebody has to reach in there, and the printer heats it again)
     if (!free() && !(tc().change_due && l === 'M104 S0') && /^(TURN_OFF_HEATERS|M140 S0|M104 S0|SET_HEATER_TEMPERATURE\\b.*TARGET=0)/.test(l)) say('takes the heat of a print: ' + l);
     if (!free() && /^M86[34] R|^INDX_TOOL_MAPPING/.test(l)) say('takes the tools of a print: ' + l);
-    if (by === 1 && truth.tools === 'other' && /^M86[34] R/.test(l)) say('puts tools back that somebody else has set: ' + l);
+    if (by === '\\t' && truth.tools === 'other' && /^M86[34] R/.test(l)) say('puts tools back that somebody else has set: ' + l);
     if (/^INDX_DOCK_ACCEPT/.test(l)) {
       const st = sim.o.stepper_enable.steppers; if (st.stepper_x !== false || st.stepper_y !== false) say('measures a dock with a motor on');
       const at = dockside.ui.cal?.at; if (at !== tc().calibrating) say('measures dock ' + tc().calibrating + ', and shows ' + at);
-      const x = await run(l); truth.head = null; return x;
+      const x = await run(line); truth.head = null; return x;
     }
-    const x = await run(l); if (/^SCREEN_HOME/.test(l)) truth.homes++; return x;
+    const x = await run(line); if (/^SCREEN_HOME/.test(l)) truth.homes++; return x;
   };
   // what is on the screen, held against what is so.  Notices take a moment: only what stays is wrong
   window.look = () => {
@@ -302,24 +308,26 @@ async function shorten(seed, log, next) {
   return l;
 }
 
-let bad = 0, done = 0; const list = (x) => x.split(',').map((e) => e.trim());
-const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next, want]) => ({ name, seed, events: list(events), next, want })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' })), ...FIXED_NEEDS.map((seed) => ({ seed, next: 'needs' }))];
-for (const { seed, events = null, name = '', next = ahead, want = {} } of run) {
-  if (!myPart()) continue; done++;
-  const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next, want); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
-  // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
-  // in a recorded one every event counts)
-  if (!r.wrong && events && (name ? r.skipped.length : !r.log.length)) r.wrong = `not possible when its turn came: ${r.skipped.join(', ')}`;
-  // (one that is to have no way on has to fail for that, and for nothing else)
-  if (want.fails && r.log.length && !r.skipped.length) { r.none = want.fails.test(r.wrong); r.wrong = r.none ? '' : r.wrong || `a way on where there is none: pressed ${r.did.join(', ')}`; }
-  // (and the others by the buttons that are meant for it, and with what the printer got from this page)
-  let k = 0; for (const x of r.did) if (x === want.by?.[k]) k++;
-  if (!r.wrong && k < (want.by?.length || 0)) r.wrong = `the way on was ${r.did.join(', ')}, and not ${want.by.join(', ')}`;
-  if (!r.wrong && want.sent && !r.sent.some((x) => x.startsWith(want.sent))) r.wrong = `this page has not sent ${want.sent}: ${r.did.join(', ')}`;
-  const left = r.skipped.length ? `; not possible, left out: ${r.skipped.join(', ')}` : '';
-  if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${r.none ? ', and it says so' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}${given || want.by ? `; the way on: ${r.did.join(', ')}` : ''}`); continue; }
-  bad++; const l = short && r.log.length ? await shorten(seed, r.log, next) : r.log;
-  console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.slice(-12).join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
+if (main) {
+  let bad = 0, done = 0; const list = (x) => x.split(',').map((e) => e.trim());
+  const run = given ? [{ seed: seeds[0] || 1, events: given }] : seeds.length ? seeds.map((seed) => ({ seed })) : [...STORIES.map(([name, seed, events, next, want]) => ({ name, seed, events: list(events), next, want })), ...FIXED.map((seed) => ({ seed })), ...FIXED_415.map((seed) => ({ seed, next: '415' })), ...FIXED_414.map((seed) => ({ seed, next: '414' })), ...FIXED_NEEDS.map((seed) => ({ seed, next: 'needs' }))];
+  for (const { seed, events = null, name = '', next = ahead, want = {} } of run) {
+    if (!myPart()) continue; done++;
+    const called = `${name || `order ${seed}`}${next ? `, port ${next}` : ''}`; let r; try { r = await play(seed, events, next, want); } catch (e) { bad++; console.log(`FAILED ${called}\n ${e.message}`); continue; }
+    // (a sequence that is given is one that has to happen: one of which nothing was possible has shown nothing, and
+    // in a recorded one every event counts)
+    if (!r.wrong && events && (name ? r.skipped.length : !r.log.length)) r.wrong = `not possible when its turn came: ${r.skipped.join(', ')}`;
+    // (one that is to have no way on has to fail for that, and for nothing else)
+    if (want.fails && r.log.length && !r.skipped.length) { r.none = want.fails.test(r.wrong); r.wrong = r.none ? '' : r.wrong || `a way on where there is none: pressed ${r.did.join(', ')}`; }
+    // (and the others by the buttons that are meant for it, and with what the printer got from this page)
+    let k = 0; for (const x of r.did) if (x === want.by?.[k]) k++;
+    if (!r.wrong && k < (want.by?.length || 0)) r.wrong = `the way on was ${r.did.join(', ')}, and not ${want.by.join(', ')}`;
+    if (!r.wrong && want.sent && !r.sent.some((x) => `${x} `.startsWith(`${want.sent} `))) r.wrong = `this page has not sent ${want.sent}: ${r.did.join(', ')}`;
+    const left = r.skipped.length ? `; not possible, left out: ${r.skipped.join(', ')}` : '';
+    if (!r.wrong) { console.log(`ok     ${called}: ${r.log.length} events${r.blind ? ', a printer that can not look itself' : ''}${r.none ? ', and it says so' : ''}${given ? `: ${r.log.join(', ')}` : ''}${left}${given || want.by ? `; the way on: ${r.did.join(', ')}` : ''}`); continue; }
+    bad++; const l = short && r.log.length ? await shorten(seed, r.log, next) : r.log;
+    console.log(`FAILED ${called}\n ${r.wrong}${left}\n events: ${l.join(', ')}\n sent:   ${r.sent.slice(-12).join(' | ')}\n again:  node --experimental-websocket test/order.mjs ${seed}${next ? ` --${next}` : ''} --events '${l.join(',')}'`);
+  }
+  if (!given) console.log(`${done} sequences, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
 }
-if (!given) console.log(`${done} sequences, ${bad} failed`);
-process.exit(bad ? 1 : 0);
