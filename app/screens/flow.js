@@ -670,10 +670,10 @@ function wayOut(f, p) {
 // (for as long as it is that pause.  The status says so a moment after the question: until it has, it may still come.  A
 // connection that was lost brings its question back by itself)
 let binLeft = null; const SOON = 5000;
-const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: steady(), told: false }; s.prompt = null; };
+const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: performance.now(), told: false }; s.prompt = null; };
 export const binAway = () => {
   if (binLeft && binAsks()) binLeft.told = true;
-  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || steady() - binLeft.at > SOON)))) binLeft = null;
+  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || performance.now() - binLeft.at > SOON)))) binLeft = null;
   return binLeft?.p || null;
 };
 acts.binlater = () => { const p = s.prompt; if (p && !p.sent && binAsks() && binOnly(p)) putAway(p); set({}); };

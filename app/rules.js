@@ -216,6 +216,23 @@ export const boardSays = (state) => (state === 'no_answer' ? 'last' : state === 
 // is not reported is no other one)
 export const sameHeat = (x, { n, target }) => x.n === n && (x.target ?? null) === (target ?? null);
 
+// --- time ----------------------------------------------------------------
+// Has the printer's computer run on since a time was noted (by, see clockBy in plate.js), or was it started anew?  Only then its
+// clock that nobody sets begins at nothing, and its time of day counts instead.  Started anew, it was started later than the note
+// was written: so by its time of day later than before by all that it had been on by then (on, in s).  Anything less, or earlier, is a
+// time of day that was put right, by however much, and says nothing.
+//   up, time   those two clocks now, in s.  id: which start of Klipper this is.  heard: those that this page has seen without having
+//              lost the connection, which no start of that computer leaves standing
+// by.on is missing in a note of an older version: there a minute has to do.  null: nobody can say
+const SLACK = 60000;
+export function ranOn({ by, up, time = null, id = null, heard = [] }) {
+  if (by.id != null && (by.id === id || heard.includes(by.id))) return true;
+  if (by.on != null && up < by.on - 2) return false;
+  if (by.time == null || time == null) return null;
+  const later = (time - up) * 1000 - (by.up - by.time);
+  return by.on == null ? Math.abs(later) < SLACK : later < Math.max(SLACK, by.on * 1000);
+}
+
 // --- what others have said -----------------------------------------------
 // The printer's status is numbers, yes or no, and words, and a page writes them as they are.  Nothing sees to it that they are:
 // a variable of a macro takes any text, and so may the next version of a module (hyiger/dockside#366).  So what could begin an
