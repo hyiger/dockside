@@ -2173,7 +2173,10 @@ await test('55: one answer for each question', 'speed=4', async (p) => {
 await test('55: giving up while the printer is busy', 'speed=4', async (p) => {
   await spy(p); await p.js(`sim.script('LOAD_FILAMENT TOOL=1 FILAMENT=PLA')`); await p.see('into tool 1', 20000); await sleep(550); await hold(p); await p.tap('Abort'); await sleep(400); await dead(p, 'Abort'); await dead(p, 'Continue'); await release(p); await p.see('Ready'); eq([await p.js('dockside.ui.flow'), await calls(p, '/_LOAD/')], [null, [`_LOAD_FILAMENT_ABORT LOAD=${await loadNr(p)}`]], 'given up');
   // the question of a print
-  await p.sim('print'); await p.see('Printing'); await p.sim('m600').catch(() => {}); await p.js(`sim.o['gcode_macro M600'].step||sim.script('M600')`); await p.see('Filament change, tool', 40000); await sleep(4000); await sleep(550); await p.ready('Continue'); await p.tap('Continue'); await p.see('Is only the new color', 40000); await sleep(550); await p.js('calls.length=0'); await hold(p); await p.tap('Resume print'); await sleep(500); await dead(p, 'Resume print'); await dead(p, 'Purge more'); await p.js(`dockside.acts.prompt('_PRINT_CHANGE_RESUME')`); await release(p); await p.see('Printing', 20000); eq(alone(await calls(p, '/_PRINT_CHANGE/')), ['_PRINT_CHANGE_RESUME'], 'resumed once');
+  await p.sim('print'); await p.see('Printing'); await p.sim('m600').catch(() => {}); await p.js(`sim.o['gcode_macro M600'].step||sim.script('M600')`); await p.see('Filament change, tool', 40000); await sleep(4000); await sleep(550); await p.ready('Continue'); await p.tap('Continue'); await p.see('Is only the new color', 40000); await sleep(550); await p.js('calls.length=0'); await hold(p);
+  // (what the button carries: which pause, which print and, where the printer counts them, which change)
+  const its = await p.js(`[...dockside.s.prompt.groups.flat(),...dockside.s.prompt.footer].map((b)=>b.gcode).find((g)=>/^_PRINT_CHANGE_RESUME PAUSE=1 JOB=1( CHANGE=1)?$/.test(g))`);
+  await p.tap('Resume print'); await sleep(500); await dead(p, 'Resume print'); await dead(p, 'Purge more'); await p.js(`dockside.acts.prompt('${its}')`); await release(p); await p.see('Printing', 20000); eq(alone(await calls(p, '/_PRINT_CHANGE/')), alone([its]), 'resumed once');
 });
 await test('56: a file that was replaced while the connection was lost', 'speed=4&tools=4' + LISTED, async (p) => {
   const lose = () => p.js(`sim.up=false;sim.emit('close')`), list = (js) => p.js(`(()=>{const a=sim.base||=sim.answer.bind(sim);sim.answer=async(m,q)=>{${js};return a(m,q)}})()`), started = () => calls(p, '/SDCARD_PRINT|M863|PRINT_AFTER/');
@@ -6623,6 +6626,15 @@ for (const port of ['fan', '415']) await test(`407: each step of a cold pull is 
 });
 await test('407: after a cold pull its tool is shown as empty, and a file that needs it says so', 'speed=20&port=asks', async (p) => {
   await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Ready to print', 9000); await p.tap('Care'); await p.tap('Cold pull'); await p.tap('T1'); await p.see('Unload the tool'); await sleep(550);
+// (Klipper makes its status anew when it starts: what this printer doesn't have, it doesn't have then either)
+for (const port of ['old', '415']) await test(`407: which cold pull its buttons are for, also after a new start of Klipper, port ${port}`, `speed=20&port=${port}`, async (p) => {
+  const no = (n) => (port === 'old' ? '' : ` PULL=${n}`), asks = () => p.js(`[...dockside.s.prompt.groups.flat(),...dockside.s.prompt.footer].map((b)=>b.gcode)`), counts = () => p.js(`(sim.o['gcode_macro COLD_PULL'].pull??null)`); await ear(p); await p.see('Ready');
+  for (const again of [false, true]) {
+    if (again) { await p.js('sim.restart();0'); await p.see('is starting', 9000); await p.see('Ready', 20000); eq(await counts(), port === 'old' ? null : 0, 'a new status'); }
+    await p.js(`void sim.script('COLD_PULL TOOL=1');0`); await p.see('Have light-colored PLA ready', 9000); eq((await asks()).sort(), [`_COLD_PULL_ABORT${no(1)}`, `_COLD_PULL_PICK${no(1)}`], again ? 'its buttons after that' : 'its buttons');
+    await sleep(550); await p.js(`ran.length=0;sim.respond('// action:prompt_end');0`); await p.see('The cold pull of T1 isn’t finished', 9000); await p.tap('End cold pull'); await p.see('Cold pull ended'); await p.tap('Home'); eq(await ran(p, '/_COLD_PULL/'), [`_COLD_PULL_ABORT${no(1)}`], 'what the page sends');
+  }
+});
   for (const w of ['Remove the PTFE', 'Filament check', 'Ready to flush', 'Did melted PLA', 'Ready to pull', 'Remove the filament by hand', 'Cold pull complete']) { await p.tap('Continue'); await p.see(w, 40000); await sleep(550); } await p.tap('Finish');
   await p.tap('Home'); await till(p, `/^1\\s+Empty\\s+Tap to load/.test(document.querySelectorAll('.k')[1].innerText)`, 9000); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.gone('Ready to print'); await p.see('mismatch'); await p.look('cold-emptied');
 });

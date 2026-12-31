@@ -73,6 +73,8 @@ const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
+// (now, and each time that Klipper starts and makes its status anew)
+function onBoot(sim, f) { const before = sim.boot.bind(sim); sim.boot = () => { before(); f(); }; f(); }
 export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
@@ -246,7 +248,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const there = (f) => FILES.some((x) => x.path === f) || !!sim.also?.includes(f);   // (also: files that a test has put into the list)
   // (a question about a tool change has a number of its own: each start of Klipper begins at another one)
   let lastNo = null; const changeNo = () => { lastNo ??= 1e9 + Math.floor(Math.random() * (1e12 - 1e9)); return ++lastNo; };
-  const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
+  const eachBoot = (f) => onBoot(sim, f);
   // The tool of a pause
   const alsoOn = (names, first) => { for (const k of names) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { first(k); return before(...a); }; } };
   if (loads) {
@@ -623,5 +625,5 @@ export function old(sim) {
   };
   // (nothing looks which command may run, and the questions of a cold pull, a calibration and a filament change have no numbers)
   sim.gate = () => {}; sim.calNo = () => ''; for (const k of ['pullNo', 'no600']) Object.defineProperty(sim, k, { value: '' });
-  Object.defineProperty(sim.o['gcode_macro COLD_PULL'], 'pull', { get() {}, set() {} });
+  onBoot(sim, () => Object.defineProperty(sim.o['gcode_macro COLD_PULL'], 'pull', { get() {}, set() {} }));
 }
