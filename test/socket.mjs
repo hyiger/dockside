@@ -1687,6 +1687,12 @@ for (const [kind, asks] of [['lost', 'Return it by hand to its original dock (3)
   await p.see('Ready'); set('cable_clip_4x.gcode'); s.sim.scenarios[kind](); s.sim.publish(); await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.', 9000); await sleep(1500); eq((await p.text()).includes(asks), false, 'it can start at any moment');
   eq(await p.js(`document.querySelector('[data-act="unlater"]').dataset.look`), '1', 'and it can’t cancel it'); set(''); await p.see(asks, 9000); eq(sent.n, 0, 'nothing was sent');
 });
+// (five minutes before its start, on a page that was opened since: what is noted of that time is all that the page has.  The clock of the screen that
+// scheduled it was ahead, so without the one of the printer there would be hours)
+for (const [what, damage, min = 0] of [['a time in some thousand years', (d) => { d.at = 1e15; }], ['a number as the clock of its time', (d) => { d.by = 5; }, 120], ['all of it, the control', () => {}]]) await test(`348: no hand is asked for right before a scheduled print, with ${what} in its note`, 'control=1', async (p, { s }) => {
+  await off350(p, min); await inHour(p); await sleep(900); damage(s.sim.db.plate.due); await passes350(s, 3300); await p.reload(); await p.see('is scheduled', 20000); await sleep(1500); await p.js(`dockside.set({sheet:{k:'plate'}});0`); await p.see('Is the plate clear?');
+  await p.see('is still scheduled and can start by itself. Keep your hands out of the printer.'); eq([(await p.text()).includes('Check the plate and remove anything on it'), timer(s).file], [false, CLIP], 'nobody reaches for the plate'); await p.ready('Cancel scheduled print');
+});
 // (the page that knew the file is gone, and nobody says that the file was replaced.  hot: the new one has the size, the time and the tools of the
 // old one, and a hotter bed)
 const away369 = async (p, fn) => { const url = await p.js('location.href'); await p.js(`setTimeout(()=>{location.href='about:blank'});0`); await sleep(700); await fn(); await p.js(`setTimeout(()=>{location.href=${JSON.stringify(url)}});0`).catch(() => {}); await sleep(500); };

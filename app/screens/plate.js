@@ -450,14 +450,15 @@ const NOZZLE = 'nozzle', nozzleOff = () => handFirst(true, true)?.k === NOZZLE;
 // that is known here is kept until shortly before (outdated)
 // (TIGHT: docks that were calibrated from Care, see tightNoted in store.js.  The printer doesn't know of those)
 const SETUP = 'setup', SCREWS = 'screws', TIGHT = 'tight', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS, TIGHT].includes(k) ? k : ''; };
-// Can a scheduled print start by itself in the next minutes, or at a time that nobody knows here?  The printer looks at nothing
+// Can a scheduled print start by itself in the next minutes, or at a time that nobody knows here (also with a note of it that was
+// damaged, where only the clock of this screen says that there is time: see lookIn)?  The printer looks at nothing
 // that only a screen knows, so as long as it can, no page sends a hand into the printer: it says so, and offers to cancel that
 // print first (dueSays, dueBtn).  Hours before there is time for the hand, and nobody is urged to cancel anything.  null, or
 // { file, id }.  (Not one that waits for a clear plate.  And at a dock that is being calibrated, or that the printer keeps
 // itself, it starts nothing)
 const NEAR = 600000;
 export function startsSoon() {
-  const { file, id, asking } = macro('PRINT_AFTER'), d = itsDue(file, id), ms = d ? until(d) : toStart(); if (!file || asking || occupied() || toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return null;
+  const { file, id, asking } = macro('PRINT_AFTER'), d = itsDue(file, id), ms = d ? lookIn(d) : toStart(); if (!file || asking || occupied() || toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return null;
   return ms === null || ms <= NEAR ? { file, id } : null;
 }
 const dueText = (d) => `${esc(plainName(d.file))} is still scheduled and can start by itself. Keep your hands out of the printer.`;
