@@ -127,7 +127,8 @@ change, a calibration, *Measure dock* or heat, the page of the lost connection n
 it, and to keep your hands out. The same message stays after that until somebody has read it. It comes before the page of
 a dock, a fault or a question of the printer, and until then none of them asks for a hand in the printer. For what has a
 page of its own that comes back, such as loading a filament or *Resume*, it is said only if the printer may not have got
-the command yet.
+the command yet. For a load, a filament change and a cold pull the message goes by itself once the printer asks its next
+question.
 
 The answer has to be the same, too. A command that had to wait goes out only if what somebody has decided by is still
 so: the same print in the same state, tool in the head, filaments, skipped objects, question of the printer. For

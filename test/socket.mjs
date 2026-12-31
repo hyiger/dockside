@@ -1876,6 +1876,11 @@ for (const [what, press, name, is, did] of DOES374) {
     s.back(); await p.see('Ready', 20000); await p.see(HANDS); await sleep(1500); eq(got(is).length, 1, 'it was carried out late');
   });
 }
+await test('374: a load that has arrived after all is in doubt no more, and one that has not still is', 'control=1', async (p, { s }) => {
+  const LOAD = 'confirmed this: Load.', load = async () => { await p.see('Ready', 9000); await p.js(`dockside.ui.sel=new Set([6]);dockside.acts.pick('load');0`); await p.see('Which filament'); await p.tap('PLA'); await p.tap('Teal'); await p.tap('Load tool 6'); };
+  const as = swallows(s, /^LOAD_/); await load(); await p.see('Printer connection lost'); await p.see(LOAD); as(); await p.gone('Printer connection lost', 9000); await sleep(4000); await p.see(LOAD); await p.tap('OK'); await p.gone(LOAD);
+  await load(); await sleep(300); s.cut(); await p.see('Printer connection lost'); await p.see(LOAD); await p.see('Filament detected', 20000); await p.gone(LOAD); await p.ready('Continue', 9000); eq(await errs(p), [], 'the printer asks its next question');
+});
 await test('374: what goes with one connection is one message, and what has words of its own keeps them', 'control=1', async (p, { s }) => {
   await p.see('Ready'); s.quiet(); await p.js(`dockside.acts.home();dockside.acts.jog('X1');dockside.acts.jog('X1');dockside.acts.sheet('heat');dockside.set({sheet:{k:'heat',what:'bed',value:60}});dockside.acts.hgo();dockside.acts.light('1');0`); await sleep(300);
   s.cut(); await p.see('Printer connection lost'); await p.see('confirmed this: '); const said = /confirmed this: ([^.]*)\./.exec(await p.text())[1]; eq([said.includes('Home'), said.includes('Heat bed to 60 °C'), said.split('Move').length <= 2, /light|LED/.test(said)], [true, true, true, false], said); eq((await errs(p)).length, 1, 'one'); s.back(); await p.see('Ready', 9000); await p.tap('OK'); await p.gone(HANDS);
