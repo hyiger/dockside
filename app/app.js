@@ -138,9 +138,16 @@ function inSight() {
   atDlg = over?.dataset.dlg || ''; if (!over) atPage = key; toldIt = all.filter((e) => !come.includes(e) || here.includes(e)).map((e) => e.textContent);
   if (!opens) here[0]?.scrollIntoView({ block: 'nearest' });
 }
+// A phone's page that is enlarged is more than its window: what opens, or comes up by itself, is brought there with its title.  Else
+// somebody looks at the middle of another page, or, after STOP, at nothing at all
+let open$ = [];
+function inWindow() {
+  const over = root.querySelector('.over .dlg'), was = open$, now = open$ = [page, over?.dataset.dlg || '', !!root.querySelector('main>.prob')]; if (!document.documentElement.classList.contains('large')) return;
+  if (over ? now[1] !== was[1] : now[0] !== was[0] || now[2] !== was[2]) (over || root.querySelector('main')).querySelector('h1,h2')?.scrollIntoView({ block: 'start', inline: 'start' });
+}
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); inWindow(); tell(); };
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
 // inert meanwhile.  STOP is not, and nothing takes the focus away from it.

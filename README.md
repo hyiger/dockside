@@ -161,6 +161,9 @@ Placeholder:
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in
   the window. A finger that stops a page while it glides presses and holds nothing. One that goes up or down
   scrolls, also from a bar or from the drawing of the bed. A bar follows only a finger that goes sideways.
+  Two fingers enlarge the page, up to what the browser allows, and make it small again. Meanwhile one finger moves it,
+  also from a bar or a picture, and what opens is brought into the window. **STOP and the bar of the pages stay where
+  they are on the glass, and as large**, and so does what STOP says.
   Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
@@ -428,6 +431,7 @@ Placeholder:
   | Pinch, drag, double tap | the picture of a print, and its bed: zoom | − and + |
   | Tap an object | the bed of a print: skip it, the rest goes on | |
   | Pinch | files: 2 to 6 in a row | "Tile size" |
+  | Pinch | anywhere else on a phone: the page larger | the browser's own zoom |
   | Slide | fans, light, temperatures, speed, flow | a tap is one step. A value from another screen or a console can be outside the bar: then it says so, and a tap sends nothing |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |

@@ -6,6 +6,7 @@
 //   long press        data-long                   0.5 s, the action gets the place
 //   slide             data-slide                  sideways, relative: a touch alone changes one step
 //   pinch, drag       data-zoom, data-grid        zoom and pan; pictures per row
+//   pinch             anywhere else on a phone    the browser enlarges the page
 //   drag down         data-drag                   puts a sheet away
 //   flick sideways    anywhere else               back, or the next tab
 //
@@ -28,6 +29,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const isStop = (el) => !!el && ['estop', 'rehalt'].includes(el.dataset.act);
 const button = (at) => { const el = at?.closest?.('[data-act]'); return el && !el.disabled ? el : null; };
 const usable = (e) => button(e.target);
+const own = (e, what) => (large() ? null : e.target.closest(what));   // (where a gesture is this page's: see pin)
 const run = (el, name, extra) => { rest(); typed = null; acts[name]?.(el.dataset.arg ?? '', extra ?? (el.dataset.tag === undefined ? undefined : { tag: el.dataset.tag })); };
 // What a finger or a key holds is the button it came down on, for as long
 // as it can be pressed: not another one that took its place, and not one
@@ -49,14 +51,32 @@ const more = (el) => el.toggleAttribute('data-more', el.scrollHeight - el.client
 //   (a jump or two is no glide: a page that begins at its top, or a message that is brought into sight.  On a phone the bar and the
 // dialogs stay in their place while the page glides)
 let glide = { of: null, n: 0, t: 0 };   // what is scrolled, how often it has moved without a rest, and when last
-const glides = (el, t) => glide.n > 3 && t - glide.t < 100 && glide.of.contains(el) && !(glide.of === document && el.closest('html.narrow :is(nav,.over)'));
-const top = (el) => el.getBoundingClientRect().y;
+const glides = (el, t) => glide.n > 3 && t - glide.t < 100 && glide.of.contains(el) && !(glide.of === document && el.closest(large() ? 'nav' : 'html.narrow :is(nav,.over)'));
+const lies = (el) => { const r = el.getBoundingClientRect(); return { x: r.x - (vv?.offsetLeft || 0), y: r.y - (vv?.offsetTop || 0) }; };   // (on the glass)
+const moved = (of, t) => {
+  glide = { of, n: glide.of === of && t - glide.t < 100 ? glide.n + 1 : 1, t };
+  if (g?.y && of.contains(g.el) && dist(lies(g.el), g.y) > 3) { drop(); spent = true; }
+};
 addEventListener('scroll', (e) => {
-  const of = e.target, t = e.timeStamp; glide = { of, n: glide.of === of && t - glide.t < 100 ? glide.n + 1 : 1, t };
-  if (shots.at(-1)?.at.get(of) !== rolled(of)) slip();   // (else a drawing has moved it, see shoot)
-  if (g?.y !== undefined && of.contains(g.el) && Math.abs(top(g.el) - g.y) > 3) { drop(); spent = true; }
-  if (of.matches?.('.re>.scroll')) more(of);
+  const of = e.target; if (shots.at(-1)?.at.get(of) !== rolled(of)) slip();   // (else a drawing has moved it, see shoot)
+  moved(of, e.timeStamp); if (of.matches?.('.re>.scroll')) more(of);
 }, true);
+// On a phone two fingers enlarge the page, as they do on every other one, where they have no use of their own here: on the large picture,
+// the bed and the files they have.  While it is enlarged (html.large in style.css) the browser has all of what fingers do but a tap and a
+// hold: one finger moves the page, also from a bar or from the picture, and two make it small again.  Else there would be places that
+// nobody comes away from.
+//   STOP has to be in the window then, too, and the browser enlarges and moves all that is on the page.  So the bar with STOP, and what is
+// said for a moment, are drawn against that: they stay where they are on the glass, and as large.  (--vx and the others: by how much, in
+// the screen's own pixels.  A phone that is turned can have the wide screen by then, in the middle of its window)
+const vv = window.visualViewport, root$ = document.documentElement, large = () => root$.classList.contains('large'), narrow = () => root$.classList.contains('narrow');
+function pin() {
+  const { scale: n, offsetLeft: x, offsetTop: y, height: h } = vv, on = n > 1.001 && document.body.classList.contains('live'); if (!on && !large()) return;
+  root$.classList.toggle('large', on); slip();
+  const o = narrow() ? { x: 0, y: 0 } : document.getElementById('fit').getBoundingClientRect(), by = { x: x + o.x / n - o.x, y: y + o.y / n - o.y, b: y + h - h * n };
+  for (const k$ in by) root$.style.setProperty(`--v${k$}`, `${by[k$] / k()}px`); root$.style.setProperty('--vs', 1 / n);
+}
+vv?.addEventListener('resize', pin); vv?.addEventListener('scroll', (e) => { pin(); if (large()) moved(document, e.timeStamp); });
+addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another layout, once it is there)
 // What has only just come under a finger is not what that was put down for.  The second of two quick taps lands on what the first
 // one has brought up, or has uncovered, and a tap on a page lands on the question that came in that moment.  So a finger presses
 // only what was there, in that place, for the half second before it came down, by what each drawing had put on the glass.
@@ -225,7 +245,7 @@ export function listen(root, fresh) {
     if (stops.size) { drop(); spent = true; return; }
     if (at.size === 1) { const el = usable(e); down = { id: el && id(el), x: e.clientX, y: e.clientY, t: e.timeStamp, early: isNew(el) }; if (el && !down.early) where.key = which(el); }
     if (at.size === 2) {
-      const [a, b] = [...at.values()], zoom = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
+      const [a, b] = [...at.values()], zoom = own(e, '[data-zoom]'), grid = own(e, '[data-grid]');
       drop(); spent = true;
       if (zoom || grid) g = { kind: 'pinch', zoom, grid, d: dist(a, b), k: ui.zoom.k, cols: ui.cols, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
       return;
@@ -233,14 +253,14 @@ export function listen(root, fresh) {
     if (at.size > 2) return;
     drop();
     if (e.pointerType !== 'mouse' && glides(e.target, e.timeStamp)) { spent = true; return; }
-    const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = e.target.closest('[data-zoom]');
+    const el = usable(e), slide = e.target.closest('[data-slide]:not([data-off])'), long = e.target.closest('[data-long]'), zoom = own(e, '[data-zoom]');
     if (slide && looks(slide)) { spent = true; toast(LOOK); }
     else if (slide && isNew(slide)) spent = true;
     else if (slide) { const was = pending(slide), v = was ? was.v : value(slide); g = { kind: 'slide', el: slide, id: id(slide), p, v, now: v, tap: true, least: outside(slide, v) ? slide.clientWidth * slide.dataset.step / (slide.dataset.max - slide.dataset.min) : 0, seen: was?.seen || new Set([value(slide)]) }; }
-    else if (el?.dataset.hold) { if (!looks(el) && !isNew(el)) hold(el, { p, y: top(el) }); }   // (a screen that only looks: the lift says why)
+    else if (el?.dataset.hold) { if (!looks(el) && !isNew(el)) hold(el, { p, y: lies(el) }); }   // (a screen that only looks: the lift says why)
     else if (long && !long.disabled && !isNew(long)) {
       long.dataset.held = '1';
-      g = { kind: 'long', el: long, id: id(long), p, y: top(long), t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
+      g = { kind: 'long', el: long, id: id(long), p, y: lies(long), t: e.timeStamp, timer: setTimeout(() => { const sel = long.dataset.sweep, was = g.id; upToDate(); if (g?.el !== long) return; drop(); spent = true; if (!there(long, was)) return; if (looks(long)) return toast(LOOK); run(long, long.dataset.long, { ...p, el: long }); if (sel) g = { kind: 'sweep', p }; }, 500) };
     } else if (zoom) g = { kind: 'pan', zoom, p, last: p };
     else g = { kind: 'free', p, t: e.timeStamp, sheet: null, can: e.target.closest('.body[data-more]') ? null : e.target.closest('[data-drag]') };   // (a long text is for reading: there a finger scrolls)
   });
@@ -322,20 +342,21 @@ export function listen(root, fresh) {
   };
   root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
-  // Two fingers belong to this page, not to the browser
+  // Two fingers belong to this page, not to the browser, but where they enlarge it (see pin).  One of them on STOP presses that
+  const ours = () => (large() ? '.stop' : narrow() ? '.stop,[data-zoom],[data-grid]' : '*');
   const ended = () => { told = false; lift(); };
   root.addEventListener('touchstart', (e) => {
     told = true; e.target.addEventListener('touchend', ended, { once: true });
-    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    if (e.touches.length > 1 && e.cancelable && [...e.touches].some((f) => f.target.closest?.(ours()))) e.preventDefault();
     const stop = usable(e); if (isStop(stop)) for (const f of e.changedTouches) stops.set(`t${f.identifier}`, { act: stop.dataset.act, t: e.timeStamp });
   }, { passive: false });
   addEventListener('touchend', (e) => { for (const f of e.changedTouches) pressStop(`t${f.identifier}`, f, e.timeStamp); });
   addEventListener('touchcancel', (e) => { for (const f of e.changedTouches) stops.delete(`t${f.identifier}`); });
   let turned = 0;
   root.addEventListener('wheel', (e) => {
-    const box = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
+    const box = own(e, '[data-zoom]'), grid = own(e, '[data-grid]');
     if (box) { e.preventDefault(); const c = inside(box, point(e)); zoomTo(box, ui.zoom.k * Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .003)), c.x, c.y); }
-    else if (e.ctrlKey) { e.preventDefault(); if (grid && Math.abs(turned += e.deltaY) > 25) { set({ cols: Math.min(6, Math.max(2, ui.cols + Math.sign(turned))) }); turned = 0; } }
+    else if (e.ctrlKey && (grid || !(narrow() || large()))) { e.preventDefault(); if (grid && Math.abs(turned += e.deltaY) > 25) { set({ cols: Math.min(6, Math.max(2, ui.cols + Math.sign(turned))) }); turned = 0; } }
   }, { passive: false });
   for (const n of ['contextmenu', 'dragstart', 'selectstart']) root.addEventListener(n, (e) => e.preventDefault());
   root.addEventListener('keydown', (e) => {
