@@ -2,7 +2,7 @@
 // X and Y as the printer has them, the docks in front (below), the waste
 // bin at the right.
 import { s, gcode, job, jobSince, quote, asSeen, live, addError, thisJob } from '../store.js';
-import { ui, set, acts, icon, btn, esc, printFile, printName, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, clock } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, printFile, printName, tools, tool, held, printing, back, titled, ink, pressed, scale, objectsLeft, allSkipped, hostJob, timeText } from '../ui.js';
 import { cams, camStage, camBar, camShown } from './cam.js';
 import { zoomStyle } from '../gestures.js';
 import { thumb, printThere, standing, freshNote, warnLine, pauseBtn } from './home.js';
@@ -46,7 +46,7 @@ const along = (tab) => ({ file: printThere() ? s.p.print_stats.filename : '', pr
 // (looked at before every drawing, also while the screen is dark)
 export function watchViewer() {
   const v = ui.viewer, st = s.p.print_stats || {}, host = hostJob() && !!s.p.indx_toolchanger?.host_print; if (!v) return;
-  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${clock(new Date(Date.now() - (host ? 0 : st.total_duration || 0) * 1000))}` : ''; if (v.print) ui.zoom = flat(); }
+  if (v.turned()) { v.turned = jobSince(); v.fresh = printing() || host ? `New print, started ${timeText(Date.now() - (host ? 0 : st.total_duration || 0) * 1000)}` : ''; if (v.print) ui.zoom = flat(); }
   if (!v.print) return;
   // (closed since, or one of a computer, which has no file here: then the camera is alone.  A picture that is looked at stays)
   if (printThere()) v.file = st.filename; else if (v.tab === 'cam') v.file = '';

@@ -162,8 +162,17 @@ export function estimate() {
 export const timeLeft = () => { const e = estimate(); return e.sec === null ? null : e; };
 export const leftText = (l) => (l ? (l.about && !l.nearly ? 'about ' : '') + hm(l.sec) : '--');
 // When it is done, '' if nobody can say: a pause has no end that anybody knows
-export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + clock(new Date(Date.now() + l.sec * 1000)) : '');
+export const finishText = (l) => (l?.sec > 0 && s.p.print_stats?.state !== 'paused' ? (l.about ? 'about ' : '') + timeCell(Date.now() + l.sec * 1000) : '');
 export const clock = (d = new Date()) => (s.prefs.h24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+// ... with its day, unless that is today: a moment that is over tells it as well (yesterday), and one that is a week away tells the date,
+// as its weekday is the one of today
+const DAY = 864e5, midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
+export const daysTo = (at) => Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
+const dayOf = (at) => { const n = daysTo(at); return { [-1]: 'yesterday', 0: '', 1: 'tomorrow' }[n] ?? `on ${Math.abs(n) < 7 ? weekday(at) : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`; };
+export const timeText = (at) => `${clock(new Date(at))} ${dayOf(at)}`.trim();
+// ... and where it stands beside other times: the day has a line of its own there
+export const timeCell = (at) => `${clock(new Date(at))}${dayOf(at) && ` <small class="day">${dayOf(at)}</small>`}`;
 const bare = (p) => (p || '').split('/').pop().replace(/\.gcode$/i, '');
 export const fname = (p) => esc(bare(p));
 // Files of one name in several folders look the same.  Where there is another one, as much of its folder goes

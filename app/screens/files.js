@@ -1,11 +1,11 @@
 // Files: pictures, then one file with what it needs and a start
 import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
-import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, recoverText, toHear } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, timeText, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, recoverText, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool } from '../rules.js';
 import { openKeys } from './keys.js';
 import { openPicker } from './filament.js';
 import { loadsNow } from './flow.js';
-import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime, timeText } from './plate.js';
+import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime } from './plate.js';
 import { thumb } from './home.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not

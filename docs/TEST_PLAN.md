@@ -251,7 +251,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | --- | --- | --- | --- | --- |
 | PRN-1 ◆ | *Hold* **Start print** with one tool (`first_layer` or the like) | It starts once. Tool, heat and mesh as in the file | S R D | `files, start, finish` |
 | PRN-2 ◆ | A print with two tools that were matched to other ones | The right colors in the right places | S R | `tools of a file: match, swap, take over, print` |
-| PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer | L R | `71:` |
+| PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer. A finish on another day names the day, as *05:00 tomorrow* | L R | `71:` `426:` |
 | PRN-18 | Tap the time left. Then set the speed to 150 %, skip an object, and **Pause** and **Resume** with it open. Then let the print end | The same time left as on Home, and in words where it comes from: the slicer, the speed, the skipped objects. No finish time in the pause. It closes when the print ends, and **STOP** is there all the time | S R D | `time:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
 | PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow` `310:` |

@@ -28,7 +28,7 @@
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
 import { s, gcode, refusal, quietly, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, askTime, itsTime, NOTIME, upTime, printerTime, samePlate, sameVersion } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, plainName, clock, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
 import { givenUp } from '../rules.js';
 import { notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
@@ -498,11 +498,7 @@ export function stepTime(at, minutes, now = Date.now()) {
   if (at < now + SOON) { at += DAY; while (at > now + DAY) at -= MIN; } else if (at > now + DAY) { at -= DAY; while (at < now + SOON) at += MIN; }
   return at;
 }
-const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-// (a day has 23 hours when the clocks go forward: then less than 24 hours can end on the day after tomorrow)
-const daysTo = (at) => Math.max(0, Math.round((midnight(new Date(at)) - midnight(new Date())) / DAY)), weekday = (at) => new Date(at).toLocaleDateString('en-US', { weekday: 'long' });
-export const dayText = (at) => ['Today, ', 'Tomorrow, '][daysTo(at)]?.concat(weekday(at)) ?? weekday(at);
-export const timeText = (at) => `${clock(new Date(at))}${['', ' tomorrow'][daysTo(at)] ?? ` on ${weekday(at)}`}`;
+export const dayText = (at) => ['Today, ', 'Tomorrow, '][Math.max(0, daysTo(at))]?.concat(weekday(at)) ?? weekday(at);
 // After so many minutes, or at that moment (at).  halt: is it still what was looked at?  Asked last of
 // all, right before it goes out; it says itself why not.
 // jobs, looked: which plate and which version of the file somebody has gone by (samePlate, sameVersion).

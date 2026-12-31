@@ -6568,6 +6568,24 @@ await test('348: a nozzle that was lost in a print: canceled, and the next one w
   await ear(p); await p.sim('print'); await p.see('Printing'); await till(p, 'sim.o.indx_toolchanger.tool>=0', 20000); await p.js(OFF348.lost[0]); await p.see('fell off'); await p.tap('Later'); await p.see('Paused'); await cancel(p); await p.see('Canceled', 15000); await p.ready('Plate is clear', 15000); await p.tap('Plate is clear'); await p.ready('Close'); await p.tap('Close'); await p.js('ran.length=0');
   await openFile(p, 'cable_clip_4x.gcode'); eq((await main348(p)).includes('Ready to print'), false, 'not ready'); await p.see('The head lost the nozzle of T'); await p.tap('Start print'); await p.see('fell off'); await sleep(400); eq(await moves(p), [], 'nothing is started');
 });
+// (what Home says of the finish, and the details of the finish and the start.  left, had: in minutes from now)
+const at426 = async (p, left, had, o = {}) => { await timed(p, (left + had) * 60, had * 60, had / (left + had), o); const h = (await homeSays(p))[1]; await p.tap('Print details'); await p.see('How the time left is estimated'); await sleep(300); const c = await cells(p); await p.tap('Close'); await p.gone('How the time left'); return [h, c['Estimated finish'], c.Started].map((x) => x.replace(/\s+/g, ' ')); };
+await test('426: a finish and a start on another day name the day', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await clockIs(p, 'America/New_York', '2026-12-24T21:00:10');
+  // (a Thursday.  A print has 7 minutes of heating before it, see timed)
+  for (const [what, left, had, finish, start] of [['today', 120, 60, '23:00', '19:53'], ['tomorrow', 480, 60, '05:00 tomorrow', '19:53'], ['in two days, begun yesterday', 2505, 1808, '14:45 on Saturday', '14:45 yesterday'], ['right before midnight', 178, 2, '23:58', '20:51'], ['right after it', 182, 2, '00:02 tomorrow', '20:51'], ['begun two days ago', 60, 2880, '22:00', '20:53 on Tuesday'], ['in six days', 8640, 60, '21:00 on Wednesday', '19:53'], ['in a week', 10080, 60, '21:00 on Dec 31', '19:53'], ['begun a week ago', 60, 10080, '22:00', '20:53 on Dec 17']]) eq(await at426(p, left, had), [finish, finish, start], what);
+  await p.js('dockside.s.prefs.h24=false;0'); eq(await at426(p, 480, 1808), ['5:00 AM tomorrow', '5:00 AM tomorrow', '2:45 PM yesterday'], 'with 12 hours'); eq((await at426(p, 480, 1808, { speed: 1.5 }))[0], 'about 2:20 AM tomorrow', 'about');
+  eq((await at426(p, 480, 1808, { state: 'paused' })).slice(0, 2), ['--', 'Paused'], 'a pause');
+  // the same words as for a print that is scheduled
+  await p.js('dockside.s.prefs.h24=true;0'); eq(await p.js(`import('./ui.js').then((m)=>[2,8,42].map((h)=>m.timeText(Date.now()+h*36e5)))`), ['23:00', '05:00 tomorrow', '15:00 on Saturday'], 'one way to say it');
+});
+await test('426: ... and there is room for it on the display', TIMES, async (p) => {
+  await p.see('Printing'); await still(p); await clockIs(p, 'America/New_York', '2026-12-28T22:48:10'); for (const h24 of [true, false]) { await p.js(`dockside.s.prefs.h24=${h24};0`); await timed(p, 432000, 86400, .3, { speed: 1.5 }); await p.see('on Thursday'); await p.look(`finish-day-${h24 ? 24 : 12}`); await p.tap('Print details'); await p.see('yesterday'); await sleep(400); await p.look(`finish-day-details-${h24 ? 24 : 12}`); await p.tap('Close'); await p.gone('How the time left'); }
+});
+await test('426: ... and on every phone, where Pause stays in its place', `${TIMES}&page&narrow`, async (p) => {
+  await p.see('Printing'); await p.size(390, 844); await still(p); await clockIs(p, 'America/New_York', '2026-12-28T22:48:10'); await p.js('dockside.s.prefs.h24=false;0');
+  for (const z of SIZES) { await sizeOf(p, z); const at = []; for (const [est, words] of [[90000, 'PM'], [432000, 'on Thursday']]) { await timed(p, est, 86400, est === 90000 ? .96 : .3, { speed: 1.5 }); await p.see(words); await sized(p, `finish-day-${z[0]}`); at.push(await p.js(`document.querySelector('[data-act=pause]').getBoundingClientRect().top+scrollY`)); } if (Math.abs(at[0] - at[1]) > 1.5) throw new Error(`${z}: Pause goes from ${at[0]} to ${at[1]}`); }
+});
 
 // --- The connection, the clock, and what a command says of itself ---
 // (connection)
