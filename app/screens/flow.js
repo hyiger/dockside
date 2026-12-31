@@ -1,11 +1,11 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt } from '../store.js';
-import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
+import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent } from '../store.js';
+import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueFirst, dueBtn } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, WAIT } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, onlyAlone, WAIT } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
@@ -52,7 +52,7 @@ export async function startFlow(flow, script, how) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
   if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '', before: counts() } }); kept = null;
-  await follow(script, true, how);
+  await follow(script, true, how, flow.kind === 'm600' ? undefined : onlyAlone());
 }
 // How many loads and changes the printer has counted: the ones that begin now have the next numbers
 const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE_FILAMENT').change });
@@ -95,8 +95,8 @@ let alone = 0;
 function ended() {
   const lf = macro('LOAD_FILAMENT'), q = macro('_FILAMENT_QUEUE');
   if (ui.flow || !['load', 'change'].includes(kept?.kind) || s.prompt || atWork() || lf.waiting || lf.check || lf.active || q.waiting || q.loads?.length || macro('CHANGE_FILAMENT').waiting) { alone = 0; return; }
-  if (!alone) { alone = steady(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (steady() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
+  if (!alone) { alone = performance.now(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (performance.now() - alone >= SILENT) { alone = 0; const f = kept; kept = null; unconfirmed(f); }
 }
 // A tool of a load that was begun here, and the load ended while this screen was away.  What was chosen for it is not written
 // then: somebody can have put something else in, or have given it up.  So if nobody has named it either, that is said.  And so it
@@ -110,12 +110,12 @@ async function unconfirmed(f, now = -1) {
   const ts = of.filter((n) => begins[n] === was[n] && !tool(n).empty && fits(f, n) && (!spoolNow(n) || (f.said?.[n] && !isIt(n, f.said[n])))); if (!ts.length) return;
   addError(ts.length > 1 ? `Couldn’t confirm which spools are in ${ts.map((n) => `T${n}`).join(', ')}. Set each one on its tool’s page.` : `Couldn’t confirm which spool is in T${ts[0]}. Set it on the tool’s page.`, DOUBT(ts.join(', T')));
 }
-async function follow(script, first, how) {
-  const nozzle = s.p.extruder?.target, ok = await gcode(script, undefined, how); let f = ui.flow; if (cut(ok, f)) return;
+async function follow(script, first, how, still) {
+  const nozzle = s.p.extruder?.target, ok = await gcode(script, still, how); let f = ui.flow; if (cut(ok, f)) return;
   // (the print was canceled while the change waited for a temperature.  What there is to say of it is on the print's page)
   if (ok === null && f?.kind === 'm600') return finish();
   // (a purge that fails has nothing that still wants the heat)
-  if (!ok && ['purge', 'clean'].includes(f?.kind)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
+  if (!ok && ['purge', 'clean'].includes(f?.kind) && !notSent(lastMessage()?.text)) { const e = s.errors; s.errors = []; await coolAfter({ nozzle }); const hot = s.errors.at(-1)?.text; s.errors = hot ? [...e, { ...e.at(-1), text: [e.at(-1)?.text, hot].filter(Boolean).join(' ') }] : e; f = ui.flow; }
   if (!f) return;
   // (a question that is not of this flow does not keep it open)
   if (!ok) { if (!known(s.prompt)) set({ flow: { ...f, state: 'failed', note: takeError() } });
@@ -149,6 +149,7 @@ export function followPrompt() {
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: steady() };
   quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
+  newly();   // (one that is asked again right here is there from now on, and not only from the next word of the printer)
   const k = known(s.prompt);
   if (k) {
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
@@ -183,8 +184,8 @@ export function followPrompt() {
 let idle = 0;
 function quiet() {
   const f = ui.flow; if (f?.state !== 'work' || f.kind === 'cold' || s.prompt || atWork()) { idle = 0; return; }
-  if (!idle) { idle = steady(); setTimeout(() => set({}), SILENT + 50); return; }
-  if (steady() - idle < SILENT) return;
+  if (!idle) { idle = performance.now(); setTimeout(() => set({}), SILENT + 50); return; }
+  if (performance.now() - idle < SILENT) return;
   idle = 0; if (f.shown && f.asked && waits({ kind: f.kind, step: f.asked })) { s.prompt = { ...f.shown, sent: 0, then: undefined, at: steady() }; if (f.put?.p === f.shown) f.put.p = s.prompt; return; }
   ui.flow = { ...f, state: 'failed', note: takeRefusal() || 'The printer stopped before this was done.' };
 }
@@ -193,8 +194,8 @@ function quiet() {
 let late600 = 0;
 function overThen() {
   if (known(s.prompt)?.[0] !== 'm600' || (occupied() && macro('M600').step !== '')) { late600 = 0; return false; }
-  if (!late600) { late600 = steady(); setTimeout(() => set({}), 1550); }
-  if (steady() - late600 < 1500) return false;
+  if (!late600) { late600 = performance.now(); setTimeout(() => set({}), 1550); }
+  if (performance.now() - late600 < 1500) return false;
   late600 = 0; return true;
 }
 // The question was taken: the step that the answer begins runs, or the flow
@@ -222,7 +223,7 @@ const SILENT = 3000; let silent = 0, silentOf = '';
 const pullStep = () => !['none', ''].includes(macro('COLD_PULL').step ?? 'none');
 const asks = () => (s.prompt ? '' : pullStep() ? 'pull' : lostAsk()?.lines.join() || '');
 const openStep = () => (s.running || s.p.idle_timeout?.state === 'Printing' ? '' : asks());
-const long = () => silent && silentOf === openStep() && steady() - silent >= SILENT;
+const long = () => silent && silentOf === openStep() && performance.now() - silent >= SILENT;
 // (what was found to be gone stays gone while something else runs for a moment, as the light: until the printer waits for
 // something else, or asks.  A load and a change say so when they go on, a cold pull only at the end of its step)
 let gone = ''; export const askGone = () => !!gone && gone === asks();
@@ -245,7 +246,7 @@ acts.askagain = () => { const q = askOpen(); if (q) for (const l of q.lines) pro
 export function watchPull() {
   if (long()) gone = silentOf; else if (gone !== asks()) gone = '';
   const now = openStep(); if (!now) { silent = 0; return; }
-  if (!silent || silentOf !== now) { silent = steady(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
+  if (!silent || silentOf !== now) { silent = performance.now(); silentOf = now; setTimeout(() => set({}), SILENT + 50); }
   else if (pullOpen() && ui.flow?.kind === 'cold' && ui.flow.state === 'work') Object.assign(ui, { flow: null, view: 'care', sheet: { k: 'pullopen' } });
 }
 // (that one: the printer refuses the number of an earlier one)
@@ -389,7 +390,7 @@ let loads = -1, rests = 0;
 function watchLoads() {
   const lf = macro('LOAD_FILAMENT');
   if (lf.waiting || lf.check || (lf.active && atWork())) { loads = lf.tool; rests = 0; } else if (loads < 0 || atWork()) rests = 0;
-  else if (!rests) { rests = steady(); setTimeout(() => set({}), SILENT + 50); } else if (steady() - rests >= SILENT) loads = -1;
+  else if (!rests) { rests = performance.now(); setTimeout(() => set({}), SILENT + 50); } else if (performance.now() - rests >= SILENT) loads = -1;
 }
 export const loadsNow = (n) => loads === n;
 let lastLoad, lastFed, lastSlots, load = false, era;   // load: this screen has seen one begin
@@ -566,12 +567,17 @@ const FETCHES = /^\s*(_CAL_(TOOLS_\w+|(HEIGHT|BIN|OFFSETS|BED|SHAPER)_RUN)\b|_ST
 const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets, cmd === '_PRINT_AFTER_CLEAR') || (sets && FETCHES.test(g) ? ofScrews() : null) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
-// that just came up
+// that just came up.  For how long it has been there is counted here, by the clock that nobody sets, and not from its time
+// (at, that is of steady(), see store.js): a clock that is put forward would end that half second at once.  A question that
+// comes back, whoever brings it, gets another time, and so another half second
+const since = new WeakMap();
+const newly = () => { const p = s.prompt; if (p && since.get(p)?.at !== p.at) since.set(p, { at: p.at, t: performance.now() }); return !!p && performance.now() - since.get(p).t < 500; };
+onChange(newly);
 const ON_FAN = { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' };
 let fanSaid = null;   // { at, fine }: the question at which somebody has said so, and for which stall of the fan
 const fanFine = (shown) => !fanStopped() || (fanSaid?.at === shown && fanSaid.fine());
 acts.prompt = async (g) => {
-  const shown = s.prompt; if (!shown || shown.sent || steady() - shown.at < 500) return;
+  const shown = s.prompt; if (!shown || newly() || shown.sent) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
@@ -624,11 +630,11 @@ acts.prompt = async (g) => {
     return;
   }
   // Any other question
-  shown.sent = steady(); late++;
+  const alone = starts(g) ? onlyAlone(() => hands(g)?.label || '') : undefined; shown.sent = steady(); late++;
   if (/^_AUTOLOAD_(LOAD|SPOOL)$/.test(cmd) && over()) ui.flow = null;   // a new load: the page of the last one is done with
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
-  const ok = await gcode(checks + (cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g));
+  const ok = await gcode(checks + (cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g), alone);
   const open = () => { shown.sent = 0; shown.tried = true; };   // (it is still asked, whatever that answer did: see stuck)
   late--; if (!ok) open(); else closed(shown, 3000).then((c) => { if (!c) { open(); set({}); } });
   // It had to wait, and so it has closed the next question of the macro
@@ -703,7 +709,7 @@ export function flow() {
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>
   <div class="flow"><ol class="steps">${list.map(([k, l], i) => `<li class="${done || i < at ? 'past' : i === at ? (f.state === 'ask' ? 'ask' : 'now') : ''}"><i>${done || i < at ? icon('check', 26) : i + 1}</i>${l}</li>`).join('')}</ol>
   <div class="art">${art(f.step, esc(oldC), esc(newC), f.tool, f.state)}</div><div class="say ${f.state === 'ask' && p?.texts.join('').length > 240 ? 'long' : ''}">${f.state === 'ask' && p ? asking({ ...f, note: messageOf(f.note) }, p) : done ? finished(f) : f.state === 'failed' ? failed(f) : working(f)}</div></div>
-  ${f.state === 'ask' && p ? (f.kind === 'm600' && fault() ? `<div class="acts two">${ends}${btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 })}</div>` : astray(f) ? `<div class="acts two">${ends}${goOnBtn(astray(f))}</div>` : foot(p, wayOut(f, p), ends)) : done ? `<div class="acts two">${(f.each ? f.tools : [f.tool]).some((n) => tool(n).stale) && !['unload', 'purge', 'clean'].includes(f.kind) ? btn('Measure offsets', 'measure', { ico: 'target' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : again(f) ? btn('Close', 'flowend') : '<i></i>'}${again(f) ? goOnBtn(again(f)) : btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
+  ${f.state === 'ask' && p ? (f.kind === 'm600' && fault() ? `<div class="acts two">${ends}${btn('Recover nozzle', 'recover', { cls: 'primary', ico: 'warn', off: s.running > 0 })}</div>` : astray(f) ? `<div class="acts two">${ends}${goOnBtn(astray(f))}</div>` : foot(p, wayOut(f, p), ends)) : done ? `<div class="acts two">${(f.each ? f.tools : [f.tool]).some((n) => tool(n).stale) && !['unload', 'purge', 'clean'].includes(f.kind) ? btn('Measure offsets', 'measure', { ico: 'target' }) : dueNow(f) ? dueBtn(dueNow(f), { cls: '', ico: 'close' }) : '<i></i>'}${btn('Done', 'flowend', { cls: 'primary' })}</div>` : f.state === 'failed' ? `<div class="acts two">${s.p.extruder?.target > 0 && !printing() ? btn('Cool down', 'cooldown', { off: s.running > 0 }) : again(f) ? btn('Close', 'flowend') : '<i></i>'}${again(f) ? goOnBtn(again(f)) : btn('Close', 'flowend', { cls: 'primary' })}</div>` : '<div class="acts note">This step can’t be paused. In an emergency, tap STOP twice.</div>'}`;
 }
 // (what came up behind a question, and why something that was begun on its page was not sent: with its heading, as it can be about something else)
 const came = (e) => (!e ? '' : `<p class="w err came">${icon('warn', 30)}<span>${esc(headed(e))}${esc(messageOf(e.text))}</span></p>`);
@@ -723,10 +729,13 @@ function working() {
   const e = s.p.extruder || {}, hot = e.target > 0, cools = hot && e.temperature > e.target + 5, k = hot ? Math.min(1, Math.max(0, (e.temperature - 25) / (e.target - 25))) : 0;
   return `<h2>${esc(s.p.display_status?.message || (ui.flow?.kind === 'clean' ? 'Cleaning the nozzle' : 'Working'))}</h2><div class="bignum ${hot ? 'hot' : ''}"><b>${held() >= 0 ? deg(e.temperature) : '--'}</b><span>${hot ? `Nozzle ${cools ? 'cooling' : 'heating'} to ${deg(e.target)}` : 'Nozzle heater off'}</span></div><div class="bar hotbar"><i style="width:${k * 100}%"></i></div><p>Keep your hands out of the printer.</p>`;
 }
+// (what is left to do by hand is said only when no scheduled print can start by itself: see startsSoon)
+const dueNow = (f) => (['unload', 'clean'].includes(f.kind) ? startsSoon() : null);
+const leftFor = (f, says, hand, before) => { const due = dueNow(f); return due ? `<p>${says}</p>${dueFirst(due, before)}` : `<p>${says} ${hand}</p>`; };
 function finished(f) {
   const t = tool(f.tool), many = f.tools?.length > 1;
-  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2><p>The filament tip is now 55 mm from the nozzle. Pull the filament out of each unloaded tool by hand.</p>${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
-  if (f.kind === 'clean') return `<h2>Cleaning complete</h2><p>The printer purged the nozzle, wiped it on the brush while the filament was soft, and parked the tool.</p><p>Burnt-on plastic can stay on. Clean that off by hand.</p>`;
+  if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2>${leftFor(f, 'The filament tip is now 55 mm from the nozzle.', 'Pull the filament out of each unloaded tool by hand.', 'pull the filament out')}${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;
+  if (f.kind === 'clean') return `<h2>Cleaning complete</h2><p>The printer purged the nozzle, wiped it on the brush while the filament was soft, and parked the tool.</p>${leftFor(f, 'Burnt-on plastic can stay on.', 'Clean that off by hand.', 'clean the nozzle by hand')}`;
   if (f.kind === 'purge') return `<h2>Purge complete</h2><p>The printer purged 25 mm of filament into the waste bin, wiped the nozzle, and parked the tool.</p>`;
   // (what was chosen here is written a moment later, see nameLate and nameLast.  told: the printer has loaded what was chosen for it)
   const went = (n) => { const x = tool(n), to = f.said?.[n] || (f.told?.includes(n) && ofTool(f, n).to); return spoolNow(n) || !to?.name ? x : { ...x, vendor: to.vendor, name: to.name, color: to.color || x.color }; };
@@ -755,7 +764,7 @@ const changeOn = async (fine, ok) => {
   startFlow({ kind: 'm600', tool: n, tools: [n], from: f?.from ?? [tool(n)], to: f?.to ?? null, fed: !!(f?.fed || f?.gone) || !['unloading', 'unloaded'].includes(left.step) }, fanLine(fine.said()) + left.script);
 };
 // (a printer that has refused it at once has moved nothing: then it isn't sent to the waste bin)
-const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(messageOf(f.note))}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) && !(/, so nothing was done\b/.test(f.note) && s.p.indx_nozzle_cleaner?.in_cleaner === false) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>${again(f) ? 'Check the printer. Then continue the filament change where it stopped.' : 'Check the printer before trying again.'}</p>`;
+const failed = (f) => `<h2>Operation failed</h2><p class="w err">${icon('warn', 30)}<span>${esc(messageOf(f.note))}</span></p><p>${s.p.extruder?.target > 0 ? `The nozzle heater is still set to ${deg(s.p.extruder.target)}.` : 'The nozzle heater is off.'}${['purge', 'clean', 'load', 'change'].includes(f.kind) && !((notSent(f.note) || /, so nothing was done\b/.test(f.note)) && s.p.indx_nozzle_cleaner?.in_cleaner === false) ? ' The printhead may still be in the waste bin. Select Home under Control to move it out.' : ''}</p><p>${again(f) ? 'Check the printer. Then continue the filament change where it stopped.' : 'Check the printer before trying again.'}</p>`;
 acts.flowend = () => set({ flow: null });
 // A print has begun: what the page of a load, unload or cleaning says at its end is to be done by hand in the
 // printer, and that is over.  (Called while the page is being drawn)

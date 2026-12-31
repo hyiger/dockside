@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain, steady } from '../store.js';
+import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -51,8 +51,8 @@ export const fansRun = () => (hostJob() ? !!s.p.indx_toolchanger?.host_print : s
 export function watchFans() {
   const of = `${session()} ${job()}`;
   if (!fansRun()) stretch = null;
-  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: steady(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
-  if (fansOut().length) warned = stretch && steady() - stretch.at > SETTLED ? stretch : null;
+  else if (stretch?.of !== of || stretch.told()) stretch = { of, at: performance.now(), told: toldSince('print_stats state', 'pause_resume is_paused', 'indx_toolchanger host_print', 'indx_toolchanger print_active') };
+  if (fansOut().length) warned = stretch && performance.now() - stretch.at > SETTLED ? stretch : null;
   else if (!fansTold() || warned !== stretch) warned = null;
 }
 export const fansTurn = () => fansTold() && !fansOut().length && !!warned && warned === stretch;
@@ -211,7 +211,7 @@ const queues = (k) => { const n = s.p.pause_resume?.[`${k}_job`]; return Number.
 const order = async (k, fn) => { sent[k]++; set({}); try { return await fn(); } finally { sent[k]--; set({}); } };
 const IS = { pause: /^PAUSE\b|\.pause$/, cancel: /^CANCEL_PRINT\b|\.cancel$/ }, gone = (k) => commandsOpen(IS[k]) || queues(k);
 // (what is over in a second is not worth a word)
-const began = {}, lasts = (k, is) => { if (!is) { began[k] = 0; return false; } if (!began[k]) { began[k] = steady(); setTimeout(() => set({}), 1300); } return steady() - began[k] >= 1200; };
+const began = {}, lasts = (k, is) => { if (!is) { began[k] = 0; return false; } if (!began[k]) { began[k] = performance.now(); setTimeout(() => set({}), 1300); } return performance.now() - began[k] >= 1200; };
 function waits() {
   const st = s.p.print_stats?.state, here = st === 'printing' || (st === 'paused' && asked('cancel'));   // (Resume heats up first, and it is a pause until then)
   const open = lasts('open', here && (commandsOpen() || queues('cancel') || queues('pause'))), held = lasts('held', here && (commandsHeld() || ['cancel', 'pause'].some((k) => asked(k) && !gone(k))));

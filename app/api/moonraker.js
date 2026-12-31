@@ -48,7 +48,7 @@ export class Moonraker {
     catch (e) { this.barred = e.name === 'SecurityError' && overHttps(this.host) ? 'https' : 'address'; return this.emit('close'); }
     this.heard = steady();   // (while it opens: since when nothing has come)
     ws.onopen = () => { if (ws !== this.ws) return; this.retry = 0; this.barred = ''; this.opened = true; this.heard = steady(); this.asked = 0; this.emit('open'); };
-    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.receive(JSON.parse(e.data)); };
+    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.spoke = performance.now(); this.receive(JSON.parse(e.data)); };
     ws.onclose = () => this.lost(ws);
     if (this.tick) return;
     this.tick = steady(); setInterval(() => this.watch(), 1000);
@@ -63,7 +63,7 @@ export class Moonraker {
     this.ws = null; this.sure = null;
     // (sent: this command is with the printer, and what comes of it can only be heard on the console.  there: the printer has
     // said something for some time after it, so it has it.  Without that the command can still be on its way)
-    for (const { reject, sent, at } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent, there: this.heard - at > 2000 }));
+    for (const { reject, sent, at } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent, there: this.spoke - at > 2000 }));
     this.pending.clear();
     if (!this.opened && overHttps(this.host)) this.barred = 'https';   // (some browsers refuse it only as an attempt that fails.  The next one follows all the same)
     this.emit('close');
@@ -125,7 +125,7 @@ export class Moonraker {
   send(method, params) {
     const id = ++this.id;
     return Object.assign(new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, at: steady(), sent: /^printer\.(gcode\.script|print\.)/.test(method) });
+      this.pending.set(id, { resolve, reject, at: performance.now(), sent: /^printer\.(gcode\.script|print\.)/.test(method) });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
     }), { drop: () => this.pending.delete(id) });
   }

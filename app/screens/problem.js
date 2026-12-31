@@ -4,9 +4,10 @@ import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPri
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
+import { dueSays, dueBtn } from './plate.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, plainName, faultText } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, faultText } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -32,7 +33,7 @@ export function fatal() {
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : `${doubt ? `<p class="why">${esc(doubt.title)}\n${esc(doubt.text)}</p>` : ''}<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>`, s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') {
-    from ||= steady(); if (steady() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
+    from ||= performance.now(); if (performance.now() - from < SLOW) return page('calm', 'clock', 'The printer is starting', '<p>This takes a few seconds.</p>');
     return page('calm', 'warn', 'Klipper hasn’t started', '<p>Klipper is the software that controls the printer. It should be ready within a minute. Restart it, or restart the Raspberry Pi.</p><p>If neither helps, its log file in Mainsail says why.</p>', btn('Restart Pi', 'revive', { arg: 'pi', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }) + btn('Restart Klipper', 'revive', { arg: 'klipper', cls: 'primary', hold: true, tag: `${s.klippy} ${from}`, sub: 'Hold' }));
   }
   from = 0;
@@ -94,7 +95,7 @@ function still(now) {
   // (whatever says that it can move, the status too, begins the second anew)
   const of = session(), same = win?.about === now && win.of === of;
   if (!same || runsOn() || half() || p.indx_toolchanger?.busy || goes(p.motion_report, win.pos))
-    win = { about: now, of, at: steady(), pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
+    win = { about: now, of, at: 0, pos: null, sure: false, said: same && win.said, hot: same ? win.hot : null, last: same ? win.last : 0, heard: same ? win.heard : 0, saw: same ? win.saw : null };
   if (!eye) eye = setTimeout(lookAgain, 0);
   return win.sure && steady() - win.last < FRESH && win.saw?.working === false && p.idle_timeout?.state !== 'Printing';
 }
@@ -106,14 +107,14 @@ function lookAgain() {
   eye = setTimeout(lookAgain, w.sure ? 500 : 300); if (asks < (w.heard ? 3 : 1)) hear(w);
 }
 async function hear(w) {
-  const asked = steady(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
+  const asked = steady(), began = performance.now(); asks++; const got = await statusNow(LOOK).catch(() => null); asks--;
   const p = steady() - asked < FRESH ? got : null, m = p?.motion_report, at = place(m), t = p?.extruder?.target;
   // (a later question can be answered first: what comes after that is older, and says nothing any more)
   if (win === w && w.of === session() && asked >= w.heard) {
     const was = `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`; w.heard = asked; if (at) { w.last = asked; clearTimeout(dull); dull = setTimeout(() => set({}), FRESH - (steady() - asked) + 20); } w.said = !!at; w.hot = Number.isFinite(t) ? t : null; w.saw = p ? sawOf(p) : null;
     if (!at || goes(m, w.pos)) { w.pos = null; w.sure = false; }
-    else if (!w.pos) { w.pos = at; w.at = steady(); }
-    else if (asked - w.at >= 1000) w.sure = true;
+    else if (!w.pos) { w.pos = at; w.at = performance.now(); }
+    else if (began - w.at >= 1000) w.sure = true;
     if (was !== `${w.sure} ${w.said} ${w.hot} ${steady() - w.last < FRESH} ${JSON.stringify(w.saw)}`) set({});
   }
 }
@@ -245,7 +246,7 @@ onLine((text) => {
 // A print that is scheduled is canceled as soon as a nozzle is lost, or one is there that nobody knows: see plate.js.  The
 // printer can refuse that, and a screen that only looks can't do it.  As long as it can start no hand goes in, and nobody is
 // sent to the docks, whatever was said last.  (a page of its own: it begins at its top, however far the one before was read)
-const mayStart = (now, title) => { const { file, id } = macro('PRINT_AFTER'); return file && !occupied() && ask(`due ${now}`, heading(title), `<p class="w hands">${esc(plainName(file))} is still scheduled and can start by itself. Keep your hands out of the printer.</p>${whyLast()}<p>Cancel the scheduled print before you ${now === 'unknown' ? 'recover the nozzle' : 'return the nozzle to its dock'}.</p>`, btn('Later', 'hush', { arg: now }) + btn('Cancel scheduled print', 'unlater', { arg: id ?? '', cls: 'primary', ico: 'close', tag: seen(file, id), off: s.running > 0 })); };
+const mayStart = (now, title) => { const d = macro('PRINT_AFTER'); return d.file && !occupied() && ask(`due ${now}`, heading(title), dueSays(d, now === 'unknown' ? 'recover the nozzle' : 'return the nozzle to its dock', whyLast()), btn('Later', 'hush', { arg: now }) + dueBtn(d, { ico: 'close' })); };
 
 // Opens over the page
 export function trouble() {
@@ -293,11 +294,12 @@ export function watchChamber() {
   else addError(`The chamber reached ${Math.round(c.temperature)} °C. ${did} the chamber ${c.recovery_temp > 0 ? `is below ${Math.round(c.recovery_temp)} °C` : 'has cooled'}. Check the chamber before you print again.`, 'Chamber too hot');
 }
 // So with the small fan of the printhead.  In a print the printer pauses, and asks.  Without one it turns the nozzle off, and
-// only its console says why
+// only its console says why.  (such a message can be read hours later, right before a scheduled print or while one runs: so it
+// asks for no hand itself.  The page of that fan does, and only while there is time for it: see startsSoon)
 let stood = null;
 export function watchFan() {
   const now = s.p.indx_heatbreak_fan?.stalled ?? null, was = stood; stood = now;
-  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. The nozzle may still be hot. Check the fan for debris, then check its wiring.', 'Heat break fan stopped');
+  if (now && was === false && !occupied()) addError('The small fan on the printhead isn’t turning. It keeps the filament above the nozzle cold, and without it the nozzle clogs. Until it turns again, the printer keeps the nozzle heater off while nothing is printing. The nozzle may still be hot. Tap OK, then “The heat break fan stopped turning” on the Home page to see what to do.', 'Heat break fan stopped');
 }
 // (it only takes heat away, so nothing else that has changed meanwhile is a reason not to.  But a print that goes on by then
 // would go on with a cold nozzle)
