@@ -6607,6 +6607,19 @@ await test('414: what had the focus has it again after the dark, and the wake bu
   // the printer wakes it with a question: STOP keeps the focus.  And what isn't there any more has none
   await p.focus('.stop'); await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'a question of the printer'); await sleep(550); await p.tap('Not now'); await p.focus('.k[data-arg="3"]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'nothing', 'another page');
 });
+// (the veil of a dialog does what its × does, a tile what the way back from its nozzle does, and there are two ways to the files and to the times)
+const which414 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':[...document.querySelectorAll('#screen *')].indexOf(e)+' '+(e.getAttribute('aria-label')||e.innerText).replace(/\\s+/g,' ').trim()})()`),
+  again414 = async (p, what) => { const was = await which414(p); eq(was.endsWith(` ${what}`), true, `${what} has it: ${was}`); await night(p); await p.key('a'); eq(await which414(p), was, what); await sleep(700); };
+await test('414: what does the same as something else has the focus again, and not the other one, in a print', 'port=asks&scene=print', async (p) => {
+  await runsL(p); const times = `[...document.querySelectorAll('main [data-act=sheet][data-arg=times]')]`; eq(await p.js(`${times}.length`), 2, 'two ways to the times'); await p.js(`${times}[1].focus();0`); const opener = await which414(p); await again414(p, 'Print details');
+  await p.key('Enter'); await p.see('Close'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.key('Enter'); eq([await p.js('dockside.ui.sheet'), await which414(p)], [null, opener], 'it closes, and what opened it has the focus');
+});
+await test('414: what does the same as something else has the focus again, and not the other one, on Home', 'port=asks', async (p) => {
+  await p.see('Ready'); await p.focus('.k[data-arg="3"]'); await p.key('Enter'); await p.see('Tool 3'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.focus('.dlg [data-act=nzone]'); await p.key('Enter'); await sleep(200); await p.focus('.dlg [data-act=tool]'); await again414(p, 'Back'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.key('Enter'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg]'), [null, '3'], 'it closes, and the tile has it');
+  await p.js(`[...document.querySelectorAll('[data-act=go][data-arg=files]')].at(-1).focus();0`); await again414(p, 'Print a file');
+  // a question that came in the dark has covered it
+  await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.js(`document.activeElement.matches('.over .dlg h2')`), true, 'the title of the question'); await sleep(550); await p.tap('Not now'); await sleep(300); eq(await p.at(), 'Print a file', 'when it is answered');
+});
 // What is wrong with a print that goes on.  woke: how often the screen came up by itself since it was dark.  lit: what kiosk.py is told
 const warns384 = async (p) => { await p.js(`window.lit=[];window.fetch=async(u,o)=>{lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}};window.woke=0;(()=>{let was=false;setInterval(()=>{const is=!!document.querySelector('.night');if(was&&!is)woke++;was=is},40)})()`); },
   dark384 = async (p) => { await night(p); await p.js('window.woke=0'); }, dims384 = async (p, l) => { await till(p, `lit.at(-1)===${l}`, 4000).catch(() => { throw new Error(`the light isn't at ${l}`); }); },

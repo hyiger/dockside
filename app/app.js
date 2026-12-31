@@ -138,14 +138,20 @@ function inSight() {
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; if (ui.sleep) slept ??= was; morph(root, view()); shape(); settle(); listAgain(); if (!ui.sleep) focusDialog(focusBack(was)); inSight(); tell(); };
+const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; if (ui.sleep) slept ??= spot(was); morph(root, view()); shape(); settle(); listAgain(); if (!ui.sleep) focusDialog(focusBack(was)); inSight(); tell(); };
+// Where something is on the page, to find it when that is drawn anew: what it does, and which one it is of those that do the
+// same.  The veil of a dialog does what its × does, and Home has two ways to the files
+const alike = ({ act, arg, slide }) => [...root.querySelectorAll('[data-act],[data-slide]')].filter((x) => x.dataset.act === act && x.dataset.arg === arg && x.dataset.slide === slide);
+const spot = (el) => { const { act, arg, slide } = el?.dataset || {}; return { el, act, arg, slide, nth: alike({ act, arg, slide }).indexOf(el) }; };
+const found = (o) => { const l = alike(o); return l[o.nth] || l[0]; };
 // The dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again if it is
 // still there, else the title of the dialog that is open.  (It is brought into sight, as Enter would press it)
 let slept = null;
 function focusBack(was) {
-  const o = slept?.dataset; slept = null; if (!o || document.activeElement !== document.body) return was;
-  const e = (o.act || o.slide) && [...root.querySelectorAll('[data-act],[data-slide]')].find((x) => x.dataset.act === o.act && x.dataset.arg === o.arg && x.dataset.slide === o.slide);
-  (e || root.querySelector('.over .dlg h2'))?.focus(); return e;
+  const o = slept; slept = null; if (!o || document.activeElement !== document.body) return was;
+  const e = found(o); e?.focus();
+  if (document.activeElement === document.body) root.querySelector('.over .dlg h2')?.focus();   // (also when it is there and can't have it: a question has covered it)
+  return e;
 }
 // With a keyboard: a dialog that opens takes the focus to its title, where
 // Enter does nothing, and gives it back when it closes.  The page below is
@@ -154,13 +160,13 @@ let open = '', opener = null;
 function focusDialog(was) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '';
   if (key === open) return;
-  if (!open && was?.dataset?.act && root.contains(was)) opener = { el: was, act: was.dataset.act, arg: was.dataset.arg };
+  if (!open && was?.dataset?.act && root.contains(was)) opener = spot(was);
   open = key;
   if (d) {
     const b = d.querySelector('.body'); if (b) b.scrollTop = 0;   // the one before may have been read to its end
     if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
   const o = opener, same = (e) => e?.isConnected && e.dataset.act === o.act && e.dataset.arg === o.arg; opener = null;
-  if (o && document.activeElement === document.body) (same(o.el) ? o.el : [...root.querySelectorAll('[data-act]')].find(same))?.focus({ preventScroll: true });
+  if (o && document.activeElement === document.body) (same(o.el) ? o.el : found(o))?.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
