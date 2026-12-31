@@ -18,6 +18,9 @@
 //     refused with another one in the head, or with none, and a print that had none goes on without
 //   - the small fan of the printhead is watched (indx_heatbreak_fan): a print pauses for it and asks, and without a
 //     print the nozzle goes off
+//   - many refusals have other words (newWords, see word in printer.js), and nothing goes down to the bed while a print is paused.
+//     What the port had before #414, and only ?port=old has not: nothing moves the head while something waits for a hand (gate), and
+//     the buttons of a cold pull, a calibration and a filament change of a print carry the number of their question
 //   - the last question of a load can be aborted, too, and M600 asks the last question of a change again, when what came after it has failed
 //   #453:
 //   - SCREEN_FEED says how far it goes at most (max_push, max_pull) and pulls up to 60 mm back at a time.  Filament
@@ -70,6 +73,8 @@ const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';
 const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE`;
 
+// (now, and each time that Klipper starts and makes its status anew)
+function onBoot(sim, f) { const before = sim.boot.bind(sim); sim.boot = () => { before(); f(); }; f(); }
 export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
@@ -78,7 +83,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const plain = () => ({ enabled: false, gcode_to_tool: map().gcode_to_tool.map((_, i) => i), joins: [] });
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
-  if (docks) sim.counts = [];
+  if (docks) sim.counts = []; if (loads) sim.newWords = true;
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
@@ -91,6 +96,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   sim.boot = () => { was('boot'); fields(); };
   if (docks) {
     sim.screenCheck = (lost) => { was('screenCheck', lost); free(); };
+    sim.handWaits = (again) => was('handWaits', again) || (dock === null || tc().calibrating != null ? '' : `t${WAITS(dock)}`);
     for (const k of ['G28', 'pick', 'SDCARD_PRINT_FILE', 'SETUP_PRINTER', '_SETUP_START', 'SELFTEST_PRINTER', '_ST_RUN']) sim[k] = async (...a) => { free(); return was(k, ...a); };
     sim.INDX_DOCK_CALIBRATE = async (a) => { free(); await was('INDX_DOCK_CALIBRATE', a); put(+a.DOCK); };
     sim.INDX_DOCK_ACCEPT = async (a = {}) => {
@@ -117,8 +123,8 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.outAlone = () => dock === null;
     sim.asideAnswer = () => [`It's in the middle|_CAL_CLOSE DOCK=${dock}|primary`];
     sim._CAL_CLOSE = async (a = {}) => {
-      if (a.DOCK !== undefined) { if (+a.DOCK !== dock) throw new Error(`Nothing was done. The head isn't waiting in dock ${a.DOCK}.`); await sim.INDX_DOCK_ASIDE(a); }
-      was('_CAL_CLOSE');
+      if (a.DOCK !== undefined) { if (+a.DOCK !== dock) throw new Error(`Nothing was done. The head isn't waiting in dock ${a.DOCK}.`); sim.ofAsk(a); await sim.INDX_DOCK_ASIDE(a); }
+      was('_CAL_CLOSE', a);
     };
   }
 
@@ -242,7 +248,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const there = (f) => FILES.some((x) => x.path === f) || !!sim.also?.includes(f);   // (also: files that a test has put into the list)
   // (a question about a tool change has a number of its own: each start of Klipper begins at another one)
   let lastNo = null; const changeNo = () => { lastNo ??= 1e9 + Math.floor(Math.random() * (1e12 - 1e9)); return ++lastNo; };
-  const eachBoot = (f) => { const before = sim.boot; sim.boot = () => { before(); f(); }; f(); };
+  const eachBoot = (f) => onBoot(sim, f);
   // The tool of a pause
   const alsoOn = (names, first) => { for (const k of names) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { first(k); return before(...a); }; } };
   if (loads) {
@@ -358,7 +364,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.more = { ...sim.more, fans: () => { const w = sim.o.indx_fan_watch, k = w.fans[w.stopped.length]; if (sim.o.print_stats.state !== 'printing' || !k) { w.stopped = []; return; } w.stopped = [...w.stopped, k]; sim.respond(say(FAN[k])); } };
     const old = sim.scenarios.binfull; sim.scenarios = { ...sim.scenarios, binfull: async () => {
       if (sim.o.print_stats.state !== 'printing' || Number(v().wastebin_pause ?? 1) === 0) return old();
-      sim.bin(FULL - v().wastebin_fill); await sim.script('PAUSE'); sim.o.extruder.target = 0; const n = sim.question(); bin = { n, pauses: true };
+      sim.bin(FULL - v().wastebin_fill); await sim.script('PAUSE'); sim.offInPause(); const n = sim.question(); bin = { n, pauses: true };
       sim.prompt('The waste bin is full', [`The print is paused. By the printer's count, the bin is full (${FULL} of ${FULL} pellets).`, 'Empty the bin and put it back. The nozzle and the bed may still be hot. Take your hands out before you press a button: the nozzle heats up, then the head moves.', "Go on anyway continues without emptying it. This print won't pause for it again."],
         [`Emptied|_WASTEBIN_EMPTIED WARNING=${n}|primary`, `Go on anyway|_WASTEBIN_GO_ON WARNING=${n}|secondary`, ...(v().wastebin_capacity === undefined ? [`Extended bin|_WASTEBIN_EXTENDED WARNING=${n}|secondary`] : [])]);
       setTimeout(() => { if (bin?.n === n) ask(true); }, sim.binLate ?? 300);   // (the question comes first)
@@ -380,7 +386,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   if (loads) {
     let due = null; const tell = () => { tc().change_due = due && { tool: due.to, dock: due.dock, kind: due.kind, number: due.number, motors_off: due.off }; };
     eachBoot(() => { due = null; tell(); });
-    const what = () => `${due.to < 0 ? `tool ${due.dock} isn't parked yet` : `the change to tool ${due.to} isn't finished`}. Answer its prompt, or run INDX_RETRY_CHANGE to try it again`;
+    const what = () => `${due.to < 0 ? `tool ${due.dock} isn't parked yet` : `the change to tool ${due.to} isn't finished`}. Answer its prompt, or run INDX_RETRY_CHANGE to try it again`, waits = sim.handWaits; sim.handWaits = (again) => (due ? what() : waits(again));
     const c = (x) => sim.respond(say(`action:prompt_${x}`)), num = (a) => { if (!due || a.CHANGE === undefined || +a.CHANGE !== due.number) throw new Error("Nothing was done. That button belongs to an earlier question."); };
     sim._TOOL_CHANGE_ASK = async () => {
       if (!due) return sim.respond('echo: No tool change is waiting to be repeated.'); const { dock: n, kind, number, off } = due, park = kind === 'park';
@@ -428,7 +434,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
     const stops = async () => {
       sim.changerJob(); if (!sim.o.indx_heatbreak_fan.stalled || !sim.job || sim.o.print_stats.state !== 'printing' || tc().job === paused) return false;
-      paused = tc().job; await sim.script('PAUSE'); sim.o.extruder.target = 0; asks = true;
+      paused = tc().job; await sim.script('PAUSE'); sim.offInPause(); asks = true;
       sim.prompt("The heat break fan isn't turning", ['The print is paused and the nozzle heater is off. Without this fan on the tool head, filament goes soft above the nozzle and clogs it.', 'Check the fan for debris, then check its wiring. The nozzle may still be hot.', "When the fan is fixed, close this message and resume the print. The nozzle heats up again first. The print won't be paused again for this."], ['Close|_HEATBREAK_FAN_CLOSE|primary']); return true;
     };
     for (const k of ['RESUME', 'M24', 'SDCARD_PRINT_FILE']) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { const r = await before(...a); if (sim.o.indx_heatbreak_fan.stalled) sim.wait(4).then(stops); return r; }; }
@@ -443,10 +449,13 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   // A print whose filament does not come ([indx_stuck_filament], hyiger/coreone-indx-klipper#421): the spool is
   // tangled, or the gears have nothing to pull.  It pauses, and the question goes with the pause
   if (loads) {
-    let asks = false; eachBoot(() => { asks = false; });
-    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); asks = true; };
+    // (the message goes when somebody closes it.  What it is about stays in the status until that print isn't paused any more, and
+    // the message goes with that, too: _handle_job of indx_stuck_filament.py.  waits: the pause has come)
+    let waits = false; const none = { stuck_tool: null, stuck_job: null, cause: null }, all = (v) => sim.o.filaments.loaded.map(() => v);
+    eachBoot(() => { waits = false; sim.o.indx_stuck_filament = { enabled: true, limit: 4500, min_pull: 300, ...none, highest_pull: all(0), purge_pull: all(null) }; });
+    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; sim.changerJob(); Object.assign(sim.o.indx_stuck_filament, { stuck_tool: t, stuck_job: tc().job, cause: footer.length ? 'empty' : 'stuck' }); await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); waits = true; };
     sim._FILAMENT_STUCK_CLOSE = () => sim.end();
-    alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
+    const tick = sim.tick; sim.tick = function (d) { tick.call(this, d); if (!waits || (sim.o.print_stats.state === 'paused' && tc().job === sim.o.indx_stuck_filament.stuck_job)) return; waits = false; Object.assign(sim.o.indx_stuck_filament, none); sim.end(); };
     sim.more = { ...sim.more,
       tangled: () => { const t = tc().tool; return stuck(t, `Tool ${t}'s filament is stuck`, ['The print is paused. The extruder is pulling hard, but the filament hardly moves.', "Check that the spool turns freely. If it doesn't, free the filament at the spool or in the tube.", 'If the spool does turn freely, the nozzle may be partly clogged. Do a cold pull after the print.', 'Close this message to resume the print or change the filament.'], []); },
       nofeed: () => { const t = tc().tool; return stuck(t, `Tool ${t} isn't feeding`, [`The print is paused because no filament is coming out of tool ${t}.`, 'The filament may have snapped, been ground down by the gears, or not been pushed in far enough.', 'Choose Load again to unload it and start over. If the end is chewed up, trim it first.'], [`Load again|M600 TOOL=${t}|primary`]); } };
@@ -540,8 +549,6 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.SET_FILAMENT = (a) => { sets(a); sim.gone.delete(+a.TOOL); if (out(+a.TOOL)) sim.pulled = null; };
     sim.CLEAR_FILAMENT = (a) => { clears(a); sim.slots(); if (out(a.TOOL === undefined ? tc().tool : +a.TOOL)) sim.pulled = null; };
     sim.fed600 = (n) => { if (sim.hasSlots) sim.SET_FILAMENT_SPOOL({ TOOL: `${n}` }); if (out(n)) { sim.gone.delete(n); if (asks && sim.hasSlots) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; } sim.pulled = null; };
-    // (each of its buttons is for one step.  That the sensor sees nothing is said before that)
-    for (const [name, step] of [['_PRINT_CHANGE_LOAD', 'unloaded'], ['_PRINT_CHANGE_PURGE', 'loaded'], ['_PRINT_CHANGE_RESUME', 'loaded']]) { const run = sim[name].bind(sim); sim[name] = async (a = {}) => { const n = m6().tool; if (step === 'unloaded' && n >= 0 && !sim.o.indx_filament_sensors.filament_detected[n]) throw new Error(`The sensor of tool ${n} sees no filament. Push the filament in, then press Continue again.`); sim._PRINT_CHANGE_CHECK({ ...a, STEP: step, PAUSE: a.PAUSE ?? m6().pause }); return run(a); }; }
     sim.undone = (over) => { const x = sim.pulled, f = sim.o.filaments; if (!x || (!over && tc().job_state !== 'none' && tc().job === x.job)) return; f.loaded[x.tool] = '---'; if (f.slots) f.slots[x.tool] = null; sim.slots(); sim.pulled = null; sim.respond(say(`The filament change of tool ${x.tool} wasn't finished, so the tool is now recorded as empty.`)); };
     sim.changerJob = () => { job(); sim.undone(false); };
     // It looks at the sensors every 2 seconds: filament that has left one without a print is forgotten.  What left in a print
@@ -596,7 +603,9 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.jobsRun = jobs; let seen = {}; const begin = sim.begin; sim.isOther = other;
     sim.begin = (f, at) => { if (other(f.path, seen)) throw new Error(`The file ${f.path} has changed since it was checked, so it wasn't printed. Check it again.`); return begin(f, at); };
     sim.SDCARD_PRINT_FILE = async (a) => { seen = a; try { return await starts(a); } finally { seen = {}; } };
-    sim.PRINT_AFTER = async (a) => { const r = await after(a); its = a.CANCEL ? {} : a; return r; };
+    // (which version it was set for is in its status, as in the macro: a screen knows by SEEN which look at the file that was)
+    const told = (a) => ['SIZE', 'MODIFIED', 'SEEN'].filter((k) => a[k] !== undefined).map((k) => ` ${k}=${+a[k]}`).join(''); eachBoot(() => { sim.o['gcode_macro PRINT_AFTER'].seen = ''; });
+    sim.PRINT_AFTER = async (a) => { const r = await after(a); its = a.CANCEL ? {} : a; if (!a.CANCEL) { sim.o['gcode_macro PRINT_AFTER'].seen = told(a); sim.publish(); } return r; };
     const clears = sim._PRINT_AFTER_CLEAR.bind(sim);
     sim._PRINT_AFTER_CLEAR = async (a = {}) => {
       const m = sim.o['gcode_macro PRINT_AFTER'], f = m.file; if (!m.asking || (a.ID !== undefined && +a.ID !== m.id)) return clears(a);
@@ -619,4 +628,7 @@ export function old(sim) {
     if (lf.waiting || lf.check) throw new Error(`The load of tool ${lf.tool} waits for an answer: finish or abort it first`);
     if (!['none', '', undefined].includes(sim.o['gcode_macro COLD_PULL'].step)) throw new Error('A cold pull waits for its next step: finish or abort it first');
   };
+  // (nothing looks which command may run, and the questions of a cold pull, a calibration and a filament change have no numbers)
+  sim.gate = () => {}; sim.calNo = () => ''; for (const k of ['pullNo', 'no600']) Object.defineProperty(sim, k, { value: '' });
+  onBoot(sim, () => Object.defineProperty(sim.o['gcode_macro COLD_PULL'], 'pull', { get() {}, set() {} }));
 }
