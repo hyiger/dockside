@@ -30,11 +30,23 @@ printer, so be at the printer when you try something for the first time.
 
 "Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 
+## Get it
+
+**On a Core One with INDX you don't have to download anything.** The
+[Klipper for that printer](https://github.com/hyiger/coreone-indx-klipper) brings the Dockside that fits it:
+in the browser at `http://<name of the printer>.local/dockside/`, and on a display of the Raspberry Pi. It
+updates Dockside too.
+
+The [releases](https://github.com/hyiger/dockside/releases) here are for a look at the simulated printer on
+your own computer, and for people who set up their Raspberry Pi by hand. So far they are test releases.
+
 ## Run it yourself
+
+Unpack the file of a release, or clone this repository. In that folder:
 
     node serve.mjs
 
-Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
+Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to install.
 
 | Address | What |
 |---|---|
@@ -61,8 +73,8 @@ A real Moonraker can only be reached from a copy that you run yourself: a browse
 hosted page talk to a printer in your network. Open that copy as `http://127.0.0.1:8127/...`, with the
 number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
 (the page gets no connection then). The server answers the computer it runs on only. For another
-device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on
-an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
+device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/`, from
+the card image or the installer of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`. GitHub runs the same for each pull request. What keeps hands, tools and prints

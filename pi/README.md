@@ -9,7 +9,10 @@ also as MainsailOS) that runs Klipper and Moonraker. No desktop is needed.
 
 1. With the Raspberry Pi **switched off and without power**, connect the display: the flat cable to a
    `DISP` socket, the two power wires to 5V and GND as its leaflet shows. The system finds it by itself.
-2. Get the files and install, when nothing is printing:
+2. **With the Klipper for a Core One with INDX, stop here:** its card image shows Dockside on the display by
+   itself, and `~/klipper/coreone/install.sh` sets it up for a display that was connected later.
+
+   On any other Raspberry Pi, get the files and install, when nothing is printing:
 
        git clone https://github.com/hyiger/dockside.git ~/dockside
        sudo ~/dockside/pi/install.sh

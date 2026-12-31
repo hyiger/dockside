@@ -14,7 +14,8 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 
 http.createServer(async (req, res) => {
   let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (path.endsWith('/')) path += 'index.html';
+  // (normalize gives "\" on Windows)
+  if (/[\\/]$/.test(path)) path += 'index.html';
   try {
     const body = await readFile(join(root, path));
     res.writeHead(200, { 'content-type': (types[extname(path)] || 'application/octet-stream') + '; charset=utf-8',
