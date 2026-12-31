@@ -22,7 +22,7 @@ request of the port. An issue of Dockside has `hyiger/dockside` in front of it.
 ## What acting on the printer rests on
 
 Whether the screen may act is the choice of whoever installs it: `pi/install.sh --control` on the
-display, `&control=1` in a browser, and the SD card image of the port is to come with it switched on.
+display, `&control=1` in a browser, and the SD card image and the installer of the port, which switch it on.
 None of that waits for this list. So what is not tried here should be tried for the first time with
 somebody at the printer.
 
@@ -87,9 +87,9 @@ somebody at the printer.
    **The printer keeps it too**, where it has `SET_FILAMENT_SPOOL` (`[filaments]` of the Klipper port,
    `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
    into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
-   (a slicer). Later the screen can read it from there instead of its own key. Not tried on the
-   printer. Once `fil_spool<n>` in `printer.save_variables.variables` is the spool that it was told, the
-   screen notes that in its own record: if the printer has none later, also after a restart, somebody has
+   (a slicer). Later the screen can read it from there instead of its own key. A spool of Filament DB has
+   been chosen at the printer (2026-12-25). What the printer kept of it then, nobody has noted. Once
+   `fil_spool<n>` in `printer.save_variables.variables` is the spool that it was told, the screen notes that in its own record: if the printer has none later, also after a restart, somebody has
    said so there, and the record doesn't count any more. A spool that the printer could not save is not
    noted, as a restart loses it.
 10. *Done with hyiger/coreone-indx-klipper#462, see 41.* **Several tools, several materials.** `LOAD_ALL` and
@@ -127,8 +127,8 @@ somebody at the printer.
    **a print that is started from Mainsail after a screen that was switched off uses the old ones**.
 18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), and on the
    printer.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
-   the mapping back when it sends the delayed print, again right before its time, and when "Clear,
-   start" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
+   the mapping back when it sends the delayed print, again right before its time, and when "Plate
+   is clear" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
    delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
    joins when it is sent (`INDX_TOOL_MAPPING KEEP=1`) and `_PRINT_AFTER_START` puts them back right
    before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
@@ -376,8 +376,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    in the port since 2026-12-27. What Dockside uses of it: `dock`, `kind` (`park` or `pick`), `number` (which question
    it is, 0 while the printer still moves out of the way) and `motors_off` (a hand has to push the printhead). As long
    as it is there, Dockside shows its own page in place of the printer's question, and offers no resume, no other tool
-   and no filament change. **This version of Dockside has to be on the Pi before that one of the port**: an older
-   Dockside asks for the nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key
+   and no filament change. **A Dockside that has this page has to be on the Pi before that version of the port**: an older
+   one asks for the nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key
    gets the page of before.
 
 ## The full waste bin and the fans, in a print
@@ -590,7 +590,7 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
     whatever is recorded for a tool, also the same material once more, and that the tool is forgotten because its filament has left the
     sensor. In a print nothing is forgotten: there it counts when filament is back at the sensor (since #590 of 2026-12-31. A port from
-    before that counts it when it leaves). (A printer from before doesn't count a
+    before that counts it when it leaves). (A printer from before #511 doesn't count a
     material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
 
     | What is another one | Text |

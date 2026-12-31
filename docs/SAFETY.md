@@ -8,9 +8,12 @@ They hold only for a Dockside that has them: this page is about the version it c
 that its Klipper port names, and can be older ([README.md](../README.md)). It then lacks what came later, and only
 the printer's own checks are left. **About** in Settings says which version a page is.
 
+A number alone is an issue of this repository up to #410, and from #414 on a pull request of the Klipper port. In the tables
+of [the benchmark](#the-benchmark) all are issues of this repository.
+
 All of this is tested against the simulated printer. On a real one, only the printer's own part of the first
 rule has been tried (#415 below: once, at one dock, on 2026-12-25, without Dockside). Dockside's pages for a
-hand at a dock have not.
+hand at a dock have not. What it has done on a real printer is in [README.md](../README.md#tell-me-what-you-think).
 
 ## Hands in the printer
 
@@ -286,12 +289,12 @@ was on its way when the fan stopped: the print goes on, and some seconds later t
 moment between the last look and the deletion is deleted. A file that can't be read is deleted only after a question that says so. When it
 can be read again by the time of the answer, it is compared with what was read before. Without that, somebody has to look at it first.
 
-This came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
+The numbers that go with a command (`JOB=`, `CHANGE=`) came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469,
 #473 and #474 of the table above. The simulator has them at `?port=next`, those of 2026-12-28 at `?port=needs` and `?port=asks`, and those of 2026-12-29 at `?port=fan`. On those days none of them had been tried on a
 real printer.
 
 **What the port closes by itself**, where a page can't: the prints and their tools
-(hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24. Dockside goes by the fields that
+(hyiger/coreone-indx-klipper#414), and the docks (#415), both merged on 2026-12-24, and what came after them. Dockside goes by the fields that
 are there, not by a version, so one page does for all of them. (It asks for them all: Klipper answers a query that
 names a field it doesn't have with `null`, and that would look like "no dock".)
 
@@ -327,11 +330,10 @@ run with the new version before it goes on a printer.
 
 **What stays open**, with no screen connected:
 
-- Before #474, a scheduled print whose time comes doesn't look at dock screws that the printer's setup has left tight.
-- Before #415, it doesn't look at a dock that was given up from a console either.
-
-A printer with both of them refuses that print by itself, and says why.
-
+- Before #474, a scheduled print whose time comes doesn't look at dock screws that the printer's setup has left tight, and
+  before #415 not at a dock that was given up from a console. A printer with both refuses that print by itself, and says why.
+- Dock screws that are tight from docks calibrated in Care or at a console: the printer doesn't know of them, and starts a
+  scheduled print (`NEEDS.md`, 34).
 - A nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled print: it homes and
   fetches a tool while somebody may be putting the nozzle back (asked for: `NEEDS.md`, 55).
 - Which filament is in the tools of a scheduled print is looked at by the screens only. With none connected it starts with
@@ -575,7 +577,7 @@ that is there and then on *Home*, with some seconds without a command in between
 only when nothing has run for 3 seconds. The runner reads what the printer waits for, and never changes it. It knows
 that a print that is over is still on the plate until somebody has looked, and in a silence it looks whether a hand is still sent to
 a dock. Three sequences have a page that is made wrong, and have to fail: one without its way on, one that takes the plate for clear, and one for which an
-answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept there as the fewest events that show it: 232
+answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept in `test/order.mjs` as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
 `c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.
@@ -589,4 +591,4 @@ node --experimental-websocket test/order.mjs 100..160
 ```
 
 A sequence that fails is printed with the command that repeats it. `--short` looks for the fewest events that
-still fail. It then becomes a test of its own in `test/run.mjs`.
+still fail. They are then kept in `test/order.mjs`, or become a test of their own in `test/run.mjs`.

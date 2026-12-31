@@ -40,7 +40,8 @@ is still to be done, also one that has worked in everyday use.
 In the tables of part 5, *Where* lists every place where the case has to pass. **R** can be done at the display
 (**D**) instead, but not the other way round.
 
-**Printers to simulate.** Do the cases marked ◆ with each of these. All others: the first one is enough.
+**Printers to simulate.** Do the cases marked ◆ with each of these. All others: the first one is enough. (A number alone, such as
+#415, is a pull request of the Klipper port, here and in the cases.)
 
 | Address | Printer |
 | --- | --- |
@@ -53,7 +54,7 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48) |
 | `/app/?port=asks` | also looks whether it is still for that plate, that pause, that version of the file and that filament: the port since hyiger/coreone-indx-klipper#509, #510 and #511 (`NEEDS.md`, 49 to 52) |
 | `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54). The newest |
-| `/app/?port=next&fdb=on&reader=1` | also has an NFC reader for spools (#423) |
+| `/app/?port=next&fdb=on&reader=1` | `next` with Filament DB switched on and an NFC reader for spools (hyiger/coreone-indx-klipper#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
 Other addresses that a case may name: `?runout=m600`, `?fdb=on`, `?fdb=none`, `?scene=print` (a print runs), and
@@ -88,8 +89,8 @@ time comes while hands are in the printer, and STOP during a tool change.
 
 ## 3. Before a session at the printer
 
-- [ ] Stage 1 and 2 passed **for the version that is on the printer**. The port's image installs a fixed commit
-      of Dockside (`coreone/host/dockside-web.sh`), which can be older than `main`.
+- [ ] Stage 1 and 2 passed **for the version that is on the printer**. The port's image and its
+      installer put a fixed commit of Dockside there (`coreone/host/dockside-web.sh`), which can be older than `main`.
 - [ ] Versions noted: Dockside (**Settings**, **About and messages**: the number and the stamp behind it), Klipper port, Moonraker, both boards.
 - [ ] Somebody stands at the printer for the whole session, the reset button within reach.
 - [ ] Mainsail is open on a second device, to compare and to stop.
@@ -281,7 +282,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | PRN-21 | With the camera of a print open: cancel the print in Mainsail and start another file there, then the same file once more. **Pause** at the camera | Name, preview, percent and **Pause** are those of the print that runs. "New print" with its time, also for the same file. Pause pauses that one | S D R | `324:` |
 | PRN-22 | With the camera of a print open, stop the print fan (the simulator has a button). Tap the line, then let the fan turn again | One line says it, **Pause** and STOP stay where they are. The tap explains it. The line goes when the fan turns | S R | `329:` |
 | PRN-13 | Print from a computer that sends the lines itself (OctoPrint or the like) | It says that a print runs. Whatever moves or heats is locked. STOP works | S R | `103, 104:` `247:` |
-| PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses | S R | `print: Pause and Cancel` `print: a pause that waits` |
+| PRN-14 | **Cancel print** and **Pause** while the bed heats up | The page says that the printer finishes the current step first. Both can still be pressed, and the print then ends or pauses. A printer since 2026-12-27 ends that wait within about a second | S R | `print: Pause and Cancel` `print: a pause that waits` |
 | PRN-15 | A file with nozzles of two sizes, and another size in one of its tools | **Files** names that tool and the size it needs | S R | `nozzles:` |
 | PRN-17 | Two screens, one print, a printer that looks for the print itself (*About*). Press **Cancel print** on one, start another print on the other in the same moment | The new print goes on. The first screen says that nothing was done | S | `late:` |
 
@@ -293,7 +294,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | RUN-6 | The same, and push nothing in. **Continue**, then **Cancel print**, **Keep printing**, and **Cancel print** for good. Once more at the question about the color | **Continue** says that the sensor sees no filament. The print ends, and the question with it | S R | `381:` |
 | RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
 | RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
-| RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It waits, then goes on. The count starts at zero | S R | `prompts: autoload and waste bin` |
+| RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It asks to empty the bin. A printer from before 2026-12-27 prints on meanwhile, and a newer one pauses for it (FLT-23). The count starts at zero | S R | `prompts: autoload and waste bin` |
 | RUN-5 | Two backups. Cut the filament of the printing tool, then that of the first backup. Then the same with a nozzle of another size in the second one | Both go on, one after the other, and Home names who waits for whom. With the other nozzle the second one is refused, and the print pauses for a filament change. While it prints, the card of each tool says what is wrong with the one that follows | S R | `order: a print that fits` `order: the second one` |
 
 ### Control
@@ -420,7 +421,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | SCR-3 | Open a file on one. Start another print on the other. *Hold* **Start print** on the first | Refused, with the reason. The print that runs isn't touched | R D | `test/order.mjs` |
 | SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
 | SCR-5 | **Bed mesh** on one. Look at Home, **Control** and the page of a tool on the other. Then load the first one anew in the browser | Both say *Working* and to keep your hands out until the printer is at rest. **Home**, the arrows and everything that fetches a tool are off until then, and nothing moves afterwards by itself | S R | `352:` `368:` |
-| SCR-6 | Open the same one of your own filaments on both. Change its name on one and its color on the other, **Save** on both. Then change the name on both, and then delete it on one while the other has it open | Both changes are kept. The second name asks before it replaces the first. The deleted one doesn't come back unless you say so | R D | `411:` in `test/socket.mjs` |
+| SCR-6 | Open the same one of your own filaments on both. Change its name on one and its color on the other, **Save** on both. Then change the name on both, and then delete it on one while the other has it open | Both changes are kept. The second name asks before it replaces the first. The deleted one doesn't come back unless you say so | R D | `411:`; in `test/socket.mjs`: `411:` |
 
 ### On a phone
 
@@ -491,7 +492,7 @@ Nothing more.
 Copy this into an issue, one for each session. A case that isn't in it wasn't tried.
 
     Date, who:
-    Dockside (commit), where it ran:
+    Dockside (commit, and the stamp in About), where it ran:
     Port (commit), Moonraker, boards:
     Printer: number of tools, nozzles, plate
     Browser or display, phone:

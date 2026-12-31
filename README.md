@@ -4,8 +4,8 @@ A touchscreen for a Prusa Core One with the INDX tool changer on
 [Klipper](https://github.com/hyiger/coreone-indx-klipper). Made for the Raspberry Pi Touch
 Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 
-**[Try it in the browser](https://hyiger.github.io/dockside/app/)**, best on a tablet. The printer
-behind it is simulated, so nothing can break.
+**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=fan)**, best on a tablet. The printer
+behind it is simulated, so nothing can break. It has the newest printer software.
 
 **New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
 answer the printer.
@@ -41,7 +41,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 
 | Address | What |
 |---|---|
-| `/app/` | 8 tools |
+| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=fan` |
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
@@ -53,13 +53,13 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
-| `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
+| `/app/?port=next&fdb=on&reader=1` | as `next`, with Filament DB switched on and an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?slots=0` | a printer from before the port kept a spool for each tool (`SET_FILAMENT_SPOOL`). Made for the tests |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
-| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (`NEEDS.md`): be at the printer |
+| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (see above): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
 
 `light=1` is no option for an address of your own. `pi/kiosk.py` adds it for the display of the Raspberry Pi: the page then
@@ -110,8 +110,8 @@ Real:
   `coreone/macros/*.cfg`.
 - The commands it sends and the status objects it reads, as the port has them on 2026-12-31
   (hyiger/coreone-indx-klipper `03464385`). An older one has fewer of them, and the page goes by those that are there.
-- The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
-  with the simulated printer behind it. It connects again by itself.
+- The client for Moonraker (`app/api/moonraker.js`), in use with a real one. The tests have a websocket on
+  this computer in its place, with the simulated printer behind it. It connects again by itself.
 
 Placeholder:
 - The printer (`app/sim/`). Times and temperatures are shortened. A "hand" pulls filament out and
