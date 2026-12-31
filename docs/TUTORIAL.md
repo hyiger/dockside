@@ -360,7 +360,8 @@ the filament breaks:
 
 ![Tool 1's filament is stuck. The print is paused](tutorial/pause-stuck.png)
 
-Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**.
+Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**. Until then the page of
+the print says why it waits, on every screen.
 
 **A tool feeds nothing.** Its extruder turned, but there was no filament to pull: it broke, was worn away
 at the gears, or was never pushed in far enough.
@@ -368,7 +369,8 @@ at the gears, or was never pushed in far enough.
 ![Tool 1 isn't feeding. Close or Load again](tutorial/pause-empty.png)
 
 **Hold** **Load again**: the printer takes the filament out and asks for it again, as above. Cut off a worn
-end first. **Close** leaves the print paused, for example to look at the tool.
+end first. **Close** leaves the print paused, for example to look at the tool. **Change filament** on the page of the
+print is the same as **Load again**.
 
 **A change stops in the middle.** If the printer reports an error during a filament change, check what it says
 and look at the printer. Then **hold** **Continue change**, there or on the page of the print: it goes on where it

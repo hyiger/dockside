@@ -443,10 +443,13 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   // A print whose filament does not come ([indx_stuck_filament], hyiger/coreone-indx-klipper#421): the spool is
   // tangled, or the gears have nothing to pull.  It pauses, and the question goes with the pause
   if (loads) {
-    let asks = false; eachBoot(() => { asks = false; });
-    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); asks = true; };
+    // (the message goes when somebody closes it.  What it is about stays in the status until that print isn't paused any more, and
+    // the message goes with that, too: _handle_job of indx_stuck_filament.py.  waits: the pause has come)
+    let waits = false; const none = { stuck_tool: null, stuck_job: null, cause: null }, all = (v) => sim.o.filaments.loaded.map(() => v);
+    eachBoot(() => { waits = false; sim.o.indx_stuck_filament = { enabled: true, limit: 4500, min_pull: 300, ...none, highest_pull: all(0), purge_pull: all(null) }; });
+    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; sim.changerJob(); Object.assign(sim.o.indx_stuck_filament, { stuck_tool: t, stuck_job: tc().job, cause: footer.length ? 'empty' : 'stuck' }); await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); waits = true; };
     sim._FILAMENT_STUCK_CLOSE = () => sim.end();
-    alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
+    const tick = sim.tick; sim.tick = function (d) { tick.call(this, d); if (!waits || (sim.o.print_stats.state === 'paused' && tc().job === sim.o.indx_stuck_filament.stuck_job)) return; waits = false; Object.assign(sim.o.indx_stuck_filament, none); sim.end(); };
     sim.more = { ...sim.more,
       tangled: () => { const t = tc().tool; return stuck(t, `Tool ${t}'s filament is stuck`, ['The print is paused. The extruder is pulling hard, but the filament hardly moves.', "Check that the spool turns freely. If it doesn't, free the filament at the spool or in the tube.", 'If the spool does turn freely, the nozzle may be partly clogged. Do a cold pull after the print.', 'Close this message to resume the print or change the filament.'], []); },
       nofeed: () => { const t = tc().tool; return stuck(t, `Tool ${t} isn't feeding`, [`The print is paused because no filament is coming out of tool ${t}.`, 'The filament may have snapped, been ground down by the gears, or not been pushed in far enough.', 'Choose Load again to unload it and start over. If the end is chewed up, trim it first.'], [`Load again|M600 TOOL=${t}|primary`]); } };

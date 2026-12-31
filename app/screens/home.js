@@ -80,6 +80,11 @@ export function fanFirst(run, says) {
 }
 // (what is asked of the printer for it.  One without that watch is not asked)
 export const FAN_ASK = () => (s.p.indx_heatbreak_fan ? { indx_heatbreak_fan: ['stalled'] } : {});
+// Why the printer has paused this print: its filament is stuck, or the tool pulls none.  Its message is gone as soon as anybody
+// closes it, and the printer says it for as long as that pause lasts.  (Not while that tool gets another filament: then that is
+// what the pause is about)
+const stuckNow = () => { const x = s.p.indx_stuck_filament, tc = s.p.indx_toolchanger || {}; return x && x.stuck_tool != null && occupied() && (s.p.print_stats?.state === 'paused' || s.p.pause_resume?.is_paused) && (tc.job == null || x.stuck_job === tc.job) && !changeLeft() ? x : null; };
+const stuckText = () => { const x = stuckNow(); return !x ? '' : x.cause === 'empty' ? `T${x.stuck_tool} isn’t feeding` : `T${x.stuck_tool}’s filament is stuck`; };
 // Something else that is wrong, beside the fan and not in its place
 const beside = (text) => (fanStopped() ? fanRow(`<span class="w">${text}</span>`) : `<span class="w">${text}</span>`);
 // A backup that the print can not just go on with.  A tap leads to the tool whose order it is
@@ -87,7 +92,7 @@ const backupRow = () => { const b = backupSays(); return b ? `<button class="lat
 // What is wrong while a print waits or goes on, in a few words and the most urgent first, for where there is no room
 // for more: the dimmed screen
 const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finished' : allSkipped() ? 'All objects are skipped' : '');
-export const troubled = () => (fault() ? faultText() : (binAsks() ? 'The waste bin is full' : '') || chamberText() || fanText() || fansText() || undone() || backupSays()?.what || '');
+export const troubled = () => (fault() ? faultText() : (binAsks() ? 'The waste bin is full' : '') || chamberText() || fanText() || stuckText() || fansText() || undone() || backupSays()?.what || '');
 // How a print stands that doesn't run: the title of its page
 const STANDS = { paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' };
 // ... and any print of now, beside the picture of the camera: its file (one of a computer has none here) and how far it is
@@ -120,7 +125,7 @@ export const repeats = () => { const n = failedChange()?.number || null; again =
 const amiss = (aloud = false) => {
   const st = s.p.print_stats || {}, queued = waits();
   return [(asked('cancel') || asked('pause')) && queued, repeats() && REPEATS, changeLeft()?.waits && !(aloud && (ui.flow || atWork())) && 'The filament change isn’t finished', ['sure', 'likely'].includes(wrongTool()) && `Paused with T${pausedWith()}, but T${held()} is in the printhead`,
-    chamberText(aloud), st.state === 'error' && !(aloud && !turned()) && unwrap(st.message), queued].filter(Boolean);
+    chamberText(aloud), stuckText(), st.state === 'error' && !(aloud && !turned()) && unwrap(st.message), queued].filter(Boolean);
 };
 // The page of the print is there: it runs, or it is over and nobody has closed it.  (while the printer waits for an answer that
 // no page asks for, it refuses to close that one too: then Home is there, with the way out, and the summary comes back after it)
@@ -150,6 +155,7 @@ function status(aloud = false) {
   if (says && ['waits', 'runs'].includes(up.k)) return says;
   // (a print that a host sends, or a pause with no print: nothing here is free)
   if (hostJob() && binAsks()) return `${fanStopped() ? `${fanRow()} ` : ''}${binRow()}`;
+  if (hostJob() && stuckText()) return beside(stuckText());
   if (hostJob() && (fanStopped() || fansOut().length)) return (fanStopped() ? fanRow : fansRow)(s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? ', and it’s paused' : ''}` : 'Paused without a print');
   if (hostJob()) { const says = s.p.indx_toolchanger?.host_print ? `A computer is sending this print${p.pause_resume?.is_paused ? '. Resume it there.' : ''}` : 'Paused without a print'; return askAway() ? askRow(says) : says; }
   // (before the last word of its steps, that the display of the printer still shows)
@@ -234,13 +240,14 @@ function print() {
   const objs = objectsLeft().length;
   const title = STANDS[st.state] || (p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print');
   // (what the buttons of a pause are for: a filament change that has stopped goes on, or the print does, with its tool)
-  const due = failedChange(), open = changeLeft(), wrong = wrongTool(), idle = s.running > 0 || p.indx_toolchanger?.busy;
+  const due = failedChange(), open = changeLeft(), wrong = wrongTool(), starved = !wrong && stuckNow()?.cause === 'empty' && stuckNow().stuck_tool === n, idle = s.running > 0 || p.indx_toolchanger?.busy;
   const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
-  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
-  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
+  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' || starved ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
+  // (a tool that pulls no filament: another one is what it needs, and the print would go on without)
+  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { cls: starved ? 'primary' : '', ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
   const two = st.state !== 'paused' ? [pauseBtn('primary'), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
     : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
-      : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : [goes(), change()];
+      : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : starved ? [change(), goes()] : [goes(), change()];
   return head(title, printSays(), (st.state === 'paused' ? '' : recover()) + askChip() + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam">${icon('eye', 28)}Camera</button>` : ''}</div>
    <div class="prog"><div class="row ${over ? '' : 'opens'}"><b class="pct">${prog === null ? '' : `${Math.floor(prog * 100)}<small>%</small>`}</b>

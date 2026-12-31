@@ -3874,7 +3874,7 @@ await test('nfc: a scan chooses the filament while an offer is being answered he
 });
 // A print whose filament does not come (hyiger/coreone-indx-klipper#421)
 await test('stuck: a tangled spool pauses the print, and Close leaves it paused', 'port=next&speed=4&scene=print', async (p) => {
-  await p.see('Printing'); await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await sleep(600); await p.shot('stuck'); await p.tap('Close'); await p.gone('filament is stuck'); await p.see('Paused');
+  await p.see('Printing'); await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await sleep(600); await p.shot('stuck'); await p.tap('Close'); await p.gone("Tool 1's filament is stuck"); await p.see('Paused');
   await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await p.js(`void sim.script('RESUME')`); await p.gone('filament is stuck'); await p.see('Printing');
 });
 await test('stuck: the change that the printer offers for a tool without filament is held', 'port=next&speed=4&scene=print', async (p) => {
@@ -6578,6 +6578,21 @@ await test('380: a stuck filament whose Close is refused: Resume and Cancel prin
 await test('380: ... at rest, in a print of a computer, over the camera and on a phone', 'speed=5&page&narrow', async (p) => {
   await p.see('Ready'); await p.sim('camera'); await ask380(p, ...HEAT380); await sleep(700); await p.tap('Later'); await p.see(OPEN380 + HEAT380[0]); await p.look('prompt-away-home'); await p.size(390, 844, true); await p.see(OPEN380); await fine(p, 'prompt-away'); await p.find('Show prompt'); await p.size(1280, 720, false); await sleep(500);
   await p.tap('Camera'); await p.see(OPEN380 + HEAT380[0]); await p.js(`dockside.acts.go('home');0`); await p.js('sim.hostJob(true);sim.publish();0'); await p.see('A computer is sending this print'); await p.see(OPEN380 + HEAT380[0]); await p.tap('Show prompt'); eq(await dlg$(p), HEAT380[0], 'back');
+});
+// 409: why the printer has paused this print stays on the page for as long as that pause lasts
+const PAUSED409 = [['tangled', "Tool 1's filament is stuck", 'T1’s filament is stuck', 'Resume'], ['nofeed', "Tool 1 isn't feeding", 'T1 isn’t feeding', 'Change filament on T1']], first409 = (p) => p.js(`[...document.querySelectorAll('.print>.acts .btn')].map((b)=>[b.innerText.split('\\n')[0].trim(),b.classList.contains('primary')]).filter((x)=>x[1]).map((x)=>x[0])`);
+for (const [ev, asks, says, next] of PAUSED409) await test(`409: a pause for ${ev === 'tangled' ? 'a filament that is stuck' : 'a tool that isn’t feeding'} is still told after its message was closed`, LATE.replace('speed=8', 'speed=5'), async (p) => {
+  await runsL(p); await p.sim('camera'); await p.sim(ev); await p.see(asks); await sleep(600); await p.tap('Close'); await p.gone(asks); await p.see('Paused'); await p.see(says); await sleep(400); eq([await first409(p), await p.js('sim.o.print_stats.state')], [[next], 'paused'], 'the next step, and the print still waits'); await p.look(`pause-${ev}`);
+  // (over the camera, and on the dimmed screen)
+  await p.tap('Camera'); await p.see(says); await p.js(`dockside.acts.go('home');dockside.set({sleep:true});0`); await p.see(says); await p.js('dockside.acts.wake();0'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await p.gone(says); eq((await ran(p, '/^RESUME/')).length, 1, 'it was there all along');
+  // (a pause of somebody says nothing of it, and neither does a print that is over)
+  await p.ready('Pause'); await p.tap('Pause'); await p.see('Paused'); await sleep(500); eq([(await p.text()).includes(says), await first409(p)], [false, ['Resume']], 'another pause'); await p.tap('Resume'); await p.see('Printing'); await p.sim(ev); await p.see(asks); await sleep(600); await p.tap('Close'); await p.see(says); await cancel(p); await sleep(400); eq((await p.text()).includes(says), false, 'the print is over');
+});
+await test('409: once that tool gets another filament, the pause is about that', LATE, async (p) => {
+  await runsL(p); await p.sim('nofeed'); await p.see("isn't feeding"); await sleep(600); await p.tap('Close'); await p.see('T1 isn’t feeding'); await p.ready('Change filament on T1'); await p.tap('Change filament on T1'); await p.see('Change filament in tool 1?'); await p.tap('Change filament'); await p.see('55 mm back', 20000); await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await p.ready('Resume print'); await p.tap('Resume print'); await p.see('Printing', 20000); await sleep(500); eq((await p.text()).includes('feeding'), false, 'over');
+});
+await test('409: a printer that doesn’t say so looks as before', LATE, async (p) => {
+  await runsL(p); await p.sim('nofeed'); await p.see("isn't feeding"); await sleep(600); await p.tap('Close'); await p.see('T1 isn’t feeding'); await p.js(`delete dockside.s.p.indx_stuck_filament;dockside.set({});0`); await p.gone('T1 isn’t feeding'); eq(await first409(p), ['Resume'], 'Resume first');
 });
 
 // --- Fingers: STOP, second taps, long presses and bars ---

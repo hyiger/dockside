@@ -47,12 +47,12 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
   'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
-  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
+  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_stuck_filament', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
   'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK', 'gcode_macro _AFTER_CANCEL'];
 // ... and of these only a part.  (all of configfile is a lot: only whether something waits to be saved.  The whole
 // inventory is in [filament_stock]: only what is held to its reader.  And the rest of indx_auto_retract changes with every
-// retraction of a print.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
-const PARTS = { configfile: ['save_config_pending', 'save_config_pending_items'], filament_stock: ['reader', 'scan'], indx_auto_retract: ['back_at_least'] };
+// retraction of a print, as the pulls that indx_stuck_filament has measured do.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
+const PARTS = { configfile: ['save_config_pending', 'save_config_pending_items'], filament_stock: ['reader', 'scan'], indx_auto_retract: ['back_at_least'], indx_stuck_filament: ['stuck_tool', 'stuck_job', 'cause'] };
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);

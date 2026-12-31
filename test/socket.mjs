@@ -1618,6 +1618,11 @@ await test('380: a page that is loaded anew has the prompt that was put away, an
   // (a connection that was lost: the same.  And one that is over by then is gone)
   s.cut(); await p.see('Waiting for the chamber', 20000); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); s.sim.end(); await p.gone('Still open'); s.cut(); await p.see('Paused', 20000); await sleep(1500); eq((await p.text()).includes('Chamber preheat'), false, 'over');
 }, NEW310);
+// 409: a screen that comes in a pause knows why the printer has made it
+for (const [ev, says] of [['tangled', 'T1’s filament is stuck'], ['nofeed', 'T1 isn’t feeding']]) await test(`409: a screen that connects during the pause says why the print waits: ${says}`, 'control=1', async (p, { s }) => {
+  s.sim.scenarios.print(); await p.see('Printing'); s.sim.more[ev](); await p.see('Close'); await sleep(600); await p.tap('Close'); await p.see(says); const q = await open(`printer=localhost:${PORT}&control=1&busy=1`);
+  try { await q.see('Paused', 20000); await q.see(says); await q.ready('Resume'); await q.tap('Resume'); await q.see('Printing', 20000); await q.gone(says); await p.gone(says); } finally { await q.close(); }
+}, NEW310);
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
