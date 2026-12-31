@@ -414,7 +414,9 @@ Placeholder:
   the head has stood in the same place for a second. No answer is not a stand still.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the printer's beeper (if it has one that Dockside can
   switch: `NEEDS.md`, 36), the address in the
-  network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
+  network, and restarting or switching off the Raspberry Pi. Klipper forgets autoload when it starts,
+  so the choice is sent once more after a start. `AUTOLOAD` in Mainsail holds until then: no screen that
+  connects undoes it. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 

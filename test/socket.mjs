@@ -1717,6 +1717,13 @@ await test('405: Cool down in a long silence says that the connection was lost. 
   await p.see('Ready'); s.sim.o.heater_bed.target = 80; s.sim.publish(); await p.ready('Cool down'); await sleep(500); s.quiet(); await sleep(11000); await p.tap('Cool down'); await p.see('Printer connection lost', 20000); s.back(); await p.see('Heaters weren’t turned off', 20000); eq(await errs(p), [['Heaters weren’t turned off', 'The connection was lost meanwhile. Check the heaters, then try again.']], 'why'); eq(s.sim.o.heater_bed.target, 80, 'still on'); await p.shot('cooldown-lost');
   await p.tap('OK'); await p.see('Ready'); await sleep(600); s.quiet(); await p.tap('Cool down'); await sleep(800); s.back(); for (let i = 0; i < 40 && s.sim.o.heater_bed.target; i++) await sleep(100); await sleep(500); eq([s.sim.o.heater_bed.target, await errs(p)], [0, []], 'the control');
 });
+for (const on of [true, false]) await test(`399: another screen that is opened leaves autoload ${on ? 'off' : 'on'}, as it was said at the printer since`, 'control=1', async (p, { s }) => {
+  const now = () => s.sim.o['gcode_macro AUTOLOAD'].enabled, sent = sentTo(s), told = () => sent(/AUTOLOAD/).slice(from), put = async (v) => { await p.js(`dockside.acts.pauto('${v ? 1 : 0}')`); for (let i = 0; i < 40 && (now() !== v || s.sim.db.prefs?.autoload !== v); i++) await sleep(100); };
+  await p.see('Ready'); await put(!on); await put(on); await sleep(500); await s.sim.script(`AUTOLOAD ENABLE=${on ? 0 : 1}`); const from = sent(/AUTOLOAD/).length;
+  await two(p, s, async (q) => { await q.tap('Settings'); await q.see('Offer to load new filament'); await sleep(1500); eq([told(), now(), await q.js('dockside.s.p["gcode_macro AUTOLOAD"].enabled')], [[], !on, !on], 'nothing sent'); });
+  // the control: Klipper starts with nobody there to see it, and a screen that is opened later says it again
+  Object.assign(s.sim.o.indx_toolchanger, { extruded_id: 'another1' }); s.sim.o['gcode_macro AUTOLOAD'].enabled = true; await two(p, s, async () => { for (let i = 0; i < 40 && now() !== on; i++) await sleep(100); await sleep(500); eq([now(), told()], [on, on ? [] : ['AUTOLOAD ENABLE=0']], 'said once'); });
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

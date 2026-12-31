@@ -168,6 +168,7 @@ function readConfig(cfg) {
   const look = cfg['gcode_macro _screen_check']?.gcode; s.guard = typeof look === 'string' ? { host: /\bprint_active\b/.test(look), hands: /\bcalibrating\b/.test(look) } : null;
   s.stalePolicy = cfg.indx_nozzles?.stale_offsets == null ? 'none' : String(cfg.indx_nozzles.stale_offsets).toLowerCase();
   marks = ['//', 'echo:', cfg.respond?.default_prefix].filter(Boolean);
+  const auto = cfg['gcode_macro autoload']?.variable_enabled; autoFirst = auto == null ? null : /^(?:true|1)$/i.test(String(auto).trim()); autoBack();
 }
 // The most that a heater may get, as the printer is configured.  If it did not say: what these heaters
 // take on a Core One.
@@ -1415,11 +1416,27 @@ async function loadPrefs() {
   // (a screen that only looks can not keep them at the printer: its own
   // ones, light and sleep and clock, are kept in this browser)
   if (lookOnly()) try { const { autoload, ...own } = JSON.parse(localStorage.getItem(ownPrefs()) || '{}'); Object.assign(s.prefs, own); } catch { /* none kept */ }
-  // The printer forgets this one at every start.  (What was chosen before, maybe, is no reason to change
-  // it: another screen can have said something else since)
-  const auto = s.p['gcode_macro AUTOLOAD'];
-  if (!lookOnly() && auto && (r.read || chosen.has('autoload')) && s.prefs.autoload != null && auto.enabled !== s.prefs.autoload) gcode(`AUTOLOAD ENABLE=${s.prefs.autoload ? 1 : 0}`);
+  // (what was chosen before, maybe, is no reason to change it: another screen can have said something else since)
+  if (r.read || chosen.has('autoload')) { prefsOf = t; if (r.read && unsure?.on !== s.prefs.autoload) unsure = null; autoBack(); }
   changed('ui');
+}
+// The printer forgets one of them, AUTOLOAD, at every start of Klipper.  So it is said again after a start, and only then: who has
+// switched it at the printer since, in Mainsail or at the console, means that.  The start in which it was settled last is noted beside the
+// settings, for every screen, and for a start that none of them has seen
+let prefsOf = 0, autoFirst = null, settled = null, unsure = null;   // prefsOf: the turn in which they were read.  autoFirst: what a start begins with, null: not known.  settled: that start, as this page knows it.  unsure: what was chosen here, until the printer has confirmed it
+const startId = () => s.p.indx_toolchanger?.extruded_id ?? null;
+function settle(id) { settled = id; if (id !== null) soon(api.call('server.database.post_item', { namespace: 'dockside', key: 'autoload_start', value: id }), 10000).catch(() => {}); }
+async function tellAuto(on) { const id = startId(), mine = unsure; if (await gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`) === true && unsure === mine) { unsure = null; settle(id); } }
+export function chooseAuto(on) { setPref({ autoload: on }); unsure = { on }; tellAuto(on); }
+// (when both are there, the settings and the configuration)
+async function autoBack() {
+  const t = turn, id = startId(); if (prefsOf !== t || !s.limits || lookOnly() || !s.p['gcode_macro AUTOLOAD'] || s.prefs.autoload == null) return;
+  const r = await stored('autoload_start'); if (t !== turn) return;
+  if (!r.read && !chosen.has('autoload')) return void setTimeout(() => t === turn && autoBack(), 3000);
+  // (another value than the one it starts with: somebody has said it since, whether that is noted or not)
+  const want = s.prefs.autoload, now = !!s.p['gcode_macro AUTOLOAD'].enabled, said = (id !== null && [settled, r.value].includes(id)) || (autoFirst !== null && now !== autoFirst);
+  if (now !== want && (unsure || !said)) return tellAuto(want);
+  unsure = null; if (r.read && r.value !== id) settle(id);
 }
 // Who the printer is, and where.  What it did not say is asked again: an address that was not read is not "none"
 async function loadSys() {

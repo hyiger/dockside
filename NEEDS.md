@@ -163,7 +163,9 @@ somebody at the printer.
    begun since. With the screen off or its connection lost in that moment, the heat stays until the
    idle timeout. A command of the printer that cleans up after itself would be better.
 19. **Autoload that stays off.** `AUTOLOAD ENABLE=0` is forgotten when Klipper starts. The screen
-   sends it again at every start.
+   sends it again once after every start, also after one that no screen has seen (`extruded_id` of
+   `indx_toolchanger` tells). What is said at the printer after that stays until the next start.
+   Without `extruded_id` a saved choice that differs from the printer's default is sent with every connection.
 
 ## For preheat, history, readings, feeding, the plate and the stock
 

@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST, steady } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, chooseAuto, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST, steady } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
@@ -29,7 +29,7 @@ acts.psleep = (v) => setPref({ sleep: +v });
 acts.pprint = (v) => setPref({ print: v });
 acts.ph24 = (v) => setPref({ h24: v === 'true' });
 acts['slide-bright'] = (v) => setPref({ bright: v });
-acts.pauto = (v) => { const on = v === '1'; setPref({ autoload: on }); gcode(`AUTOLOAD ENABLE=${on ? 1 : 0}`); };
+acts.pauto = (v) => chooseAuto(v === '1');
 // (the printer keeps this one itself.  Switched on, it beeps, so that one hears what to listen for: that does
 // not hold up a print)
 acts.pbeep = (v) => gcode(`BEEPER ENABLE=${v === '1' ? '1 TEST=1' : 0}`);

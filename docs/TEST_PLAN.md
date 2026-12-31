@@ -368,7 +368,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never** | Dark, and the light is off. The tap that wakes it presses nothing | S D | `dark screen: sleeps, wakes` |
 | SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
-| SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
+| SET-5 | **Offer to load new filament** off, then push filament in. On again, `AUTOLOAD ENABLE=0` in Mainsail, and open Dockside on another screen. Then **Restart Klipper** | No question. The switch stays off on both screens, and is on again after the restart | S R | `prompts: autoload and waste bin` `399:` |
 | SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
 | SET-7 | The address at the right, typed into a computer | Mainsail opens | L | `a network address that was not read is not` |
 | SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle. Open each question once more during a bed mesh that Mainsail has started | Each asks first and does that. The display comes back by itself. During the bed mesh each question says that the printer is busy and can't be confirmed, and nothing happens when the mesh is over | S R D | `160:` `127:` `430:` |

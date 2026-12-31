@@ -365,7 +365,7 @@ await test('settings', 'speed=4', async (p) => {
   await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
   await p.tap('Offer to load new filament'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Choose the material')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
   await p.tap('About and messages'); await p.look('about'); await p.tap('Close');
-  await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart Pi'); await p.see('Restarting the Raspberry Pi'); await p.see('Brightness', 20000); await p.tap('Shut down Pi'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('Raspberry Pi shutting down'); await p.look('switched-off');
+  await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart Pi'); await p.see('Restarting the Raspberry Pi'); await p.see('Brightness', 20000); await sleep(1000); await p.tap('Shut down Pi'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('Raspberry Pi shutting down'); await p.look('switched-off');
 });
 await test('dark screen: sleeps, wakes, shows the print', 'speed=3', async (p) => {
   await p.tap('Settings'); await p.tap('Sleep now'); await p.gone('Brightness'); await p.look('dark-idle'); await p.touch(640, 360); await p.see('Brightness'); await p.js('dockside.s.prefs.sleep=.03'); await p.gone('Brightness', 6000); await p.touch(64, 640); await p.see('Brightness'); eq(await p.js('dockside.ui.armed'), 0, 'the tap that wakes is no STOP');
@@ -3042,7 +3042,10 @@ await test('again: a delayed print whose cancellation was cut off waits for the 
   await sched157(p); await p.js(`(()=>{const c=sim.script.bind(sim);let on=true;sim.script=(t)=>{if(on&&/PRINT_AFTER CANCEL/.test(t)){on=false;return c(t).then(()=>{sim.up=false;sim.emit('close');setTimeout(()=>sim.start(),500);throw new Error('Connection lost')})}return c(t)}})();dockside.s.plate.clear=false;sim.db.plate={...sim.db.plate,clear:false};dockside.set({})`); await sleep(800); await again(p); await till(p, 'dockside.s.plate.wait?.file', 9000); eq([await p.js('dockside.s.plate.wait.file'), await armed157(p)], ['cable_clip_4x.gcode', ''], 'it waits'); await p.js(`dockside.acts.go('home')`); await p.see('cable_clip_4x'); await p.tap('Plate is clear'); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file`); eq(await armed157(p), 'cable_clip_4x.gcode', 'and is set again');
 });
 await test('again: a setting that was not read changes nothing at the printer', 'speed=4', async (p) => {
-  await p.js(`sim.db.prefs={...sim.db.prefs,autoload:false}`); await cutOff(p); await again(p); await till(p, `!sim.o['gcode_macro AUTOLOAD'].enabled`); await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled=true;sim.publish()`); await ear(p); await refuse(p, '/get_item.*prefs/'); await cutOff(p); await again(p); await sleep(600); eq([await ran(p, '/AUTOLOAD/'), await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`)], [[], true], 'as it is');
+  // (each time with another start of Klipper: a reconnect alone sends nothing, 399)
+  const anew = async () => { await cutOff(p); await p.js(`sim.o.indx_toolchanger.extruded_id+='1';sim.o['gcode_macro AUTOLOAD'].enabled=true;0`); await again(p); };
+  await p.js(`sim.db.prefs={...sim.db.prefs,autoload:false}`); await anew(); await till(p, `!sim.o['gcode_macro AUTOLOAD'].enabled`); await ear(p); await refuse(p, '/get_item.*prefs/'); await anew(); await sleep(600); eq([await ran(p, '/AUTOLOAD/'), await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`)], [[], true], 'as it is');
+  await p.js('no=false'); await till(p, `!sim.o['gcode_macro AUTOLOAD'].enabled`);   // (and when it is read after all, it is said)
 });
 await test('again: a printer that says nothing of a calibration has no result of it', 'speed=4', async (p) => {
   await p.tap('Care'); await p.tap('Calibration'); await p.see('All measured'); await still(p); await told(p, `s.p.indx_toolchanger={...s.p.indx_toolchanger,docks:undefined};s.p.corexy_home_refine={};s.p.indx_nozzles={...s.p.indx_nozzles,stale_offsets:undefined}`); const t = await p.text(); eq([t.includes('All measured'), t.includes('Not calibrated'), (t.match(/No current reading/g) || []).length >= 3], [false, false, true], 'neither done nor missing'); await p.look('cal-untold'); await p.tap('Home'); await sleep(200); eq((await p.text()).includes('Set up'), false, 'no new printer');
@@ -6562,6 +6565,26 @@ await test('430: the question about a restart waits while the printer waits for 
 });
 await test('430: the results of a calibration are not saved behind a command of another screen', 'speed=1&port=asks', async (p) => {
   await p.see('Ready'); await calls430(p); await p.js(`sim.pend?.('extruder','x',1);dockside.acts.calsave();0`); await p.see('Save the results?'); await mesh430(p); await p.see('The printer is working. Wait until it’s done.', 3000); await p.js('dockside.acts.yes();0'); await sleep(500); eq(await p.js(`sent.filter((x)=>/SAVE_CONFIG/.test(x))`), [], 'not sent');
+});
+// 399: what is said at the printer stays, until Klipper starts anew
+const auto399 = (p) => p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), start399 = (p, on) => p.js(`sim.o.indx_toolchanger.extruded_id='${Math.random().toString(16).slice(2, 10)}';sim.o['gcode_macro AUTOLOAD'].enabled=${on};0`);   // (another start of Klipper, with what that begins with)
+const saved399 = async (p, on) => { await p.tap('Settings'); await p.see('Offer to load new filament'); await p.js(`dockside.acts.pauto('${on ? 0 : 1}')`); await sleep(400); await p.js(`dockside.acts.pauto('${on ? 1 : 0}')`); await till(p, `sim.db.prefs?.autoload===${on}&&sim.o['gcode_macro AUTOLOAD'].enabled===${on}`); await sleep(300); };
+for (const on of [true, false]) await test(`399: ${on ? 'on' : 'off'} is saved, and ${on ? 'off' : 'on'} was said at the printer since: a reconnect leaves it`, 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await saved399(p, on); await p.js(`void sim.script('AUTOLOAD ENABLE=${on ? 0 : 1}')`); await sleep(500); await p.js('ran.length=0');
+  for (let i = 0; i < 2; i++) { await cutOff(p); await again(p); await sleep(500); eq([await ran(p, '/AUTOLOAD/'), await auto399(p), await p.js(`document.querySelector('[data-act="pauto"]').getAttribute('aria-checked')??document.querySelector('[data-act="pauto"]').outerHTML`)], [[], !on, String(!on)], 'nothing sent, and the switch shows what the printer has'); }
+  // the control: after a start of Klipper that no screen has seen, the saved one counts
+  await p.js(`sim.up=false;sim.emit('close');0`); await start399(p, true); await p.js('sim.start()'); await again(p); await till(p, `sim.o['gcode_macro AUTOLOAD'].enabled===${on}`); eq(await ran(p, '/AUTOLOAD/'), on ? [] : ['AUTOLOAD ENABLE=0'], 'said once');
+  // ... and in that start, too, what is said at the printer stays
+  await p.js(`void sim.script('AUTOLOAD ENABLE=${on ? 0 : 1}')`); await sleep(500); await p.js('ran.length=0'); await cutOff(p); await again(p); await sleep(500); eq([await ran(p, '/AUTOLOAD/'), await auto399(p)], [[], !on], 'stays');
+});
+await test('399: a start of Klipper that began with another value, and a choice that the printer never got', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await saved399(p, true);
+  // switched off at the printer before any screen came back after its start: it isn't what Klipper starts with, so somebody has said it
+  await p.js(`sim.up=false;sim.emit('close');0`); await start399(p, false); await p.js('ran.length=0;sim.start()'); await again(p); await sleep(500); eq([await ran(p, '/AUTOLOAD/'), await auto399(p)], [[], false], 'left as it is');
+  // the control: a printer that is set up to start with off
+  await p.js(`sim.up=false;sim.emit('close');0`); await start399(p, false); await p.js(`sim.o.configfile.settings['gcode_macro autoload'].variable_enabled='False';sim.start()`); await again(p); await till(p, `sim.o['gcode_macro AUTOLOAD'].enabled`); eq(await ran(p, '/AUTOLOAD/'), ['AUTOLOAD ENABLE=1'], 'said again');
+  // chosen here, and lost with the connection: it goes out with the next one
+  await p.js(`ran.length=0;window.own=sim.call.bind(sim);sim.call=(m,q)=>(/AUTOLOAD/.test(q?.script)?new Promise(()=>{}):own(m,q));dockside.acts.pauto('0')`); await sleep(500); eq(await auto399(p), true, 'not there'); await p.js('sim.call=own;0'); await cutOff(p); await again(p); await till(p, `!sim.o['gcode_macro AUTOLOAD'].enabled`); eq(await ran(p, '/AUTOLOAD/'), ['AUTOLOAD ENABLE=0'], 'sent then');
 });
 
 // --- Docks, screws, and a head that moves for somebody else ---
