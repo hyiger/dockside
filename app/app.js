@@ -34,7 +34,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
   if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway, watchViewer]) safely(w);
-  if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
+  if (s.klippy === 'shutdown') { ui.halt = null; ui.armed = 0; }   // it has stopped (also when somebody has gone on tapping)
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
   if ((ui.sheet?.of !== undefined && ui.sheet.of !== job()) || (ui.sheet?.asks && ui.sheet.asks !== s.prompt)) ui.sheet = null;
@@ -172,10 +172,10 @@ for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.  Whether the printer has
 // stopped is what its status says, not that the command was sent.
+//   (t: when it was pressed.  On a page that is busy that is before it is told of it, and two taps are told at once)
 let armedAt = 0;
-acts.estop = () => {
+acts.estop = (_, { t = performance.now() } = {}) => {
   if (lookOnly()) return toast('View-only mode. You can’t stop the printer from this screen.');
-  const t = performance.now();
   if (ui.armed && t - armedAt > 120) return halt();
   armedAt = t; set({ armed: t });
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);

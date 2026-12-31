@@ -6532,6 +6532,40 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
+// (a list or a page that a finger has begun to scroll: the browser tells of the next finger as a touch, and of no pointer.  The browser
+// that is driven here lifts all fingers at once: for one that stays, the other one is told to the page as the browser tells it)
+for (const W of [0, 390]) await test(`357: STOP counts while another finger scrolls, or rests after it${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await p.see('Printing'); await p.sim('library'); await p.tap('Files'); await p.see('on printer'); await sleep(600); const { x, y } = await p.find('STOP'), X = W ? 195 : 700, now = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), top = () => p.js(`Math.round(scrollY+(document.querySelector('.files')?.closest('.scroll')?.scrollTop||0))`);
+  await p.js(`window.told=[];for(const n of ['pointerdown','touchstart'])addEventListener(n,(e)=>e.target.closest('[data-act=estop]')&&told.push(n),true);0`); let f = [X, 500, 1];
+  const scroll = async (rest = 0) => { f = [X, 500, 1]; const was = await top(); await p.hands([['Start', [f]]]); for (let i = 1; i <= 8; i++) await p.hands([['Move', [f = [X, 500 - 9 * i, 1]], 20]]); await sleep(rest); if (await top() < was + 30) throw new Error('the finger does not scroll'); }, told = () => p.js('told.splice(0)'), back = async () => { await p.tap('Restart firmware'); await p.see('on printer', 20000); await till(p, `sim.o.webhooks.state==='ready'`); await sleep(800); };
+  // it is still scrolling, and then it rests on the glass
+  await scroll(); await p.hands([['Start', [f, [x, y, 2]], 80], ['End', [], 200]]); eq([await now(), await told()], [[true, 'ready'], ['touchstart']], 'one press'); await scroll(300); await p.hands([['Start', [f, [x, y, 2]], 80], ['End', [], 200]]); await p.see('Emergency stop activated'); eq(await now(), [false, 'shutdown'], 'two');
+  await back();
+  // it stays there for both
+  await scroll(300); const one = (n, id, dx = 0) => p.js(`(()=>{const e=document.querySelector('[data-act=estop]'),f=new Touch({identifier:${id},target:e,clientX:${x}+${dx},clientY:${y}});e.dispatchEvent(new TouchEvent('${n}',{bubbles:true,changedTouches:[f],touches:${n === 'touchstart' ? '[f]' : '[]'}}))})();0`), tap = async () => { await one('touchstart', 7); await sleep(80); await one('touchend', 7); await sleep(150); };
+  await tap(); eq(await now(), [true, 'ready'], 'one press beside a finger that stays'); await tap(); await till(p, `sim.o.webhooks.state==='shutdown'`); await p.hands([['End', [], 200]]); await back();
+  // a palm is one press here too, also when it comes off bit by bit, and what leaves STOP or is taken back is none
+  await scroll(300); await p.hands([['Start', [f, [x - 25, y, 2]], 20], ['Start', [f, [x - 25, y, 2], [x + 25, y, 3]], 80], ['End', [], 400]]); eq(await now(), [true, 'ready'], 'a palm'); await sleep(4000); eq(await now(), [false, 'ready'], 'over');
+  await one('touchstart', 7, -25); await one('touchstart', 8, 25); await one('touchend', 7, -25); await sleep(500); await one('touchend', 8, 25); await sleep(200); eq(await now(), [true, 'ready'], 'one after the other'); await sleep(4000);
+  await scroll(300); await p.hands([['Start', [f, [x, y, 2]], 60], ['Move', [f, [x, y - 200, 2]], 60], ['End', [], 300]]); eq(await now(), [false, 'ready'], 'let go beside it'); await one('touchstart', 7); await one('touchcancel', 7); await one('touchend', 7); await sleep(200); eq(await now(), [false, 'ready'], 'canceled');
+  // told both ways, as without another finger, it is one.  And the next tap is one as ever
+  await told(); await p.touch(x, y); eq([await now(), await told()], [[true, 'ready'], ['pointerdown', 'touchstart']], 'both ways'); await sleep(4000); await p.tap('Home'); eq(await p.js('dockside.ui.view'), 'home', 'the next tap');
+});
+await test('403: two taps on STOP stop the printer, also when a busy page hears of both at once', 'speed=2&port=asks&scene=print', async (p) => {
+  await p.see('Printing'); await sleep(500); const { x, y } = await p.find('STOP'), now = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), again = async () => { await p.tap('Restart firmware'); await p.see('Ready'); await p.see('STOP'); await sleep(300); };
+  const busy = (ms) => { const done = p.js(`new Promise((r)=>{const t=performance.now();while(performance.now()-t<${ms});r(0)})`); return sleep(30).then(() => () => done); }, taps = (n, gap) => p.thumb(Array.from({ length: n }, () => [['down', x, y, 50], ['up', x, y, gap - 50]]).flat());
+  // (not busy: as ever)
+  await taps(2, 200); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], 'two taps, not busy'); await again();
+  // two and three, by a finger; its late clicks leave STOP alone
+  for (const [n, ms] of [[2, 450], [3, 700]]) { const free = await busy(ms); await taps(n, 200); await free(); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], `${n} taps in ${ms} ms`); await again(); }
+  // one is one
+  const free = await busy(450); await taps(1, 200); await free(); await sleep(500); eq(await now(), [true, 'ready'], 'one tap'); await sleep(4000); eq(await now(), [false, 'ready'], 'over');
+  // a palm is one press: both of its spots lift within the same moment, or are down together
+  const at = (n, on, ms) => sleep(ms).then(() => p.hands([[n, on, 0]])), a = [x - 30, y, 0], b = [x + 30, y, 1];
+  { const free = await busy(600); await Promise.all([at('Start', [a], 0), at('Start', [a, b], 40), at('End', [], 300)]); await free(); await sleep(400); eq(await now(), [true, 'ready'], 'a palm'); await sleep(4000); }
+  // two presses of a key
+  await p.focus('.stop'); { const free = await busy(600); await Promise.all([p.key('Enter'), sleep(220).then(() => p.key('Enter'))]); await free(); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], 'two presses of Enter'); }
+});
 // (what a browser tells the page of a finger, in order: tapsOf(p) from then on, and empties it)
 const tapsOf = async (p) => { await p.js(`window.seen0||=(()=>{const l=[];for(const n of ['contextmenu','click','pointercancel'])addEventListener(n,(e)=>e.detail===0&&n==='click'?0:l.push(n),true);return l})();0`); return p.js('seen0.splice(0)'); };
 const placeOf = (p, sel) => p.js(`(()=>{const e=document.querySelector('${sel}');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`), long = (p, b, ms) => p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 500]]);

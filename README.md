@@ -121,7 +121,8 @@ Placeholder:
   touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
   or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
   screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on
-  the glass doesn't keep it from working, nor does a finger that slips a little.
+  the glass doesn't keep it from working, also when it scrolls the page, nor does a finger that slips a little.
+  While the page is busy, taps count by when they were made.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
   and the plain buttons such as the light, pause and cancel. A press says "View-only mode", and

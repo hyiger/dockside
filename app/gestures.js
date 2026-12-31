@@ -70,10 +70,10 @@ function hold(el, more) {
   const was = id(el); el.dataset.held = '1';
   const mine = g = { kind: 'hold', el, id: was, act: el.dataset.act, ...more, timer: setTimeout(() => { upToDate(); if (g !== mine) return; drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
 }
-// (a tap that sends something: the same.  STOP is none of them, nothing comes before it)
-function tap(el) {
+// (a tap that sends something: the same.  STOP is none of them, nothing comes before it, and it goes by when it was pressed)
+function tap(el, t) {
   if (commands(el)) { const was = id(el); upToDate(); if (!there(el, was)) return void (el.isConnected && !el.disabled && toast(JUST)); }
-  run(el, el.dataset.act);
+  run(el, el.dataset.act, isStop(el) ? { t } : undefined);
 }
 
 function drop() {
@@ -140,14 +140,18 @@ function send(q) {
 // finger that slips.  None of that may keep it from being pressed, and a browser makes no tap of such a
 // touch.  So it counts when the finger lifts on it, wherever on it, whatever the others do.  A finger that was
 // down already when another one pressed it does nothing more: a palm on STOP is one press, not two.
-const stops = new Map();       // fingers that came down on STOP: which one it was, and when
+//   While another finger scrolls, and for as long as that one stays on the glass, a browser tells of a new finger as a touch
+// only, and not as a pointer.  So both are listened to.  Told twice, it is one that was down already when it pressed.
+//   When it was is what the browser says of the finger (timeStamp), not when it is this page's turn: a page that is busy hears
+// of several taps at once, and they would look like one hand
+const stops = new Map();       // fingers that came down on STOP (a pointer by its number, a touch by "t" and its own): which one it was, and when
 let pressed = 0;               // when a finger has pressed it last
-function pressStop(e) {
-  const was = stops.get(e.pointerId); if (!was || !stops.delete(e.pointerId)) return;
-  took.add(e.pointerId); down = null;
-  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-act]');
+function pressStop(key, at, t) {
+  const was = stops.get(key); if (!was || !stops.delete(key)) return;
+  took.add(key); down = null;
+  const el = document.elementFromPoint(at.clientX, at.clientY)?.closest('[data-act]');
   if (!isStop(el) || el.disabled || el.dataset.act !== was.act || was.t <= pressed) return;
-  pressed = performance.now(); run(el, was.act);
+  pressed = t; run(el, was.act, { t });
 }
 
 export function listen(root, fresh) {
@@ -157,7 +161,7 @@ export function listen(root, fresh) {
     // (the first finger on the glass: whatever was down before is not, also when nobody said that it lifted)
     if (e.isPrimary) { at.clear(); stops.clear(); }
     took.delete(e.pointerId); up = null; told = firm = false; const stop = usable(e);
-    if (isStop(stop)) { stops.set(e.pointerId, { act: stop.dataset.act, t: performance.now() }); if (at.size) { drop(); spent = true; } return; }
+    if (isStop(stop)) { stops.set(e.pointerId, { act: stop.dataset.act, t: e.timeStamp }); if (at.size) { drop(); spent = true; } return; }
     const p = point(e); rest(); spent = false; at.set(e.pointerId, p);
     if (stops.size) { drop(); spent = true; return; }
     if (at.size === 1) { const el = usable(e); down = { id: el && id(el), x: e.clientX, y: e.clientY, t: e.timeStamp }; }
@@ -216,7 +220,7 @@ export function listen(root, fresh) {
     } else if (q.sheet) { if (dy > 130) acts.sheet(''); }
     else if (q.kind === 'free' && Math.abs(dx) > 110 && Math.abs(dx) > 2 * Math.abs(dy) && e.timeStamp - q.t < 700) { spent = true; acts.flick(dx > 0 ? -1 : 1); }
   };
-  addEventListener('pointerup', (e) => { last = e.pointerId; pressStop(e); const here = at.has(last); end(e, false); if (here && e.pointerType !== 'mouse') { up = e; if (!told) lift(); } });
+  addEventListener('pointerup', (e) => { last = e.pointerId; pressStop(last, e, e.timeStamp); const here = at.has(last); end(e, false); if (here && e.pointerType !== 'mouse') { up = e; if (!told) lift(); } });
   addEventListener('pointercancel', (e) => { stops.delete(e.pointerId); end(e, true); });
 
   // (a tap is for what the button was when the finger came down on it.  The page can be drawn anew before it
@@ -224,11 +228,11 @@ export function listen(root, fresh) {
   // pressed.  A key and a screen reader tap without a finger)
   // (beside: it was let go next to its button, on what that lies on, as to call the tap off)
   const other = (el, d) => (!d || !el || d.till < Date.now() || isStop(el) || d.id === id(el) ? '' : [...el.querySelectorAll('[data-act]')].some((x) => id(x) === d.id) ? 'beside' : 'changed');
-  const press = (el, d) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el); };
+  const press = (el, d, t) => { const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el && !el.dataset.hold) tap(el, t); };
   root.addEventListener('click', (e) => {
     if (e.detail && took.has(e.pointerId ?? last)) return;
     // (what the last finger did is nothing to a key or a screen reader)
-    const d = e.detail ? down : null, was = spent && !!e.detail; down = null; spent = false; if (!was) press(usable(e), d);
+    const d = e.detail ? down : null, was = spent && !!e.detail; down = null; spent = false; if (!was) press(usable(e), d, e.timeStamp);
   });
   // A browser makes no tap of a touch that takes longer than its own long press (0.7 s in Chrome, less on some phones), and
   // nobody is told: a Pause that was pressed firmly did nothing.  So a finger that stays longer than for a tap presses when it
@@ -250,7 +254,10 @@ export function listen(root, fresh) {
   root.addEventListener('touchstart', (e) => {
     told = true; e.target.addEventListener('touchend', ended, { once: true });
     if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    const stop = usable(e); if (isStop(stop)) for (const f of e.changedTouches) stops.set(`t${f.identifier}`, { act: stop.dataset.act, t: e.timeStamp });
   }, { passive: false });
+  addEventListener('touchend', (e) => { for (const f of e.changedTouches) pressStop(`t${f.identifier}`, f, e.timeStamp); });
+  addEventListener('touchcancel', (e) => { for (const f of e.changedTouches) stops.delete(`t${f.identifier}`); });
   let turned = 0;
   root.addEventListener('wheel', (e) => {
     const box = e.target.closest('[data-zoom]'), grid = e.target.closest('[data-grid]');
