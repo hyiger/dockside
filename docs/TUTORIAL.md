@@ -576,6 +576,8 @@ says what each step does and how long it takes.
 - **Brightness**, and **Sleep after**: when nobody has touched the display for that long, it goes
   dark. Any touch or key wakes it, and does nothing else. A question or a problem of the printer wakes it too. **Sleep now** makes
   it dark at once.
+- **A problem that lets the print go on,** such as a print fan that stopped or a chamber that is too warm, wakes the
+  display once. When it is dark again, the warning stands on it for as long as the problem lasts, also with **Screen off**.
 - **During a print:** the display shows how far the print is, goes dark, or stays as it is. For a print
   that a computer sends it shows only that there is one, as the printer doesn't know how far it is.
 - **Clock:** 24 hours, or AM and PM.

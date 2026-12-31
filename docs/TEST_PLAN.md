@@ -366,7 +366,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | --- | --- | --- | --- | --- |
 | SET-1 | **Brightness**, lowest and highest | The light of the display follows. The lowest can still be read | D | `settings` `146:` |
 | SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never**. Wake it with a tap, and with a swipe while a file is open. Put the clock of the computer forward by hours, while Home says **Ready** | Dark, and the light is off. The clock doesn't make it dark, only the time without a touch. The touch that wakes it presses nothing, and the page is as it was left | S D | `dark screen: sleeps, wakes` `413:` `420:` |
-| SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
+| SET-3 | **During a print**: each of the three. With **Screen off** and with **Show progress**, stop the print fan while the screen is dark | As named. A question of the printer wakes it, and so does an error. The fan does it once. When the screen is dark again the warning stands on it, at low light, until the fan turns | S D | `dark screen: sleeps, wakes, shows the print` `175:` `384:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
 | SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
 | SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |

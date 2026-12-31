@@ -6596,6 +6596,41 @@ await test('414: what had the focus has it again after the dark, and the wake bu
   // the printer wakes it with a question: STOP keeps the focus.  And what isn't there any more has none
   await p.focus('.stop'); await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'a question of the printer'); await sleep(550); await p.tap('Not now'); await p.focus('.k[data-arg="3"]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'nothing', 'another page');
 });
+// What is wrong with a print that goes on.  woke: how often the screen came up by itself since it was dark.  lit: what kiosk.py is told
+const warns384 = async (p) => { await p.js(`window.lit=[];window.fetch=async(u,o)=>{lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}};window.woke=0;(()=>{let was=false;setInterval(()=>{const is=!!document.querySelector('.night');if(was&&!is)woke++;was=is},40)})()`); },
+  dark384 = async (p) => { await night(p); await p.js('window.woke=0'); }, dims384 = async (p, l) => { await till(p, `lit.at(-1)===${l}`, 4000).catch(() => { throw new Error(`the light isn't at ${l}`); }); },
+  says384 = (p) => p.js(`(()=>{const n=document.querySelector('.night');return n&&[n.innerText.replace(/\\s+/g,' ').trim(),n.getAttribute('aria-label')]})()`), fans384 = (p, ...l) => p.js(`sim.o.indx_fan_watch={...sim.o.indx_fan_watch,stopped:${JSON.stringify(l)}};sim.publish();0`),
+  // (the chamber goes on getting warmer and colder by some degrees, as a real one does)
+  warm384 = (p, state = 'overheating') => p.js(`sim.o.chamber_protection={state:'${state}',get temperature(){return ${state === 'ok' ? 40 : '61+Math.floor(performance.now()/600)%4'}},set temperature(v){}};sim.publish();0`);
+for (const [what, on, off, text, mode] of [['a print fan that stops', (p) => fans384(p, 'print'), (p) => fans384(p), 'The print fan isn’t turning', 'Screen off'], ['a print fan that stops', (p) => fans384(p, 'print'), (p) => fans384(p), 'The print fan isn’t turning', 'Show progress'],
+  ['a chamber that is too warm', (p) => warm384(p), (p) => warm384(p, 'ok'), 'Chamber at 6\\d °C: fans at full speed', 'Screen off'], ['a chamber that is too warm', (p) => warm384(p), (p) => warm384(p, 'ok'), 'Chamber at 6\\d °C: fans at full speed', 'Show progress']]) await test(`384: ${what} wakes the dark screen once, and then stands on it (${mode})`, 'port=asks&scene=print&light=1', async (p) => {
+  await runsL(p); await warns384(p); await p.tap('Settings'); await p.tap(mode); await p.tap('Print'); const off384 = mode === 'Screen off', plain = off384 ? /^\d\d:\d\d$/ : /^\d+% \d+ min left$/, name = off384 ? /^Wake the screen$/ : /^Wake the screen\. \d+%\. \d+ min left$/, is = async (re, nm, why) => { const [t, n] = await says384(p); eq([re.test(t), nm.test(n)], [true, true], `${why}: ${t} / ${n}`); };
+  // nothing is wrong: it stays dark
+  await dark384(p); await sleep(2300); eq(await p.js('woke'), 0, 'nothing is wrong'); await is(plain, name, 'nothing is wrong'); await dims384(p, off384 ? 0 : 20);
+  await on(p); await till(p, 'woke===1', 4000); await till(p, `new RegExp(${JSON.stringify(text)}).test(document.querySelector('#screen').innerText)`); eq(await p.js(`dockside.ui.view+' '+dockside.ui.sleep`), 'home false', 'the page of the print'); await dims384(p, 100);
+  // dark again after the time that is set, and it stays so while the chamber gets warmer
+  await p.js('dockside.s.prefs.sleep=.04'); await till(p, 'dockside.ui.sleep', 6000); await sleep(5000); eq(await p.js('[woke,dockside.ui.sleep]'), [1, true], 'once');
+  await is(new RegExp(`${plain.source.slice(0, -1)} ${text}$`), new RegExp(`${name.source.slice(0, -1)}\\. ${text}$`), 'it stands on it'); await dims384(p, 20); await p.look(`dark-warning-${off384 ? 'off' : 'show'}`); await p.js('dockside.s.prefs.sleep=10');
+  // over: as before
+  await off(p); await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [1, true], 'over'); await is(plain, name, 'over'); await dims384(p, off384 ? 0 : 20); await p.js(`dockside.acts.wake();dockside.set({view:'settings'})`); await p.see('Prompts, errors and new warnings also wake it.');
+});
+await test('384: each thing that is wrong wakes it once, one that is over or comes back soon doesn’t, and a print that goes on begins anew', 'port=asks&scene=print', async (p) => {
+  await runsL(p); await warns384(p); await p.js(`dockside.s.prefs.print='dark'`); const stays = async (why) => { await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [0, true], why); }, wakes = async (why) => { await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [1, false], why); };
+  const later = (min) => p.js(`(()=>{window.perf0||=performance.now.bind(performance);window.by=(window.by||0)+${min}*60000;performance.now=()=>perf0()+by})()`);
+  await warm384(p); await sleep(1200); await dark384(p); await stays('known before the dark'); await fans384(p, 'print'); await wakes('a fan beside the chamber'); await dark384(p); eq(/Chamber at/.test((await says384(p))[0]), true, 'the most urgent of them');
+  await fans384(p, 'print', 'dock'); await wakes('one more fan'); await dark384(p); await fans384(p, 'dock'); await stays('one fan less'); await fans384(p, 'dock', 'print'); await stays('back again'); await warm384(p, 'ok'); await stays('the chamber is all right'); eq((await says384(p))[1], 'Wake the screen. 2 fans aren’t turning: dock, print', 'the fans are left');
+  // a while later it is another time that it stops
+  await fans384(p, 'dock'); await sleep(1500); await later(11); await fans384(p, 'dock', 'print'); await wakes('eleven minutes later');
+  // "Sleep now" in the moment that it comes: it is dark, and says it
+  await p.js(`sim.o.indx_fan_watch={...sim.o.indx_fan_watch,stopped:['filter']};sim.publish()`); await till(p, `dockside.s.p.indx_fan_watch.stopped[0]==='filter'`); await dark384(p); await stays('sleep now'); eq((await says384(p))[1], 'Wake the screen. The filter fan isn’t turning', 'and says it');
+  // the printer forgets its warnings when the print goes on, and looks again
+  await p.js(`(async()=>{await sim.script('PAUSE');await sim.script('RESUME')})();0`); await p.see('Pause'); await fans384(p); await till(p, `dockside.s.p.print_stats.state==='printing'&&!dockside.s.p.indx_fan_watch.stopped.length`, 20000); await sleep(1500); await dark384(p); await stays('it prints'); await fans384(p, 'filter'); await wakes('still not fixed');
+});
+await test('384: the same in a print from a computer, and with nothing printing', 'port=asks&light=1', async (p) => {
+  await p.see('Ready'); await warns384(p); await p.js(`dockside.s.prefs.print='dark';0`); await sleep(1200); await dark384(p); await sleep(1500); eq([(await says384(p))[1], await p.js('woke')], ['Wake the screen', 0], 'at rest'); await dims384(p, 0);
+  await warm384(p); await till(p, 'woke===1', 4000); await p.see('fans at full speed'); await dark384(p); await sleep(2300); eq([await p.js('woke'), /^Wake the screen\. Chamber at 6\d °C: fans at full speed$/.test((await says384(p))[1])], [0, true], 'too warm at rest'); await dims384(p, 20); await warm384(p, 'ok'); await dims384(p, 0);
+  await p.js(BEGINS.host[0]); await knows(p); await sleep(1500); await dark384(p); await sleep(1500); eq((await says384(p))[1], 'Wake the screen', 'a computer prints'); await fans384(p, 'print'); await till(p, 'woke===1', 4000); await p.see('The print fan isn’t turning'); await dark384(p); await sleep(2300); eq([await p.js('woke'), (await says384(p))[1]], [0, 'Wake the screen. The print fan isn’t turning'], 'its fan');
+});
 // by: how many minutes pass without a touch.  sets: the clock of the computer is another one by so many hours, and no time has passed
 const passes420 = (p, min) => p.js(`(()=>{window.perf0||=performance.now.bind(performance);window.by=(window.by||0)+${min}*60000;performance.now=()=>perf0()+by})()`), sets420 = (p, h) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${h}*3600000})()`);
 for (const [what, Q] of [['with nothing printing', 'port=asks'], ['in a print', 'port=asks&scene=print']]) await test(`420: a clock that is put forward or back leaves the screen as it is, and time without a touch makes it dark (${what})`, Q, async (p) => {
