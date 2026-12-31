@@ -6,7 +6,7 @@ import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, plainName, faultText } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -112,7 +112,7 @@ const heats = () => { const t = s.p.extruder?.target, a = win?.hot; return t > 0
 // Nothing moves any more, and only a command is still under way, such as one that waits for a temperature: that is said, as
 // nobody would see what "once motion stops" waits for
 const calm = () => !!win?.sure && Date.now() - win.last < FRESH && !runsOn() && !half() && (!!win.saw?.working || s.p.idle_timeout?.state === 'Printing');
-const moving = () => { const runs = runsOn(), e = lastMessage(); return `<p class="w">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${whyLast(e)}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : untold() ? 'The file stopped, but the printer isn’t reporting whether the print is fully paused, so recovery can’t continue from here. Pause or cancel the print at the printer or in Mainsail.' : half() ? 'The file stopped, but the printer hasn’t confirmed a full pause. Recovery needs one. Hold Pause fully. The printhead may move to its parking place.' : calm() ? 'Recovery will continue when the printer has finished its current command.' : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
+const moving = () => { const runs = runsOn(), e = lastMessage(); return `<p class="w hands">${runs ? 'The print is still running. ' : ''}The printhead may move. Keep your hands out of the printer.</p>${whyLast(e)}<p>${runs ? (e ? 'Pause the print here or use STOP on the left.' : 'The printer should pause automatically. If it doesn’t, pause the print here or use STOP on the left.') : untold() ? 'The file stopped, but the printer isn’t reporting whether the print is fully paused, so recovery can’t continue from here. Pause or cancel the print at the printer or in Mainsail.' : half() ? 'The file stopped, but the printer hasn’t confirmed a full pause. Recovery needs one. Hold Pause fully. The printhead may move to its parking place.' : calm() ? 'Recovery will continue when the printer has finished its current command.' : told() ? 'Recovery will continue once motion stops.' : 'The printer isn’t reporting whether the printhead is moving, so recovery can’t continue from here.'}</p>`; };
 
 const fullBtn = (now) => btn('Pause fully', 'fullpause', { cls: 'primary', ico: 'pause', hold: true, tag: seen(now, job()), off: s.running > 0, sub: 'Hold' });
 // (for the print that it was asked for, and only while that is still paused by its file alone.  Whether it
@@ -152,7 +152,7 @@ function undone(d, now, safe) {
   const bad = (text) => `<p class="w err">${icon('warn', 30)}<span>${text}</span></p>`;
   // (why something that was tried here did not happen: on each of its pages, or it would be gone with the next look)
   const said = `${s.prompt?.why ? `<p class="why">${esc(messageOf(s.prompt.why))}</p>` : ''}${whyLast()}`;
-  if (['contact', 'quiet', 'other', 'moving'].includes(why)) return foot(`<p class="w">The printhead may move. Keep your hands out of the printer.</p>${said}<p>${!d.number ? 'The print is pausing. This page says what to do when the printer has stopped moving.' : why === 'quiet' && !told() ? 'The printer isn’t reporting whether the printhead is moving. This page says what to do when it does.' : 'This page says what to do when the printer has stopped moving.'}</p>`, wait('Wait for motion to stop'));
+  if (['contact', 'quiet', 'other', 'moving'].includes(why)) return foot(`<p class="w hands">The printhead may move. Keep your hands out of the printer.</p>${said}<p>${!d.number ? 'The print is pausing. This page says what to do when the printer has stopped moving.' : why === 'quiet' && !told() ? 'The printer isn’t reporting whether the printhead is moving. This page says what to do when it does.' : 'This page says what to do when the printer has stopped moving.'}</p>`, wait('Wait for motion to stop'));
   const on = hot > 0 ? bad(`The nozzle heater is on, set to ${Math.round(hot)} °C. Don’t touch the nozzle or the printhead.`) : hot === null ? bad('Couldn’t read whether the nozzle heater is on. Don’t touch the nozzle or the printhead.') : '', maybe = hot === 0 ? ' The nozzle may still be hot.' : '';
   if (push) {
     const lost = '<p>The print is paused. The printer doesn’t know where the printhead is.</p>';
@@ -230,11 +230,17 @@ onLine((text) => {
   if (aside) s.errors = s.errors.filter((e) => !PUSHED.test(e.text)); stayed = { of: session(), was: aside ? null : d.number, n: aside ? d.number : null };
 });
 
+// A print that is scheduled is canceled as soon as a nozzle is lost, or one is there that nobody knows: see plate.js.  The
+// printer can refuse that, and a screen that only looks can't do it.  As long as it can start no hand goes in, and nobody is
+// sent to the docks, whatever was said last.  (a page of its own: it begins at its top, however far the one before was read)
+const mayStart = (now, title) => { const { file, id } = macro('PRINT_AFTER'); return file && !occupied() && ask(`due ${now}`, heading(title), `<p class="w hands">${esc(plainName(file))} is still scheduled and can start by itself. Keep your hands out of the printer.</p>${whyLast()}<p>Cancel the scheduled print before you ${now === 'unknown' ? 'recover the nozzle' : 'return the nozzle to its dock'}.</p>`, btn('Later', 'hush', { arg: now }) + btn('Cancel scheduled print', 'unlater', { arg: id ?? '', cls: 'primary', ico: 'close', tag: seen(file, id), off: s.running > 0 })); };
+
 // Opens over the page
 export function trouble() {
   const tc = s.p.indx_toolchanger || {}, now = fault(), due = failedChange(), safe = now && ui.hushed !== now ? still(now) : (win = null);
   if (due && ui.hushed !== now) return undone(due, now, safe);
   if (now === 'unknown' && ui.hushed !== now && !tc.busy) {
+    const timer = mayStart(now, faultText()); if (timer) return timer;
     const pick = ui.guess;
     return ask('unknown', heading('Which nozzle is in the printhead?'), `<p>The printer detects a nozzle but can’t identify it. Find the empty dock and tap its number.</p>
      ${docks()}${safe ? whyLast() : moving()}`, btn('Later', 'hush', { arg: 'unknown' }) + (half() && !untold() ? fullBtn(now) : '') + btn(pick == null ? 'Park nozzle' : `Park in dock ${pick}`, 'parkin', { cls: 'primary', hold: true, tag: seen(now, pick, job()), off: pick == null || !safe || s.running > 0, sub: 'Hold to park. The printer checks the dock first.' }), { cls: 'wide' });
@@ -243,6 +249,7 @@ export function trouble() {
     // (in a filament change: the printer goes on with that one, and refuses any other pick)
     const left = changeLeft(), n = left ? `${left.tool}` : /T(\d+)/.exec(now)?.[1];
     if (!safe) return ask(`lost ${now}`, heading(n ? `The nozzle for tool ${n} fell off` : 'The nozzle fell off the printhead'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (runsOn() ? btn('Pause the print', 'pause', { cls: 'primary', ico: 'pause', off: s.running > 0 }) : half() && !untold() ? fullBtn(now) : btn('Pick up tool', 'none', { off: true, sub: calm() ? 'The printer is busy' : 'Wait for motion to stop' })));
+    const timer = mayStart(now, n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'); if (timer) return timer;
     const hot = heats(), again = n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, tag: seen(now, job()), off: left ? atWork() : s.running > 0, sub: 'Hold' }) : pickBtn();
     if (hot !== 0) return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p class="w err">${icon('warn', 30)}<span>${hot > 0 ? `The nozzle heater is on, set to ${Math.round(hot)} °C.` : 'The printer isn’t reporting whether the nozzle heater is off.'} Don’t touch the nozzle or the printhead.</span></p><p>${hot > 0 ? 'Turn the heater off before returning the nozzle to its dock.' : 'Recovery will continue once the printer reports that the heater is off.'}</p>`, btn('Later', 'hush', { arg: tc.notice }) + (hot > 0 ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for the heater status' })));
     return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.${left ? ' The filament change continues after that.' : ''}</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + again, { cls: n ? '' : 'wide' });

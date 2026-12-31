@@ -51,6 +51,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=fan` | that port with what Dockside has asked for since (`NEEDS.md`, 53): it also refuses a *Resume* while the fan of the heat break is known to stand still |
 | `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
+| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
@@ -141,7 +142,8 @@ Placeholder:
 - **A file can be started, now or later, only when the printer has said what is in it.** Until then
   the page says "Reading file…"; without an answer, "Couldn’t read this file" and "Try again".
 - **"Later" at a lost or unknown nozzle** puts the question away, not the fault: "Recover nozzle"
-  stays on Home, Print and Control, and the next loss asks again. To put it back by hand is only asked
+  stays on Home, Print and Control, and the next loss asks again. Until it is recovered no print starts from
+  here and none is scheduled, and one that is scheduled is canceled: somebody may have a hand in there. To put it back by hand is only asked
   when the print has paused and the head has stood still for a second.
 - **A tool change of a print that failed** has a page of its own: what to look at in the dock, whether the
   nozzle is heated, and **Try again**, which is held. The printer then repeats that change and goes on. Until
@@ -226,7 +228,9 @@ Placeholder:
   that goes on for another, when its dock was never measured, its sensor gives no reading, or the
   printer declines offsets that are not measured. A delayed print is looked at until its time: when its
   tools are not any more what somebody saw, Home says so, and in the last minute and a half it is
-  canceled. Too little filament does not cancel it, as that ends in a pause.
+  canceled. Too little filament does not cancel it, as that ends in a pause. Its time is counted by a
+  clock of the printer that nobody sets. So every screen goes by the same moment, also one whose own
+  clock is wrong or is put right meanwhile.
 - **What is for a printer at rest is refused by the printer in a print.** A print that somebody else
   sends can begin in the moment of a tap. So what heats, moves, starts or closes something without a
   print goes behind `_SCREEN_CHECK` of the port in one script (`atRest` in `ui.js`), and the printer
@@ -237,12 +241,12 @@ Placeholder:
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
   when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the printer's own setup has left the dock screws tight, no tool is fetched.
-- **Is the plate clear?** The printer can not see it. After every print, also a canceled one,
-  somebody has to press "Plate is clear" before a file can be started here, now or later: until then
-  "Start later" and "Start print" are there and off, and say why. If a
-  delayed print is due after another one, the screen takes it back from the printer and sets it
-  again once the plate is clear. If its time is over by then, or the file was replaced, its page opens
-  and nothing starts by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
+- **Is the plate clear?** The printer can not see it. After every print, also a canceled one, and once on a
+  printer that Dockside is new to, somebody has to press "Plate is clear" before a file can be started here,
+  now or later: until then "Start later" and "Start print" are there and off, and say why. If a delayed
+  print is due after another one, the screen takes it back from the printer and sets it again once the
+  plate is clear. If its time is over by then, or the file was replaced, its page opens and nothing starts
+  by itself. This only works while the screen runs (`NEEDS.md`, 27), and a print that is started from
   Mainsail is not held back.
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
   its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off. The
@@ -288,10 +292,10 @@ Placeholder:
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
   camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
   The page goes along with the printer: when the print ends it says so, and when another one begins, at
-  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05",
-  also for the same file once more. "Pause" is for the print that was shown when it was pressed. What is
-  wrong with the print stands there too, in one line, as with a fan that has stopped; a tap opens what
-  it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
+  whatever screen, it has that one's name, preview, objects and "Pause", and "New print, started 14:05"
+  (or its date, if that was another day), also for the same file once more. "Pause" is for the print
+  that was shown when it was pressed. What is wrong with the print stands there too, in one line, as with
+  a fan that has stopped; a tap opens what it means, or the page of the print. **Preview** and **Bed** of a print do the same. A preview that was
   opened from Files stays with its file. The picture is
   fetched every two seconds, and only while it is looked at, which is little work for the Pi; the
   moving picture is there when it is asked for. The page says how old the picture is and when the
@@ -371,10 +375,14 @@ Placeholder:
   just opened.
 - **A scheduled print that is canceled without anybody asking for it is said on every screen that showed it.**
   The screen that cancels it (the file was replaced or deleted, the tools do not match any more, the printhead
-  may be in a dock) notes which one it was and why next to the plate (`dropped` in `plate.js`), and so does
+  may be in a dock, a nozzle is off the head) notes which one it was and why next to the plate (`dropped` in `plate.js`), and so does
   one that sees that a restart of Klipper has. The other screens say the same, once, also when they were
-  away for a while. Nothing is said when it began, when it waits for the plate, or when somebody canceled it
-  by hand; and without a note no reason is guessed.
+  away for a while or their page is loaded anew: which one a screen has shown is kept in its browser. The same goes for one that
+  the printer doesn't start when its time comes, as another print runs by then: the printer says why only once, on its
+  console. A screen that hears it notes it for the others, and when none was there, the first one that is back
+  looks for it in the console that Moonraker keeps, also over a restart of Klipper. Nothing is said when it began, when it
+  waits for the plate, when somebody
+  canceled it by hand, or when another one was scheduled since; and where no reason is to be found none is guessed.
 - **Several screens at one printer.** Which spool is in which tool is kept in Moonraker's database, with
   a key for every naming (`tool_spools.<n>_<when>`): two screens can name two tools at once, and
   forgetting an old spool deletes that one and never one that was named since. A load is named
@@ -391,7 +399,8 @@ Placeholder:
   be read and a material that the printer doesn't know are said, and what was chosen stays. What was held to the
   reader before the choice began does not count, also when the printer finds out only later which spool that was.
 - **A schedule is whole or not there**: when the printer refuses a part of it, it is canceled again,
-  and if that does not work either the screen says that the print may still start.
+  and if that does not work either the screen says that the print may still start. What is known of it is
+  noted for every screen before it is sent, as the page that sends it can be closed before the answer.
 - **A schedule keeps the tools that were chosen for it**, and the tools that take over (`plan` in
   `files.js`), where the printer notes them with the print (`INDX_TOOL_MAPPING KEEP=1`). A tap on it on
   Home shows which tool prints what. It is canceled when the printer lost what it had noted, when the
@@ -452,6 +461,7 @@ service that starts again by itself, on two of the four cores and with a low pri
 
     app/app.js          puts the pages together, taps and holds
     app/store.js        status, prompts, errors, files: what the pages read
+    app/rules.js        the safety rules, and what of the printer's status is text that a page has to escape
     app/api/            the client for Moonraker
     app/sim/            the simulated printer, behind the same four functions
     app/screens/        the pages (calibrate.js and charts.js: the calibrations)

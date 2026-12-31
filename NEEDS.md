@@ -539,7 +539,8 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     schedule it again.` It does that before it asks whether the plate is clear, and again right before the start. A `SEEN` that is
     missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside asks
     for the time before it reads the file (`machine.proc_stats`), and sends no start and no schedule without it: a file that is
-    replaced by one of the same size and time would not be found (hyiger/dockside#339).
+    replaced by one of the same size and time would not be found (hyiger/dockside#339). That time is kept with a scheduled print. When
+    it is set again, as the plate is clear, it goes with the time of the first look, and not with the one of that tap (#369).
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
@@ -587,6 +588,21 @@ hyiger/coreone-indx-klipper#523, which isn't merged yet.*
 54. **`_PRINT_CHECK … TOOL=<n> NOZZLE=<diameter>`** (`tool_nozzle`). Refused when `indx_nozzles.nozzles[<n>].diameter` is another one by
     then: `Tool 1 has another nozzle now (0.6 mm), so nothing was done`. `SET_NOZZLE` doesn't raise the `changes` of a tool, so 52
     lets a start pass whose file is for the nozzle that was there before. Dockside sends it wherever it sends `TOOL` and `TYPE`.
+
+## What only the printer can check, the fifth part
+
+*Asked for on 2026-12-31 (hyiger/dockside#348). Not in the port, and not in the simulator.*
+
+55. **No print starts while a nozzle is off the head or unknown.** `_check_can_start` of `virtual_sdcard.py` and
+    `_PRINT_AFTER_START` of `print_delay.cfg` ask `get_unfinished()` what waits for a hand. A nozzle that came off (`notice`) and
+    one that nobody knows (`state: unknown_nozzle`) aren't part of it. So a scheduled print starts at its time, homes and fetches a
+    tool while a screen asks somebody to put the nozzle back into its dock. With an unknown nozzle it fails at the first tool
+    change. Wanted: the refusal that a dock gets, `The delayed print of ... wasn't started because the head lost the nozzle of T3`,
+    and the same for `SDCARD_PRINT_FILE` and `M24`, except to go on with a paused print. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and
+    `INDX_SET_TOOL` end both states already, and must stay possible.
+
+    Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
+    connected nobody does.
 
 ## For the Pi, when the display is there
 

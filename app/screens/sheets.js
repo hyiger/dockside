@@ -97,7 +97,7 @@ const SHEETS = {
     // (a load of a tool: nothing says that it was the same filament before, and the roll that came out can go in again)
     const f = ui.flow; if (!f || !stillAsks(ui.sheet)) return '';
     const m600 = f.kind === 'm600', t = tool(f.tool), type = goesIn(f), old = m600 ? f.from?.find((x) => x.n === f.tool) || wasIn(f.tool) || t : {}, to = m600 ? f.to : f.said?.[f.tool];
-    const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${arg}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
+    const one = (arg, color, name, sub, on, at = -1) => `<button class="${on ? 'on' : ''}" ${radio(on)} ${at >= 0 ? 'disabled' : ''} data-act="spoolin" data-arg="${esc(arg)}"><i ${color ? `style="background:${esc(color)}"` : 'class="none"'}></i><span>${esc(name)}<small>${at >= 0 ? `In T${at}. ` : ''}${esc(sub)}</small></span></button>`;
     // With Filament DB every roll is a spool of its own.  The one that came out is left out, and
     // only that one: the other rolls of the same filament are what most often goes in.  They come
     // first, each with its roll and what is left on it.  "Another roll" is for one that the

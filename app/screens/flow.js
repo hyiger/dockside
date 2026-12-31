@@ -4,7 +4,7 @@
 import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
-import { rollIs, spoolKey } from '../rules.js';
+import { rollIs, spoolKey, tint } from '../rules.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
@@ -463,7 +463,7 @@ const wasEmpty = (f) => f?.step === 'push' && !notesFed() && can('CLEAR_FILAMENT
 const ofTool = (f, n) => (f?.said?.[n] ? { to: f.said[n], tools: [n] } : f?.each ? { to: f.each[n] ?? null, tools: [n] } : f);
 // The spool that the printer has noted for the load that runs: of a load that was told so (SPOOL=), or led from its own
 // screen.  It gives it to the tool by itself when it feeds.  null: it has none, or keeps none
-const heldBy = () => { const { spool: x, material } = macro('LOAD_FILAMENT'); return !x || !(x.spool_id || x.name || x.vendor || x.color) ? null : { type: x.type || material || '', vendor: x.vendor || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' '), color: x.color || '#8fa6ad', ...(x.filament_id || x.spool_id ? { db: { filament: x.filament_id || null, spool: x.spool_id || null } } : {}) }; };
+const heldBy = () => { const { spool: x, material } = macro('LOAD_FILAMENT'); return !x || !(x.spool_id || x.name || x.vendor || x.color) ? null : { type: x.type || material || '', vendor: x.vendor || '', name: x.name || [x.vendor, x.type].filter(Boolean).join(' '), color: tint(x.color) || '#8fa6ad', ...(x.filament_id || x.spool_id ? { db: { filament: x.filament_id || null, spool: x.spool_id || null } } : {}) }; };
 // What a spool is asked for (the sheet, see spoolask): this tool, in this load or change.  Is it still that?  (Until its end:
 // somebody can have said at another screen that the filament came out, and what is chosen here is taken all the same)
 export const asksFor = (f) => ({ kind: f.kind === 'change' ? 'load' : f.kind, tool: f.tool, no: (f.kind === 'm600' ? f.numbers?.CHANGE : f.numbers?.[`LOAD ${f.tool}`]) ?? null });
@@ -546,7 +546,7 @@ const DOCKHAND = /^\s*(_CAL_DOCK_(MEASURE|ASIDE)\b|_CAL_CLOSE\b.*\bDOCK=\d)/i, a
 const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (!['', 'motors'].includes(why)) return `Keep your hands out of the printer. ${HANDS[why]}`; } return !IDLE(cmd) ? '' : occupied() ? `Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
-const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
+const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets, cmd === '_PRINT_AFTER_CLEAR') : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
 // that just came up
@@ -570,7 +570,7 @@ acts.prompt = async (g) => {
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
   // setup asks for its hands itself)
   const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = hands(g);
-  if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
+  if (first?.k === 'nozzle') return acts.recover(); if (['dock', 'record'].includes(first?.k)) return acts.headask(); if (!sets && first) { set({}); return toast(first.text); }
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
@@ -659,7 +659,7 @@ export function flow() {
   const now = ui.flow.tools?.length > 1 && /\bT(\d+)$/.exec(s.p.display_status?.message || '')?.[1];
   const f = now && ui.flow.state === 'work' ? { ...ui.flow, tool: +now } : ui.flow, p = ui.flow.covered ? ui.flow.shown : s.prompt, list = STEPS[f.kind], at = list.findIndex((x) => x[0] === f.step), done = f.state === 'done';
   // (coming: a load that has not fed yet, and the tool has what it had)
-  const lf = macro('LOAD_FILAMENT'), coming = lf.fed === false && f.step === 'push' && f.kind !== 'cold' ? lf.spool?.color || '#8fa6ad' : null;
+  const lf = macro('LOAD_FILAMENT'), coming = lf.fed === false && f.step === 'push' && f.kind !== 'cold' ? tint(lf.spool?.color) || '#8fa6ad' : null;
   const t = tool(f.tool >= 0 ? f.tool : 0), was = f.from?.find((x) => x.n === f.tool) || (f.kind === 'm600' ? wasIn(f.tool) : null), oldC = was?.color || (f.kind === 'm600' ? t.color : null), newC = ofTool(f, f.tool).to?.color || coming || (f.kind === 'cold' ? '#f1efe8' : f.kind === 'unload' ? null : t.color || oldC);
   const left = macro('_FILAMENT_QUEUE').loads?.map((l) => /TOOL=(\d+)/.exec(l)?.[1]).filter(Boolean) || [];
   return `<header><h1>${TITLE[f.kind]} <span>tool ${f.tool >= 0 ? f.tool : ''}</span></h1><span class="sub">${left.length ? `Next up — tool${left.length > 1 ? 's' : ''} ${left.join(', ')}` : ''}</span></header>

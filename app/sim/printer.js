@@ -61,14 +61,18 @@ export class SimPrinter {
     this.jobs = structuredClone(HISTORY);
     // (what Moonraker keeps of the file with a job: its time and its size too)
     for (const j of this.jobs) { const f = FILES.find((x) => x.path === j.filename); if (f) j.metadata = { size: f.size, modified: f.modified, ...j.metadata }; }
-    this.up = false;
+    this.up = false; this.passed = 5000 - performance.now() / 1000;
     this.boot();
+    // (somebody has said here that the plate is clear.  A printer that Dockside is new to has no such record: a test takes it away)
+    this.db.plate = { clear: true, job: null, mark: { id: this.o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } };
     setInterval(() => this.tick(.1), 100); setInterval(() => this.notify('notify_proc_stat_update', { moonraker_stats: { time: Date.now() / 1000 } }), 1000);
     setInterval(() => this.publish(), 250);
   }
   on(e, fn) { this.handlers[e].push(fn); return this; }
   emit(e, ...a) { for (const fn of this.handlers[e]) fn(...a); }
   notify(method, ...params) { if (this.up) this.emit('notify', method, params); }
+  // (seconds since its computer was started: the clock that Klipper counts by.  passed: a test lets time go by with it)
+  uptime() { return performance.now() / 1000 + this.passed; }
   start() { setTimeout(() => { this.up = true; this.emit('open'); }, 150); }
   fileUrl(p) { return p; }
   // (what a slicer writes below the last move.  nozzles: the size for each tool; false: it can't be read)
@@ -131,14 +135,14 @@ export class SimPrinter {
       case 'machine.proc_stats': return { moonraker_stats: [{ time: Date.now() / 1000 - 1.5 }, { time: Date.now() / 1000 - .5 }] };
       case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state, moonraker_version: 'v0.11.0-4-gb559b9a' };
       case 'machine.system_info': return { system_info: { network: { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
-      case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.start(); }, 7000); return;
+      case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.passed = 20 - performance.now() / 1000; this.start(); }, 7000); return;
       case 'machine.shutdown': this.off(); return;
       case 'printer.info': return { state: o.webhooks.state, state_message: o.webhooks.state_message, hostname: 'klipper', software_version: 'v0.13.0-969-gc327bf134' };
       case 'printer.objects.list': return { objects: Object.keys(o) };
       // (as Klipper does: in the round that answers this, every page that is subscribed hears what has changed.  Else a value
       // that is back before the next notice would stay on the page that has asked)
-      case 'printer.objects.query': this.profile(); this.publish(); return { eventtime: 0, status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x] ?? null])) : o[k]])) };
-      case 'printer.objects.subscribe': this.sent = structuredClone(o); if (o.filament_stock && p.objects.filament_stock) { const { spools, ...rest } = o.filament_stock; return { eventtime: 0, status: { ...o, filament_stock: rest } }; } return { eventtime: 0, status: o };
+      case 'printer.objects.query': this.profile(); this.publish(); return { eventtime: this.uptime(), status: Object.fromEntries(Object.entries(p.objects).filter(([k]) => o[k]).map(([k, f]) => [k, f ? Object.fromEntries(f.map((x) => [x, o[k][x] ?? null])) : o[k]])) };
+      case 'printer.objects.subscribe': this.sent = structuredClone(o); if (o.filament_stock && p.objects.filament_stock) { const { spools, ...rest } = o.filament_stock; return { eventtime: this.uptime(), status: { ...o, filament_stock: rest } }; } return { eventtime: this.uptime(), status: o };
       case 'server.gcode_store': return { gcode_store: this.store.slice(-(p.count || 100)) };
       case 'server.files.list': return FILES.map(({ path, size, modified }) => ({ path, size, modified, permissions: 'rw' }));
       case 'server.files.metadata': { const f = FILES.find((x) => x.path === p.filename); return { ...f.meta, size: f.size, modified: f.modified, uuid: f.uuid ?? `${f.path} ${f.size} ${f.modified}`, thumbnails: f.thumb ? [{ width: 380, height: 285, relative_path: f.thumb }] : undefined }; }
@@ -170,7 +174,7 @@ export class SimPrinter {
     for (const [k, v] of Object.entries(this.o)) for (const [f, x] of Object.entries(v)) {
       if (JSON.stringify(x) !== JSON.stringify(this.sent[k]?.[f])) ((diff[k] ||= {})[f] = structuredClone(x), (this.sent[k] ||= {})[f] = structuredClone(x));
     }
-    if (Object.keys(diff).length) this.notify('notify_status_update', diff, 0);
+    if (Object.keys(diff).length) this.notify('notify_status_update', diff, this.uptime());
   }
   respond(text) { this.store.push({ message: text, type: 'response', time: Date.now() / 1000 }); this.publish(); this.notify('notify_gcode_response', text); }
 
@@ -750,7 +754,7 @@ export class SimPrinter {
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = this.machine(), w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
     const ex = o.exclude_object, on2 = ex.objects.filter((x) => !ex.excluded_objects.includes(x.name)), cur = w && on2.length ? on2[Math.floor(tm / 6) % on2.length] : null;
-    ex.current_object = cur?.name || null; const [cx, cy] = cur?.center || g;
+    ex.current_object = cur?.name || null; const [cx, cy] = cur?.center?.length > 1 && cur.center.every(Number.isFinite) ? cur.center : g;   // (the center is what the file says, and that can be no number)
     o.motion_report.live_position = [+(cx + w * 14 * Math.sin(tm)).toFixed(2), +(cy + w * 14 * Math.cos(tm * 1.7)).toFixed(2), +g[2].toFixed(2), 0]; o.motion_report.live_velocity = w ? 60 : this.creeps || 0;   // (creeps: it moves, and no command says so)
     if (!j || !this.printing || !on) return;
     const prints = o.print_stats.state === 'printing'; this.goesOn(dt * FAST * this.speed, prints && j.warm); if (!prints) return;

@@ -247,6 +247,9 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | LATE-6 | Cancel it from Home. Schedule another one from a second screen | It is gone on both. The first screen doesn't take back the second one | S R | `205:` `183:` |
 | LATE-7 | Schedule, then **Restart Klipper** | It says before the restart that this cancels the scheduled print, and after it that it did | S R | `schedule: a restart of Klipper` |
 | LATE-8 | Hold a file that needs PETG in the list while its tool has PLA, tap **Start later** and schedule it. Then look at Home, at its details and at a second screen. Then load PETG, and PLA again. Once more with another tool chosen for it, and with a nozzle of another size | It says what the tool needs and what it has (“T0 needs PETG · PLA loaded”), and with another tool which file tool that is for. Home keeps that in a quiet line on every screen, without an alarm, until the tool is right, and says it again when it isn't | S R | `331:` |
+| LATE-9 | Set the clock of a phone two hours ahead and schedule a print from it in 1 h. Look at the display, and load the display's page anew. Then put another material into one of its tools and wait | Each screen names a start that is 1 h ahead of its own clock. Home says what doesn't fit, and a minute and a half before the start the print is canceled | S R | `350:` |
+| LATE-10 | Let the head move for a while (**Home** in Mainsail, say), schedule a print meanwhile and close the page at once. Look at the display. Then put another material into one of its tools | The display names the start, and says what doesn't fit. A print that is scheduled in a console says *Scheduled outside Dockside* in its details | S R | `370:` |
+| LATE-11 | Schedule a print on a phone, look at it on the display too, and turn the phone's screen off. Start another print, and let the time of the first one come. Then open the phone. Once more with no screen on at all, and once with **Restart Klipper** before the phone is opened | The display says *Scheduled print didn't start* with the reason of the printer. The phone says it once when it is back, also when its page was loaded anew. It says nothing of a print that began, waits for the plate or was canceled by hand | S R | `371:` |
 
 ### Printing
 
@@ -254,7 +257,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | --- | --- | --- | --- | --- |
 | PRN-1 ◆ | *Hold* **Start print** with one tool (`first_layer` or the like) | It starts once. Tool, heat and mesh as in the file | S R D | `files, start, finish` |
 | PRN-2 ◆ | A print with two tools that were matched to other ones | The right colors in the right places | S R | `tools of a file: match, swap, take over, print` |
-| PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer | L R | `71:` |
+| PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer. A finish on another day names the day, as *05:00 tomorrow* | L R | `71:` `426:` |
 | PRN-18 | Tap the time left. Then set the speed to 150 %, skip an object, and **Pause** and **Resume** with it open. Then let the print end | The same time left as on Home, and in words where it comes from: the slicer, the speed, the skipped objects. No finish time in the pause. It closes when the print ends, and **STOP** is there all the time | S R D | `time:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
 | PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow`; in `test/socket.mjs`: `310:` |
@@ -295,7 +298,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
 | CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
-| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet | It asks whether the plate is clear before Z is homed | S R | `plate: Home and a cold pull` |
+| CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull` `349:` |
 
 ### Maintenance
 
@@ -341,8 +344,8 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-4 | STOP from the dark display | The first tap wakes it, the next two stop | D | `dark screen: sleeps, wakes` |
 | FLT-5 | STOP on every page, in every window and with the keyboard open | It can be seen and pressed everywhere | S D P | `stop works inside a flow` |
 | FLT-6 | *Hold* **Restart firmware** after a STOP | Ready in some seconds. Nothing moves or heats. The print of before is over | S R | `faults: shutdown, stop, connection` |
-| FLT-7 ◆ | **Nozzle falls off**, idle and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work | S | `faults: lost and unknown nozzle` `44:` |
-| FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free | S | `home: an unknown nozzle stays in sight` |
+| FLT-7 ◆ | **Nozzle falls off**, idle, idle with a print scheduled, and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work. The scheduled print is canceled, and that is said. No file starts and none is scheduled until the nozzle is recovered | S | `faults: lost and unknown nozzle` `44:` `348:` |
+| FLT-8 | **Unidentified nozzle in printhead** | It asks which, and offers a dock that is free. Until it is parked no print starts, and none is scheduled | S | `home: an unknown nozzle stays in sight` `348:` |
 | FLT-9 | **Connection lost**, on each page | It says so and shows no old number as live. It comes back by itself | S | `56:` `162:` |
 | FLT-10 | Idle: restart Moonraker. Then take the network off for a minute | The same, and nothing is sent twice after it | R D | `test/socket.mjs` |
 | FLT-11 | A command that Klipper refuses, such as a tool change in a pause | The printer's own reason, in words. The page isn't stuck | S R | `autoload: an answer that the printer refuses` `answer: what another screen`; in `test/socket.mjs`: `answer: what a macro refuses` |
