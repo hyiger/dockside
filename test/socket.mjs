@@ -1626,6 +1626,32 @@ await test('352: a screen that only looks says so, too', '', async (p, { s }) =>
   await p.see('Ready'); s.sim.script('SCREEN_HOME\nBED_MESH_CALIBRATE').catch(() => {}); await p.see('Working', 5000); await p.see(OUT352, 5000); await p.shot('352-look'); await p.reload(); await p.see('Working', 20000); await p.see(OUT352, 5000); await rest352(s, p); await p.see('T3 in printhead');
 });
 
+// 408: a row of tools, when the page that leads it loses the printer or is loaded anew.  (T1 is measured until go() is called)
+const row408 = async (p, s) => {
+  const got = sentTo(s), pa = s.sim.INDX_PA_CALIBRATE; let go; const wait = new Promise((r) => { go = r; }), sent = () => got(/SCREEN_|INDX_PA|TEMPERATURE|M10[49]|M84/); s.sim.INDX_PA_CALIBRATE = async function (a) { if (this.o.indx_toolchanger.tool === 1) { this.o.indx_pressure_advance.running = true; await wait; } return pa.call(this, a); };
+  await p.see('Ready'); await p.js(`dockside.acts.cal('pa');dockside.set({cal:{...dockside.ui.cal,pick:[0,1,2,3]}});dockside.acts.calrun();0`); for (const end = Date.now() + 60000; !(s.sim.o.indx_toolchanger.tool === 1 && s.sim.o.indx_pressure_advance.running); await sleep(50)) if (Date.now() > end) throw new Error('T1 is not measured'); await sleep(300);
+  eq([sent().filter((x) => /INDX_PA/.test(x)).length, (await p.text()).includes('Stop after this tool')], [2, true], 'the second one of four'); return { go, sent, n: sent().length };
+};
+const left408 = async (p, s, { go, sent, n }, why) => {
+  await p.see('The calibration was interrupted', 20000); await p.see(why); await p.see('T1 is still being measured. Not measured: T2, T3.'); await p.see('Keep your hands out until it stops.'); eq(await p.js(`[...document.querySelectorAll('.acts button')].map((b)=>b.disabled)`), [false, true, true], 'while it is measured nothing is begun, and it can be left');
+  go(); await p.see('Not measured: T2, T3. T1 is in the printhead.', 30000); await p.ready('Park T1', 9000); await p.ready('Measure 2 tools'); await sleep(1000); eq([sent().length - n, s.sim.o.extruder.target, s.sim.o.indx_toolchanger.tool], [0, 0, 1], 'nothing moves or heats by itself');
+};
+await test('408: pressure advance of several tools that loses the printer: what is left, and the tool in the head', 'control=1', async (p, { s }) => {
+  const r = await row408(p, s); s.cut(); await left408(p, s, r, 'The connection to the printer was lost during the calibration. No more commands were sent.'); await p.shot('408-cut');
+  // just those: with a hold, and the last one is parked
+  await p.tap('Measure 2 tools'); await p.see('Hold to start'); eq(await p.js('dockside.ui.cal.pick'), [2, 3], 'selected'); await p.ready('Measure 2 tools'); await p.tap('Measure 2 tools'); await p.see('2 tools measured', 60000); eq([r.sent().slice(r.n).filter((x) => /INDX_PA/.test(x)).map((x) => x.split('\n')[0]), s.sim.o.indx_toolchanger.tool], [['SCREEN_PICK TOOL=2', 'SCREEN_PICK TOOL=3'], -1], 'measured and parked'); await p.reload(); await p.see('Ready', 20000); await sleep(600); eq((await p.text()).includes('interrupted'), false, 'over');
+});
+await test('408: pressure advance of several tools on a page that is loaded anew', 'control=1', async (p, { s }) => {
+  const r = await row408(p, s); await p.reload(); await left408(p, s, r, 'This page was loaded again during the calibration. No more commands were sent.'); await p.shot('408-anew');
+  // (another screen has nothing to say of it)
+  await two(p, s, async (q) => { await sleep(500); eq((await q.text()).includes('interrupted'), false, 'not there'); });
+  // parked from there: the page stays with what is left, until somebody leaves it
+  await p.tap('Park T1'); await p.gone('T1 is in the printhead', 20000); eq(s.sim.o.indx_toolchanger.tool, -1, 'parked'); await p.see('Not measured: T2, T3.'); await p.reload(); await p.see('Not measured: T2, T3.', 20000); await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(500); await p.reload(); await p.see('Ready', 20000); await sleep(800); eq((await p.text()).includes('interrupted'), false, 'read, and gone');
+});
+await test('408: a print that has begun meanwhile has the page', 'control=1', async (p, { s }) => {
+  const r = await row408(p, s); await p.reload(); r.go(); await p.see('Not measured: T2, T3.', 30000); await p.js(`dockside.s.running;0`); await s.sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"'); await p.see('Print in progress', 9000); await p.js(`dockside.acts.go('home');0`); await p.see('Printing'); await p.reload(); await p.see('Printing', 20000); await sleep(600); eq((await p.text()).includes('interrupted'), false, 'not over a print');
+});
+
 // --- Filament changes, faults and typing ---
 // (flow)
 

@@ -6706,6 +6706,21 @@ await test('heard: 386: between two docks, and a print that begins while a page 
   await p.js(`dockside.acts.cal('homing');0`); await print('before it begins'); await p.js(`sim.COREXY_HOME_CALIBRATE=()=>Promise.reject(new Error('The belts are too loose'));0`); await p.ready('Start'); await p.tap('Start'); await p.see('No result', 30000); await print('a failure', 'The belts are too loose');
 });
 
+// 408: a row of tools that nobody leads any more
+await test('408: a row of tools goes to its end by itself, and Stop after this tool parks the last one', 'speed=6&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await onlyPa(p, [0, 1]); await p.see('2 tools measured', 60000); eq([await ran(p, '/INDX_PA_CAL/').then((l) => l.length), await ran(p, '/SCREEN_PARK/').then((l) => l.length), await p.js('sim.o.indx_toolchanger.tool')], [2, 1, -1], 'both, and parked'); await p.tap('Done'); await p.see('Pressure advance'); await sleep(600); eq((await p.text()).includes('interrupted'), false, 'over');
+  await p.js('ran.length=0'); await onlyPa(p, [0, 1, 2]); await p.ready('Stop after this tool', 20000); await p.tap('Stop after this tool'); await p.see('1 tool measured', 60000); eq([await ran(p, '/INDX_PA_CAL/').then((l) => l.length), await p.js('sim.o.indx_toolchanger.tool')], [1, -1], 'one, and parked');
+  // the connection goes after that word: the others are not named, as nobody wants them now
+  await p.tap('Done'); await onlyPa(p, [0, 1, 2]); await p.ready('Stop after this tool', 20000); await till(p, 'sim.o.indx_pressure_advance.running', 20000); await p.tap('Stop after this tool'); await p.js(`dockside.s.link='down';dockside.s.era++;dockside.set({});0`); await p.see('Printer connection lost'); await p.js(`dockside.s.link='up';dockside.set({});0`); await p.see('The calibration was interrupted'); await p.see('All selected tools were measured. T0 is in the printhead.', 30000); eq((await p.text()).includes('Not measured'), false); await p.ready('Park T0', 9000); await p.look('408-parks'); await p.tap('Park T0'); await till(p, 'sim.o.indx_toolchanger.tool===-1', 20000); await p.ready('Back to calibration'); await p.look('408-all'); await p.tap('Back to calibration'); await sleep(500); eq((await p.text()).includes('interrupted'), false, 'read, and gone');
+});
+await test('408: a connection that is lost in a row of tools, by the button of the simulator', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await cal(p, '9 Pressure advance'); await p.ready('Measure 7 tools'); await p.tap('Measure 7 tools'); await till(p, 'sim.o.indx_toolchanger.tool===1&&sim.o.indx_pressure_advance.running', 60000); await p.js('ran.length=0'); await p.sim('offline'); await p.see('Printer connection lost'); await p.see('The calibration was interrupted', 20000); await p.see('The connection to the printer was lost during the calibration. No more commands were sent.'); await p.see('Not measured: T2, T3, T4, T5, T7. T1 is in the printhead.', 30000); await p.ready('Park T1', 9000); await p.look('408-lost');
+  await sleep(1500); eq([await ran(p, '/SCREEN_|INDX_|TEMPERATURE|M10/'), await p.js('sim.o.extruder.target')], [[], 0], 'nothing by itself'); await p.tap('Measure 5 tools'); await p.see('Hold to start'); eq(await p.js('dockside.ui.cal.pick'), [2, 3, 4, 5, 7], 'just those');
+});
+await test('408: on a phone it is all in sight', 'speed=6&port=asks&page&narrow', async (p) => {
+  await p.size(390, 844, true); await p.see('Ready'); await p.js(`dockside.acts.cal('pa');dockside.set({cal:{...dockside.ui.cal,pick:[0,1,2]}});dockside.acts.calrun();0`); await till(p, 'sim.o.indx_toolchanger.tool===1&&sim.o.indx_pressure_advance.running', 60000); await p.js(`dockside.s.link='down';dockside.s.era++;dockside.set({});0`); await p.see('Printer connection lost'); await p.js(`dockside.s.link='up';dockside.set({});0`); await p.see('T1 is still being measured'); await fine(p, '408-phone-on'); await p.see('Not measured: T2. T1 is in the printhead.', 30000); await p.ready('Park T1', 9000); await fine(p, '408-phone'); await p.js('sim.o.extruder.target=60;sim.publish()'); await p.ready('Cool down'); await fine(p, '408-phone-hot');
+});
+
 // --- Filament changes, faults and typing ---
 // (flow)
 

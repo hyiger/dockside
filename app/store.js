@@ -646,6 +646,7 @@ export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
 // Does the printer have this command?  When it did not say, let it refuse
 export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
 export const lookOnly = () => api.control === false;
+export const host = () => api.host || '';   // (none in the simulator)
 export const fileUrl = (p) => api.fileUrl(p);
 
 // One list at a time.  Who asks while one is on its way gets another one

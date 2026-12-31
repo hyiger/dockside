@@ -369,7 +369,9 @@ Placeholder:
   only put into its dock while the head still has that nozzle, and no print has begun since. The spool
   that was chosen for a load goes to the tools of that load, and to nothing that was loaded from
   elsewhere. Pressure advance looks at tool and material once more, and says the tool again with the
-  command that measures it. A roll of Filament DB is in use when either the printer or this screen has
+  command that measures it. The page leads from tool to tool: one that loses the printer or is loaded
+  anew says that it was interrupted, which tools are left and which one is in the head, and sends nothing
+  by itself. A roll of Filament DB is in use when either the printer or this screen has
   it in another tool.
 - **A delayed print is looked at once more right before it is sent**: the file, the tools, the plate as
   it was when somebody said it is clear, and whether another screen has set one meanwhile. What the

@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted } from '../store.js';
+import { host, syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, noteTight, tightNoted } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS, whose, handLost, askWhose, takeHand, dropHand, followHand, WHOSE, TAKE, worksOn, waitsNow, stillMoves, STILL } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -300,24 +300,60 @@ acts.calskip = () => { const c = ui.cal; if (c?.state === 'temp') c.answer(null)
 // Pressure advance: a command for each tool, so that it can end between.  It measures whatever tool is
 // in the head when its turn comes: so the tool is said once more in the same script, which nothing gets
 // in between of (it is there already, and nothing moves)
+//   This page leads that row, so it ends with the tool that is being measured when the page loses the printer or is loaded
+// anew: nobody goes on with the others then, or parks that one.  So the row is noted, also where the browser keeps it over a
+// reload, for this tab alone: at any other one it would look interrupted while it goes on here.  followRow says it, once.
+// { pick, was: what the printer had for each tool before, got: measured in it, skipped }
+let row = null, rowOf = null, anew = false, shown = false;
+const rowKey = () => `dockside.row ${host()}`;
+const noteRow = (o) => { row = o; rowOf = host(); anew = false; try { if (host()) o ? sessionStorage.setItem(rowKey(), JSON.stringify(o)) : sessionStorage.removeItem(rowKey()); } catch { /* no place for it */ } };
+const rowNow = () => {
+  if (host() && rowOf !== host()) { rowOf = host(); try { const o = JSON.parse(sessionStorage.getItem(rowKey())); row = ['pick', 'was', 'got', 'skipped'].every((k) => Array.isArray(o?.[k])) ? o : null; anew = !!row; } catch { row = null; } }
+  return row;
+};
+// (the tool that was being measured is measured to its end: then the printer has another number for it than before.  And
+// what it has forgotten since, as Klipper was restarted, is not measured)
+const value = (n) => s.p.indx_pressure_advance?.results?.[n], measured = (n) => typeof value(n) === 'number' && (row.got.includes(n) || value(n) !== row.was[n]);
+const missing = () => (row ? row.pick.filter((n) => !row.skipped.includes(n) && !measured(n) && !tool(n).empty) : []);
+export function followRow(dead) {
+  if (!rowNow()) return;
+  // (after a stop everything is measured anew, and its page says what there is to say.  A print clears the results)
+  if (dead) { shown = false; if (s.klippy === 'shutdown') noteRow(null); return; }
+  if (occupied()) return noteRow(null);
+  const c = ui.cal;
+  if (c?.k === 'pa' && busy()) { shown = false; return; }
+  if (c?.k === 'pa' && c.state === 'failed') { shown = true; if (c.cut) c.results = Object.fromEntries(row.pick.filter(measured).map((n) => [n, value(n)])); return; }
+  if (c?.k === 'pa' || shown) return noteRow(null);   // (done, begun anew, or read and left)
+  if ([c, s.prompt, ui.flow, ui.picker, ui.sheet, ui.fils, ui.fil, ui.readings].some(Boolean) || s.running > 0 || lookOnly() || !Array.isArray(s.p.indx_pressure_advance?.results)) return;
+  if (!missing().length && (atWork() || held() < 0)) return atWork() ? undefined : noteRow(null);   // (it was at its end)
+  Object.assign(ui, { view: 'care', care: 'cal', viewer: null, cal: { ...fresh('pa'), pick: row.pick, state: 'failed', cut: true, note: `${anew ? 'This page was loaded again' : 'The connection to the printer was lost'} during the calibration. No more commands were sent.` } });
+  followRow();
+}
+// What is left of it, on the page of a row that has stopped
+function rowSays() {
+  const on = s.p.indx_pressure_advance?.running && held() >= 0 ? held() : -1, left = missing().filter((n) => n !== on), says = [on >= 0 && `T${on} is still being measured.`, left.length ? `Not measured: ${list(left)}.` : on < 0 && 'All selected tools were measured.', on < 0 && held() >= 0 && `T${held()} is in the printhead.`];
+  return `${worksOn() ? `<p class="w err out">${icon('warn', 30)}<span>${MOVES}</span></p>` : ''}<p>${says.filter(Boolean).join(' ')}</p>`;
+}
 async function pressure() {
-  const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
+  // (me: another page of a calibration can be here by the time that an answer comes)
+  const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }, me = {}, mine = () => ui.cal?.me === me; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '', me, cut: false });
+  noteRow({ pick: queue, was: [...(s.p.indx_pressure_advance?.results || [])], got: [], skipped: [] });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
-  while (queue.length && ui.cal && !ui.cal.stop) {
+  while (queue.length && mine() && !ui.cal.stop) {
     if (gone()) return interrupted(before); if (begun()) return taken();
     const n = queue[0]; queue = queue.slice(1); up({ at: n, queue });
-    const nozzle = s.p.extruder?.target, out = (v) => up({ results: { ...ui.cal.results, [n]: v } }); let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
-    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
-    if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
+    const nozzle = s.p.extruder?.target, out = (v) => { up({ results: { ...ui.cal.results, [n]: v } }); const k = v === 'skipped' ? 'skipped' : typeof v === 'number' ? 'got' : ''; if (row && k) noteRow({ ...row, [k]: [...row[k], n] }); }; let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
+    if (ok && mine() && !gone() && !begun()) { heat = await heatOf(n); if (!mine()) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
+    if (!mine()) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
     // The command is done before its result is in the status: so it is asked
     const r = (await statusNow({ indx_pressure_advance: ['results', 'failures'] }).catch(() => null))?.indx_pressure_advance;
     // (0 is a result too)
-    if (ui.cal) out(r?.failures?.[n] ? 'failed' : r?.results?.[n] ?? 'unread');
+    if (mine()) out(r?.failures?.[n] ? 'failed' : r?.results?.[n] ?? 'unread');
   }
-  if (ui.cal && gone()) return interrupted(before); if (ui.cal && begun()) return taken();
-  if (ui.cal) { up({ at: null }); await gcode('SCREEN_PARK'); up({ state: 'result' }); }
+  if (mine() && gone()) return interrupted(before); if (mine() && begun()) return taken();
+  if (mine()) { up({ at: null }); await gcode('SCREEN_PARK'); if (mine()) up({ state: 'result' }); }
 }
-acts.calstop = () => up({ stop: true });
+acts.calstop = () => { const { queue } = ui.cal; up({ stop: true }); if (row) noteRow({ ...row, pick: row.pick.filter((n) => !queue.includes(n)) }); };
 
 // What the commands say on the way is the progress
 onLine((text) => {
@@ -392,7 +428,7 @@ export function calibrate() {
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
   const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k) || (c.k === 'docks' && held() >= 0)) : null, full = c.k === 'docks' && st === 'intro' && !first ? headFull() : '';
   const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && !ASKED.includes(first.k)) || waitsNow(), sub: !occupied() && worksOn() ? STILL : 'Hold to start', ...o });
-  let say = '', foot = '';
+  let say = '', foot = ''; const none = c.cut ? 'The calibration was interrupted' : 'No result';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
     say = `<p class="lead2">${d.what}</p><ul class="need">${(typeof d.need === 'function' ? d.need() : d.need).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${(first && first.k !== 'record') || full ? `<p class="w err">${icon('warn', 30)}<span>${esc(full || first.text)}</span></p>` : ''}${c.k !== 'sensors' && worksOn() ? `<p class="w err out">${icon('warn', 30)}<span>${MOVES}</span></p>` : ''}`;
@@ -427,9 +463,12 @@ export function calibrate() {
     const p = docks()[c.at]; say = `<h2>Dock ${c.at} measured</h2><p>X ${p?.[0].toFixed(2)}, Y ${p?.[1].toFixed(2)}</p><p>${c.queue.length} remaining (${c.queue.join(', ')})</p>`;
     foot = btn('Stop here', 'dockdone') + btn(`Continue to dock ${c.queue[0]}`, 'docknext', { cls: 'primary', hold: true, tag: seen(c.queue, held()), off: off || waitsNow(), sub: occupied() ? 'Print in progress' : 'Hold' });
   } else if (st === 'failed') {
+    // (a row of tools: those that are left, and the one that nobody has parked.  Four buttons don't fit a phone, and the
+    // arrow at the top leads back as well)
+    const some = c.k === 'pa' && !!row, park = some ? parkFirst() : '', left = some ? missing() : [];
     const hot = [['The nozzle', s.p.extruder], ['The bed', s.p.heater_bed]].filter(([, h]) => h?.target > 0).map(([w, h], i) => `${i ? w.toLowerCase() : w} is set to ${deg(h.target)}`);
-    say = `<h2>No result</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
-    foot = btn('Back to calibration', 'uncal') + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off: off || waitsNow(), sub: 'Hold' }) : btn('Try again', 'calredo', { cls: 'primary', off }));
+    say = `<h2>${none}</h2>${c.k === 'docks' ? dockNote(c) : `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(c.note))}</span></p>`}${some ? rowSays() : ''}<p>${hot.length ? `${hot.join(' and ')}.` : 'The heaters are off.'} Check the printer before trying again.</p>`;
+    foot = (park && hot.length ? '' : btn('Back to calibration', 'uncal')) + (hot.length ? btn('Cool down', 'cooldown', { off }) : '') + (c.k === 'docks' ? btn(`Retry dock ${c.at}`, 'dockagain', { cls: 'primary', hold: true, tag: seen(c.at, held()), off: off || waitsNow(), sub: 'Hold' }) : some && !left.length ? '' : btn(some && left.length < row.pick.length ? `Measure ${left.length > 1 ? `${left.length} tools` : `T${left[0]}`}` : 'Try again', 'calredo', { cls: park ? '' : 'primary', off: off || (some && waitsNow()) })) + park;
   } else {
     const loosen = c.k === 'docks' && tightNoted() && docks().length && docks().every(Boolean);
     const [title, ...rest] = OUT[c.k](c); say = `<h2>${title}</h2>${rest.filter(Boolean).map((x) => `<p>${x}</p>`).join('')}${c.k === 'offsets' ? table(c) : ''}`;
@@ -438,10 +477,10 @@ export function calibrate() {
   }
   // A print, whoever sends it: nothing on this page is to be done now, least of all by hand
   const out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
-  if (occupied() && st === 'failed') say = `<h2>No result</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
+  if (occupied() && st === 'failed') say = `<h2>${none}</h2><p>${esc(messageOf(c.note))}</p><p><b>Print in progress</b></p>${out}<p>You can calibrate after the print ends.</p>`;
   else if (occupied() && !['run', 'temp'].includes(st)) say = `<h2>Print in progress</h2>${out}<p>${st === 'intro' ? 'You can calibrate after the print ends.' : 'What’s left to do is shown here after the print ends.'}</p>`;
   return `<header>${busy() ? '' : back('uncal')}<h1>${d.title}</h1><span class="sub">${st === 'intro' ? `Step ${n} of 9 · ${d.time}` : ''}</span></header>
    <div class="calp"><div class="cpic">${PIC[c.k](c)}</div><div class="say ${st === 'intro' ? 'intro' : ''}">${say}</div></div><div class="acts ${(foot.match(/<button/g) || []).length === 2 ? 'two' : ''}">${foot}</div>`;
 }
-acts.calredo = () => set({ cal: { ...fresh(ui.cal.k), pick: ui.cal.pick, bed: ui.cal.bed } });
+acts.calredo = () => { const { k, pick, bed, state } = ui.cal, left = k === 'pa' && state === 'failed' ? missing() : []; set({ cal: { ...fresh(k), pick: left.length ? left : pick, bed } }); if (k === 'pa' && !s.profiles) readProfiles(); };
 acts.dockdone = () => up({ state: 'result', queue: [] });

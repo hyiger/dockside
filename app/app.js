@@ -7,7 +7,7 @@ import { watchPlate } from './screens/plate.js';
 import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
-import { busy, sample, followDock } from './screens/calibrate.js';
+import { busy, sample, followDock, followRow } from './screens/calibrate.js';
 import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside, binAway } from './screens/flow.js';
 import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
@@ -43,7 +43,7 @@ function view() {
   // again under the finger once that change is repeated)
   const due = failedChange() ? fault() : null; if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
   const dead = fatal(); safely(freshGuess);
-  if (!dead) { safely(followDock); safely(followScrews); }
+  if (!dead) { safely(followDock); safely(followScrews); } safely(() => followRow(dead));
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
   if (ui.sheet?.k === 'screws' && !['tight', 'unsure'].includes(handFirst()?.k)) ui.sheet = null;
   if (['times', 'fans'].includes(ui.sheet?.k) && ui.sheet.job !== job()) ui.sheet = null;   // (the time of a print goes with it, and so do its fans)
