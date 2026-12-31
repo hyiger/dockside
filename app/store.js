@@ -76,7 +76,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; s.era++; s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; eraOver(false); s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
@@ -202,7 +202,7 @@ function notify(method, params) {
   } else if (method === 'notify_klippy_ready') {
     begin();
   } else if (method === 'notify_klippy_shutdown' || method === 'notify_klippy_disconnected') {
-    s.prompt = null; building = null; s.era++; cut = []; s.klippyMessage = '';
+    s.prompt = null; building = null; eraOver(); cut = []; s.klippyMessage = '';
     s.klippy = method === 'notify_klippy_shutdown' ? 'shutdown' : 'startup';
     // (what the console has until now is of that Klipper.  A service that was restarted leaves no line of it there)
     if (method === 'notify_klippy_disconnected') { const c = conn; soon(api.call('server.gcode_store', { count: 1 }), 5000).then((r) => { const t = r?.gcode_store?.at(-1)?.time; if (c === conn && t) before = t; }, () => {}); }
@@ -444,8 +444,13 @@ export const estop = () => api.call('printer.emergency_stop').then(() => null, (
 
 // For what waits for an answer and then sends more: has STOP been pressed since, or has the
 // connection or Klipper stopped?  Then it does not go on, and somebody has to begin it again.
-export const since = () => { const e = s.era; return () => s.era !== e; };
-export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ';
+// Which of them it was is said with it: false, or that sentence.  Somebody who reads of a stop looks for one, and after a lost
+// connection there is none: only what was pressed has to be pressed again
+export const STOPPED = 'STOP was pressed or the printer stopped meanwhile. ', LOST = 'The connection was lost meanwhile. ';
+const stops = new Set();   // the eras that ended with STOP or a stop of Klipper.  Every other one a lost connection has ended
+export const eraOver = (stop = true) => { if (stop) stops.add(s.era); s.era++; };
+export const endedBy = (e) => (s.era === e ? false : stops.has(e) ? STOPPED : LOST);
+export const since = () => { const e = s.era; return () => endedBy(e); };
 // What somebody decides is about the printer as it is shown then.  A connection that is silent for some seconds
 // holds a command back until the printer answers, and by then it can be another print, with another tool in the
 // head, or a question that somebody has answered at another screen.  So all that a decision goes by is
@@ -464,14 +469,14 @@ const facts = () => { const p = s.p, tc = p.indx_toolchanger || {}, m = p['gcode
 // Is all of that as it is now?  (for a sender that has something of its own to look at as well)
 export const alike = () => { const was = facts(); return () => facts() === was; };
 export function asSeen(still) {
-  const of = job(), was = facts(), e = s.era, ready = s.klippy === 'ready';
+  const of = job(), was = facts(), gone = since(), ready = s.klippy === 'ready', halted = () => `${gone()}${UNSENT}${gone() === LOST ? ' Try again.' : ''}`;
   return async () => {
-    if (s.era !== e) return STOPPED + UNSENT;
+    if (gone()) return halted();
     if (!ready) return null;   // (a Klipper that has stopped has no print, and is only started again)
-    const st = await renew(SEEN, true); if (s.era !== e) return STOPPED + UNSENT;
+    const st = await renew(SEEN, true); if (gone()) return halted();
     if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether ${of ? 'the print has changed' : 'a print has started'}. ${UNSENT} Try again.`;
     if (job() !== of) return `${job() ? of ? 'A different print is running now' : 'A print has started meanwhile' : 'The print has ended meanwhile'}. ${UNSENT}`;
-    const so = await (still ? still(st) : facts() === was); if (s.era !== e) return STOPPED + UNSENT;
+    const so = await (still ? still(st) : facts() === was); if (gone()) return halted();
     return so && typeof so !== 'string' ? null : so ? `${so} ${UNSENT}` : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
   };
 }
@@ -607,7 +612,7 @@ export const atRest = (script) => { if (can('_SCREEN_CHECK')) return `_SCREEN_CH
 // print at the commands themselves (M84, SET_STEPPER_ENABLE), so they go there as they are
 export const motorsOff = (script) => (toldIn() !== null ? script : atRest(script));
 // Turns something off, heat or motors, and never those of a print.  null: done, or { runs } a print has it, { why } nobody knows if
-// one does, { gone } STOP meanwhile, { no } the printer refused it.
+// one does, { gone } STOP, a lost connection or a stop of Klipper meanwhile, and which (since), { no } the printer refused it.
 // The printer looks as it does it: a print can have begun since anybody asked.  But it refuses for more than
 // a print there, whatever waits for a hand, and heat has to go off then too.  So a refusal is looked into, and
 // without a print it goes out as it is.  A print that begins in just that moment loses its heat, and ends
@@ -618,14 +623,14 @@ export const motorsOff = (script) => (toldIn() !== null ? script : atRest(script
 // rest: that is for when a print was just looked for, and not for when nobody knows)
 export async function turnOff(script, { motors = false } = {}) {
   // (heat goes off whatever else has changed meanwhile: only a print is a reason not to)
-  const gone = since(), any = motors ? undefined : () => true, asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: true } : runs === null ? { why } : runs ? { runs } : null; };
+  const gone = since(), any = motors ? undefined : () => true, asks = can('_SCREEN_CHECK'), look = async () => { const { runs, why } = await jobNow(); return gone() ? { gone: gone() } : runs === null ? { why } : runs ? { runs } : null; };
   const first = await look(); if (first && !(first.why && s.cmds?.has('_SCREEN_CHECK'))) return first;
   if (asks) {
     const said = await quietly(motors ? motorsOff(script) : atRest(script), any);
     if (said === null) { if (!covers('host') && (await look())?.runs) addError(`A print started just as Dockside turned off the ${motors ? 'motors' : 'heat'}, and this printer’s software is too old to prevent that. Check the print, or cancel it.`, 'Check the print'); return null; }
     const then = await look(); if (then || motors) return then && !then.why ? then : { ...then, no: said };   // (what the printer says of it is more than that nobody knows)
   }
-  const no = await quietly(script, any); return no === null ? null : gone() ? { gone: true } : { no };
+  const no = await quietly(script, any); return no === null ? null : gone() ? { gone: gone() } : { no };
 }
 // Parts of the status, read anew: false if they can not be
 // What the printer said, or false.  Asked with the changer, it says enough

@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, steady, askFirst } from '../store.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, most, notHot, readProfiles, putIn, toldIn, notePut, steady, askFirst } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -84,7 +84,7 @@ export function calibration() {
    ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Unsaved changes — ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: occupied() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">For initial calibration, run steps 1 through 9 in order. After that, repeat only the steps affected by a change.</p>`}`;
 }
 // (what is saved is all that waits then: with something else in it than was read here it is asked again)
-acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.${lateToo()}`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await askFirst(jobNow()); if (gone()) return addError(`${STOPPED}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
+acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.${lateToo()}`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await askFirst(jobNow()); if (gone()) return addError(`${gone()}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
 
 // --- one calibration ---------------------------------------------------
 const fresh = (k) => ({
@@ -139,7 +139,7 @@ const SCRIPT = {
 // (Z is homed with a nozzle, and an empty head fetches one for that)
 const fetches = (k) => ['heaters', 'bin', 'offsets', 'pa'].includes(k) || (['bed', 'shaper'].includes(k) && held() < 0);
 // (what it has heated goes off: that is no step of it)
-const interrupted = async (heat) => { clearErrors(); await coolAfter(heat); up({ state: 'failed', note: `${STOPPED}No more commands were sent. Start the calibration again if you still want it.` }); };
+const interrupted = async (heat, why) => { clearErrors(); await coolAfter(heat); up({ state: 'failed', note: `${why}No more commands were sent. Start the calibration again if you still want it.` }); };
 // (a print has begun since, whoever sends it, also one that is over again: nothing more is sent, no
 // heat is touched, since that is the print's now, and it takes a new start)
 const taken = () => { clearErrors(); up({ state: 'failed', note: 'A print started, so the calibration stopped. No more commands were sent. Start it again after the print ends.' }); };
@@ -153,7 +153,7 @@ acts.calrun = async (a) => {
   if (c.k === 'pa') return pressure();
   up({ state: 'run', lines: [], note: '', t0: steady(), hist: [], grid: c.k === 'bed' ? [] : null, axes: c.k === 'shaper' ? { x: { fits: [] }, y: { fits: [] } } : null, arg: a });
   const nozzle = s.p.extruder?.target, bedWas = s.p.heater_bed?.target, gone = since(), begun = jobSince();
-  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm()) return up({ state: 'intro' }); }
+  if (c.k === 'bed' && !c.bed) { const read = await renew(['heater_bed']); if (gone()) return interrupted({ nozzle }, gone()); if (begun() || occupied()) return taken(); if (!whole(read, ['heater_bed']) || bedWarm()) return up({ state: 'intro' }); }
   const ok = await gcode(SCRIPT[c.k](c, a));
   // The mesh as the printer has it now: the status can come after the end
   // of the script, and what it had before is an older bed.  Not read: no result.
@@ -288,17 +288,17 @@ async function pressure() {
   const gone = since(), begun = jobSince(), before = { nozzle: s.p.extruder?.target }; let queue = [...ui.cal.pick]; up({ state: 'run', stop: false, results: {}, note: '' });
   // (STOP, also one that did not reach the printer, ends it before the next command, whichever that is)
   while (queue.length && ui.cal && !ui.cal.stop) {
-    if (gone()) return interrupted(before); if (begun()) return taken();
+    if (gone()) return interrupted(before, gone()); if (begun()) return taken();
     const n = queue[0]; queue = queue.slice(1); up({ at: n, queue });
     const nozzle = s.p.extruder?.target, out = (v) => up({ results: { ...ui.cal.results, [n]: v } }); let ok = await gcode(`SCREEN_PICK TOOL=${n}`), heat = null;
-    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
-    if (!ui.cal) return; if (gone()) return interrupted({ nozzle }); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
+    if (ok && ui.cal && !gone() && !begun()) { heat = await heatOf(n); if (!ui.cal) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!heat) { out('skipped'); continue; } ok = !heat.note && await gcode(`SCREEN_PICK TOOL=${n}\nINDX_PA_CALIBRATE TEMP=${heat.temp} FEEDRATE=5`); }
+    if (!ui.cal) return; if (gone()) return interrupted({ nozzle }, gone()); if (begun()) return taken(); if (!ok) { const note = heat?.note || failure(); await coolAfter({ nozzle }); return up({ state: 'failed', note }); }
     // The command is done before its result is in the status: so it is asked
     const r = (await statusNow({ indx_pressure_advance: ['results', 'failures'] }).catch(() => null))?.indx_pressure_advance;
     // (0 is a result too)
     if (ui.cal) out(r?.failures?.[n] ? 'failed' : r?.results?.[n] ?? 'unread');
   }
-  if (ui.cal && gone()) return interrupted(before); if (ui.cal && begun()) return taken();
+  if (ui.cal && gone()) return interrupted(before, gone()); if (ui.cal && begun()) return taken();
   if (ui.cal) { up({ at: null }); await gcode('SCREEN_PARK'); up({ state: 'result' }); }
 }
 acts.calstop = () => up({ stop: true });

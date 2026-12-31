@@ -1693,6 +1693,30 @@ await test('429: Pause fully, too, is off while the printer is asked', 'control=
   await paused333(p, s, 'M25'); s.sim.o.extruder.target = 0; lost(s); await p.ready('Pause fully', 9000); await sleep(600); const got = sentTo(s), call = s.sim.call; s.sim.call = async (m, a) => { const r = await call(m, a); if (m === 'printer.objects.query' && a.objects.pause_resume && !a.objects.virtual_sdcard) await sleep(2500); return r; };
   const b = await p.find('Pause fully'); await p.touch(b.x, b.y, 650); await sleep(120); eq(await off429(p, 'Pause fully'), true, 'off'); await p.touch(b.x, b.y, 650); await sleep(4500); eq([got(/PAUSE|pause$/).length, await errs(p)], [1, []], 'one pause');
 }, ASKS333);
+// 405: what was waiting for an answer has ended, and the reason is the right one: a lost connection, STOP, or a Klipper that stopped
+const asks405 = (s) => { const call = s.sim.call.bind(s.sim), held = []; let on = true; s.sim.call = (m, a) => (on && m === 'printer.objects.query' ? new Promise((r) => { held.push(() => r(call(m, a))); }) : call(m, a)); return { n: () => held.length, go: () => { on = false; for (const f of held.splice(0)) f(); } }; };
+const STOPPED405 = 'STOP was pressed or the printer stopped', CUT405 = 'The connection was lost', ENDS405 = {
+  'the connection is lost': [CUT405, async (p, s, x) => { s.cut(); await p.see('Printer connection lost'); x.go(); await p.gone('Printer connection lost', 9000); }],
+  'STOP is pressed': [STOPPED405, async (p, s, x) => { await p.js(`dockside.acts.estop();new Promise((r)=>setTimeout(()=>{dockside.acts.estop();r(0)},200))`); await p.see('Emergency stop activated'); x.go(); await sleep(400); await p.js('dockside.acts.restart();0'); await p.gone('Emergency stop', 9000); }],
+  'Klipper stops by itself': [STOPPED405, async (p, s, x) => { s.sim.shutdown('MCU error'); await p.see('Printer shut down'); x.go(); await sleep(400); await p.js('dockside.acts.restart();0'); await p.gone('Printer shut down', 9000); }] };
+// press, what must not go out, heading, and what is said after the reason: after a lost connection, and else
+const DOES405 = [['Cool down', (p) => p.tap('Cool down'), /TURN_OFF_HEATERS/, 'Heaters weren’t turned off', ' meanwhile. Check the heaters, then try again.', ' meanwhile. Check the heaters.'],
+  ['turning the motors off', (p) => p.js('dockside.acts.dockfree();0'), /SET_STEPPER_ENABLE|M84/, 'Motors weren’t turned off', ' meanwhile. Try again. Check the motors before you touch the printhead.', ' meanwhile. Check the motors before you touch the printhead.'],
+  ['the settings of a nozzle', (p) => p.js(`dockside.set({sheet:{k:'nzone',n:2,d:.6}});dockside.acts.nzset();0`), /SET_NOZZLE/, 'Nozzle settings weren’t updated', ' meanwhile. Set the nozzle again if you still want to.', ''],   // (after STOP its page is gone, and nothing is said)
+  ['Restart Klipper', (p) => p.js(`dockside.acts.power('klipper');dockside.acts.yes();0`), /RESTART|restart/, 'Restart or shutdown canceled', ' meanwhile. Nothing was restarted or shut down. Try again.', ' meanwhile. Nothing was restarted or shut down.'],
+  ['saving the results of a calibration', (p) => p.js(`dockside.acts.calsave();dockside.acts.yes();0`), /SAVE_CONFIG/, 'Changes weren’t saved', ' meanwhile. Save the results again if you still want to.'],
+  ['Start print', (p) => p.js(`dockside.acts.start('cable_clip_4x.gcode');0`), /SDCARD_PRINT/, 'Print didn’t start', ' before the print started. Start it again if you still want it.'],
+  ['Resume', (p) => p.js(`dockside.acts.resume();0`), /RESUME|M24/, 'Print didn’t resume', ' before the print resumed. Resume it again if you still want it.']];
+for (const [what, press, is, title, cut, stop = cut] of DOES405) for (const [when, [who, end]] of Object.entries(ENDS405)) if (stop && (['Cool down', 'Resume'].includes(what) || when === 'STOP is pressed') || when === 'the connection is lost') await test(`405: ${what} that waits when ${when} says so, and sends nothing`, 'control=1', async (p, { s }) => {
+  await p.see('Ready'); if (what === 'Resume') await paused333(p, s, 'PAUSE'); s.sim.o.heater_bed.target = 80; s.sim.publish(); await sleep(700);
+  const got = sentTo(s), x = asks405(s); await press(p); for (let i = 0; i < 40 && !x.n(); i++) await sleep(50); eq([x.n() > 0, await errs(p)], [true, []], 'it asks first'); const sent = got(is);
+  const said = `${who}${when === 'the connection is lost' ? cut : stop}`; await end(p, s, x); if (when === 'the connection is lost') await p.see(said); await sleep(700); eq([(await errs(p)).filter(([t]) => t === title), got(is).filter((l) => !/firmware_restart/.test(l) || what !== 'Restart Klipper' || when === 'the connection is lost')], [[[title, said]], sent], 'the reason, and nothing went out'); eq(sent, [], 'nor before');
+  if (when === 'the connection is lost') eq(s.sim.o.heater_bed.target, 80, 'as it was');
+}, what === 'Resume' ? ASKS333 : {});
+await test('405: Cool down in a long silence says that the connection was lost. If the printer answers in time, it is done', 'control=1', async (p, { s }) => {
+  await p.see('Ready'); s.sim.o.heater_bed.target = 80; s.sim.publish(); await p.ready('Cool down'); await sleep(500); s.quiet(); await sleep(11000); await p.tap('Cool down'); await p.see('Printer connection lost', 20000); s.back(); await p.see('Heaters weren’t turned off', 20000); eq(await errs(p), [['Heaters weren’t turned off', 'The connection was lost meanwhile. Check the heaters, then try again.']], 'why'); eq(s.sim.o.heater_bed.target, 80, 'still on'); await p.shot('cooldown-lost');
+  await p.tap('OK'); await p.see('Ready'); await sleep(600); s.quiet(); await p.tap('Cool down'); await sleep(800); s.back(); for (let i = 0; i < 40 && s.sim.o.heater_bed.target; i++) await sleep(100); await sleep(500); eq([s.sim.o.heater_bed.target, await errs(p)], [0, []], 'the control');
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

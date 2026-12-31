@@ -1,6 +1,6 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, STOPPED, steady } from '../store.js';
+import { s, rpc, gcode, turnOff, setPref, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST, steady } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
@@ -42,7 +42,7 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
   // Somebody else may have started a print since the question came up, or
   // while the heaters went off.  If the printer does not say, nothing is done.
   // STOP meanwhile ends it as well: a restart would take the printer out of the stop.
-  const gone = since(), halted = () => { if (gone()) addError(`${STOPPED}Nothing was restarted or shut down.`, 'Restart or shutdown canceled'); return gone(); };
+  const gone = since(), halted = () => { if (gone()) addError(`${gone()}Nothing was restarted or shut down.${gone() === LOST ? ' Try again.' : ''}`, 'Restart or shutdown canceled'); return gone(); };
   const stop = async (text, done = '') => { const { runs, why } = await jobNow(); if (halted()) return true; if (runs === null) addError(`Couldn’t check whether a print is active (${why}). ${done}Check the printer or try again.`, 'Restart or shutdown canceled'); else if (runs) toast(text); return runs !== false; };
   if (await stop('Print in progress. Restart or shutdown canceled.')) return;
   // (a Klipper that has stopped has no heater on, and takes no command)

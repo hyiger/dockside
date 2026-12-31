@@ -341,7 +341,9 @@ Placeholder:
   open is closed. STOP stays.
 - **STOP ends what waits here too**: a start, a schedule, a resume, a calibration of several steps, a
   restart or shutdown and a save that wait for an answer of the printer send nothing more, also when
-  STOP itself did not get through. Somebody has to begin them again.
+  STOP itself did not get through. Somebody has to begin them again. A lost connection and a Klipper that
+  stops end them in the same way, and the message says which of them it was: after a lost connection it
+  names that, what wasn't done, and to try again. *Cool down* and turning the motors off say the same.
 - **What was agreed to is what is done.** Every button that is held says in its `data-tag` what somebody
   agrees to and does not read on the button itself (`seen()` in `ui.js`): the tool in the head, what is
   loaded, the temperatures, the print, the dock. When that changes under the finger the hold ends and the
