@@ -6610,6 +6610,15 @@ await test('366: the dock that is kept at the printer brings nothing else into a
   // somebody says that it is out: then it is, and that is kept
   await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await till(p, 'sim.db.plate.dock===null'); eq(await p.js('dockside.s.errors.length'), 0, 'and nothing went wrong');
 });
+// (what the printer says of a lost nozzle stands in many places once its dialog is put away.  To the letter, as it is said)
+await test('366: what the printer says of a lost nozzle is text on every page that shows it', 'speed=4', async (p) => {
+  const SAYS = `he head lost the nozzle of T3 ${MARK}`, F = 'cable_clip_4x.gcode'; await p.see('Ready'); await openFile(p, F); await p.tap('Start later'); await p.tap('1 h'); await p.see('is scheduled');
+  // (the printer refuses to cancel that one, so it stays set with the nozzle off)
+  await p.js(`sim.PRINT_AFTER=async()=>{throw new Error('Busy')};Object.assign(sim.o.indx_toolchanger,{tool:-1,notice:${JSON.stringify(`T${SAYS}`)}});sim.publish()`); await p.see('fell off'); await drawn(p); eq(await marks(p), 0, 'its dialog'); await p.tap('Later'); await p.gone('fell off');
+  for (const [what, how, at] of [['Home', `go('home')`, 'header .sub'], ['the scheduled print', `sheet('pending')`, '.dlg .body'], ['the page of a file', `sheet('');dockside.acts.go('files');dockside.acts.fopen('${F}')`, '.nhead h2'], ['its buttons', `fopen('${F}')`, 'main > .acts'], ['a file that is to start later', `later('${F}')`, '.dlg .body'], ['the extruder', `sheet('');dockside.acts.go('control');dockside.acts.ctab('feed')`, '.nofeed h2']]) {
+    await p.js(`dockside.acts.${how};dockside.s.errors=[];dockside.set({})`); await drawn(p); eq([await marks(p), (await p.js(`document.querySelector('#screen ${at}')?.textContent||'nothing'`)).includes(SAYS)], [0, true], what);
+  }
+});
 // (a color in a style: other text there could move or cover what it stands on.  In the grid of the tools, for a load that the printer leads, and for a spool that was held to the reader)
 await test('366: a color is a color or the usual one, wherever it comes from', NFC, async (p) => {
   const BAD = 'red;position:fixed', USUAL = 'rgb(143, 166, 173)', look = (at) => p.js(`(({background,position})=>[background,position])(document.querySelector(${JSON.stringify(at)}).style)`), spool = (color) => ({ type: 'PLA', vendor: 'Nord', name: 'Night', color });
