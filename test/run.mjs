@@ -6513,6 +6513,35 @@ await test('346: a print is estimated by the file that it began with, also when 
 await test('346: readings that have stopped coming are not called live', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`dockside.acts.readings();0`); await p.see('Printer readings'); await p.see('Live'); await p.js('sim.publish=()=>{};sim.notify=()=>{};0'); await p.see(/Last reading \d+ s ago/, 9000);
 });
+// ===== 348 to 433: what the review of b99f2b5 found =====
+
+// --- What comes in with a link, a file or the printer stays text ---
+// (security)
+
+// --- The plate, and prints that are scheduled ---
+// (plate)
+
+// --- The connection, the clock, and what a command says of itself ---
+// (connection)
+
+// --- Docks, screws, and a head that moves for somebody else ---
+// (docks)
+
+// --- Filament changes, faults and typing ---
+// (flow)
+
+// --- Fingers: STOP, second taps, long presses and bars ---
+// (touch)
+
+// --- The dark screen ---
+// (dark)
+
+// --- Small windows, contrast and focus ---
+// (layout)
+
+// --- The simulated printer and the tests themselves ---
+// (tests)
+
 console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
 process.exit(bad || Object.keys(audits).length ? 1 : 0);

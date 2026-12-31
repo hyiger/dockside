@@ -1574,4 +1574,33 @@ await test('332: a screen that only looks shows the question, and has no answer 
   await p.see('Ready'); s.sim.speed = 8; void s.sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'); await p.see('Push the filament into the tool'); away332(s); await p.reload(); await p.see('The load of T6 isn’t finished', 20000); await p.tap('Show prompt'); await p.see('Push the filament into the tool'); await sleep(600);
   eq([await p.js(`[...document.querySelectorAll('#screen [data-act="prompt"]')].every((b)=>b.getAttribute('aria-disabled')==='true')`), waits332(s)], [true, [true, false, false, false]], 'no answer from here');
 });
+// ===== 348 to 433: what the review of b99f2b5 found =====
+
+// --- What comes in with a link, a file or the printer stays text ---
+// (security)
+
+// --- The plate, and prints that are scheduled ---
+// (plate)
+
+// --- The connection, the clock, and what a command says of itself ---
+// (connection)
+
+// --- Docks, screws, and a head that moves for somebody else ---
+// (docks)
+
+// --- Filament changes, faults and typing ---
+// (flow)
+
+// --- Fingers: STOP, second taps, long presses and bars ---
+// (touch)
+
+// --- The dark screen ---
+// (dark)
+
+// --- Small windows, contrast and focus ---
+// (layout)
+
+// --- The simulated printer and the tests themselves ---
+// (tests)
+
 process.exit(bad);
