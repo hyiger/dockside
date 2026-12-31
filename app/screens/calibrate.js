@@ -4,7 +4,7 @@
 // it is for, what has to be ready, the run, and what came out.  Each is
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
-import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, steady } from '../store.js';
+import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut, steady, askFirst } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
@@ -84,7 +84,7 @@ export function calibration() {
    ${left.length ? `<div class="unsaved"><span>${icon('warn', 34)}<b>Unsaved changes — ${esc(left.join(', '))}</b></span>${btn('Save', 'calsave', { cls: 'primary', off: occupied() || s.running > 0 })}</div>` : setupBar() || `<p class="tip">For initial calibration, run steps 1 through 9 in order. After that, repeat only the steps affected by a change.</p>`}`;
 }
 // (what is saved is all that waits then: with something else in it than was read here it is asked again)
-acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.${lateToo()}`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await jobNow(); if (gone()) return addError(`${STOPPED}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
+acts.calsave = () => { const what = unsaved().join(', '); set({ sheet: { k: 'confirm', title: 'Save the results?', text: `${what}. Saving restarts Klipper. This takes a few seconds.${lateToo()}`, yes: 'Save', no: 'Not now', good: true, run: async () => { const gone = since(), { runs, why } = await askFirst(jobNow()); if (gone()) return addError(`${STOPPED}Save the results again if you still want to.`, 'Changes weren’t saved'); if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Changes weren’t saved'); if (runs) return toast('Print in progress. Save after the print ends.'); if (unsaved().join(', ') !== what) { if (unsaved().length) acts.calsave(); return toast('The unsaved results changed. Check them, then save again.'); } set({ cal: null, view: 'care', care: 'cal' }); gcode('SAVE_CONFIG'); } } }); };
 
 // --- one calibration ---------------------------------------------------
 const fresh = (k) => ({

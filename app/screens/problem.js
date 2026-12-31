@@ -1,6 +1,6 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn, steady, inDoubt } from '../store.js';
+import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn, steady, inDoubt, askFirst } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
@@ -120,7 +120,7 @@ const fullBtn = (now) => btn('Pause fully', 'fullpause', { cls: 'primary', ico: 
 // is a full pause then is what the printer says, as with every other one)
 acts.fullpause = async () => {
   const of = thisJob(), was = `${fault()} ${job()} ${session()}`, same = () => was === `${fault()} ${job()} ${session()}`;
-  clearErrors(); const p = await statusNow({ print_stats: ['state'], pause_resume: ['is_paused'] }).catch(() => null);
+  clearErrors(); const p = await askFirst(statusNow({ print_stats: ['state'], pause_resume: ['is_paused'] })).catch(() => null);
   if (!same() || !half() || (p?.print_stats?.state && p.print_stats.state !== 'paused') || p?.pause_resume?.is_paused === true) { set({}); return toast('The print status changed. Nothing was sent.'); }
   if (!p?.print_stats?.state || typeof p.pause_resume?.is_paused !== 'boolean') return addError('Couldn’t check how the print is paused. Try again.');
   return printDo('pause', of);
@@ -173,7 +173,7 @@ acts.nochange = () => { clearErrors(); set({ hushed: fault() }); acts.cancel(); 
 // and what it watches with it.  Only from the answer: put into the status, a movement or a command that is over by then
 // could stay there for good
 async function changeLook(n, push) {
-  const from = steady(), p = await statusNow({ ...LOOK, ...FAN_ASK() }).catch(() => null), v = p?.motion_report?.live_velocity;
+  const from = steady(), p = await askFirst(statusNow({ ...LOOK, ...FAN_ASK() })).catch(() => null), v = p?.motion_report?.live_velocity;
   return { p, why: changeStep({ live: live(), fresh: !!p && steady() - from < FRESH, ...sawOf(p || {}), same: p?.indx_toolchanger?.change_due?.number === n, moves: Number.isFinite(v) ? Math.abs(v) > .01 : null, heater: p?.extruder?.target ?? null, push }) };
 }
 // (the number: the printer does nothing for an earlier question.  It takes a while, and the print goes on after it.  When

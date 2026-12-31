@@ -1672,6 +1672,23 @@ await test('404: the answer to a question of the printer, too, is said to be sen
   s.quiet(); await sleep(3600); await p.tap('Abort'); await sleep(300); s.back(); let early = ''; for (const end = Date.now() + 6000; !s.go && Date.now() < end; await sleep(60)) early += await p.text();
   eq([early.includes('Response sent'), early.includes(`Response ${HELD404}`)], [false, true], 'held back'); await p.see('Response sent. The printer will process it', 3000); s.go(); s.sim.call = call; await p.gone('Push the filament', 8000); eq(got(is).length, 1, 'once');
 });
+// 429: what was pressed is off while the printer is asked how things stand, and a second press sends nothing
+const off429 = (p, label) => p.js(`[...document.querySelectorAll('#screen button')].find((b)=>b.innerText.startsWith(${JSON.stringify(label)}))?.disabled??null`);
+for (const how of ['PAUSE', 'M25']) await test(`429: Resume after ${how} is off while the printer is asked, and a second hold sends nothing`, 'control=1', async (p, { s }) => {
+  await paused333(p, s, how); const got = sentTo(s), RE = /RESUME|M24/, b = await p.find('Resume'); s.lag(1500);
+  await p.touch(b.x, b.y, 650); await sleep(120); eq([await off429(p, 'Resume'), got(RE)], [true, []], 'off, and nothing is sent yet'); await p.touch(b.x, b.y, 650); eq((await p.text()).includes('finishes the current step'), false, 'nothing is said to be sent');
+  await p.see('Printing', 15000); await sleep(3500); eq([got(RE).length, await errs(p), s.sim.o.print_stats.state], [1, [], 'printing'], 'one command');
+}, ASKS333);
+await test('429: Resume can be held again when the answer doesn’t come, or it is another pause by then, with the reason', 'control=1', async (p, { s }) => {
+  await paused333(p, s, 'PAUSE'); const got = sentTo(s), call = s.sim.call, RE = /RESUME|M24/; s.sim.call = async (m, a) => { const r = await call(m, a); if (m === 'printer.objects.query' && a.objects.pause_resume) await sleep(6000); return r; };
+  await p.tap('Resume'); await sleep(1500); eq(await off429(p, 'Resume'), true, 'it waits'); await sleep(2000); eq(await off429(p, 'Resume'), true, 'and still'); await p.see('Couldn’t check how the print was paused. Try again.', 4000); await p.tap('OK'); await p.ready('Resume'); eq(got(RE), [], 'nothing was sent');
+  s.sim.call = async (m, a) => { const r = await call(m, a); if (m === 'printer.objects.query' && a.objects.pause_resume) await sleep(2500); return r; }; await p.tap('Resume'); await sleep(300); eq(await off429(p, 'Resume'), true, 'asked again'); await twice333(s, 'PAUSE'); await p.see('The print status changed. Nothing was sent.', 6000); await p.ready('Resume'); eq(got(RE), [], 'another pause');
+  s.sim.call = call; await p.tap('Resume'); await p.see('Printing'); eq(got(RE).length, 1, 'and then it goes on');
+}, ASKS333);
+await test('429: Pause fully, too, is off while the printer is asked', 'control=1', async (p, { s }) => {
+  await paused333(p, s, 'M25'); s.sim.o.extruder.target = 0; lost(s); await p.ready('Pause fully', 9000); await sleep(600); const got = sentTo(s), call = s.sim.call; s.sim.call = async (m, a) => { const r = await call(m, a); if (m === 'printer.objects.query' && a.objects.pause_resume && !a.objects.virtual_sdcard) await sleep(2500); return r; };
+  const b = await p.find('Pause fully'); await p.touch(b.x, b.y, 650); await sleep(120); eq(await off429(p, 'Pause fully'), true, 'off'); await p.touch(b.x, b.y, 650); await sleep(4500); eq([got(/PAUSE|pause$/).length, await errs(p)], [1, []], 'one pause');
+}, ASKS333);
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

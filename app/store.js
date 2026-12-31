@@ -478,6 +478,9 @@ export function asSeen(still) {
 
 // Asked now, and not read from the last status, which can be a moment old
 export const statusNow = async (objects) => (await soon(api.call('printer.objects.query', { objects }), 5000)).status;
+// ... for what somebody has pressed, and what only goes out with the answer: until then it counts as a command that runs, so
+// its button is off, and a second press sends nothing.  (it is none that was sent: see commandsOpen)
+export async function askFirst(question) { s.running++; changed('run'); try { return await question; } finally { s.running--; changed('run'); } }
 // A print of a file, or one that a host streams (print_stats stays at
 // standby for it) or a pause with no print: those the changer says.
 const HOST = ['print_active', 'host_print'];
