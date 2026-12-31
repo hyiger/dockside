@@ -35,7 +35,7 @@ export function setupSays() {
   if (tight) return { ...g, k: 'tight', guide: g.k !== 'absent', head: 'Not ready', warn: true, alarm: true, label: 'Check dock screws', arg: 'screws', text: 'The dock screws are still tight', more: `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them before you pick up a tool or print.' : ''}` };
   if (g.k === 'new') return { ...g, head: 'Not set up', text: 'No docks have been calibrated yet', label: 'Set up this printer', arg: 'start' };
   if (g.k === 'waits') return { ...g, head: 'Setup needs your input', alarm: true, text: at, more: `Setup is waiting for your response at ${at}`, ...(s.prompt ? {} : { label: 'Show prompt', arg: 'go' }) };
-  if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup in progress — ${at}` };
+  if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup in progress: ${at}` };
   if (g.k === 'stopped' && g.resumes) return { ...g, head: 'Setup', text: 'Setup will resume automatically in a moment' };
   if (g.k === 'stopped') {
     // (two things that it left are of the hand, and matter before anything else is done: the head
@@ -43,7 +43,7 @@ export function setupSays() {
     // Without them it is a printer that works and has steps left: said, and not as an alarm)
     const warn = g.aside || g.screws;
     return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Resume setup', arg: 'go',
-      text: g.aside ? 'Move the printhead to the center by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
+      text: g.aside ? 'Move the printhead to the center by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next step: ${g.name}` : 'Dock calibration',
       more: g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
   }
   return { ...g, text: g.k === 'done' ? 'You can repeat guided setup at any time' : '' };

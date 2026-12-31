@@ -240,10 +240,10 @@ const calDocks = async (p) => { await p.js('sim.hold(-1);sim.publish()'); await 
 await test('calibration: list, offsets, save', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.fingers([p.line([900, 45], [600, 45])], 200); await p.see('Pressure advance'); await p.look('cal-list');
   await p.tap('6 Tool offsets'); await p.look('cal-offsets'); await p.tap('Measure T4'); await p.see('Measuring T0'); await p.look('cal-offsets-run'); await p.see('Tool offsets measured', 40000); await p.look('cal-offsets-done');
-  await p.tap('Done'); await p.see('Unsaved changes — Tool offsets'); await p.look('cal-unsaved'); await p.tap('Save'); await p.tap('Save'); await p.see('is starting'); await p.see('Pressure advance'); await p.gone('Unsaved changes'); await p.see('All measured');
+  await p.tap('Done'); await p.see('Unsaved changes: Tool offsets'); await p.look('cal-unsaved'); await p.tap('Save'); await p.tap('Save'); await p.see('is starting'); await p.see('Pressure advance'); await p.gone('Unsaved changes'); await p.see('All measured');
 });
 await test('calibration: a result that is not saved is lost', 'speed=8&tools=4', async (p) => {
-  await calDocks(p); await p.tap('2'); await p.look('cal-docks-4'); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2'); await p.look('cal-dock-hand'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('oosen each silver dock screw'); await p.tap('Done'); await p.see('Unsaved changes — Docks');
+  await calDocks(p); await p.tap('2'); await p.look('cal-docks-4'); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2'); await p.look('cal-dock-hand'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('oosen each silver dock screw'); await p.tap('Done'); await p.see('Unsaved changes: Docks');
   await p.tap('STOP'); await p.tap('AGAIN'); await p.tap('Restart firmware'); await p.see('Vibrations', 20000); await p.gone('Unsaved changes');
 });
 await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=fresh', async (p) => {
@@ -254,7 +254,7 @@ await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=f
 await test('calibration: sensors, homing, bin', 'speed=6', async (p) => {
   await cal(p, '1 Filament sensors'); await p.look('cal-sensors'); await p.tap('All tools loaded'); await p.see('Filament sensors calibrated'); await p.tap('Done');
   await p.tap('2 Homing'); await p.look('cal-homing'); await p.tap('Start'); await p.see('Homing calibrated', 20000); await p.look('cal-homing-done'); await p.tap('Done');
-  await p.tap('5 Bin position'); await p.look('cal-bin'); await p.tap('Start'); await p.see('Waste bin located', 20000); await p.look('cal-bin-done'); await p.tap('Done'); await p.see('Unsaved changes — Filament sensors, Homing, Bin position');
+  await p.tap('5 Bin position'); await p.look('cal-bin'); await p.tap('Start'); await p.see('Waste bin located', 20000); await p.look('cal-bin-done'); await p.tap('Done'); await p.see('Unsaved changes: Filament sensors, Homing, Bin position');
 });
 await test('calibration: heaters', 'speed=3', async (p) => { await cal(p, '4 Heater test'); await p.look('cal-heaters'); await p.tap('Start'); await sleep(3500); await p.look('cal-heaters-run'); await p.see('Both heaters passed', 60000); await p.look('cal-heaters-done'); });
 await test('calibration: bed', 'speed=6', async (p) => { await cal(p, '7 Bed mesh'); await p.look('cal-bed-60'); await p.tap('Cold'); await p.ready('Start', 30000); await p.look('cal-bed'); await p.tap('Start'); await p.see(/Probe point 2\d of 49/, 40000); await p.look('cal-bed-run'); await p.see('height difference', 30000); await p.look('cal-bed-done'); await p.tap('Done'); await p.see('mm height difference'); });
@@ -827,14 +827,14 @@ await test('catalogue: a filament of your own from OpenPrintTag', 'speed=6&catal
   // a material chosen, and a search that finds only another one: the materials are still there, and the one chosen can be put away
   await p.js(`dockside.acts.cattype('PETG')`); await p.tap('Search'); await keys('sunflower'); await p.key('Enter'); await p.see('No PETG filaments match “sunflower.”');
   eq(await catTiles(p, '.types .chip'), ['All', 'PLA', 'PETG'], 'the materials of the brand'); await p.tap('All'); await p.see('Sunflower'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'found'); await p.tap('“sunflower” ×'); await p.see('Night Blue');
-  await p.tap('Night Blue'); await p.see('New filament'); await p.see('Source — OpenPrintTag catalog, which lists nozzle 230–250°, bed up to 90°.'); await p.see('For PETG, the printer sets the nozzle to 230 °C'); await p.look('cat-filled');
+  await p.tap('Night Blue'); await p.see('New filament'); await p.see('Source: OpenPrintTag catalog, which lists nozzle 230–250°, bed up to 90°.'); await p.see('For PETG, the printer sets the nozzle to 230 °C'); await p.look('cat-filled');
   eq(await p.js('[dockside.ui.fil.type,dockside.ui.fil.name,dockside.ui.fil.vendor,dockside.ui.fil.color]'), ['PETG', 'Night Blue', 'Example Works', '#1c2f6b'], 'filled in');
   await p.tap('Add'); await p.see('1 saved'); await sleep(300);
   const opt = { uuid: '00000000-0000-5000-8000-0000000000a1', slug: 'example-works-petg-night-blue', brand: 'example-works', nozzle: [230, 250], bed: [null, 90] };
   const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.color, x.opt], ['PETG', 'Night Blue', 'Example Works', '#1c2f6b', opt], 'kept, with where it is from');
   eq(await p.js(`[sim.db.catalogue.brands.list.length,sim.db.catalogue.brand['example-works'].list.length,Date.now()-sim.db.catalogue.brand['example-works'].at<60000]`), [2, 3, true], 'the catalogue kept at the printer');
   // changed: it is still from there, and the catalogue is for new ones only
-  await p.tap('Custom Night Blue'); await p.see('Edit filament'); await p.see('Source — OpenPrintTag catalog'); await dead(p, 'From catalog'); await p.tap('Save'); await sleep(300);
+  await p.tap('Custom Night Blue'); await p.see('Edit filament'); await p.see('Source: OpenPrintTag catalog'); await dead(p, 'From catalog'); await p.tap('Save'); await sleep(300);
   eq(await p.js('Object.values(sim.db.filaments)[0].opt'), opt, 'after an edit');
 });
 await test('catalogue: from the load screen, the printer\'s copy without the net, a material not given', 'speed=6&catalogue=/test/opt', async (p) => {
@@ -843,7 +843,7 @@ await test('catalogue: from the load screen, the printer\'s copy without the net
   await p.js(`sim.db.catalogue={brands:{at:Date.now()-${week},list:[{slug:'example-works',name:'Example Works',n:4}]},brand:{'example-works':{at:Date.now()-${week},list:[{type:'',name:'Mystery Grey',color:'#7d8288',uuid:'u-3',slug:'example-works-mystery-grey',nozzle:null,bed:null}]}}}`);
   await cat('http://127.0.0.1:9');
   await p.tap('6 Empty'); await p.tap('Load'); await p.tap('ASA'); await p.tap('Add filament'); await p.tap('From catalog'); await p.see('OpenPrintTag · 1 brand. Cached on'); await p.tap('Example Works'); await p.see('1 filament. Cached on');
-  await p.tap('Mystery Grey'); await p.see('The catalog doesn’t specify a material. Select one.'); await p.see('Source — OpenPrintTag catalog.'); await dead(p, 'Add');
+  await p.tap('Mystery Grey'); await p.see('The catalog doesn’t specify a material. Select one.'); await p.see('Source: OpenPrintTag catalog.'); await dead(p, 'Add');
   await p.tap('Material'); await p.tap('PLA'); await p.see('For PLA, the printer sets the nozzle to'); await p.tap('Add'); await p.see('Load tool 6'); await sleep(300);
   const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.opt.uuid], ['PLA', 'Mystery Grey', 'Example Works', 'u-3'], 'kept, from the printer\'s copy');
   eq(await p.js(`sim.db.catalogue.brands.at<Date.now()-${week - 60000}`), true, 'the old copy stays, as nothing newer came');
@@ -2263,7 +2263,7 @@ await test('74: a new printer says so, and its own setup leads from the self-tes
   // what was measured is saved, Klipper starts anew, and the next question comes by itself
   await p.see('is starting', 30000); await p.see('2 of 9: Docks', 30000); eq(await p.js('sim.o.corexy_home_refine.calibrated&&!sim.o.configfile.save_config_pending'), true, 'homing is kept'); await p.look('setup-step-2');
   // stopped: Home says where it stands, and goes on from there
-  await p.tap('Stop'); await p.see('Setup stopped before Docks'); await p.look('setup-care-stopped'); await p.tap('Home'); await p.see('Setup stopped'); await p.see('Next step — Docks'); await p.look('setup-home-stopped'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), false, 'steps that are left are no alarm'); eq(await guide(p), ['none', 'docks'], 'stopped at the docks');
+  await p.tap('Stop'); await p.see('Setup stopped before Docks'); await p.look('setup-care-stopped'); await p.tap('Home'); await p.see('Setup stopped'); await p.see('Next step: Docks'); await p.look('setup-home-stopped'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), false, 'steps that are left are no alarm'); eq(await guide(p), ['none', 'docks'], 'stopped at the docks');
   await p.tap('Resume setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Stop'); await p.see('Setup stopped');
 });
 await test('74: the docks of the setup are answered to the printer, and it goes to its end', 'speed=8&scene=fresh', async (p) => {
@@ -6911,7 +6911,7 @@ for (const q of ['port=next', '']) await test(`378: after a dock was measured fr
   await openFile(p, 'cable_clip_4x.gcode', 'Dock screws are tight'); await dead(p, 'Start print'); await dead(p, 'Print anyway'); await dead(p, 'Start later'); eq((await p.text()).includes('Resume setup'), false, 'that is another way out'); await p.look('378-file'); await p.js(`dockside.acts.start('cable_clip_4x.gcode');dockside.acts.later('cable_clip_4x.gcode');0`); await none('no print, now or later'); await p.js('dockside.set({sheet:null});0'); await p.tap('Check'); await p.see(LOOSE378); await p.tap('Back');
   // homing with a tool in the head fetches none, and more docks can be measured
   await p.js(`dockside.acts.home();0`); await sleep(500); eq(await ran(p, '/SCREEN_HOME/'), ['SCREEN_HOME'], 'homed'); await p.js('sim.hold(-1);sim.publish()'); await sleep(1500); await p.js(`dockside.acts.home();0`); await p.see(LOOSE378); eq((await ran(p, '/SCREEN_HOME/')).length, 1, 'not with an empty head'); await p.tap('Back');
-  await p.js(`sim.o.indx_toolchanger.docks=sim.o.indx_toolchanger.docks.map((d,i)=>i===5?null:d);sim.publish()`); await sleep(400); await calDocks(p); await p.js(`dockside.acts.calpick(5);dockside.acts.calpick(2);0`); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2', 20000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('Docks left to measure — 5'); await dead(p, 'All loosened'); eq(await p.js('sim.kept?.plate?.screws??dockside.s.plate.screws'), true, 'a dock is left: they stay tight'); await p.tap('Done');
+  await p.js(`sim.o.indx_toolchanger.docks=sim.o.indx_toolchanger.docks.map((d,i)=>i===5?null:d);sim.publish()`); await sleep(400); await calDocks(p); await p.js(`dockside.acts.calpick(5);dockside.acts.calpick(2);0`); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2', 20000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('Docks left to measure: 5'); await dead(p, 'All loosened'); eq(await p.js('sim.kept?.plate?.screws??dockside.s.plate.screws'), true, 'a dock is left: they stay tight'); await p.tap('Done');
   // Klipper started anew
   await p.js(`sim.script('FIRMWARE_RESTART').catch(()=>{});0`); await sleep(1500); await till(p, 'dockside.s.synced&&dockside.s.klippy==="ready"', 20000); await sleep(800); await p.js('ran.length=0;0'); await asked('pickup(1)', 'after a restart of Klipper'); await p.js(`dockside.acts.pickup(1);0`); await p.see(LOOSE378); await p.see('Docks left to measure: 5');
   // and with the answer, all of it

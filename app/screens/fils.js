@@ -136,7 +136,7 @@ function editor() {
   // (while a question is there it has the place of all these lines: with both, the page would be higher than the display)
   const r = (v, unit = '°') => (v[0] != null && v[1] != null ? `${v[0]}–${v[1]}${unit}` : v[1] != null ? `up to ${v[1]}${unit}` : `from ${v[0]}${unit}`);
   const said = x.opt ? [x.opt.nozzle && `nozzle ${r(x.opt.nozzle)}`, x.opt.bed && `bed ${r(x.opt.bed)}`].filter(Boolean) : [];
-  const told = x.opt ? `Source — OpenPrintTag catalog${said.length ? `, which lists ${said.join(', ')}` : ''}.` : '';
+  const told = x.opt ? `Source: OpenPrintTag catalog${said.length ? `, which lists ${said.join(', ')}` : ''}.` : '';
   const row = (act, label, value, none) => `<button class="trow" data-act="${act}"><span>${label}</span><b class="${value ? '' : 'dimt'}">${esc(value || none)}</b></button>`;
   return `<header>${back('filback')}<h1>${x.id ? 'Edit filament' : x.copy ? 'Copy filament' : 'New filament'}</h1><span class="sub">${look ? 'View-only mode' : ''}</span><div class="r">${x.id ? btn('Delete', 'fildel', { cls: 'slim bad' }) : ''}${btn(x.id ? 'Save' : 'Add', 'filsave', { cls: 'slim primary', off: !x.name || !x.type || asks(x) })}</div></header>
    <div class="filed"><div class="sp show"><i style="background:${esc(x.color)}"></i><strong>${esc(x.name || 'Unnamed')}</strong><span>${kindOf(x)}</span></div>
