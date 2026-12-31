@@ -13,7 +13,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 button:disabled{cursor:default}
 /* (the outline is only for the focus, and it is dashed.  What is in the printhead, selected or chosen has a solid ring, from a
    shadow: each can be seen beside the other) */
-button:focus-visible,.slider:focus-visible{outline:4px dashed var(--ink);outline-offset:2px}:is(.k.on:focus-visible,.docks .on:focus-visible{box-shadow:0 0 0 2px var(--ink)}.swatches .on:focus-visible{outline-offset:6px}.dlg h2,main h1):focus{outline:none}#dlg-title{display:contents}.obj:focus{outline:none}
+button:focus-visible,.slider:focus-visible{outline:4px dashed var(--ink);outline-offset:2px}.k.on:focus-visible,.docks .on:focus-visible{box-shadow:0 0 0 2px var(--ink)}.swatches .on:focus-visible{outline-offset:6px}:is(.dlg h2,main h1):focus{outline:none}#dlg-title{display:contents}.obj:focus{outline:none}
 .ico{flex:none;display:block}
 #fit{width:calc(1280px*var(--k,1));height:calc(720px*var(--k,1));margin:12px auto 0;overflow:hidden}
 #screen{width:1280px;height:720px;transform:scale(var(--k,1));transform-origin:0 0;position:relative;overflow:hidden;background:var(--bg);display:grid;grid-template-columns:124px 1fr;user-select:none;-webkit-user-select:none}

@@ -7289,7 +7289,7 @@ await test('387: a connection string that is given up is not sent, and with the 
 });
 // 388: the focus stays on what had it, or goes to the title of what is there instead
 const has388 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':e.tagName+' '+(e.dataset.act||e.textContent).trim()})()`), ears388 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map((e)=>e.textContent)`);
-const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq(await has388(p), `${tag} ${text}`, why); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
+const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq([await has388(p), await p.js('getComputedStyle(document.activeElement).outlineStyle')], [`${tag} ${text}`, 'none'], `${why}: and no frame around it`); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
 await test('388: a second Enter presses nothing that took the place of the button', 'speed=4', async (p) => {
   await ear(p); await p.focus('[data-act=select]'); await p.key('Enter'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Select tools is gone'); await sleep(600); await p.key('Enter'); await p.key(' '); await sleep(600); eq([await ran(p, '/./'), await p.js(`sim.o['led chamber_light'].color_data[0][3]`)], [[], 0], 'no light, nor anything else');
   // the control: a switch that is pressed stays the same button, and the next Enter puts it back
@@ -7890,6 +7890,12 @@ await test('415: the focus can be seen on every card of Home and of Select tools
   await p.see('Ready'); await sleep(400); eq(await mark415(p, '.k.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Home', '.k.head', '.k:not(.head)');
   await p.tap('Select tools'); await p.tap('1 PLA'); await p.tap('5 '); await sleep(200); eq([await mark415(p, '.k.on'), await p.js(`document.querySelectorAll('.k.on').length`), await p.js(`document.querySelectorAll('button:focus-visible').length`)], [[INK, 5], 2, 0], 'tapped: the mark of what is selected, and no focus'); await tabs415(p, 'Select tools', '.k.on', '.k.head', '.k:not(.on):not(.head)');
   await p.js(`dockside.set({sel:new Set([dockside.s.p.indx_toolchanger.tool])})`); await sleep(200); await tabs415(p, 'the one in the printhead selected', '.k.head.on');
+});
+// (a browser drops a rule that it can't read, and says so nowhere: two rules that a merge had put into one took the focus from what is chosen)
+await test('415: the browser takes every rule of the style sheet', 'speed=4', async (p) => {
+  const [n, lost, taken] = await p.js(`(async()=>{const text=(await (await fetch(document.querySelector('link[rel=stylesheet]').href)).text()).replace(/\\/\\*[^]*?\\*\\//g,''),open=(t)=>t.split('{').length-1,all=(l)=>[...l].reduce((n,r)=>n+1+all(r.cssRules||[]),0),lost=[];let part='',deep=0;
+    for(const c of text){part+=c;if(c==='{')deep++;if(c!=='}'||--deep)continue;const one=new CSSStyleSheet();one.replaceSync(part);if(all(one.cssRules)!==open(part))lost.push(part.trim());part=''}if(part.trim())lost.push(part.trim());return [open(text),lost,all(document.querySelector('link[rel=stylesheet]').sheet.cssRules)]})()`);
+  eq(lost, [], 'it can’t read'); eq(taken, n, 'the rules that count'); eq(n > 300, true, 'the whole sheet');
 });
 await test('415: ... on the strip of a print', 'speed=1&scene=print', async (p) => {
   await p.see('Printing'); await sleep(400); eq(await mark415(p, '.cell.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Print', '.cell.head', '.cell:not(.head)');
