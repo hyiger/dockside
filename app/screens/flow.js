@@ -566,7 +566,7 @@ acts.prompt = async (g) => {
   // has turned the nozzle off: that heats it again.  The page about the fan lies over that question)
   if ((/^M600$/i.test(word(g)) || (/^_PRINT_CHANGE_(LOAD|PURGE)$/i.test(word(g)) && !(s.p.extruder?.target > 0))) && occupied() && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); }, { asks: shown, ...ON_FAN });
   // (this question lies over all other windows, so it is put away for that long.  What it said of the last try is read by then)
-  if (binGoes(g) && !fanFine(shown)) { clearErrors(); putAway(shown); return fanFirst((fine) => { if (binAway() !== shown) return toast('The printer status changed. Nothing was sent.'); binLeft = null; fanSaid = { at: shown, fine }; s.prompt = shown; return acts.prompt(g); },
+  if (binGoes(g) && !fanFine(shown)) { clearErrors(); putAway(shown, true); return fanFirst((fine) => { if (binAway() !== shown) return toast('The printer status changed. Nothing was sent.'); away = null; fanSaid = { at: shown, fine }; s.prompt = shown; return acts.prompt(g); },
     { text: 'The printer saw it stop. Continuing the print heats the nozzle. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' }); }
   // (an answer after which the head moves, or fetches a tool: not from within a dock.  That is every one
   // but the ways out and those within a print, as a printer that is not homed homes for it.  The printer's own
@@ -608,7 +608,8 @@ acts.prompt = async (g) => {
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
   const ok = await gcode(checks + (cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g));
-  late--; if (!ok) shown.sent = 0; else closed(shown, 3000).then((c) => { if (!c) { shown.sent = 0; set({}); } });
+  const open = () => { shown.sent = 0; shown.tried = true; };   // (it is still asked, whatever that answer did: see stuck)
+  late--; if (!ok) open(); else closed(shown, 3000).then((c) => { if (!c) { open(); set({}); } });
   // It had to wait, and so it has closed the next question of the macro
   // instead of its own: nobody can have answered that one yet
   if (ok && !s.prompt && s.ended !== shown && known(s.ended) && !s.ended.sent) s.prompt = { ...s.ended, at: Date.now() };
@@ -640,18 +641,24 @@ function wayOut(f, p) {
 // or to look first.  Resume brings it back)
 // (for as long as it is that pause.  The status says so a moment after the question: until it has, it may still come.  A
 // connection that was lost brings its question back by itself)
-let binLeft = null; const SOON = 5000;
-const putAway = (p) => { binLeft = { p, of: `${session()} ${job()}`, at: Date.now(), told: false }; s.prompt = null; };
-export const binAway = () => {
-  if (binLeft && binAsks()) binLeft.told = true;
-  if (binLeft && (s.prompt || binLeft.of !== `${session()} ${job()}` || (!binAsks() && (binLeft.told || Date.now() - binLeft.at > SOON)))) binLeft = null;
-  return binLeft?.p || null;
+//   Any other question can be put away when this screen can't answer it: it has no button that can be pressed, or one was and
+// it is still there, as the printer refused it.  Else a print that runs could only be stopped behind it.  That is no answer:
+// the printer goes on asking until it says that it is over (s.ends), and the page names it for that long.  (The guided steps
+// have ways out of their own)
+let away = null; const SOON = 5000, awayOf = (bin) => `${session()}${bin ? ` ${job()}` : ''}`;
+const putAway = (p, bin) => { away = { p, bin, of: awayOf(bin), at: Date.now(), told: false, ends: s.ends }; s.prompt = null; };
+export const askAway = () => {
+  if (away?.bin && binAsks()) away.told = true;
+  if (away && (s.prompt || away.of !== awayOf(away.bin) || (away.bin ? !binAsks() && (away.told || Date.now() - away.at > SOON) : away.ends !== s.ends))) away = null;
+  return away?.p || null;
 };
-acts.binlater = () => { const p = s.prompt; if (p && !p.sent && binAsks() && binOnly(p)) putAway(p); set({}); };
-acts.binagain = () => { const p = binAway(); if (p) { binLeft = null; p.at = Date.now(); s.prompt = p; } set({}); };
-const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode));
-export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.binagain(); return true; };
-const foot = (p, more = []) => `<div class="acts two">${binOnly(p) ? btn('Later', 'binlater', { off: !!p.sent || !binAsks() }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
+export const binAway = () => (askAway() && away.bin ? away.p : null);
+const binOnly = (p) => buttons(p).length > 0 && buttons(p).every((b) => binGoes(b.gcode)), stuck = (p) => !known(p) && (!!p.tried || buttons(p).every((b) => occupied() && barred(p, b.gcode)));
+const leaves = (p) => !p.sent && (binOnly(p) ? binAsks() : stuck(p));
+acts.asklater = () => { const p = s.prompt; if (p && leaves(p)) putAway(p, binOnly(p)); set({}); };
+acts.askback = () => { const p = askAway(); if (p) { away = null; p.at = Date.now(); s.prompt = p; } set({}); };
+export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.askback(); return true; };
+const foot = (p, more = []) => `<div class="acts two">${binOnly(p) || stuck(p) ? btn('Later', 'asklater', { off: !leaves(p) }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
 const queued = (p) => (p.sent && Date.now() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response sent. The printer will process it after the current operation.</p>` : '');
 
@@ -732,7 +739,7 @@ acts.measure = () => { set({ flow: null }); acts.cal('offsets'); };
 // (a hand at a dock is asked for only while the printer says that it stands still: see watchHand)
 const unsafe = (p) => { if (!atDock(p) || occupied()) return false; watchHand(() => live() && !occupied() && atDock(s.prompt)); return !['', 'motors'].includes(handWhy()); };
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}" data-esc="${leaves(p) ? 'asklater' : ''}"><h2 tabindex="-1"><span id="dlg-title">${esc(p.title)}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {

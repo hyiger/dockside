@@ -425,7 +425,8 @@ Placeholder:
   Without a touchscreen: a mouse does all but the pinch. For that, pinch on the trackpad, or hold
   ctrl and turn the wheel.
 - **A prompt of a known macro** becomes a step of a guided flow, with what is done and what comes.
-  Any other prompt becomes a plain dialog, so new macros work without a change here. What ties a
+  Any other prompt becomes a plain dialog, so new macros work without a change here. One that can't be
+  answered here, as it has no button or the printer has refused the answer, gets a *Later*. What ties a
   prompt to its step is the command of its button, not its text (`CMD` in `app/screens/flow.js`).
 - **A prompt that was open** when the screen started is shown again.
 - **Sizes:** 8.3 px are 1 mm on this display. Main buttons are 88 px (10.5 mm) or more, nothing is

@@ -8,7 +8,7 @@ import { files, watchMap, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
 import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside, binAway } from './screens/flow.js';
+import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside, askAway } from './screens/flow.js';
 import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
@@ -33,7 +33,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway, watchViewer]) safely(w);
+  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, askAway, watchViewer]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)

@@ -317,7 +317,7 @@ export function promptLine(text) {
   const [, what, arg] = m;
   if (what === 'begin') { building = { title: arg, texts: [], groups: [], footer: [], at: 0 }; group = null; }
   // (what was tried on its page, and stood there, goes with it: another screen can have answered it)
-  else if (what === 'end') { if (s.prompt) pageGone(); s.ended = s.prompt; s.prompt = null; building = null; }
+  else if (what === 'end') { if (s.prompt) pageGone(); s.ended = s.prompt; s.prompt = null; s.ends++; building = null; }
   else if (!building) return true;
   else if (what === 'text') building.texts.push(arg);
   else if (what === 'button_group_start') { group = []; building.groups.push(group); }

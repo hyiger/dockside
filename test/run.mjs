@@ -6555,6 +6555,30 @@ await test('379: a Klipper that can’t start has a page of its own: no print th
   await p.see('Klipper couldn’t start'); await p.see("mcu 'indx': Unable to connect"); const t = await p.text(); eq([/print has ended|obstruction|shut down/i.test(t), t.includes('the nozzle and the bed may still be hot')], [false, true], t); await first379(p, 'may still be hot', 'then restart the firmware');
   await p.look('cannot-start'); await p.size(390, 844, true); await sleep(500); await fine(p, 'cannot-start'); await p.find('Last readings'); await p.ready('Restart firmware'); await p.size(1280, 720, false); await sleep(400); await p.tap('Restart firmware'); await p.see('is starting'); await p.see('Ready', 20000);
 });
+// 380: a question of the printer that this screen can't answer doesn't lock it
+const ask380 = (p, title, text, ...btns) => p.js(`sim.prompt(${JSON.stringify(title)},[${JSON.stringify(text)}],${JSON.stringify(btns)});0`), HEAT380 = ['Chamber preheat', 'Waiting for the chamber to reach 45 C.'], OPEN380 = 'Still open: ';
+// (all that a print needs, behind it: the pages, Pause, Resume and Cancel print.  And the way back stays until the printer says that it is over)
+const free380 = async (p, title) => {
+  await p.see(OPEN380 + title); eq(await dlg$(p), '', 'nothing is in the way'); await p.tap('Files'); await p.see('on printer'); await p.tap('Print'); await p.ready('Pause'); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing');
+  eq((await ran(p, '/^(PAUSE|RESUME)/')).map((l) => l.split(' ')[0]), ['PAUSE', 'RESUME'], 'they reached the printer'); await p.see(OPEN380 + title); await p.tap('Show prompt'); eq(await dlg$(p), title, 'the way back'); await sleep(600); await p.tap('Later'); await p.tap(OPEN380 + title); eq(await dlg$(p), title, 'and the line is one, too'); await sleep(600);
+};
+await test('380: a prompt without a button can be put away in a running print, and is no answer', 'speed=5&scene=print', async (p) => {
+  await runsL(p); await ask380(p, ...HEAT380); await p.see('Waiting for the chamber'); await p.look('prompt-no-button'); await sleep(600); await p.touch(200, 40); eq(await dlg$(p), HEAT380[0], 'a stray tap doesn’t put it away'); await p.tap('Later'); await p.look('prompt-away'); await free380(p, HEAT380[0]);
+  await p.key('Escape'); await sleep(300); eq([await dlg$(p), await ran(p, '/./').then((l) => l.filter((x) => !/^(PAUSE|RESUME)/.test(x)))], ['', []], 'Escape does the same, and nothing was sent'); await p.see(OPEN380); await p.js('sim.end();0'); await p.gone(OPEN380); await p.js(`dockside.acts.askback();0`); eq(await dlg$(p), '', 'it is over');
+  // (another one is another one)
+  await ask380(p, ...HEAT380); await sleep(700); await p.tap('Later'); await ask380(p, 'Bed check', 'Look at the bed.', 'Fine|M400|primary'); await p.see('Look at the bed.'); await p.js('sim.end();0'); await p.gone('Look at the bed.'); await sleep(300); eq((await p.text()).includes(OPEN380), false, 'the first one is gone at the printer'); await cancel(p);
+});
+await test('380: a prompt whose only answer the printer refuses can be put away then, and not before', 'speed=5&scene=print', async (p) => {
+  await runsL(p); await ask380(p, 'Bed check', 'Run the check now?', 'Run|NO_SUCH_COMMAND|primary'); await p.see('Run the check now?'); await sleep(600); eq((await p.text()).includes('Later'), false, 'it can be answered'); await p.key('Escape'); await p.touch(200, 40); eq(await dlg$(p), 'Bed check', 'so nothing puts it away');
+  await p.tap('Run'); await p.see('NO_SUCH_COMMAND'); await p.ready('Later'); await p.find('Run'); await sleep(1100); await p.look('prompt-refused'); await p.js('ran.length=0;0'); await p.tap('Later'); await free380(p, 'Bed check'); await p.tap('Later'); await cancel(p); await p.see('Canceled'); await p.see(OPEN380 + 'Bed check');
+});
+await test('380: a stuck filament whose Close is refused: Resume and Cancel print are there', LATE, async (p) => {
+  await runsL(p); await p.js(`sim._FILAMENT_STUCK_CLOSE=()=>{throw new Error('This button belongs to an earlier message, so nothing was done.')};0`); await p.sim('tangled'); await p.see("Tool 1's filament is stuck"); await sleep(600); await p.tap('Close'); await p.see('belongs to an earlier message'); await p.ready('Later'); await sleep(1100); await p.tap('Later'); await p.see('Paused'); await p.find('Show prompt'); await p.find('Cancel print'); await p.ready('Resume'); await p.tap('Resume'); await p.see('Printing'); await sleep(400); eq((await p.text()).includes('Show prompt'), false, 'over with the pause');
+});
+await test('380: ... at rest, in a print of a computer, over the camera and on a phone', 'speed=5&page&narrow', async (p) => {
+  await p.see('Ready'); await p.sim('camera'); await ask380(p, ...HEAT380); await sleep(700); await p.tap('Later'); await p.see(OPEN380 + HEAT380[0]); await p.look('prompt-away-home'); await p.size(390, 844, true); await p.see(OPEN380); await fine(p, 'prompt-away'); await p.find('Show prompt'); await p.size(1280, 720, false); await sleep(500);
+  await p.tap('Camera'); await p.see(OPEN380 + HEAT380[0]); await p.js(`dockside.acts.go('home');0`); await p.js('sim.hostJob(true);sim.publish();0'); await p.see('A computer is sending this print'); await p.see(OPEN380 + HEAT380[0]); await p.tap('Show prompt'); eq(await dlg$(p), HEAT380[0], 'back');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

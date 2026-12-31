@@ -1611,6 +1611,13 @@ for (const [what, printer] of both376) await test(`376: ... and a screen that wa
 for (const [what, printer] of both376) await test(`376: ... and one that is back in the same change still knows it, ${what}`, 'control=1', async (p, { s }) => {
   const c = await change376(p, s); await c.begin(); await c.choose('dsp-3'); await away308(p, s, () => sleep(500)); await p.see('55 mm back', 20000); await p.see('New spool'); eq(await c.here(), ['sp-3', 'sp-3', 1], 'and writes it');
 }, printer);
+// 380: a question that this screen can't answer is there again when the page is loaded anew, and can be put away again
+await test('380: a page that is loaded anew has the prompt that was put away, and Pause reaches the printer behind it', 'control=1', async (p, { s }) => {
+  s.sim.scenarios.print(); await p.see('Printing'); const sent = sentTo(s); s.sim.prompt('Chamber preheat', ['Waiting for the chamber to reach 45 C.'], []); await p.see('Waiting for the chamber'); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat');
+  await p.reload(); await p.see('Waiting for the chamber', 20000); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); await p.ready('Pause'); await p.tap('Pause'); await p.see('Paused'); eq(sent(/^PAUSE/).length, 1, 'it reached the printer');
+  // (a connection that was lost: the same.  And one that is over by then is gone)
+  s.cut(); await p.see('Waiting for the chamber', 20000); await sleep(600); await p.tap('Later'); await p.see('Still open: Chamber preheat'); s.sim.end(); await p.gone('Still open'); s.cut(); await p.see('Paused', 20000); await sleep(1500); eq((await p.text()).includes('Chamber preheat'), false, 'over');
+}, NEW310);
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
