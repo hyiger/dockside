@@ -7725,6 +7725,12 @@ await test('401: while the page is enlarged a finger on a bar or a picture moves
   await p.js(`dockside.acts.unview();dockside.acts.go('files');0`); await p.see('on printer'); await sleep(500); const cols = await p.js('dockside.ui.cols'); await spread(p, [195, 500], 60, 200); eq([await scaleOf(p), await p.js('dockside.ui.cols') < cols], [1, true], 'the files');
   await p.js(`dockside.acts.go('home');dockside.acts.view();0`); await p.see('Preview'); await sleep(500); await spread(p, [195, 30], 60, 200); if (await scaleOf(p) < 1.6) throw new Error('not enlarged above the picture'); const k = await z(); await into(p, '.stage'); await smaller(p, mid); eq([await scaleOf(p), await z()], [1, k], 'made small on the picture');
 });
+// (a page that comes up while the screen is dark is brought into the window once it is lit, as any other one)
+await test('401: a print that ends in the dark while the page is enlarged has its title in the window', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); await spread(p, [195, 380], 80, 240); if (await scaleOf(p) < 2) throw new Error('not enlarged'); for (let i = 0; i < 2; i++) await move401(p, [330, 500], [60, 200]);
+  const h = () => glassOf(p, 'main h1'), inside = ([x, y]) => x >= -2 && x < 130 && y >= -2 && y < 280; eq(inside(await h()), false, 'another part of the page is in the window'); await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(200);
+  await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await p.see('Finished'); await sleep(600); const at = await h(); eq([await p.js('dockside.ui.sleep'), await scaleOf(p) > 2, inside(at)], [false, true, true], `Finished is at ${at}`); eq(p.problems, [], 'no mistake');
+});
 await test('401: the display and the wide screen are not enlarged, and a phone that is turned to it keeps STOP in the window', 'page&narrow&speed=4&port=asks', async (p) => {
   await p.see('Ready'); const none = async (what) => { for (const at of [[600, 60], [700, 400], [60, 200]]) { await spread(p, at, 60, 220); eq(await scaleOf(p), 1, what); } }; await p.size(1280, 800); await sleep(400); await none('the wide screen');
   await p.size(744, 1133); await sleep(500); await spread(p, [300, 400], 80, 200); if (await scaleOf(p) < 1.8) throw new Error('not enlarged'); await p.size(1133, 744); await sleep(700); if (await scaleOf(p) < 1.8) throw new Error('it is small again by itself: this says nothing');

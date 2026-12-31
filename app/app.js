@@ -146,6 +146,7 @@ function inSight() {
 // somebody looks at the middle of another page, or, after STOP, at nothing at all
 let open$ = [];
 function inWindow() {
+  if (ui.sleep) return;   // (what has come up behind the dark screen is brought there when that is gone)
   const over = root.querySelector('.over .dlg'), was = open$, now = open$ = [page, over?.dataset.dlg || '', !!root.querySelector('main>.prob')]; if (!document.documentElement.classList.contains('large')) return;
   if (over ? now[1] !== was[1] : now[0] !== was[0] || now[2] !== was[2]) (over || root.querySelector('main')).querySelector('h1,h2')?.scrollIntoView({ block: 'start', inline: 'start' });
 }
