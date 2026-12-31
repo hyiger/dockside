@@ -6657,6 +6657,26 @@ await test('382: a color code is typed over the old one, and a name keeps its te
   await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.see('New filament'); await p.tap('Name'); await type382(p, 'Sky', true); await p.key('Enter'); await p.see('Sky'); await p.tap('Name'); await type382(p, 'x', true); eq(await line382(p), 'Skyx', 'words go on'); await p.key('Escape');
   await p.tap('Color'); await p.tap('Enter hex code'); await p.see('6 of 6'); await type382(p, '12ab34', true); eq(await line382(p), '12AB34', 'the code'); await p.key('Enter'); await p.see('#12AB34'); await p.tap('Enter hex code'); await p.key('Backspace'); await p.key('f'); eq(await line382(p), '12AB3F', 'corrected');
 });
+// 387: on the page that words are typed on, Enter and the space bar are for the button that has the focus, if it is no key
+await test('387: Enter and the space bar on Back leave the field as it was, and on a suggestion they take it', 'speed=4', async (p) => {
+  const vendor = () => p.js('dockside.ui.fil.vendor||""'), opens = async (text = 'ab') => { await p.tap('Vendor'); await p.see('of 24'); await type382(p, text, true); eq(await p.js('dockside.ui.keys.value'), text, 'typed'); }, hint = `.hints .chip[data-arg="1"]`;
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Add filament'); await p.see('New filament');
+  for (const key of ['Enter', ' ']) {
+    await opens(); await p.focus('.back'); await p.key(key); await p.see('New filament'); await sleep(300); eq([await vendor(), await p.js('!!dockside.ui.keys')], ['', false], `${key || 'Space'} on Back`);
+    await opens(); const is = await p.js(`document.querySelector('${hint}').textContent`); await p.focus(hint); await p.key(key); await p.see('New filament'); await sleep(300); eq([await vendor(), await p.js('!!dockside.ui.keys')], [is, false], `${key} on a suggestion`); await p.js(`dockside.ui.fil.vendor='';dockside.set({})`);
+  }
+  // on a key, on the ones that change the keys, and on nothing they are for the line.  Escape gives it up, wherever the focus is
+  for (const on of ['.key[data-arg="q"]', '[data-act=keydel]', '[data-act=keylayer]', '']) { await opens(); if (on) await p.focus(on); await p.key(' '); await p.key('c'); eq(await p.js('dockside.ui.keys.value'), 'ab c', `the space bar on ${on || 'nothing'}`); await p.key('Enter'); await p.see('New filament'); await sleep(200); eq(await vendor(), 'ab c', `Enter on ${on || 'nothing'}`); await p.js(`dockside.ui.fil.vendor='';dockside.set({})`); }
+  for (const on of ['.back', hint]) { await opens(); await p.focus(on); await p.key('Escape'); await p.see('New filament'); eq(await vendor(), '', 'Escape'); }
+  await opens(); await p.focus('.keys .btn.primary'); await p.key('Enter'); await p.see('New filament'); await sleep(300); eq(await vendor(), 'ab', 'Done');
+});
+await test('387: a connection string that is given up is not sent, and with the pad a target stays', 'speed=4&fdb=on', async (p) => {
+  await p.js(`(()=>{window.sent=[];const c=sim.call.bind(sim);sim.call=(m,a)=>{const x=JSON.stringify([m,a]);if(/mongodb/.test(x))sent.push(x);return c(m,a)}})()`); const text = 'mongodb://ab';
+  await p.tap('Settings'); await p.tap('Filaments'); await p.tap('Filament DB'); await p.see('4 filaments');
+  for (const out of [async () => { await p.focus('.back'); await p.key('Enter'); }, async () => { await p.focus('.back'); await p.key(' '); }, () => p.tap('Back'), () => p.key('Escape')]) { await p.tap('Connection string'); await p.see('won’t display it again'); await type382(p, text, true); await out(); await p.gone('won’t display it again'); await sleep(500); eq([await p.js('sent'), (await p.text()).includes('Connection string saved')], [[], false], 'nothing is sent'); }
+  await p.tap('Connection string'); await type382(p, text, true); await p.key('Enter'); await p.see('Connection string saved'); eq((await p.js('sent')).length > 0, true, 'Enter with no button sends it');
+  await p.js(`dockside.acts.go('home')`); await pad382(p, 'bed', 60); await p.key('9'); await p.focus('.back'); await p.key('Enter'); await sleep(300); eq(await value382(p), 60, 'the target stays');
+});
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

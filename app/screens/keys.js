@@ -60,14 +60,15 @@ export function typing() {
 // space bar do not press the key of this page that has the focus.  Only
 // while this page is the one on the screen and nothing lies over it (a
 // question of the printer, a fault, the steps of a filament change): then
-// the keys are for that.  And never Enter or the space bar on a button
-// outside of it: STOP and the pages at the left are pressed with them.
+// the keys are for that.  And never Enter or the space bar on a button that
+// is no key of it: STOP and the pages at the left are pressed with them, and
+// so are Back, which must not save what somebody gives up, and a suggestion.
 addEventListener('keydown', (e) => {
   if (!ui.keys || e.ctrlKey || e.metaKey || e.altKey) return;
   const page = document.querySelector('main.v-keys');
   if (!page || page.hasAttribute('inert')) return;
-  const outside = e.target instanceof Element && e.target !== document.body && !page.contains(e.target);
-  if (outside && (e.key === 'Enter' || e.key === ' ')) return;
+  const own = e.target instanceof Element && e.target !== document.body && (!page.contains(e.target) || e.target.matches('button:not(.key)'));
+  if (own && (e.key === 'Enter' || e.key === ' ')) return;
   const act = e.key === 'Enter' ? 'keydone' : e.key === 'Escape' ? 'keyback' : e.key === 'Backspace' ? 'keydel' : e.key.length === 1 ? 'key' : null;
   if (!act) return;
   e.preventDefault(); e.stopPropagation();
