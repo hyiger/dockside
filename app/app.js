@@ -154,10 +154,11 @@ const draw = () => {
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
 //   leave: such a page is drawn anew when it is back, from its top.  So the list of the files is put back to where it was, and what
 // had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
+//   part: the bar, the page or the dialog.  What does the same in another one of them is another button
 //   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
 // Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
 let open = '', opener = null, waits = null, shown = '';
-const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
+const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg, part: e.closest('nav,main,.over')?.localName });
 // (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
 const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
 const leave = (had) => { keepAt(); if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
@@ -170,7 +171,7 @@ function focusAgain(had) {
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
   if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
   // (a switch says in its arg what it would do next)
-  const same = (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
+  const same = (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
   const is = !o ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
   const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;

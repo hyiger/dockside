@@ -7318,6 +7318,9 @@ await test('388: a page that opens has the focus at its title, and one that is d
   await p.js(`sim.scenarios.print();dockside.acts.go('home')`); await p.see('Printing'); await sleep(500); eq(await has388(p), 'BUTTON estop', 'nothing takes it from STOP');
   await p.focus('[data-act=pause]'); await p.js(`(()=>{const b=document.activeElement;dockside.s.running++;dockside.set({})})()`); await sleep(400); await p.js(`dockside.s.running--;dockside.set({})`); await sleep(300); eq(await has388(p), 'BUTTON pause', 'off for a moment');
 });
+await test('388: a button of the page that is gone doesn’t hand the focus to one at the left that does the same', 'speed=4', async (p) => {
+  await p.see('Print a file'); await p.focus('main [data-act=go][data-arg=files]'); await p.js('dockside.set({});0'); await sleep(200); eq(await has388(p), 'BUTTON go', 'it has it'); await p.js('dockside.set({selecting:true});0'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Print a file is gone');
+});
 // (the number keys are a page between two dialogs: Back brings the first one back, and what opens from there is a page again)
 await test('388: ... also the second time that it opens from a dialog, and what is typed there counts', 'speed=4', async (p) => {
   await p.see('Ready'); await p.js(`document.querySelector('[data-act=heat]').focus()`); await p.key('Enter'); await p.see('Enter temperature'); const keys = async () => { await p.focus('[data-act=hkeys]'); await p.key('Enter'); await p.see('0 turns it off'); await sleep(300); };
