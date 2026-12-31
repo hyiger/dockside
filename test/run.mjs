@@ -6738,7 +6738,24 @@ for (const secs of [60, 0]) await test(`353: the buttons of an open question wor
   await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='Abort').gcode);r(0)},5)})`); await p.see('Push the filament into the tool');
   eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'too early'); await sleep(600); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000);
 });
-// ... or forward, while something has to last for a moment before it counts
+// (one that the page asks again by itself, as somebody has put it away in another interface: that half second begins when it is there, and not with
+// the next word of the printer, which is held back here.  Else the first tap after it does nothing)
+await test('353: ... and one that the page asks again by itself takes one after that', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.js(`window.sent=[];(()=>{const c=sim.call.bind(sim);sim.call=(m,q)=>{if(q?.script)sent.push(q.script);return c(m,q)}})();void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});0`); await p.see('Push the filament into the tool'); await sleep(900);
+  await p.js(`(()=>{const was=dockside.s.prompt,e=sim.emit;window.tried=0;sim.respond('// action:prompt_end');setTimeout(()=>{sim.emit=()=>{}},700);const t=setInterval(()=>{const q=dockside.s.prompt;if(!q||q===was)return;clearInterval(t);setTimeout(()=>{sim.emit=e;dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='Abort').gcode);tried=1},540)},2)})();0`);
+  await till(p, 'tried===1', 15000); await sleep(200); eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'answered with the first tap');
+});
+// (one that was put away and comes back has that half second again)
+for (const on of [true, false]) await test(`353: ... nor when it was put away and is brought back${on ? ', also when the clock is set forward in it' : ', the control'}`, LATE, async (p) => {
+  await runsL(p); await p.sim('binfull'); await p.ready('Later', 9000); await sleep(550); await p.tap('Later'); await sleep(400); eq(await p.js('dockside.s.prompt'), null, 'put away'); const answer = `dockside.acts.prompt([...dockside.s.prompt.groups.flat(),...dockside.s.prompt.footer][0].gcode)`;
+  await p.js(`dockside.acts.binagain();new Promise((r)=>setTimeout(()=>{${on ? SET_ON : '0'};dockside.set({});${answer};r(0)},60))`); await sleep(300); eq([await p.js('!!dockside.s.prompt.sent'), await ran(p, '/_WASTEBIN|^RESUME/')], [false, []], 'too early'); await sleep(500); await p.js(`${answer};0`); await till(p, 'dockside.s.prompt===null', 9000);
+});
+// ... or forward, while something has to last for a moment before it counts.  (q: the question that comes, answered 60 ms later by the finger that was on its way to the page below)
+const soon353 = (p, begin, label, on) => p.js(`${begin};new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);setTimeout(()=>{${on ? SET_ON : '0'};dockside.set({});dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='${label}').gcode);r(0)},60)},5)})`);
+for (const on of [true, false]) await test(`353: a question takes no answer in its first half second${on ? ', also when the clock is set forward in it' : ', the control'}`, 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.js(`window.sent=[];(()=>{const c=sim.call.bind(sim);sim.call=(m,q)=>{if(q?.script)sent.push(q.script);return c(m,q)}})();0`); const n = () => p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`);
+  await soon353(p, `void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{})`, 'Abort', on); await p.see('Push the filament into the tool'); await sleep(300); eq(await n(), 0, 'too early'); await sleep(500); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000); eq(await n(), 1, 'answered, once');
+});
 for (const on of [true, false]) await test(`353: a home that has only begun does not take the head out of a dock${on ? ', also when the clock is set forward in it' : ', the control'}`, 'speed=2&port=before', async (p) => {
   await dockHand(p); await p.js('dockside.acts.dockabort()'); await p.see(AWAY); await p.js(`sim.homeFails=true;void sim.script('SCREEN_HOME AXES=XY').catch(()=>{})`); await till(p, `sim.o.toolhead.homed_axes.includes('xy')`); await p.see('Keep your hands out'); await sleep(300); if (on) await p.js(`${SET_ON};dockside.set({})`);
   await till(p, `!sim.o.toolhead.homed_axes.includes('x')`, 20000); await sleep(2200); await p.see(AWAY); eq(await p.js('sim.db.plate.dock'), 2, 'the note is there');

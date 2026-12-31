@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt } from '../store.js';
+import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
@@ -147,6 +147,7 @@ export function followPrompt() {
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: steady() };
   quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
+  newly();   // (one that is asked again right here is there from now on, and not only from the next word of the printer)
   const k = known(s.prompt);
   if (k) {
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
@@ -553,12 +554,17 @@ const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupie
 const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets, cmd === '_PRINT_AFTER_CLEAR') : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };
 //
 // The finger that tapped the page below does not answer the question
-// that just came up
+// that just came up.  For how long it has been there is counted here, by the clock that nobody sets, and not from its time
+// (at, that is of steady(), see store.js): a clock that is put forward would end that half second at once.  A question that
+// comes back, whoever brings it, gets another time, and so another half second
+const since = new WeakMap();
+const newly = () => { const p = s.prompt; if (p && since.get(p)?.at !== p.at) since.set(p, { at: p.at, t: performance.now() }); return !!p && performance.now() - since.get(p).t < 500; };
+onChange(newly);
 const ON_FAN = { text: 'The printer saw it stop. Continuing heats the nozzle again. If the fan still isn’t turning, filament softens above the nozzle and clogs it.', yes: 'It’s fixed, continue' };
 let fanSaid = null;   // { at, fine }: the question at which somebody has said so, and for which stall of the fan
 const fanFine = (shown) => !fanStopped() || (fanSaid?.at === shown && fanSaid.fine());
 acts.prompt = async (g) => {
-  const shown = s.prompt; if (!shown || shown.sent || steady() - shown.at < 500) return;
+  const shown = s.prompt; if (!shown || newly() || shown.sent) return;
   const no = barred(shown, g); if (no) { set({}); return toast(no); }
   // (the last answer of a change lets the print go on.  The nozzle is hot by then: a fan that turned would have been seen)
   if (/^_PRINT_CHANGE_RESUME$/i.test(word(g)) && !fanFine(shown)) return fanFirst((fine) => { if (s.prompt !== shown) return toast('The printer status changed. Nothing was sent.'); fanSaid = { at: shown, fine }; return acts.prompt(g); },
