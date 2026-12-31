@@ -107,9 +107,11 @@ const byIts = ({ at, by }) => {
 const left = (x) => byIts(x) ?? x.at - Date.now();
 // ... and for the one that the printer has now: was it set while this screen was connected, then without such a note it counts
 // with the wait that the printer names
-let newKey = null, newEra = 0, startsAt = null;
+// (toldAt: when the printer told of it here, and a second later it is drawn once more, see early.  Long ago: it was there before this
+// page, or before this connection)
+let newKey = null, newEra = 0, startsAt = null, toldAt = -Infinity;
 function clocked(key, delay) {
-  if (key !== newKey) startsAt = newKey !== null && newEra === s.era && key && delay > 0 && upTime() != null ? upTime() + delay : null;
+  if (key !== newKey) { const here = newKey !== null && newEra === s.era && !!key; startsAt = here && delay > 0 && upTime() != null ? upTime() + delay : null; toldAt = here ? performance.now() : -Infinity; if (here) setTimeout(() => set({}), 1020); }
   newKey = key; newEra = s.era;
 }
 const toStart = () => (startsAt == null ? null : (startsAt - upTime()) * 1000), until = (d) => byIts(d) ?? toStart() ?? d.at - Date.now();
@@ -657,7 +659,10 @@ const lateWhy = (x) => ([LOST, KEPT].includes(x) ? REASON[x][0] : x === 'was rep
 // (two lines: a long name is cut, and not the time)
 // (after a lost connection the file list is not there for a moment, and then nothing is known against it: the warning stays,
 // or it would be read out again)
-let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, no = outdated(d, f, id, true); if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
+// (that its tools are lost isn't said in the first second after the printer has told of it: it tells of the print a moment before it
+// tells of them, see lasts.  Of one that was there before, it is said at once)
+const early = (no) => [KEPT, LOST].includes(no) && performance.now() - toldAt < 1000;
+let lateNo = null; const lateNow = (d, f, id) => { const of = `${f} ${id}`, is = outdated(d, f, id, true), no = early(is) ? '' : is; if (s.listed || no || lateNo?.of !== of) lateNo = { of, no }; return lateNo.no; };
 // (what is left to do for it, below its time.  What is new and nobody has seen comes in place of that, and in amber)
 const still = (d, file) => { const x = toDo(d, fileOf(file)); return x ? ` <span class="still">${esc(x)}</span>` : ''; };
 export const lateText = () => { const { file: f, id } = macro('PRINT_AFTER'), d = itsDue(f, id); return !f ? '' : `<button class="late" data-act="sheet" data-arg="pending"><span>${esc(plainName(f, 24))}</span> <span${lateNow(d, f, id) ? ` class="w">${esc(lateWhy(lateNow(d, f, id)))}` : `>${macro('PRINT_AFTER').asking ? 'needs a clear plate' : `is scheduled${d ? ` for ${timeText(startOf(d, until(d)))}` : ''}`}`}</span>${lateNow(d, f, id) ? '' : still(d, f)}</button>`; };
