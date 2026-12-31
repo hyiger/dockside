@@ -1590,6 +1590,27 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- Filament changes, faults and typing ---
 // (flow)
+// 376: a spool is chosen for one filament change.  (numbered: the buttons say which change they are for, as those of the printer do)
+const numbers376 = (sim) => { next(sim, true, true, true, true); const ask = sim.prompt.bind(sim); sim.prompt = (title, texts, buttons, ...more) => { const m = sim.o['gcode_macro M600']; return ask(title, texts, buttons.map((b) => b.replace(/\|(_PRINT_CHANGE_\w+)\|/, `|$1 PAUSE=${m.pause} JOB=${m.job} CHANGE=${m.change}|`)), ...more); }; };
+const both376 = [['a printer that numbers its changes', { fdb: 'on', before: numbers376 }], ['one that doesn’t', OLD308]];
+const change376 = async (p, s) => { const sim = s.sim; sim.scenarios.print(); await p.see('Printing'); const { n } = M600_313(s), sent = sent308(s);
+  return { n, sent, begin: () => { sim.script('M600').catch(() => {}); return till308(() => sim.o['gcode_macro M600'].step === 'unloaded', 'out'); }, ends: async () => { await sim.script('_PRINT_CHANGE_LOAD'); await sim.script('_PRINT_CHANGE_RESUME'); },
+    choose: async (key) => { await p.see('55 mm back', 20000); await sleep(600); await p.tap(WHICH308); await p.see('Keep the same material'); await p.js(`dockside.acts.spoolin('${key}')`); await p.see('New spool'); },
+    here: async () => { await p.ready('Continue', 9000); await p.tap('Continue'); await p.see('Is only the new color', 20000); await p.ready('Resume print'); await p.tap('Resume print'); await p.see('Printing', 20000); await sleep(4000); return [slots308(s, [n])[0], (await known308(p, [n]))[0], sent(/SET_FILAMENT_SPOOL/).filter((x) => /sp-/.test(x)).length]; } }; };
+for (const [what, printer] of both376) await test(`376: a spool that was chosen for one filament change is nothing to the next one of that tool, ${what}`, 'control=1', async (p, { s }) => {
+  const c = await change376(p, s); await c.begin(); await c.choose('dsp-3'); await away308(p, s, async () => { await c.ends(); await c.begin(); });
+  await p.see('55 mm back', 20000); await p.see(WHICH308); await p.shot('change-another'); eq(await says308(p, 'New spool'), false, 'nobody has said it for this one'); eq(await c.here(), [null, null, 0], 'so it isn’t known');
+  await c.begin(); await c.choose('dsp-1'); eq(await c.here(), ['sp-1', 'sp-1', 1], 'one that is chosen for it is written');
+}, printer);
+for (const [what, printer] of both376) await test(`376: ... and a screen that was away for the end of its own change writes it, once, ${what}`, 'control=1', async (p, { s }) => {
+  const c = await change376(p, s); await c.begin(); await c.choose('dsp-3'); await away308(p, s, async () => { await c.ends(); await sleep(500); }); await p.see('Printing', 20000); await sleep(5000);
+  eq([slots308(s, [c.n]), await known308(p, [c.n]), c.sent(/SET_FILAMENT_SPOOL/).filter((x) => /sp-/.test(x)).length], [['sp-3'], ['sp-3'], 1], 'it is in the tool');
+  await c.begin(); await p.see('55 mm back', 20000); eq(await says308(p, 'New spool'), false, 'and nothing of it is left'); eq(await c.here(), [null, null, 1], 'at the next one');
+}, printer);
+// (away in the middle of its own change, and back in the same one: that is what it was chosen for)
+for (const [what, printer] of both376) await test(`376: ... and one that is back in the same change still knows it, ${what}`, 'control=1', async (p, { s }) => {
+  const c = await change376(p, s); await c.begin(); await c.choose('dsp-3'); await away308(p, s, () => sleep(500)); await p.see('55 mm back', 20000); await p.see('New spool'); eq(await c.here(), ['sp-3', 'sp-3', 1], 'and writes it');
+}, printer);
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)

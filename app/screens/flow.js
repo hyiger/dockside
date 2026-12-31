@@ -59,14 +59,16 @@ const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE
 // The connection is lost in the middle of a load or a change, as when a phone goes dark while somebody
 // pushes the filament in.  What was chosen for it is kept here and goes on with its own question, when that
 // is asked again: the same one by its number, and before it had one, a newer one than there was
+//   Which filament change of a print it is: its number, where the printer counts them, and its pause and its print.  All that is
+// chosen in one says so (of), and is for that one alone: the same tool can be at its next one when the connection is back
 let kept = null;
+const changeOf = () => { const m = macro('M600'); return `${job()} ${m.pause ?? ''} ${m.change ?? ''}`; }, ofNow = (x) => !x.of || x.of === changeOf();
 export function putAside() {
-  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, job: job(), pause: macro('M600').pause, ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
+  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, of: f.of ?? changeOf(), ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
   ui.flow = null;
 }
 function sure(f, p, n) {
-  if (f.kind === 'm600' && kept.job !== job()) return false;
-  return Object.entries(numberOf(p, n)).every(([x, no]) => { const k = x.split(' ')[0], from = f.before?.[k]; return f.numbers?.[x] !== undefined ? f.numbers[x] === no : (from === undefined || no > from) && (k !== 'LOAD' || turnOf(f, n)); });
+  return f.kind === 'm600' || Object.entries(numberOf(p, n)).every(([x, no]) => { const k = x.split(' ')[0], from = f.before?.[k]; return f.numbers?.[x] !== undefined ? f.numbers[x] === no : (from === undefined || no > from) && (k !== 'LOAD' || turnOf(f, n)); });
 }
 // A tool that no load has asked for yet, and the connection was away: is this load the one that was chosen here?  In a
 // row its turn comes only when the tools before it are loaded, so a row that was given up meanwhile shows.  And a printer
@@ -86,7 +88,7 @@ function missed() {
 // goes in, and only that change is meant: it is over, and the tool has what went in then
 function missed600(f) {
   const m = macro('M600'), { same, plain, ...to } = f.to || {}, n = f.tool; if (!to.name || m.step !== '') return;
-  kept = null; if (f.job === job() && m.tool === n && m.pause === f.pause && (m.change ?? null) === (f.numbers?.CHANGE ?? null) && !tool(n).empty) { named = null; nameLate({ to, tools: [n] }, n); }
+  kept = null; if (ofNow(f) && m.tool === n && !tool(n).empty) { named = null; nameLate({ to, tools: [n] }, n); }
 }
 // ... or somebody else has answered, and all of it is over: no question comes that would say so
 let alone = 0;
@@ -136,7 +138,7 @@ const row = () => (macro('_FILAMENT_QUEUE').loads || []).map((l) => /\bTOOL=(\d+
 const about = ([kind, step], p) => (kind === 'm600' ? [macro('M600').tool] : kind === 'cold' ? [macro('COLD_PULL').tool] : step !== 'pull' ? [macro('LOAD_FILAMENT').tool] : buttons(p).some((b) => word(b.gcode) === '_CHANGE_ALL_LOAD') ? row() : [macro('CHANGE_FILAMENT').tool]);
 // Its number, where the printer gives one: the buttons of each load, change and cold pull have their own
 const numberOf = (p, n) => { for (const b of buttons(p)) { const m = /\b(LOAD|CHANGE|PULL)=(\d+)/.exec(b.gcode); if (m) return { [m[1] === 'LOAD' ? `LOAD ${n}` : m[1]]: +m[2] }; } return {}; };
-const isOf = (f, k, on, p) => !!f && !['done', 'failed'].includes(f.state) && (f.kind === k[0] || (f.kind === 'change' && k[0] === 'load')) && on.every((n) => (f.tools || [f.tool]).includes(n)) && Object.entries(numberOf(p, on[0])).every(([x, no]) => (f.numbers?.[x] ?? no) === no);
+const isOf = (f, k, on, p) => !!f && !['done', 'failed'].includes(f.state) && (f.kind === k[0] || (f.kind === 'change' && k[0] === 'load')) && (f.kind !== 'm600' || ofNow(f)) && on.every((n) => (f.tools || [f.tool]).includes(n)) && Object.entries(numberOf(p, on[0])).every(([x, no]) => (f.numbers?.[x] ?? no) === no);
 
 // A prompt came, or went: the flow goes to its step
 export function followPrompt() {
@@ -155,7 +157,7 @@ export function followPrompt() {
       ui.flow = { ...(own ? was : { tools: on.length ? on : [n], put: { p, f: was } }), kind, step: k[1], tool: n, state: 'ask', note: ui.flow?.shown === p ? ui.flow.note : '', gone: !!back && own && kept.step === k[1] && kept.tool === n && kept.gone };
     if (['load', 'change'].includes(kept?.kind)) unconfirmed(kept, on.length === 1 ? n : -1);
     kept = null; ui.flow.asked = k[1];
-    ui.flow.numbers = { ...ui.flow.numbers, ...numberOf(p, n) };
+    ui.flow.numbers = { ...ui.flow.numbers, ...numberOf(p, n) }; if (kind === 'm600') ui.flow.of = changeOf();
     ui.flow.shown = s.prompt; ui.flow.covered = false;
     // The sensor can not tell the new filament from the old: only after
     // the inlet was empty once is it the new one.  A page that has not seen that says only that there is filament,
@@ -254,12 +256,12 @@ acts.pullend = () => { const o = pullOpen(); set({ sheet: null }); if (o) gcode(
 // when the filament is out already has not seen it come out, and leaves
 // what is kept as it is.)
 let lastStep; const out = {};
-export const wasIn = (n) => out[n] || null;   // the spool that came out, for "the same kind"
+export const wasIn = (n) => (out[n] && ofNow(out[n]) ? out[n].was : null);   // the spool that came out in this change, for "the same kind"
 // The spool that was named for the change of a tool.  Kept here and not with
 // the steps on the page: the printer's status can say that the change is over
 // before its last line comes, and the page is put away with the status.
 let named = null;
-export const nameSpool = (tool, to) => { named = to ? { tool, to } : null; };
+export const nameSpool = (tool, to) => { named = to ? { tool, to, of: changeOf() } : null; };
 // A load that begins, from wherever, puts something into the tool that nobody has named yet: what was
 // kept for it is over (the printer forgets its own at that moment too: when the load asks for the filament,
 // or, on a newer port, when it feeds it, see watchFed).  Its end only names it, and
@@ -427,12 +429,12 @@ export function watchSpool() {
   watchLoads(); watchLoad(first); watchChange(first); forgetOver(); findOut();
 }
 function watchChange(first) {
-  const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep;
+  const m = macro('M600'), n = m.tool, now = `${m.step || ''}:${n}`, was = lastStep, of = changeOf();
   lastStep = now;
   if (!(n >= 0) || !(first ? m.step && m.step !== 'unloading' : was !== now && m.step === 'unloaded')) return;
   if (!first && /^(unloading)?:/.test(was)) { out[n] = null; named = null; }   // a new change, not the load of this one again
   // (a screen that comes now, and the printer has a spool that no screen has noted: it can be the new one already)
-  begun(n, { always: !first, first: () => { if (spoolNow(n)) out[n] = tool(n); }, still: unnamed(n), but: () => first && ofPrinter(n) });
+  begun(n, { always: !first, first: () => { if (spoolNow(n)) out[n] = { was: tool(n), of }; }, still: unnamed(n), but: () => first && ofPrinter(n) });
 }
 
 // Nothing is in a tool that the printer has a material for: it forgets that (nothing moves or
@@ -510,7 +512,7 @@ onLine((text) => {
   // screen where nobody named one writes nothing, or it would take away
   // the answer given at another screen: it reads what is kept.  That the
   // old spool is gone was said when it came out, see watchSpool)
-  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = (named?.tool === +m[1] && named.to) || (f?.kind === 'm600' && f.tool === +m[1] && f.to) || {}; named = null; if (to.name) nameIn(+m[1], { to }); else setTimeout(readSpools, 1000); }
+  else if ((m = /^Filament change of tool (\d+) done/.exec(text))) { const { same, plain, ...to } = [named, f?.kind === 'm600' && f].find((x) => x && x.tool === +m[1] && ofNow(x) && x.to)?.to || {}; named = null; if (to.name) nameIn(+m[1], { to }); else setTimeout(readSpools, 1000); }
   // Led from elsewhere: nothing of ours ends with it
   // (the end of one tool is not that of a row.  Aborted is all of it, though the status can still have the row of before)
   const all = /^(Load|Change) aborted/.test(text), one = /^(Tool \d+ is loaded\.|Cold pull (?:aborted|stopped|of tool \d+ ended)|Filament change of tool \d+ done)/.test(text);
