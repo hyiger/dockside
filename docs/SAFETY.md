@@ -65,6 +65,13 @@ within a print don't.
 | The dock screws are tight (tool changes only) | Dock screws are tight | *Resume setup* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
 
+A dock is measured with an **empty printhead** (`headEmpty`): the printer would first put the tool away that is in it,
+into a dock whose screw has just been tightened. With a tool or an unknown nozzle in the head, or when that can't be
+read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page names the tool and offers to park
+it. *Start* at the docks of the printer's own setup waits for the same; there the way out is *Stop*, as the printer parks
+nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
+which is what they are tight for.
+
 *Homed* counts when it lasts: Klipper reports it as soon as homing begins and takes it back if that fails.
 While Z isn't homed, *Home* and the first step of a cold pull also ask whether the plate is clear, as the bed rises
 to the nozzle then. Dockside never homes to find out where the head is. *It's clear* and *It's in the middle* can't be tapped while

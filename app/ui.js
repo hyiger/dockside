@@ -1,6 +1,6 @@
 // What this screen itself remembers, and the parts that all pages use
 import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
-import { byHandFirst, motors, handStep } from './rules.js';
+import { byHandFirst, headEmpty, motors, handStep } from './rules.js';
 export { atRest } from './store.js';
 
 export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
@@ -408,6 +408,10 @@ export function handFirst(tools = true) {
 export const byHand = (tools = true) => handFirst(tools)?.label || '';
 // (true: said, and nothing is sent.  Where no page asks for the head, the question comes up)
 export const heldUp = (tools = true) => { const h = handFirst(tools); if (!h) return false; if (h.k === 'record' || (h.k === 'dock' && toldIn() !== null && ui.cal?.state !== 'aside')) acts.headask(); else toast(h.text); return true; };
+// Why no dock can be measured now: a tool is in the head ('' none is, see headEmpty), and the button that puts it away
+const FULL = { tool: () => `T${held()} is in the printhead. Park it before you tighten the dock screws.`, nozzle: () => 'A nozzle that the printer can’t identify is in the printhead. Park it before you tighten the dock screws.', unread: () => 'Couldn’t read whether the printhead is empty.' };
+export const headFull = () => FULL[headEmpty(s.p.indx_toolchanger)]?.() || '';
+export const parkFirst = () => (held() >= 0 ? btn(`Park T${held()}`, 'park', { cls: 'primary', hold: true, tag: seen(held(), fault()), off: occupied() || s.running > 0, sub: 'Hold' }) : '');
 // The tool that a paused print goes on with, as the printer noted it: -1 is an empty head.  null: it doesn't say (an
 // older one never does, nor one that is paused with M25, or whose last tool change failed)
 export const pausedWith = () => { const p = s.p.pause_resume; return p?.is_paused && s.p.print_stats?.state === 'paused' ? p.paused_tool ?? null : null; };

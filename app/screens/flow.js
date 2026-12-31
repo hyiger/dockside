@@ -5,7 +5,7 @@ import { s, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError,
 import { AS_SLICED, canMap, keeps, dueSpools } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, binAsks, justAs } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst } from './home.js';
@@ -543,9 +543,12 @@ function otherNozzle(p, g) {
 // (the printer's own setup asks for a hand at a dock, too: its words are for a printer that stands still.  What it says
 // before the first dock only tells what is to come, and that the screws have to be tight: that is for any time)
 const DOCKHAND = /^\s*(_CAL_DOCK_(MEASURE|ASIDE)\b|_CAL_CLOSE\b.*\bDOCK=\d)/i, atDock = (p) => !!p && (buttons(p).some((b) => DOCKHAND.test(b.gcode)) || /\bmotors are off\b[^]*\bpush the head\b/i.test(p.texts.join('\n')));
+// (the docks are measured with an empty head there, too: the button that begins it waits for that.  The printer parks no
+// tool while its setup waits for an answer)
+const DOCKS = /^\s*_CAL_DOCKS_START\b/i;
 // (motors that can't be read: nobody can say that the head went into the dock, so it isn't measured.  That it is out of it, somebody can)
 const KEEP = 'Keep your hands out of the printer. ';
-const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+const barred = (p, g) => { const cmd = word(g); if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
 const hands = (g) => { const cmd = word(g).toUpperCase(), sets = goesOn(cmd), first = IDLE(cmd) || cmd === '_PRINT_AFTER_CLEAR' ? handFirst(!sets) : null; return /^_CAL_/.test(cmd) && sets && toldIn() !== null ? null : first; };

@@ -154,7 +154,8 @@ const REACH = `!!document.querySelector('nav:not(.locked)')&&!document.querySele
 const tap = (label, more = '') => [`!!${button(label)}`, `${more}(${button(label)}).dataset.act&&((b)=>dockside.acts[b.dataset.act](b.dataset.arg,{tag:b.dataset.tag}))(${button(label)})`];
 const EVENTS = {
   // at this screen
-  'dock 2': [6, REACH, `dockside.acts.cal('docks');dockside.acts.calpick('2');dockside.acts.calrun()`],
+  // (with an empty printhead: a tool in it is parked first)
+  'dock 2': [6, REACH, `if(${AT_REST}){sim.hold(-1);sim.publish()}dockside.acts.cal('docks');dockside.acts.calpick('2');setTimeout(()=>dockside.acts.calrun(),300)`],
   measure: [3, ...tap('Measure dock')], abort: [5, ...tap('Cancel calibration')], 'motors off': [2, ...tap('Turn motors off')],
   // (whoever says so has looked, and has moved it)
   'in the middle': [3, tap('It’s in the middle')[0], `truth.head=null;${tap('It’s in the middle')[1]}`], clear: [3, tap('It’s clear')[0], `truth.head=null;${tap('It’s clear')[1]}`],

@@ -1,7 +1,7 @@
 // The safety rules (app/rules.js), case by case: no browser, no printer.
 //   node test/rules.mjs
 import { readFileSync, readdirSync } from 'node:fs';
-import { motors, handStep, changeStep, byHandFirst, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
+import { motors, handStep, changeStep, byHandFirst, headEmpty, givenUp, offsetsHold, tookOver, chainOf, chainPut, lasting, rollIs, spoolBy, spoolKey, spoolNote, boardSays, sameHeat, sameSpool } from '../app/rules.js';
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAILED ${what}\n  got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); } };
@@ -33,6 +33,10 @@ for (const [o, want] of [
   [{ aside: true }, 'setup'], [{ aside: true, homed: true }, ''], [{ screws: true }, 'screws'], [{ screws: true, homed: true }, 'screws'], [{ screws: true, tools: false }, ''], [{ dock: 1, aside: true, screws: true }, 'dock'],
   [{ read: false }, 'record'], [{ read: false, homed: true }, ''], [{ read: false, dock: 3 }, 'dock'], [{ waiting: 1, dock: 1, read: false }, 'measuring'],
 ]) is(`first: ${JSON.stringify(o)}`, byHandFirst({ ...FREE, ...o }), want);
+
+// --- an empty printhead, before a dock is measured
+for (const [said, want] of [[{ tool: -1, state: 'ready' }, ''], [{ tool: -1, state: 'unchecked' }, ''], [{ tool: -1 }, ''], [{ tool: 0, state: 'ready' }, 'tool'], [{ tool: 7 }, 'tool'], [{ tool: -1, state: 'unknown_nozzle' }, 'nozzle'], [{ tool: 3, state: 'unknown_nozzle' }, 'nozzle'],
+  [{ tool: null, state: 'ready' }, 'unread'], [{ state: 'ready' }, 'unread'], [{ tool: '-1' }, 'unread'], [{}, 'unread'], [undefined, 'unread']]) is(`empty head: ${JSON.stringify(said)}`, headEmpty(said), want);
 
 // --- a dock that was given up, for a print that is due
 const UP = { waiting: null, dock: 2, homed: false, working: false, printing: false };

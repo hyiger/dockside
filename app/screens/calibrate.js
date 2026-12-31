@@ -5,7 +5,7 @@
 // one or more commands, sent one after the other, so that a row of them
 // can end between two.
 import { syncPlate, lookOnly, live, s, gcode, takeError, clearErrors, onLine, jobNow, jobSince, toldSince, statusNow, coolAfter, renew, whole, jobKnown, session, addError, since, STOPPED, most, notHot, readProfiles, putIn, toldIn, notePut } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tools, tool, held, occupied, back, ink, toast, profileOf, radio, radios, pressed, seen, handFirst, heldUp, headFull, parkFirst, leftIn, headOut, homeDone, lostHome, xy, coolDown, atWork, handWhy, heatNow, watchHand, askNow, messageOf, HANDS } from '../ui.js';
 import { boardSays, BOARD } from '../rules.js';
 import { offsetPlot, bedMap, shaperBars, paBars, heatLine, dockArt, mm } from './charts.js';
 import { setup, setupBar } from './setup.js';
@@ -42,7 +42,7 @@ const CAL = {
   docks: { icon: 'grid', title: 'Docks', time: '1 min per dock', object: 'indx_toolchanger',
     state: () => { const d = docks(), n = d.filter(Boolean).length; return !d.length ? NOTHING : n < d.length ? [n ? `${d.length - n} of ${d.length} still unmeasured` : 'Not measured', 'w'] : ['All measured', 'good']; },
     what: 'Measures each dock’s position. When prompted, push the printhead into the dock by hand and let go before starting the measurement.',
-    need: ['Tighten the silver screw on each dock', 'After measuring all docks, loosen each silver screw exactly one turn', 'Stay at the printer'] },
+    need: () => [held() >= 0 ? `Park T${held()} first. The printhead has to be empty` : 'Keep the printhead empty', 'Tighten the silver screw on each dock', 'After measuring all docks, loosen each silver screw exactly one turn', 'Stay at the printer'] },
   heaters: { icon: 'bed', title: 'Heater test', time: '2 to 15 min', object: 'indx_heater_selftest',
     state: () => { const t = s.p.indx_heater_selftest || {}, r = [t.nozzle, t.bed]; return r.includes('failed') ? ['Failed', 'w'] : r.every((x) => x === 'passed') ? ['Passed', 'good'] : ['No full test since startup', '']; },
     // (the printer's own test target: it stays below the nozzle's highest temperature)
@@ -135,7 +135,7 @@ const SCRIPT = {
   shaper: () => `SCREEN_HOME\n${locks()}SHAPER_CALIBRATE`,
 };
 // (those that fetch a tool or put one away: not while the screws of the docks are tight.  Measuring the docks
-// is what they are tight for)
+// is what they are tight for, with an empty head: see dock)
 // (Z is homed with a nozzle, and an empty head fetches one for that)
 const fetches = (k) => ['heaters', 'bin', 'offsets', 'pa'].includes(k) || (['bed', 'shaper'].includes(k) && held() < 0);
 // (what it has heated goes off: that is no step of it)
@@ -214,7 +214,8 @@ const aside = (c) => (leftIn() !== null ? { ...c, at: leftIn(), state: 'aside', 
 // (a tap that comes when that isn't so any more is answered as well, and not only drawn over)
 acts.dockaside = async () => { const c = ui.cal; if (c?.state !== 'aside') return; if (occupied()) return toast('Print in progress'); await askNow(); const why = pull(); if (!['', 'motors'].includes(why)) { set({}); return toast(`${HANDS[why]} Nothing was sent. Try again.`); } await headOut(c.at ?? undefined); if (ui.cal?.state === 'aside' && putIn() === null) up({ state: ui.cal.then, then: null }); };
 async function dock(n, queue) {
-  if (occupied()) return toast('Print in progress'); if (heldUp(false)) return;   // (it homes first)
+  // (it homes first, and the printer would put a tool that is in the head away: into a dock whose screw is tight by now)
+  if (occupied()) return toast('Print in progress'); if (heldUp(held() >= 0)) return; if (headFull()) return toast(headFull());
   // (seen: nothing yet of the printer in this dock.  Its answer can be here before its status)
   ended = null; up({ state: 'run', at: n, queue, note: '', seen: false });
   const ok = await gcode(`SCREEN_HOME AXES=XY\nINDX_DOCK_CALIBRATE DOCK=${n}`);
@@ -374,15 +375,15 @@ acts.docktold = () => ui.cal && up({ told: !ui.cal.told });
 export function calibrate() {
   const c = ui.cal, d = CAL[c.k], n = ORDER.indexOf(c.k) + 1, st = c.state, off = occupied() || s.running > 0;
   const need = { docks: c.pick.length, pa: c.pick.length, bin: first04() >= 0, bed: c.bed || !bedWarm() }[c.k] ?? true, much = st === 'intro' ? tooHot(c) : '';
-  const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k)) : null;
-  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || (!!first && first.k !== 'record'), sub: 'Hold to start', ...o });
+  const first = st === 'intro' && c.k !== 'sensors' ? handFirst(fetches(c.k) || (c.k === 'docks' && held() >= 0)) : null, full = c.k === 'docks' && st === 'intro' && !first ? headFull() : '';
+  const go = (label, o = {}) => btn(label, 'calrun', { cls: 'primary', hold: true, tag: seen(c.k, c.pick, c.bed, held(), c.k === 'pa' && c.pick.map((n) => tool(n).type)), off: off || !need || !!much || !!full || (!!first && first.k !== 'record'), sub: 'Hold to start', ...o });
   let say = '', foot = '';
   if (st === 'intro') {
     const stale = tools().filter((t) => t.stale);
-    say = `<p class="lead2">${d.what}</p><ul class="need">${(typeof d.need === 'function' ? d.need() : d.need).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${first && first.k !== 'record' ? `<p class="w err">${icon('warn', 30)}<span>${esc(first.text)}</span></p>` : ''}`;
+    say = `<p class="lead2">${d.what}</p><ul class="need">${(typeof d.need === 'function' ? d.need() : d.need).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.k === 'bed' ? `<div class="pick3" ${radios('Bed')}><span>Bed</span>${[0, 60, 85, 105].map((v) => `<button class="chip ${c.bed === v ? 'on' : ''}" ${radio(c.bed === v)} data-act="calbed" data-arg="${v}" ${s.limits && notHot('bed', v) ? 'disabled' : ''}>${v ? v + '°' : 'Cold'}</button>`).join('')}</div>${c.bed || !bedWarm() ? `<p class="dimt">The bed is at ${deg(s.p.heater_bed?.temperature)}.</p>` : `<p class="w err">${icon('warn', 30)}<span>The bed is at ${deg(s.p.heater_bed?.temperature)} and ${s.p.heater_bed?.target > 0 ? `has a target of ${deg(s.p.heater_bed.target)}` : 'is cooling'}. To measure it cold, turn off the bed heater and wait until it is ${COLD} °C or below.</span></p>`}` : ''}${much ? `<p class="w err">${icon('warn', 30)}<span>${esc(much)}</span></p>` : ''}${c.k === 'bin' && !need ? '<p class="w err">No available tool has a 0.4 mm nozzle.</p>' : ''}${(first && first.k !== 'record') || full ? `<p class="w err">${icon('warn', 30)}<span>${esc(full || first.text)}</span></p>` : ''}`;
     foot = c.k === 'sensors' ? btn('All tools empty', 'calrun', { arg: 0, off }) + btn('All tools loaded', 'calrun', { arg: 1, cls: 'primary', off })
       : c.k === 'offsets' ? go('Measure all', { cls: stale.length && stale.length < tools().length ? '' : 'primary' }) + (stale.length && stale.length < tools().length ? go(`Measure ${list(stale.map((t) => t.n))}`, { arg: 'stale' }) : '')
-      : c.k === 'docks' ? btn('All docks', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks')
+      : c.k === 'docks' ? btn('All docks', 'calall', { off }) + ((full && parkFirst()) || go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'dock ' + c.pick[0] : c.pick.length + ' docks'}` : 'Select docks'))
       : c.k === 'pa' ? btn('All loaded tools', 'calall', { off }) + go(c.pick.length ? `Measure ${c.pick.length === 1 ? 'T' + c.pick[0] : c.pick.length + ' tools'}` : 'Select tools') : `${c.k === 'bed' && !c.bed && s.p.heater_bed?.target > 0 ? btn('Turn off bed heater', 'bedoff', { off }) : '<i></i>'}${go('Start')}`;
   } else if (st === 'run') {
     const msg = s.p.display_status?.message, probes = c.grid?.length;

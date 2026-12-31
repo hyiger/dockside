@@ -77,6 +77,12 @@ export function byHandFirst({ waiting = null, dock = null, told = false, homed, 
   if (tools && screws) return 'screws';
   return homed !== true && read === false ? 'record' : '';
 }
+// Is the printhead empty?  A dock is measured with an empty one: the printer puts a tool that is in it away first, into a
+// dock whose screw somebody has just been asked to tighten for this.  '' it is, or:
+//   tool    one is in it (tool: its number, -1: none)
+//   nozzle  one that the printer can't name (state)
+//   unread  nobody knows
+export const headEmpty = ({ tool, state } = {}) => (state === 'unknown_nozzle' ? 'nozzle' : !Number.isInteger(tool) ? 'unread' : tool >= 0 ? 'tool' : '');
 // Has a dock been given up, so that a print which is due would start into it?  Not while the printer waits
 // at the dock (it refuses a start by itself then), and not in the middle of something: that may home
 export const givenUp = ({ waiting = null, dock = null, homed, working, printing }) => dock !== null && waiting === null && homed === false && working === false && printing === false;
