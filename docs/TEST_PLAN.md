@@ -106,7 +106,7 @@ time comes while hands are in the printer, and STOP during a tool change.
 | --- | --- |
 | `node stamp.mjs --check` | every file of the app has the stamp of this version |
 | `test/rules.mjs` | each rule of `app/rules.js`, without a browser |
-| `test/driver.mjs` | the test driver itself |
+| `test/driver.mjs` | the test driver itself, and that the server for development goes on after an address that it can't read |
 | `test/run.mjs` | every page and flow, in the browser. `node --experimental-websocket test/run.mjs 232: "cold pull"` runs only the tests with these words |
 | `test/order.mjs` | what stays true in any order of events, and that the page then has a way on: it is pressed on the page that is there, or on Home, until the printer homes. A failure prints its number, to run it again, and what the printer refused, what it waits for and which buttons there were. One sequence has its way on taken off the page and has to fail |
 | `test/socket.mjs` | connection, a second screen, view only, against a false Moonraker |
