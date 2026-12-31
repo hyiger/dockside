@@ -191,7 +191,8 @@ nozzle has not been measured yet, Dockside says so: **Measure offsets** does it,
 ![Tool 4 is loaded](tutorial/change-done.png)
 
 **Abort** ends the change, while the printer waits for the filament and when it asks what came out of the nozzle.
-(In a print there is no **Abort**: a filament change that has begun is finished, or the print is canceled.)
+(In a print there is no **Abort**: a filament change that has begun is finished, or the print is canceled with
+**Cancel print**.)
 
 ## Several tools at once
 
@@ -354,6 +355,8 @@ Without a backup the print pauses, and Dockside leads you through putting new fi
 Tap **Which spool are you loading?** if it is another spool than before, or hold it to the reader.
 A screen that was opened after the old filament came out can't tell the new one from the old one. It says
 **There’s filament at the inlet. Make sure it’s the new one.**
+
+No spool to go on with? **Cancel print** ends the print. It asks first, as on the page of the print.
 
 **The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
 the filament breaks:

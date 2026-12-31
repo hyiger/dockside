@@ -276,6 +276,7 @@ Tests that fail only when several run beside each other, and pass alone, are not
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | RUN-1 | Cut the filament of the printing tool, no backup | It pauses while some is still in the tool. The steps lead to new filament, and it goes on | S R | `runout while on another page` |
+| RUN-6 | The same, and push nothing in. **Continue**, then **Cancel print**, **Keep printing**, and **Cancel print** for good. Once more at the question about the color | **Continue** says that the sensor sees no filament. The print ends, and the question with it | S R | `381:` |
 | RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
 | RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
 | RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It waits, then goes on. The count starts at zero | S R | `prompts: autoload and waste bin` |

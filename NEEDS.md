@@ -94,8 +94,9 @@ somebody at the printer.
 13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
    was to be. Better: tool into its dock, filament cleared. *Both done: the dock in the port on the printer, the
    filament with hyiger/coreone-indx-klipper#417, which notes it only when the load feeds. The screen goes
-   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has no
-   way out at all except STOP.
+   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has
+   no way out of its own that keeps the print: its prompts have only the way on. *The printer takes `CANCEL_PRINT` at both of
+   them and closes the prompt with it, so the screen has **Cancel print** there.*
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
    another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
    kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one

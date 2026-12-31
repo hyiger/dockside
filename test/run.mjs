@@ -6600,6 +6600,20 @@ await test('412: the page of an unknown nozzle pauses a print that runs, and par
   const t = await p.text(); eq([t.includes('should pause automatically'), t.includes('Pause the print here or use STOP on the left.')], [false, true], 'the printer doesn’t pause for one that is there'); await p.tap('Dock 1'); await dead(p, 'Park in dock 1'); await p.look('unknown-runs'); await p.size(390, 844, true); await fine(p, 'unknown-runs'); await p.find('Pause the print'); await p.size(1280, 720, false); await sleep(400);
   await p.tap('Pause the print'); await p.see('Pause failed'); await p.js('window.ok=true;0'); await p.ready('Pause the print'); await p.tap('Pause the print'); await till(p, `sim.o.print_stats.state==='paused'&&sim.o.pause_resume.is_paused`); await p.see('Which nozzle is in the printhead?'); await p.gone('The print is still running'); eq((await p.text()).includes('Pause the print'), false, 'and then no more'); await p.tap('Dock 1'); await p.ready('Park in dock 1', 9000);
 });
+// 381: a filament change of a print can be left by canceling the print, with the question that the Print page asks
+const change381 = async (p) => { await runsL(p); await p.js('sim.hand=()=>{};0'); await p.sim('runout'); await p.see('Pull it out of the tool by hand', 20000); await p.ready('Continue', 9000); await sleep(600); };
+const ends381 = async (p, step, still) => {
+  await p.tap('Cancel print'); await p.see('Cancel this print?'); await p.see('You won’t be able to resume this print.'); await p.tap('Keep printing'); await p.see(still); eq([await flowIs(p), await p.js('sim.o.print_stats.state'), await ran(p, '/CANCEL/')], [['m600', 'ask', step], 'paused', []], 'it only asks');
+  await p.tap('Cancel print'); await sleep(400); await p.tap('Cancel print'); await p.see('Canceled', 9000); await p.ready('Print again', 5000); eq([await flowIs(p), await p.js('dockside.s.prompt'), await p.js(`sim.o['gcode_macro M600'].step`), (await ran(p, '/CANCEL/')).length, await p.js('dockside.s.errors.length')], [[null, null, null], null, '', 1, 0], 'nothing is left of it');
+};
+for (const port of ['old', 'asks', 'fan']) {
+  await test(`381: a filament change of a print has Cancel print, also with nothing at the inlet (${port})`, `speed=8&scene=print&page&narrow&port=${port}`, async (p) => {
+    await change381(p); await p.tap('Continue'); await p.see('sees no filament. Push the filament in'); await p.ready('Continue'); await sleep(600); await fits(p, 'change-cancel'); await p.size(390, 844, true); await fine(p, 'change-cancel-phone'); await p.size(1280, 720, false); await ends381(p, 'swap', 'Pull it out of the tool by hand');
+  });
+  await test(`381: ... and at its last question (${port})`, `speed=8&scene=print&page&narrow&port=${port}`, async (p) => {
+    await change381(p); await p.js(`sim.o.indx_filament_sensors.filament_detected[sim.o['gcode_macro M600'].tool]=true;sim.publish();0`); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Is only the new color', 20000); await p.ready('Purge more'); await p.find('Resume print'); await sleep(600); await fits(p, 'change-cancel-last'); await p.size(390, 844, true); await fine(p, 'change-cancel-last-phone'); await p.size(1280, 720, false); await ends381(p, 'check', 'Is only the new color');
+  });
+}
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
