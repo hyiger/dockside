@@ -12,7 +12,7 @@ import { startFlow, asTheyAre, overwrites, wasIn, nameSpool, forget, pullOpen, a
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
 import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, besides, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
-import { dayText, pending, startsSoon, dueText, dueSays, dueBtn } from './plate.js';
+import { dayText, pending, startsSoon, dueSays, dueBtn } from './plate.js';
 import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
 import { keepsPlan, tidiesUp, waiting, plateTag } from './plate.js';
@@ -64,9 +64,9 @@ const guarded = () => {
 };
 // What sends a hand to a fan: only while nothing moves (k: the sheet that it is on).  The nozzle is close to it, and stays
 // hot in a pause: that comes first
-const handAt = (k, text) => { watchHand(() => ui.sheet?.k === k && live()); const due = startsSoon(), why = restWhy(), heat = heatNow(); return due ? `${dueText(due)} Cancel it before you check the fan.` : why ? `Keep your hands out of the printer. ${HANDS[why]}` : `${heat === 0 ? 'The nozzle may still be hot.' : `${heat > 0 ? `The nozzle heater is on, set to ${Math.round(heat)} °C.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle.`} ${text}`; };
+const handAt = (k, text) => { watchHand(() => ui.sheet?.k === k && live()); const why = restWhy(), heat = heatNow(); return why ? `Keep your hands out of the printer. ${HANDS[why]}` : `${heat === 0 ? 'The nozzle may still be hot.' : `${heat > 0 ? `The nozzle heater is on, set to ${Math.round(heat)} °C.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle.`} ${text}`; };
 // (the page opens before the first answer: that nothing is known then is no reason to call out)
-const alarm = (o) => { const why = restWhy(); o.told ||= why !== 'quiet'; return startsSoon() || (why && o.told) ? ' class="w"' : ''; };
+const alarm = (o) => { const why = restWhy(); o.told ||= why !== 'quiet'; return why && o.told ? ' class="w"' : ''; };
 const CHECK = 'Check the fan for debris, then check its wiring.';
 const SHEETS = {
   // Before the first move, when nobody knows whether the head was left in a dock (see handFirst in ui.js)
@@ -168,9 +168,9 @@ const SHEETS = {
   },
   // The small fan of the printhead stands still.  What the printer's own question says, for as long as it is so
   fan: (o) => {
-    const host = hostJob() && s.p.indx_toolchanger?.host_print, paused = !!s.p.pause_resume?.is_paused || s.p.print_stats?.state === 'paused', runs = (host || printing()) && !paused;
+    const host = hostJob() && s.p.indx_toolchanger?.host_print, paused = !!s.p.pause_resume?.is_paused || s.p.print_stats?.state === 'paused', runs = (host || printing()) && !paused, due = startsSoon();
     if (!fanStopped()) return box('The heat break fan is turning again', `<p>${host && paused ? 'The print can be resumed at the computer.' : printing() && paused ? 'You can resume the print.' : 'Nothing more to do.'}</p>`, btn('Close', 'sheet', { cls: 'primary' }));
-    return box('The heat break fan isn’t turning', `<p>This small fan on the printhead keeps the filament above the nozzle cold. Without it, the filament softens there and clogs the nozzle.</p><p${runs ? '' : alarm(o)}>${runs ? 'Keep your hands out of the printer while it prints.' : handAt('fan', CHECK)}</p><p${runs ? ' class="w"' : ''}>${runs ? `The print is still running. The printer pauses a print only once for this. Pause it ${host ? 'at the computer ' : ''}before you check the fan.` : paused ? `Don’t resume the print${host ? ' at the computer' : ''} until the fan is fixed. Resuming heats the nozzle again, and the printer may not pause this print for the fan again.` : 'The printer keeps the nozzle heater off while nothing is printing.'} This warning stays until the nozzle is hot again and the fan turns.</p>`, (startsSoon() ? dueBtn(startsSoon(), { cls: '', ico: 'close' }) : '') + btn('Close', 'sheet', { cls: 'primary' }));
+    return box('The heat break fan isn’t turning', `${due ? dueSays(due, 'check the fan') : ''}<p>This small fan on the printhead keeps the filament above the nozzle cold. Without it, the filament softens there and clogs the nozzle.</p>${due ? '' : `<p${runs ? '' : alarm(o)}>${runs ? 'Keep your hands out of the printer while it prints.' : handAt('fan', CHECK)}</p>`}<p${runs ? ' class="w"' : ''}>${runs ? `The print is still running. The printer pauses a print only once for this. Pause it ${host ? 'at the computer ' : ''}before you check the fan.` : paused ? `Don’t resume the print${host ? ' at the computer' : ''} until the fan is fixed. Resuming heats the nozzle again, and the printer may not pause this print for the fan again.` : 'The printer keeps the nozzle heater off while nothing is printing.'} This warning stays until the nozzle is hot again and the fan turns.</p>`, (due ? dueBtn(due, { cls: '', ico: 'close' }) : '') + btn('Close', 'sheet', { cls: 'primary' }));
   },
   // The other fans of a print: it goes on without them, and they are said for as long as they stand still
   fans: (o) => {

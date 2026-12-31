@@ -440,7 +440,7 @@ export function startsSoon() {
   const { file, id, asking } = macro('PRINT_AFTER'), d = itsDue(file, id), ms = d ? until(d) : toStart(); if (!file || asking || occupied() || toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return null;
   return ms === null || ms <= NEAR ? { file, id } : null;
 }
-export const dueText = (d) => `${esc(plainName(d.file))} is still scheduled and can start by itself. Keep your hands out of the printer.`;
+const dueText = (d) => `${esc(plainName(d.file))} is still scheduled and can start by itself. Keep your hands out of the printer.`;
 // (dueSays: in a dialog, dueFirst: on a page.  before: what somebody would do by hand.  why: how the last try to cancel it went, where
 // nothing else says that)
 const CANCEL = (before) => `<p>Cancel the scheduled print before you ${before}.</p>`;

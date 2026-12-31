@@ -6704,7 +6704,7 @@ for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`348: no 
   const clear = () => p.js(`sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:false};sim.publish();dockside.s.errors=[];dockside.set({cal:null,flow:null,sheet:null});0`);
   const round = async (due) => { for (const [k, go, asks] of PAGES348) {
     await clear(); await sleep(150); await p.js(go); if (k === 'fan') { await p.see('Heat break fan stopped'); eq((await p.text()).includes(due ? 'Cancel it before you check the fan.' : asks), true, 'its message, too'); } await p.js('dockside.s.errors=[];dockside.set({});0'); if (!due) { await p.see(asks); eq((await p.text()).includes(CAN348), false, `${k}: an hour before`); await dead(p, 'Cancel scheduled print'); continue; }
-    await p.see(CAN348); eq((await p.text()).includes(asks), false, `${k}: no hand is asked for`); if (w < 1280) await small(p, `348-due-${k}-${w}`); else await p.look(`348-due-${k}`); await p.find('Cancel scheduled print'); await p.find('STOP');
+    await p.see(CAN348); eq((await p.text()).includes(asks), false, `${k}: no hand is asked for`); if (w < 1280) await small(p, `348-due-${k}-${w}`); else await p.look(`348-due-${k}`); if (['plate', 'fan'].includes(k)) eq(await insight348(p), 0, `${k}: all of the warning is in sight`); await p.find('Cancel scheduled print'); await p.find('STOP');
   } };
   await round(false); await soonDue(p, 500000); await round(true); eq(await armed157(p), 'cable_clip_4x.gcode', 'and it stays'); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(PAGES348.at(-1)[2]);
 });
