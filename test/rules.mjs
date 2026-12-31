@@ -161,5 +161,16 @@ for (const x of NOT_KNOWN) is(`nothing is known (${x}): nobody puts a hand in`, 
     is(`374: not confirmed: ${script.replace(/\n/g, ' | ')}`, doubtful(script, false), want); is(`374: ... and the printer has it: ${script.replace(/\n/g, ' | ')}`, doubtful(script, true), there);
   }
 }
+// --- 406: which address the browser refuses, and why.  fails: the constructor throws that, or the attempt ends without having opened (null)
+{
+  const { Moonraker } = await import('../app/api/moonraker.js'), own = ['location', 'WebSocket', 'setTimeout', 'setInterval'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]), put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  for (const [protocol, host, fails, want, again] of [['http:', '127.0.0.1:71250', 'SyntaxError', 'address', false], ['http:', '127.0.0.1:22', 'SecurityError', 'address', false], ['http:', 'http://192.0.2.7:7125', null, 'address', false], ['http:', '192.0.2.7:7125', null, '', true],
+    ['https:', '192.0.2.7:7125', 'SecurityError', 'https', false], ['https:', '192.0.2.7:7125', null, 'https', true], ['https:', '192.0.2.7:71250', 'SyntaxError', 'address', false], ['https:', '127.0.0.1:7125', null, '', true], ['https:', 'localhost:7125', null, '', true], ['https:', '[::1]:7125', null, '', true], ['https:', 'localhost.example:7125', null, 'https', true]]) {
+    let tries = 0, closes = 0, last; put('location', { protocol }); put('setInterval', () => 0); put('setTimeout', () => { tries++; }); put('WebSocket', class { constructor() { if (fails) throw Object.assign(new Error('refused'), { name: fails }); last = this; this.readyState = 0; } });
+    const m = new Moonraker(host).on('close', () => { closes++; }); m.start(); last?.onclose(); is(`406: ${protocol} ${host} ${fails || 'without an answer'}`, [m.barred, closes, tries > 0], [want, 1, again]);
+    if (last) { m.start(); last.onopen(); last.onclose(); is(`406: ${protocol} ${host}, once it has opened`, m.barred, ''); }
+  }
+  for (const [k, d] of own) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+}
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);

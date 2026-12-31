@@ -58,7 +58,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
 | `/directions/` | the three first drafts of the home screen |
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
-hosted page talk to a printer in your network. Open that copy as `http://127.0.0.1:8127/...`, with the
+hosted page talk to a printer in your network, and that page says so. An address that can't be one,
+such as a port that is too large, is said at once, too. Open your copy as `http://127.0.0.1:8127/...`, with the
 number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
 (the page gets no connection then). The server answers the computer it runs on only. For another
 device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on

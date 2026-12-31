@@ -6531,6 +6531,18 @@ for (const secs of [60, 0]) await test(`353: the buttons of an open question wor
   await p.js(`void sim.script('LOAD_FILAMENT TOOL=6 FILAMENT=PLA').catch(()=>{});new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='Abort').gcode);r(0)},5)})`); await p.see('Push the filament into the tool');
   eq(await p.js(`sent.filter((x)=>/_LOAD_FILAMENT_ABORT/.test(x)).length`), 1, 'too early'); await sleep(600); await p.tap('Abort'); await p.gone('Push the filament into the tool', 5000);
 });
+// 406: an address that the browser refuses is said at once, and not after 15 s that a connection is being made
+for (const at of ['127.0.0.1:71250', '127.0.0.1:port', '[::1', 'http://192.0.2.7:7125', '<img src=x onerror=window.bad=1>']) await test(`406: the address ${at} is said to be wrong, at once`, `printer=${encodeURIComponent(at)}&control=1&busy=1`, async (p) => {
+  await p.see('The printer’s address is wrong', 5000); const t = await p.text(); eq([t.includes(at), t.includes('Connecting to the printer'), t.includes('reconnect'), await p.js('window.bad??null')], [true, false, false, null], 'as text, and nothing of a connection'); eq(await p.js(`document.querySelector('.stop').disabled`), true, 'no STOP');
+  await p.js(`(()=>{const W=WebSocket;window.n=0;window.WebSocket=class extends W{constructor(u){super(u);window.n++}}})()`); await sleep(2500); await p.see('The printer’s address is wrong'); eq(await p.js('n'), 0, 'and it isn’t tried again');
+  if (at === '127.0.0.1:71250') { await p.look('address-wrong'); await p.js(`dockside.s.barred={why:'address',host:'a'.repeat(3000)};dockside.set({})`); await sleep(200); eq(await p.audit(), [], 'a long one'); }
+});
+await test('406: a valid address that nobody answers is a lost connection, and is tried again', `printer=127.0.0.1:${await new Promise((r) => { const x = http.createServer().listen(0, '127.0.0.1', () => { const { port } = x.address(); x.close(() => r(port)); }); })}&control=1&busy=1`, async (p) => {
+  await p.see('Printer connection lost', 5000); await p.see('Dockside will reconnect automatically'); await p.js(`(()=>{const W=WebSocket;window.n=0;window.WebSocket=class extends W{constructor(u){super(u);window.n++}}})()`); await sleep(6500); eq(await p.js('n>0'), true, 'new attempts'); await p.see('Printer connection lost');
+});
+await test('406: a page over https says that this copy can’t reach the printer, and where one is that can', 'speed=4', async (p) => {
+  await p.js(`sim.up=false;sim.emit('close');dockside.s.barred={why:'https',host:'192.0.2.7:7125'};dockside.set({})`); await p.see('This copy of Dockside can’t reach the printer'); await p.see('192.0.2.7:7125'); await p.see('http://192.0.2.7/dockside/'); await p.look('address-https');
+});
 
 // --- Docks, screws, and a head that moves for somebody else ---
 // (docks)

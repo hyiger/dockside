@@ -19,11 +19,16 @@ acts.revive = async (k) => {
   if (k === 'pi') set({ off: 'reboot' }); else from = 0;
   if (await rpc(k === 'pi' ? 'machine.reboot' : 'machine.services.restart', k === 'pi' ? {} : { service: 'klipper' }) === null && s.link === 'up') { set({ off: null }); from = 1; toast('That didn’t work. Turn the printer off and on again.'); }
 };
+// No connection can come of this address, so nothing is said of one that is being made or was lost
+//   (an address can come from anybody, and be of any length)
+const barred = ({ why, host }) => (why === 'https' ? page('calm', 'warn', 'This copy of Dockside can’t reach the printer', `<p class="why">${esc(host.slice(0, 120))}</p><p>This page was opened with https. The browser doesn’t let such a page connect to a printer in your network.</p><p>Open the printer’s own copy instead, usually at <b>http://${esc(host.replace(/:\d*$/, '').slice(0, 60))}/dockside/</b>, or start Dockside on your computer.</p>`)
+  : page('calm', 'warn', 'The printer’s address is wrong', `<p class="why">${esc(host.slice(0, 120))}</p><p>Dockside was opened with this address, and it can’t connect to it. Correct what follows <b>printer=</b> in the browser’s address bar. It has to be a name or an IP address with a port, such as 192.168.1.20:7125.</p>`));
 export function fatal() {
   if (s.link !== 'up' || s.klippy === 'ready') from = 0;
   if (ui.off === 'off') return page('calm', 'check', 'Raspberry Pi shutting down', `<p>Wait for the green light on the Raspberry Pi to go out before turning off the power.</p>${s.simulated ? '<p class="dimt">Reload the page to restart the simulator.</p>' : ''}`);
   if (ui.off === 'reboot') return page('calm', 'clock', 'Restarting the Raspberry Pi', '<p>This takes about a minute.</p>');
   const doubt = inDoubt();   // (it is said here too, and stays for when the connection is back)
+  if (s.link !== 'up' && s.barred) return barred(s.barred);
   if (s.link !== 'up') return page('calm', 'clock', s.link === 'connecting' ? 'Connecting to the printer' : 'Printer connection lost', s.link === 'connecting' ? '' : `${doubt ? `<p class="why">${esc(doubt.title)}\n${esc(doubt.text)}</p>` : ''}<p>Dockside will reconnect automatically. A print can continue while this screen is offline.</p>`, s.link !== 'connecting' && haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'ready') return s.synced ? '' : page('calm', 'clock', 'Checking printer status', `${s.syncError ? `<p class="why">${esc(s.syncError)}</p>` : ''}<p>Printer controls are unavailable until the status updates. You can still use STOP if it’s enabled.${s.syncError ? ' Dockside will keep trying.' : ''}</p>`, haveReadings() ? btn('Last readings', 'readings', { ico: 'eye' }) : '');
   if (s.klippy === 'startup' || s.klippy === 'disconnected') {

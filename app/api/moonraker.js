@@ -5,6 +5,7 @@
 //   call(method, params, check)  -> promise of the result, rejects with an Error
 //                            (check: asked before it goes out, if that had to wait.  See later)
 //   on(event, fn)            'open', 'close', 'notify' (method, params)
+//   barred                   '', or why no connection can come of it: 'address', 'https'
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
 //   tail(path, from)         the end of such a file, as text
 // sim/printer.js is the simulated printer behind the same.
@@ -19,6 +20,9 @@ export const LOOK_ONLY = 'View-only mode. No command was sent.';
 // without a word the connection is over.  And after DOUBT ms nothing is sent that does something before
 // it has answered: nobody expects the printer to home a minute after the button was pressed.  STOP goes out as it is.
 const QUIET = 8000, ANSWER = 8000, DOUBT = 3000;
+// A page that came over https may not talk to a printer in the network: the browser refuses that, whatever the printer does.  Only
+// with what runs on the same computer it may
+const HERE = /^(?:localhost|[\w.-]+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d*)?$/i, overHttps = (host) => globalThis.location?.protocol === 'https:' && !HERE.test(host);
 export const SILENT = 'The printer isn’t answering. No command was sent.';
 export const OVERTAKEN = 'STOP was pressed before this command was sent. No command was sent.';
 export class Moonraker {
@@ -32,13 +36,18 @@ export class Moonraker {
     this.id = 0;
     this.retry = 0;
     this.heard = this.asked = this.tick = this.stops = 0;
+    this.barred = '';
   }
   on(event, fn) { this.handlers[event].push(fn); return this; }
   emit(event, ...args) { for (const fn of this.handlers[event]) fn(...args); }
 
   start() {
-    const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`); this.heard = steady();   // (heard: while it opens, since when nothing has come)
-    ws.onopen = () => { if (ws !== this.ws) return; this.retry = 0; this.heard = steady(); this.asked = 0; this.emit('open'); };
+    // (an address that is none, or that the browser never connects to: it says so at once, and would say the same to every other attempt.
+    // One that begins with http:// would be a printer by the name of "http")
+    let ws; try { if (/^[a-z][\w+.-]*:\/\//i.test(this.host)) throw new Error('not an address'); ws = this.ws = new WebSocket(`ws://${this.host}/websocket`); }
+    catch (e) { this.barred = e.name === 'SecurityError' && overHttps(this.host) ? 'https' : 'address'; return this.emit('close'); }
+    this.heard = steady();   // (while it opens: since when nothing has come)
+    ws.onopen = () => { if (ws !== this.ws) return; this.retry = 0; this.barred = ''; this.opened = true; this.heard = steady(); this.asked = 0; this.emit('open'); };
     ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.receive(JSON.parse(e.data)); };
     ws.onclose = () => this.lost(ws);
     if (this.tick) return;
@@ -56,6 +65,7 @@ export class Moonraker {
     // said something for some time after it, so it has it.  Without that the command can still be on its way)
     for (const { reject, sent, at } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent, there: this.heard - at > 2000 }));
     this.pending.clear();
+    if (!this.opened && overHttps(this.host)) this.barred = 'https';   // (some browsers refuse it only as an attempt that fails.  The next one follows all the same)
     this.emit('close');
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
     setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));

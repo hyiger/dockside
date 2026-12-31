@@ -18,6 +18,7 @@ export const steady = () => {
 export const VERSION = '0.2';
 export const s = {
   link: 'connecting',   // connecting | up | down
+  barred: null,         // { why, host }: no connection can come of this address (see moonraker.js)
   synced: false,        // "p" is what this connection and this start of Klipper has said
   era: 0,               // one more at each STOP, lost connection and stop of Klipper: what was begun before it does not go on
   syncError: '',        // ... and why not yet, if it was tried
@@ -76,7 +77,7 @@ let api;
 export function connect(client) {
   api = client;
   api.on('open', begin);
-  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; eraOver(false); s.link = 'down'; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
+  api.on('close', () => { turn++; conn++; clock = null; named = false; before = 0; eraOver(false); s.link = 'down'; s.barred = api.barred ? { why: api.barred, host: api.host } : null; s.synced = false; s.listed = null; s.syncError = ''; s.prompt = null; building = null; s.klippy = 'ready'; s.klippyMessage = ''; changed('link'); });   // (that Klipper had stopped was true then: with the next connection it is asked again, and nothing is said of it before)
   api.on('notify', notify);
   api.start();
 }
