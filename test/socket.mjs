@@ -1578,6 +1578,13 @@ await test('332: a screen that only looks shows the question, and has no answer 
 
 // --- What comes in with a link, a file or the printer stays text ---
 // (security)
+const MARK = '"><i class="mark"></i>', marks = (p) => p.js(`document.querySelectorAll('#screen i.mark').length`);   // (an element that does nothing, see run.mjs)
+await test('364: a page of the address that is none opens Home, and nothing goes to the printer', '', async (p, { s }) => {
+  const sent = sendsOf(s), asked = s.sim.call, all = []; s.sim.call = (m, a) => { all.push(m); return asked(m, a); };
+  await p.js(`window.old=1;location.search='?kiosk&printer='+${JSON.stringify(encodeURIComponent(`localhost:${PORT}`))}+'&view='+${JSON.stringify(encodeURIComponent(MARK))};0`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen main')`).catch(() => true); i++) await sleep(50);
+  await sleep(900); eq([await marks(p), await p.js('dockside.ui.view'), all.includes('printer.objects.subscribe'), sent.n], [0, 'home', true, 0], 'no such element, Home, it is the page of that printer, and nothing is sent');
+  await p.see('View only'); await p.see('T3 in printhead'); await p.tap('Files'); await p.see('cable_clip'); eq([await marks(p), sent.n], [0, 0], 'nor on the next page');
+});
 
 // --- The plate, and prints that are scheduled ---
 // (plate)

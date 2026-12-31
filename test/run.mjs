@@ -6517,6 +6517,17 @@ await test('346: readings that have stopped coming are not called live', 'speed=
 
 // --- What comes in with a link, a file or the printer stays text ---
 // (security)
+// (an element that does nothing.  Where it is one in the page, what somebody else has said was taken for markup)
+const MARK = '"><i class="mark"></i>', marks = (p) => p.js(`document.querySelectorAll('#screen i.mark').length`);
+const page364 = (p) => p.js(`[dockside.ui.view,document.querySelector('main').className,document.querySelector('nav [aria-current]')?.dataset.arg]`), as364 = (v) => [v, `v-${v}`, v];
+await test('364: what the address says of the page is one of the five, or nothing', '', async (p) => {
+  const to = async (v) => { await p.js(`window.old=1;location.search='?kiosk&view='+${JSON.stringify(encodeURIComponent(v))};0`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen main')`).catch(() => true); i++) await sleep(50); };
+  await to(MARK); await sleep(600); eq([await marks(p), await page364(p)], [0, as364('home')], 'no element of the address, and Home');
+  // (also not a name that every object has)
+  for (const [v, page, says] of [['nothing', 'home', 'T3 in printhead'], ['toString', 'home', 'T3 in printhead'], ['', 'home', 'T3 in printhead'], ['home', 'home', 'T3 in printhead'], ['files', 'files', 'cable_clip'], ['control', 'control', 'Fans and light'], ['care', 'care', 'Tool changer'], ['settings', 'settings', 'Brightness']]) {
+    await to(v); await p.see(says); eq(await page364(p), as364(page), `view=${v}`);
+  }
+});
 
 // --- The plate, and prints that are scheduled ---
 // (plate)
