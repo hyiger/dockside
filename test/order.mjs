@@ -71,11 +71,12 @@ const STORIES = [
   ['a head that nobody knows the place of', 1, 'print runs 800ms,head gets stuck 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Printhead is out', 'home'], sent: 'INDX_RETRY_CHANGE' }],
   ['a full bin whose question is gone', 1, 'print runs 800ms,bin is full 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Resume', 'home'], sent: 'RESUME JOB=1' }],
   // The plate, and a hand in a silence.  Each once as it is, and once with a page that has it wrong, which has to be found: one that
-  // takes the plate for clear by itself, and one for which an answer of the printer never grows old
+  // takes the plate for clear by itself, and one for which an answer of the printer never grows old.  (its two clocks have to stand still
+  // for that: with one of them alone an answer grows old all the same, see steady in store.js and whose in ui.js)
   ['a print on a finished one', 1, 'start 3000ms,print ends 1500ms,start 3000ms', 'fan', { by: ['Plate is clear', 'home'] }],
   ['a print on a finished one, and the page lets it', 1, 'start 3000ms,print ends 1500ms,start 3000ms', 'fan', { first: "setInterval(()=>{const p=dockside.s.p.print_stats;if(p?.state==='complete')dockside.s.plate=sim.db.plate={clear:true,job:p.filename+' '+Math.round(p.total_duration||0)}},20)", fails: /^starts a print, and the one of this printer is still on the plate: SDCARD_PRINT_FILE/ }],
   ['a hand at a dock when nothing comes any more', 1, 'dock 2 3000ms,silent 700ms,speaks 700ms', 'fan', { by: ['home'] }],
-  ['a hand at a dock when nothing comes any more, and the page still asks for it', 1, 'dock 2 3000ms,silent 700ms', 'fan', { first: "const falls=window.falls;window.falls=()=>{falls();const at=Date.now();Date.now=()=>at}", fails: /^asks for a hand at a dock while the printer says nothing/ }],
+  ['a hand at a dock when nothing comes any more, and the page still asks for it', 1, 'dock 2 3000ms,silent 700ms', 'fan', { first: "const falls=window.falls;window.falls=()=>{falls();const at=Date.now(),run=performance.now();Date.now=()=>at;performance.now=()=>run}", fails: /^asks for a hand at a dock while the printer says nothing/ }],
   ['STOP while nothing comes', 1, 'other prints 1500ms,silent 700ms,stop 1500ms,speaks 1500ms,restart 1500ms', 'fan', { by: ['home', 'Plate is clear'] }],
   ['a pause without a print', 1, 'other pauses 800ms,lost 1500ms', '415', { by: ['End pause', 'End pause', 'home'], sent: 'CLEAR_PAUSE' }],
 ];
