@@ -8068,7 +8068,7 @@ for (const port of ['next', '415']) await test(`407: what the calibration refuse
 // --- The tutorial and its demo ---
 // (docs)
 // (the page under its list of things to try, at the address that the tutorial has: a printer with all that it describes)
-const DEMO = /\(https:\/\/hyiger\.github\.io\/dockside\/app\/\??([^)\s]*)\)/.exec(readFileSync(new URL('../docs/TUTORIAL.md', import.meta.url), 'utf8'))?.[1] ?? 'no-link';
+const TUTORIAL = readFileSync(new URL('../docs/TUTORIAL.md', import.meta.url), 'utf8'), DEMO = /\(https:\/\/hyiger\.github\.io\/dockside\/app\/\??([^)\s]*)\)/.exec(TUTORIAL)?.[1] ?? 'no-link';
 const causes = (p) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].filter((b)=>b.getClientRects().length).map((b)=>b.innerText)`), cause = (p, words) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].find((b)=>b.getClientRects().length&&b.innerText===${JSON.stringify(words)}).click()`);
 const going = async (p, words) => { await p.js(`window.old=1;[...document.querySelectorAll('#bench a')].find((a)=>a.innerText===${JSON.stringify(words)}).click()`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen .k')`).catch(() => true); i++) await sleep(50); };
 await test('392: the demo that the tutorial links to has what the tutorial describes', `page&speed=6&${DEMO}`, async (p) => {
@@ -8086,6 +8086,28 @@ await test('392: the demo that the tutorial links to has what the tutorial descr
 await test('392: the links to 8 and 4 tools keep the printer that the address names', `page&speed=6&${DEMO}`, async (p) => {
   const at = () => p.js(`[...new URLSearchParams(location.search)].filter(([k])=>k!=='tools').map(([k,v])=>k+'='+v).sort().join()+' '+new URLSearchParams(location.search).getAll('tools')+' '+document.querySelectorAll('#screen .k').length`), before = (await at()).split(' ')[0], there = await causes(p);
   for (const n of [4, 8]) { await going(p, `${n} tools`); await p.see('in printhead'); eq([await at(), await causes(p)], [`${before} ${n} ${n}`, there], `${n} tools`); }
+});
+
+// (each word that the tutorial has in bold is one of the pages, as it is written there; 'hold' is what a finger does)
+const text393 = (x) => x.replace(/’/g, "'").replace(/\s+/g, ' '), quoted393 = (from, to) => { const a = TUTORIAL.indexOf(from), b = TUTORIAL.indexOf(to, a); if (a < 0 || b < 0) throw new Error(`Not in the tutorial: ${a < 0 ? from : to}`); return [...new Set([...TUTORIAL.slice(a, b).matchAll(/\*\*([^*]+)\*\*/g)].map((x) => text393(x[1])).filter((x) => !/^(hold|A tool change failed\.)$/i.test(x)))]; };
+// (the number of a tool is that of the print)
+const pages393 = (p) => { let all = ''; const any = (x) => x.replace(/Tool \d/g, 'Tool'); return { look: async () => { all += ` ${any(text393(await p.text()))}`; }, lacks: (l) => l.filter((x) => !all.includes(any(x))) }; };
+await test('393: a full bin in a print is as the tutorial says: held, put off and brought back, and switched off in Care', `speed=6&scene=print&${DEMO}`, async (p) => {
+  const page = pages393(p), state = () => p.js('sim.o.print_stats.state'), fill = () => p.js('sim.o.save_variables.variables.wastebin_fill'), full = async () => { await p.sim('binfull'); await p.see('Go on anyway'); await sleep(600); };
+  await p.see('Printing'); await full(); await page.look(); eq([await state(), await p.js('sim.o.extruder.target')], ['paused', 0], 'paused, and the nozzle heater is off'); await p.see('Take your hands out before you press a button');
+  for (const x of ['Go on anyway', 'Extended bin', 'Emptied']) { await p.brush(x); await sleep(400); await p.see('Go on anyway'); eq(await state(), 'paused', `${x}, only tapped`); }
+  await p.tap('Later'); await p.gone('Go on anyway'); await page.look(); eq(await state(), 'paused', 'later'); await p.tap('Resume'); await p.see('Go on anyway'); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000); eq(await fill() < 100, true, 'counts from zero');
+  await p.tap('Care'); await p.tap('Waste bin'); await page.look(); eq(['Emptied', 'Go on anyway', 'Extended bin', 'Later', 'Resume'].filter((x) => !quoted393('The waste bin is full:', 'You pushed filament').includes(x)), [], 'not in the tutorial'); eq(page.lacks([...quoted393('The waste bin is full:', 'You pushed filament'), ...quoted393('- **Waste bin:**', '- **Tool changer:**').filter((x) => x !== 'Waste bin:')]), [], 'not on the pages');
+  await p.tap('Pause a print when the bin is full'); await sleep(400); await p.tap('Back'); await p.sim('binfull'); await p.see('A running print will continue'); eq(await state(), 'printing', 'with the pause off'); await sleep(600); await p.brush('Emptied'); await p.gone('A running print will continue');
+});
+await test('393: a tool change that failed is as the tutorial says, step by step', `speed=6&scene=print&${DEMO}`, async (p) => {
+  const page = pages393(p), state = () => p.js('sim.o.print_stats.state'), off = async () => { await p.ready('Turn off nozzle heater', 9000); await page.look(); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await sleep(500); await page.look(); eq(await p.js('sim.o.extruder.target'), 0, 'the heater'); };
+  await p.see('Printing'); await p.sim('nopark'); await p.see(/Don.t touch the nozzle or the printhead/); await off(); await p.see('empty and clean'); await p.brush('Try again'); await sleep(400); eq([await state(), await p.js('!!sim.o.indx_toolchanger.change_due')], ['paused', true], 'only tapped');
+  await p.tap('Later'); await p.see('Finish tool change'); eq(await p.js(`[...document.querySelectorAll('#screen button')].filter((b)=>b.innerText.trim()==='Resume').length`), 0, 'in place of Resume'); await page.look(); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+  await p.sim('nopick'); await p.see(/wasn.t picked up/); await off(); await p.see('sits straight in dock'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+  await p.sim('stuck'); await p.see('Turn the heater off before you move the printhead'); await off(); await p.see('push it to the middle of the bed'); await p.brush('Printhead is out'); await sleep(400); eq(await state(), 'paused', 'only tapped'); await p.tap('Printhead is out'); await p.see('Printing', 20000);
+  // (and that's what the button is called without this)
+  await sleep(300); await p.tap('Pause'); await p.ready('Resume', 9000); await page.look(); eq(['Turn off nozzle heater', 'Try again', 'Printhead is out', 'Later', 'Finish tool change'].filter((x) => !quoted393('**A tool change failed.**', '**No connection').includes(x)), [], 'not in the tutorial'); eq(page.lacks(quoted393('**A tool change failed.**', '**No connection')), [], 'not on the pages');
 });
 
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;

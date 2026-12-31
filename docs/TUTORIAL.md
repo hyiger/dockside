@@ -424,9 +424,21 @@ like. If somebody closes it in Mainsail without an answer, Dockside asks again a
 
 The waste bin is full:
 
-![The waste bin is full. Later or Emptied](tutorial/ask-bin.png)
+![The waste bin is full. The print is paused: Later, Go on anyway, Extended bin or Emptied](tutorial/ask-bin.png)
 
-Empty the waste bin, then tap **Emptied**. A print that is running goes on.
+A print pauses for it, and the nozzle heater goes off. Empty the bin and put it back. The nozzle and the bed can
+still be hot. Take your hands out, then **hold** **Emptied**: the nozzle heats up, the printhead moves, and the print
+goes on.
+
+- **Go on anyway**, held too, goes on without emptying it. This print won't pause for the full bin again.
+- **Extended bin**, held too, is for a printer with the larger bin. The printer remembers it, and goes on. The button
+  is only there until the printer knows which bin it has.
+- **Later** closes the question. The print stays paused, and **Resume** brings the question back.
+
+Your printer needs a version of its software from December 27, 2026, or later for this pause. You can switch it off
+in [Care](#care-cleaning-and-calibration). With it off, or with an older version, the print goes on while the bin is
+full, and the printhead with it: pause the print before you reach in. A tap on **Emptied** is enough
+there, and also when nothing prints.
 
 You pushed filament into an empty tool:
 
@@ -454,6 +466,30 @@ Here a tool fell off the printhead in a print. The print is paused and the heate
 the window says, then tap the button on the right. **Later** closes the window: the button at the
 bottom left of Home (here *Recover nozzle*) brings it back. **Readings** shows the printer's
 temperatures and sensors.
+
+**A tool change failed.** The printer could not put a nozzle in its dock or pick one up, and trying again by itself
+didn't help. The print is paused:
+
+![Tool 1 wasn't parked, and its heater is on: Cancel print, Later, Turn off nozzle heater or Try again](tutorial/change-failed.png)
+
+1. Keep your hands out of the printer until the window says what to do. The printhead may still move before that.
+2. Don't touch the nozzle or the printhead while the nozzle heater is on. Tap **Turn off nozzle heater**. The nozzle
+   is still hot for a while after that.
+3. Look at the dock that the window names. **Tool 1 wasn't parked**: dock 1 has to be empty and clean. If the nozzle
+   is loose or fell off, put it in dock 1. **Tool 1 wasn't picked up**: the nozzle has to sit straight in dock 1, all
+   the way down, with nothing in its way.
+4. Take your hands out, then **hold** **Try again**. The printer homes X and Y, repeats the tool change and goes on
+   with the print. It heats the nozzle again for that. If the change fails again, the window comes back.
+
+If the printer doesn't know where the printhead is, it switches the X and Y motors off. The window then asks you to
+pull the printhead straight out of the dock and to push it to the middle of the bed. Do that only when the window
+says so, with the nozzle heater off. The button is called **Printhead is out** then. **Hold** it, with your hands out.
+
+**Later** closes the window. The print stays paused, and **Finish tool change**, in place of **Resume**, brings the
+window back.
+
+Your printer needs a version of its software from December 27, 2026, or later for this. An older one cancels the
+print when a tool change fails.
 
 **No connection to the printer?** Dockside says so, and goes on by itself when it is back. A load that you were in the
 middle of goes on where it was, with the spool you chose. When Klipper has not started after a minute, there are
@@ -518,8 +554,9 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 - **Clean the nozzle:** pushes some filament through, lets the nozzle cool until the filament is
   soft, and wipes it along the brush. **Purge** on a tool's page only brushes it briefly.
 - **Stuck nozzle:** when a nozzle does not let go of the printhead.
-- **Waste bin:** how full it is. Tap it after you have emptied the bin, so that it counts from zero
-  again.
+- **Waste bin:** how full it is. Tap it after you have emptied the bin, then **Bin emptied**, so that it counts from
+  zero again. The switch **Pause a print when the bin is full** is there, too. With it off, the printer only says that
+  the bin is full, and goes on printing. The switch needs printer software from December 27, 2026, or later.
 - **Tool changer:** how many tool changes there were, and how often a nozzle fell off. If Home says **The
   printhead stopped on a heat fault**, a tap on it opens this, too: it names the fault and says what to do.
 - **Readings:** all sensors, fans and temperatures, live. **Temperatures** at the top shows how the

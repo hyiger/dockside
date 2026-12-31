@@ -80,7 +80,9 @@ await scene('plate', 'speed=3', async (p) => {
 await scene('questions', 'speed=3', async (p) => {
   await p.sim('push'); await p.see('choose the material'); await sleep(500); await p.take('ask-load');
   await p.tap('PC'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
-  await p.sim('binfull'); await p.see('The waste bin is full'); await sleep(500); await p.take('ask-bin'); await p.tap('Emptied');
+});
+await scene('full bin', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('binfull'); await p.see('Go on anyway'); await sleep(600); await p.take('ask-bin'); await p.tap('Later'); await p.tap('Resume'); await p.see('Go on anyway'); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000);
 });
 await scene('pauses', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('tangled'); await p.see('filament is stuck'); await sleep(500); await p.take('pause-stuck'); await p.tap('Close'); await p.tap('Resume'); await p.see('Printing');
@@ -94,6 +96,9 @@ await scene('cold pull', 'speed=6', async (p) => {
 });
 await scene('problem', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.ready('Pick up T'); await p.take('problem');
+});
+await scene('failed change', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('nopark'); await p.ready('Turn off nozzle heater', 9000); await p.take('change-failed'); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await p.tap('Later'); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
 });
 await scene('stop', 'speed=1', async (p) => {
   await p.tap('STOP'); await p.see('AGAIN'); await p.take('stop');
