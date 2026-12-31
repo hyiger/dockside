@@ -7990,6 +7990,25 @@ for (const [W, H, n] of [[390, 844, 310], [390, 844, 10], [844, 390, 310]]) awai
   const { at, down } = await files401(p, W, H, n);
   for (const [how, wake] of [['a tap', () => touch401(p, '.night')], ['a swipe', () => move401(p, [195, 300], [195, 150])], ['the printer', () => p.js('dockside.set({sleep:false});0')]]) { const was = await down(1), first = await first401(p); await night(p); await wake(); await sleep(500); near401(await at(), was, how); eq(await first401(p), first, how); await sleep(500); }
 });
+const title401 = async (p, sel, what) => { const [x, y] = await glassOf(p, sel); if (x < -2 || x > 200 || y < -2 || y > 280) throw new Error(`${what}: its title is at ${x}, ${y}`); };
+for (const [W, H] of [[390, 844], [844, 390]]) await test(`401: ... and after a lost connection and a look at a file, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, 310), same = async (what, go) => { const was = await at(), first = await first401(p); await go(); near401(await at(), was, what); eq(await first401(p), first, what); };
+  await down(1); await same('its page', async () => { await link388(p, false); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); }); await down(1); await same('the connection itself', async () => { await cutOff(p, 1200); await p.see('Printer connection lost'); await sleep(500); await title401(p, '.prob h1', 'the lost connection'); await again(p); await sleep(300); });
+  await down(1); const look = async () => { await p.js(`dockside.acts.file(${JSON.stringify(await first401(p))});0`); await p.see('Start later'); await sleep(600); await title401(p, 'main h1', 'the file'); await p.js(`dockside.acts.file('');0`); await p.see('on printer'); await sleep(600); }; await same('a look at a file', look);
+  // near the top, too: the title of what was there in between lay further down
+  await smaller(p, [W / 2, H / 2]); await p.js('scrollTo(0,0)'); await sleep(200); await spread(p, [W / 2 + 20, 30], 60, 200); await move401(p, [W / 2, 260], [W / 2, 170]); const top = await at(); eq(top[1] > 5 && top[1] < 100, true, `near the top, at ${top}`); await same('near the top', async () => { await link388(p, false); await link388(p, true); }); await same('near the top, a file', look);
+  // the control: another page begins with its title
+  await p.js(`dockside.acts.go('care');0`); await sleep(600); await title401(p, 'main h1', 'Care');
+});
+await test('401: an enlarged page is where it was after a lost connection, and what has the focus is in the window', 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); await sleep(300); await spread(p, [215, 30], 60, 200); const { at, down } = await large401(p, 390, 844), sees = () => p.js(`(()=>{const v=visualViewport,r=document.activeElement.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x>v.offsetLeft&&x<v.offsetLeft+v.width&&y>v.offsetTop&&y<v.offsetTop+v.height})()`);
+  // a button in the middle of the window, as after a tap on it
+  await into(p, '[data-act=ph24]'); await p.js(`document.querySelector('[data-act=ph24]').focus({preventScroll:true});0`); await sleep(300); const now = await at(); eq(await sees(), true, 'it is there'); for (let i = 0; i < 2; i++) { await link388(p, false); eq(await has388(p), 'nothing', 'its page is gone'); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); eq([await has388(p), await sees()], ['BUTTON ph24', true], 'and there again'); near401(await at(), now, 'its page'); }
+  // for whoever uses fingers alone the title has the focus, and it is somewhere else
+  await p.js(`document.querySelector('main h1').tabIndex=-1;document.querySelector('main h1').focus({preventScroll:true});0`); const was = await down(2); await link388(p, false); await link388(p, true); eq(await has388(p), 'H1 Settings', 'the title has it'); near401(await at(), was, 'the title has it');
+  // enlarged while the connection was away: what has the focus is brought there, and not the title
+  await smaller(p, [195, 400]); await p.js(`(()=>{const b=[...document.querySelectorAll('main button:not(:disabled)')].at(-1);b.scrollIntoView({block:'center'});b.focus()})()`); await sleep(300); const has = await has388(p); await link388(p, false); await spread(p, [195, 380], 60, 200); await link388(p, true); eq([await has388(p), await sees(), (await at())[2] > 200], [has, true, true], 'enlarged meanwhile');
+});
 // The page behind the dark is the one that was left
 await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
   await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
