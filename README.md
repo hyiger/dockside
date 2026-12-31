@@ -252,7 +252,7 @@ Placeholder:
   dock screws are tight, no tool is fetched here and no print can be started or scheduled, until somebody says *All loosened*:
   after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
   or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
-  not measured yet: until the last one is, the other screens ask to keep the screws tight. While a dock waits for the push, only the screen that
+  not measured yet: until the last one is, the other screens ask to keep the screws tight, unless a tool has to be parked first. While a dock waits for the push, only the screen that
   began it asks for the hand and can measure. Another one, also the same after it was loaded anew, has to **Take over**
   first (`whoseHand` in `rules.js`). No page asks for a hand while a scheduled print can start by itself in the next ten
   minutes: it offers to cancel that one first (`startsSoon` in `plate.js`).
