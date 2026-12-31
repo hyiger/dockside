@@ -164,6 +164,7 @@ const draw = () => {
 //   slept: the dark screen takes the place of the page, and so of what had the focus.  Once it wakes, that has it again, and is
 // brought into sight, as Enter would press it.  (undefined: it isn't dark, null: nothing had it)
 //   nth: which one it is of those that do the same: Home has two ways to the files
+//   lost: a dialog has come up over it, and it isn't STOP
 let open = '', opener = null, waits = null, shown = '', slept;
 const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg });
 const same = (o) => (e) => { const x = mark(e); return x.act === o.act && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
@@ -176,8 +177,8 @@ function focusAgain(had, woke) {
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
   if (now?.matches('.stop') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
-  const all = asks || !o.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop'));
-  const to = asks ? null : o.el.isConnected && same(o)(o.el) ? o.el : all[o.nth] || all[0];
+  const lost = asks && !(woke && o?.el.matches('.stop')), all = lost || !o.act ? [] : like(o).filter((e) => !d || d.contains(e) || e.matches('.stop'));
+  const to = lost ? null : o.el.isConnected && same(o)(o.el) ? o.el : all[o.nth] || all[0];
   const stays = to && !(turns && to.matches('nav *,h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
   now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
