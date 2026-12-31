@@ -3191,22 +3191,26 @@ await test('232: the record can not be read, and nobody knows where the head is'
 await test('232: ... and the question goes away by itself when that is known', 'speed=4&port=before', async (p) => {
   await ear(p); await refuse(p, '/database.*plate/'); await p.js(`sim.up=false;sim.emit('close');sim.start()`); await till(p, 'dockside.s.synced'); await sleep(900); await p.js('dockside.s.errors=[];dockside.acts.home()'); await p.see('Is the printhead clear of the docks?'); await p.js('no=false'); await p.gone('Is the printhead clear of the docks?'); await p.js('dockside.acts.home()'); await till(p, `sim.o.toolhead.homed_axes==='xyz'`); eq((await moves(p)).length > 0, true, 'and it homes');
 });
-await test('233: what tidies up after a print does not reach the next one', 'speed=4&scene=print', async (p) => {
-  const old = `Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[[1,2]]});sim.publish()`, next = `for(const l of [...(sim.o.print_stats.state==='error'?['SDCARD_RESET_FILE']:[]),'M863 R','M864 R','M863 M P2 L0','M863 E1','M864 J A2 B1','SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'])await sim.run(l);sim.publish()`;
+// A print with these tools, and the page has seen it and them.  (It takes note of both when it draws.  Of a print that it hasn't
+// seen it sees no end either and tidies nothing up, and then all is well whatever the app does: that was so here, #395)
+const seen233 = async (p, tools = '1,0,2,3,4,5,6,7', joins = '[[1,2]]') => { await p.see('Printing'); await p.js(`Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[${tools}],joins:${joins}});sim.publish()`); await till(p, `dockside.s.p.print_stats.state==='printing'&&dockside.s.p.indx_tool_mapping.gcode_to_tool.join()==='${tools}'`); await p.js('new Promise((r)=>{dockside.set({});setTimeout(r,50)})'); };
+await test('233: what tidies up after a print does not reach the next one', 'speed=4&scene=print&port=before', async (p) => {
+  const next = `for(const l of [...(sim.o.print_stats.state==='error'?['SDCARD_RESET_FILE']:[]),'M863 R','M864 R','M863 M P2 L0','M863 E1','M864 J A2 B1','SDCARD_PRINT_FILE FILENAME="m600_test.gcode"'])await sim.run(l);sim.publish()`;
   for (const [i, end] of [`sim.finish('complete')`, `sim.finish('cancelled')`, `sim.finish('error')`].entries()) {
-    if (i) { await p.js(`sim.finish('complete');sim.publish()`); await sleep(1500); await p.sim('print'); await p.see('Printing'); await sleep(400); }
-    await p.js(old); await sleep(400); await onItsWay(p, '/^(?!.*SDCARD)[^]*M863 R/'); await p.js(`${end};sim.publish()`); await sleep(2500); await p.js(`(async()=>{${next}})()`); await p.js('letGo()'); await sleep(900);
+    if (i) { await p.js(`sim.finish('complete');sim.publish()`); await p.see('Finished'); await sleep(1500); await p.sim('print'); }
+    // (one is on its way each time: held there, and let go in its own round)
+    await seen233(p); await onItsWay(p, '/^(?!.*SDCARD)[^]*M863 R/'); await p.js(`${end};sim.publish()`); await till(p, 'way>0', 15000); await p.js(`(async()=>{${next}})()`); await p.js('letGo()'); await sleep(900);
     eq([await mapping(p), await p.js('sim.printing')], [[true, 2, [[2, 1]]], true], `${end}: the tools of the new print`); eq(await p.js('dockside.s.errors.length'), 0, 'and no word of it');
   }
 });
 await test('233: ... and is not sent at all when somebody has chosen other tools since', 'speed=4&scene=print&port=before', async (p) => {
-  await ear(p); await p.js(`Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[[1,2]]});sim.publish()`); await sleep(400);
+  await ear(p); await seen233(p);
   // (the printer still ends the print.  What is set then is not told of: only the last look can see it)
   await p.js(`window.own=sim.notify.bind(sim);sim.o.idle_timeout={state:'Printing'};sim.finish('complete');sim.publish()`); await till(p, `dockside.s.p.print_stats.state==='complete'`); await p.js(`sim.notify=(m,...a)=>m==='notify_status_update'?undefined:own(m,...a);Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[3,1,2,0,4,5,6,7],joins:[]});sim.o.idle_timeout={state:'Ready'};own('notify_status_update',{idle_timeout:{state:'Ready'}})`); await sleep(2500); eq([await ran(p, '/M86[34]/'), await mapping(p)], [[], [true, 3, []]], 'not its own any more');
   // the control: a print that is over takes its own tools with it
-  await p.js(`sim.notify=own;sim.publish()`); await p.sim('print'); await sleep(500); await p.js(`Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[[1,2]]});sim.publish()`); await sleep(400); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await till(p, '!sim.o.indx_tool_mapping.enabled'); eq([await mapping(p), (await ran(p, '/^(_SCREEN_CHECK|M86[34])/')).join()], [[false, 0, []], '_SCREEN_CHECK,M863 R,M864 R'], 'looked at by the printer first');
+  await p.js(`sim.notify=own;sim.publish()`); await p.sim('print'); await seen233(p); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await till(p, '!sim.o.indx_tool_mapping.enabled'); eq([await mapping(p), (await ran(p, '/^(_SCREEN_CHECK|M86[34])/')).join()], [[false, 0, []], '_SCREEN_CHECK,M863 R,M864 R'], 'looked at by the printer first');
   // a printer that can not look itself: nothing is sent unasked, and the next start from here does it
-  await p.sim('print'); await sleep(500); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK');Object.assign(sim.o.indx_tool_mapping,{enabled:true,gcode_to_tool:[1,0,2,3,4,5,6,7],joins:[]});sim.publish()`); await sleep(400); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await sleep(2500); eq(await ran(p, '/M86[34]/'), [], 'left alone');
+  await p.sim('print'); await p.js(`dockside.s.cmds.delete('_SCREEN_CHECK')`); await seen233(p, '1,0,2,3,4,5,6,7', '[]'); await p.js(`ran.length=0;sim.finish('complete');sim.publish()`); await sleep(2500); eq(await ran(p, '/M86[34]/'), [], 'left alone');
 });
 // (found by test/order.mjs, seed 107)
 await test('233: ... nor when the end of the print was not seen', 'speed=4', async (p) => {
