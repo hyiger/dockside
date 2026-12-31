@@ -424,7 +424,7 @@ class InstallCheckTest(unittest.TestCase):
         address, fake = moonraker(self, status, code)
         out = subprocess.run([sys.executable, '-I', '-', address],
                              input=self.script, capture_output=True, text=True, timeout=30)
-        self.assertIn('indx_toolchanger=print_active,host_print', fake.path_seen)
+        self.assertIn('indx_toolchanger=print_active,host_print,pause_without_print', fake.path_seen)
         return out.stdout.strip()
 
     def changer(self, **kw):
@@ -438,8 +438,13 @@ class InstallCheckTest(unittest.TestCase):
         # print_stats stays at standby for a print of a host, also paused
         self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer(print_active=True, host_print=True)}), 'host')
         self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer(host_print=True)}), 'host')
-        # ... and a pause with no print still holds the place to go back to
-        self.assertEqual(self.ask({'print_stats': {'state': 'cancelled'}, 'indx_toolchanger': self.changer(print_active=True)}), 'host')
+        self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer(print_active=True, host_print=True, pause_without_print=False)}), 'host')
+        # ... and a pause with no print still holds the place to go back to.  It is not a print of a host (#419)
+        for state in ('standby', 'cancelled'):
+            self.assertEqual(self.ask({'print_stats': {'state': state}, 'indx_toolchanger': self.changer(print_active=True, pause_without_print=True)}), 'pause')
+        # a changer that does not know that word: Klipper answers null for it
+        for unknown in ({}, {'pause_without_print': None}):
+            self.assertEqual(self.ask({'print_stats': {'state': 'cancelled'}, 'indx_toolchanger': self.changer(print_active=True, **unknown)}), 'host')
 
     def test_idle(self):
         self.assertEqual(self.ask({'print_stats': {'state': 'standby'}, 'indx_toolchanger': self.changer()}), 'standby')
@@ -459,10 +464,13 @@ class InstallCheckTest(unittest.TestCase):
             text = f.read()
         case = text[text.index('case "${image:+image}${state:-}" in'):]
         case = case[:case.index('\nesac\n') + 6]
-        for state, refused in (('printing', True), ('paused', True), ('host', True), ('standby', False), ('off', False)):
-            r = subprocess.run(['bash', '-c', 'die() { echo "$1"; exit 3; }\nimage=\nunchecked=\nstate=%s\n%s\necho went on' % (state, case)],
-                               capture_output=True, text=True, timeout=30)
-            self.assertEqual(r.returncode == 3, refused, (state, r.stdout))
+        for state, refused in (('printing', True), ('paused', True), ('host', True), ('pause', True), ('standby', False), ('off', False)):
+            for unchecked in ('', '1'):
+                r = subprocess.run(['bash', '-c', 'die() { echo "$1"; exit 3; }\nimage=\nunchecked=%s\nstate=%s\n%s\necho went on' % (unchecked, state, case)],
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode == 3, refused, (state, r.stdout))
+                self.assertEqual('a host sends' in r.stdout, state == 'host', r.stdout)
+                self.assertEqual('paused without a print. CANCEL_PRINT or CLEAR_PAUSE' in r.stdout, state == 'pause', r.stdout)
 
 
 class InstallTest(Case):
@@ -667,6 +675,17 @@ class InstallTest(Case):
         self.assertEqual(self.install('--image')[0], 0)
         self.assertIn('\nprinter: 127.0.0.1:7125\ncontrol: yes\nturn: 90\n', self.settings())
         self.assertIn('address of Moonraker, is changed here. After that:\n# sudo systemctl restart dockside\n', self.settings())
+
+    def test_419_pause_without_a_print(self):
+        changer = {'print_active': True, 'host_print': False, 'pause_without_print': True}
+        for more, says in (({}, 'Klipper is paused without a print'), ({'host_print': True, 'pause_without_print': False}, 'A print that a host sends')):
+            self.moonraker({'print_stats': {'state': 'standby'}, 'indx_toolchanger': {**changer, **more}})
+            for args in ([], ['--unchecked']):
+                code, said = self.install(*args)
+                self.assertEqual((code, os.path.exists(self.unit), self.called()), (1, False, ''), said)
+                self.assertIn(says, said)
+        self.moonraker(self.IDLE)
+        self.assertEqual(self.install()[0], 0)
 
     def test_390_starts_again(self):
         # What the end with 1 of LoopTest is for: eight times in half an hour, and not when another start is of no use

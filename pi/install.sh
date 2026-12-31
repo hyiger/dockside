@@ -122,12 +122,13 @@ esac
 # Unpacking a browser is work that a print should not have beside it.
 # 503 is what Moonraker says when Klipper does not run.  A print that a
 # host streams leaves print_stats at standby, also in its pause; the tool
-# changer says it (host_print), and a pause with no print (print_active).
-# A changer that does not answer that leaves it unknown.
+# changer says it (host_print), and a pause with no print (print_active).  That
+# one has no end to wait for: it is told apart where the changer does so
+# (pause_without_print).  One that does not answer at all leaves it unknown.
 [ -n "$image" ] || state="$(python3 - "$printer" <<'PY' || true
 import json, sys, urllib.error, urllib.request
 url = ('http://%s/printer/objects/query?print_stats'
-       '&indx_toolchanger=print_active,host_print' % sys.argv[1])
+       '&indx_toolchanger=print_active,host_print,pause_without_print' % sys.argv[1])
 try:
     with urllib.request.urlopen(url, timeout=10) as f:
         status = json.load(f)['result']['status']
@@ -137,7 +138,7 @@ try:
         if not isinstance(changer.get('print_active'), bool):
             state = ''
         elif changer['print_active'] or changer.get('host_print'):
-            state = 'host'
+            state = 'pause' if changer.get('pause_without_print') else 'host'
     print(state)
 except urllib.error.HTTPError as e:
     print('off' if e.code == 503 else '')
@@ -149,6 +150,8 @@ case "${image:+image}${state:-}" in
     image) ;;
     printing|paused) die "The printer is $state. Run this after the print." ;;
     host) die "A print that a host sends runs or is paused. Run this after the print." ;;
+    pause) die "Klipper is paused without a print. CANCEL_PRINT or CLEAR_PAUSE in the console
+ends that. Then run this again." ;;
     "") [ -n "$unchecked" ] || die "Moonraker at $printer does not say whether a print runs.
 If none is: run this again with --unchecked." ;;
 esac
