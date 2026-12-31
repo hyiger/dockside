@@ -6653,6 +6653,15 @@ await test('398: a list of 3010 files is whole wherever it is scrolled to, with 
   // few of them are all there, as before
   await p.js(`dockside.set({only:null,find:'hook_00'})`); await sleep(200); eq(await p.js(`[document.querySelectorAll('.files .f').length===dockside.s.files.filter((f)=>f.path.includes('hook_00')).length,!!document.querySelector('.files[data-part]')]`), [true, false], 'a few');
 });
+// (of 70 files all are there, and the browser sees to it: the control)
+for (const n of [70, 310, 3010]) await test(`398: with another tile size, by its button or with two fingers, the same of ${n} files stay in view`, 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await many398(p, n - 10); await p.see(`${n} on printer`);
+  await p.js(`(()=>{const g=document.querySelector('.files.scroll'),c=getComputedStyle(g),row=parseFloat(c.gridAutoRows)+parseFloat(c.rowGap);g.scrollTop=(Math.round(g.scrollHeight*.6/row)+.2)*row})();0`); await sleep(300); const [at] = (await whole398(p, 'before')).see; eq(at > n / 3, true, 'far down');
+  const still = async (what) => { await sleep(300); const [first] = (await whole398(p, what)).see, cols = await p.js('dockside.ui.cols'); eq(Math.abs(Math.floor(first / cols) - Math.floor(at / cols)) <= 1, true, `${what}, ${cols} in a row: file ${at} was the first one, and now it is ${first}`); return [cols, first]; };
+  for (let i = 0; i < 5; i++) { await p.tap('Tile size'); await still('the button'); } eq(await still('all sizes'), [4, at], 'as it was'); await p.pinch(700, 420, 380, 160); eq((await still('pinched'))[0] > 4, true, 'smaller'); await p.pinch(700, 420, 160, 380); await still('and back');
+  // scrolled since: then it is that place
+  await p.js(`document.querySelector('.files.scroll').scrollTop=0;0`); await sleep(300); await p.tap('Tile size'); await sleep(300); eq((await whole398(p, 'from the top')).see[0], 0, 'the top stays the top');
+});
 await test('398: on a phone, too, and with the window turned', 'speed=4&page&narrow', async (p) => {
   await p.size(390, 844); await p.tap('Files'); await many398(p); await whole398(p, 'at the top'); const to = async (y) => { await p.js(`scrollTo(0,${y})`); await sleep(250); };
   for (const y of [700, 90000, 90500, 1e7, 50000]) { await to(y); await whole398(p, `at ${y}`); } await p.shot('files-many-phone');

@@ -43,9 +43,17 @@ function grid(key, parts, none) {
 }
 // Which of them have to be there: more than a screen above and below, chosen anew once less than half of one is left.
 // True if those are others than before.  (A phone's page is drawn smaller than its style says: a tile tells by how much)
+// The first of them in the window, and how far its row is scrolled: with another tile size the same files stay in view then,
+// as the browser sees to it for a list that is whole.  (Not on a phone: there it is the page that scrolls)
+let place = {};
+function keepPlace(el, cols, row, at) {
+  if (place.el !== el) place = { el }; else if (place.cols !== cols) el.scrollTop += (Math.floor(place.i / cols) + place.off - at()) * row;
+  const now = at(), on = Math.max(0, Math.floor(now + .02)); place = { el, cols, i: Math.floor(place.i / cols) === on ? place.i : on * cols, off: now - on };
+}
 function moved(el) {
   const css = getComputedStyle(el), cols = css.gridTemplateColumns.split(' ').length, high = el.querySelector('.f').getBoundingClientRect().height * (1 + parseFloat(css.rowGap) / parseFloat(css.gridAutoRows)), box = el.getBoundingClientRect(), top = Math.max(0, box.top);
-  const seen = Math.max(1, (Math.min(innerHeight, box.bottom) - top) / high), at = (top - el.firstElementChild.getBoundingClientRect().top) / high, rows = Math.ceil(all.n / cols);
+  const now = () => (top - el.firstElementChild.getBoundingClientRect().top) / high; if (narrow()) place = {}; else keepPlace(el, cols, parseFloat(css.gridAutoRows) + parseFloat(css.rowGap), now);
+  const seen = Math.max(1, (Math.min(innerHeight, box.bottom) - top) / high), at = now(), rows = Math.ceil(all.n / cols);
   if (cols === part.cols && (!part.from || part.from / cols <= at - seen / 2) && (part.to >= all.n || part.to / cols >= at + seen * 1.5)) return false;
   part = { from: Math.min(rows - 1, Math.max(0, Math.floor(at - seen * 1.5))) * cols, to: Math.max(1, Math.ceil(at + seen * 2.5)) * cols, cols }; return true;
 }
