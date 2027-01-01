@@ -90,16 +90,17 @@ within a print don't.
 | A nozzle came off the head and isn't back, or the head holds one that nobody knows (a print only, now or at its time) | The head lost the nozzle of T*n*, or Unknown nozzle in the printhead | *Recover nozzle*. *Start print* and *Start later* lead there too, and send nothing |
 | A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
 | The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
-| The printer's guided setup left the dock screws tight (tool changes only) | Dock screws are tight | *Resume setup* |
-| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes only) | Dock screws are tight | loosen them, then *All loosened* |
+| The printer's guided setup left the dock screws tight (tool changes and prints) | Dock screws are tight | *Resume setup* |
+| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes and prints) | Dock screws are tight | loosen them, then *All loosened* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
-| Whether the dock screws are tight can't be read (tool changes only) | Are the dock screws loosened? | look at them, then *All loosened* |
+| Whether the dock screws are tight can't be read (tool changes and prints) | Are the dock screws loosened? | look at them, then *All loosened* |
 
 A dock is measured with an **empty printhead** (`headEmpty`): the printer would first put the tool away that is in it,
 into a dock whose screw has just been tightened. With a tool or an unknown nozzle in the head, or when that can't be
-read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page names the tool and offers to park
-it. *Start* at the docks of the printer's own setup waits for the same; there the way out is *Stop*, as the printer parks
-nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
+read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page says which of these it is. A tool that
+the printer knows can be parked right there. For a nozzle that it can't identify the page has no button: *Recover nozzle* is
+the way out, which comes up by itself, and after *Later* is on Home and in Control. *Start* at the docks of the printer's own
+setup waits for the same; there the way out is *Stop*, as the printer parks nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
 which is what they are tight for. A tool that comes into the head between two docks, such as in a print, can't be parked
 with these tight screws, and with it no dock can be measured: so *Continue to dock* and *Retry dock* ask to loosen them.
 After that the page offers to park the tool, and goes on with the docks that are left, with the screws tightened again.
@@ -146,7 +147,21 @@ hours away at a time that nobody knows. So its page lists what has to be so alre
 minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
 somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
 that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+
+Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament
+change, a cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull
+(inspect the tip, reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), the start of the
+printer's guided setup, and a calibration that was stopped with the head at a dock. They get the same warning and the same
+cancel in place of the printer's sentence about the hand, which comes back after the cancel. The rest of its text stays, and
+so do its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away
+too. Where Dockside doesn't find it, as in other words of the printer, none of its text is shown for that long.
+
 STOP and every *Cancel* stay available in all of these states.
+
+A double tap on *Cancel scheduled print* does nothing more than one. The place of that button stays empty after the cancel
+(`dueSlot`), and what says that somebody has looked is never above, below or in that place: *It's clear*, *It's in the middle*,
+*All loosened*, *Plate is clear*, *All tools empty*, and the answers at the foot of a question of the printer. The text above gets
+shorter by the cancel and moves the row.
 
 ## Commands, and who can still refuse them
 

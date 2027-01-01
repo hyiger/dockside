@@ -2,7 +2,7 @@
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
 import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent } from '../store.js';
-import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueFirst, dueBtn } from './plate.js';
+import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueSays, dueFirst, dueBtn, dueSlot } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
 import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, onlyAlone, WAIT } from '../ui.js';
@@ -658,6 +658,22 @@ const onHold = (g) => HOLD.test(word(g)) || LOADS.test(g) || binGoes(g), behind 
 const pb = (p) => (b) => { const hold = onHold(b.gcode); return btn(b.label, 'prompt', { arg: b.gcode, cls: look[b.color] ?? '', hold, sub: hold ? 'Hold' : '', off: !!p.sent || (hold && (s.running > 0 || behind(b.gcode))) || !!barred(p, b.gcode) }); };
 // (said once, for the first of its buttons that is off.  The ways out stay)
 const whyOff = (p) => { const no = buttons(p).map((b) => barred(p, b.gcode)).find(Boolean) || (unsafe(p) ? KEEP + HANDS[occupied() ? 'print' : handWhy()] : worksOn() && buttons(p).some((b) => behind(b.gcode)) ? WAIT : ''); return no ? `<p class="w err">${icon('warn', 30)}<span>${esc(no)}</span></p>` : ''; };
+// A question that sends a hand into the printer and keeps no scheduled print from starting.  (Those of a load, of a cold pull under way and of
+// a calibration do: the printer waits for them.)  While such a print can start by itself, see startsSoon, the warning is there in place of
+// these words, and once it has started nobody is sent in either.  Its answers stay.  [which one, what is to be done, the words that ask for it, what
+// can be answered all the same]
+const has = (re) => (p) => buttons(p).some((b) => re.test(word(b.gcode)));
+const BYHAND = [[has(/^_COLD_PULL_FINISH$/i), 'inspect the tip and reattach the PTFE tube', /\b(tip|tube)\b/i, 'If that’s done already, tap Finish.'],
+  [has(/^_WASTEBIN_EMPTIED$/i), 'empty the waste bin', /\bempty (it|the bin)\b/i, 'If it’s empty already, tap Emptied.'],
+  [has(/^_ST_HEAT_RUN$/i), 'clear the bed', /\bclear everything\b/i, 'Start the test only if the bed is clear already.'],
+  [has(/^_SETUP_START$/i), 'get the printer ready for this', /\bin its dock\b/i, 'Start only if every nozzle is in its dock already, the printhead is empty and the bed is clear.'],
+  [(p) => atDock(p) && ['none', '', undefined].includes(macro('CALIBRATE_PRINTER').step), 'move the printhead', /\bpush the head\b/i, '']];
+const handFor = (p) => BYHAND.find(([is]) => is(p)), dueAt = (p) => (handFor(p) ? startsSoon() : null);
+function words(p, first) {
+  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !(before && occupied() && p.turned?.())) return l(p.texts);
+  const rest = p.texts.filter((t) => !asks.test(t));   // (none of them asks for it: the printer has other words by now, and all of them go)
+  return `${due ? first(due, before) : `<p class="w err">${icon('warn', 30)}<span>${KEEP}Print in progress.</span></p>`}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : ''}`;
+}
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
 // macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
 // something that is done on another page, such as the screws of the docks
@@ -691,7 +707,7 @@ const leaves = (p) => !p.sent && (binOnly(p) ? binAsks() : stuck(p));
 acts.asklater = () => { const p = s.prompt; if (p && leaves(p)) putAway(p, binOnly(p)); set({}); };
 acts.askback = () => { const p = askAway(); if (p) { away = null; p.at = steady(); s.prompt = p; } set({}); };
 export const binBack = () => { if (!binAway() || binFill() < 1) return false; acts.askback(); return true; };
-const foot = (p, more = [], out = '') => `<div class="acts two">${out}${binOnly(p) || stuck(p) ? btn('Later', 'asklater', { off: !leaves(p) }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
+const foot = (p, more = [], out = '', slot = dueSlot(dueAt(p), p)) => `<div class="acts ${slot ? 'slots' : 'two'}">${slot}${out}${binOnly(p) || stuck(p) ? btn('Later', 'asklater', { off: !leaves(p) }) : ''}${[...more, ...p.footer].sort((a, b) => (a.color === 'primary') - (b.color === 'primary')).map(pb(p)).join('')}</div>`;
 // (said when it takes longer than a moment)
 const queued = (p) => (p.sent && steady() - p.sent > 700 ? `<p class="sense">${icon('clock', 30)}Response ${commandsHeld() ? 'not sent yet. Checking the connection.' : 'sent. The printer will process it after the current operation.'}</p>` : '');
 
@@ -721,7 +737,7 @@ function asking(f, p) {
   const load = ['load', 'change'].includes(f.kind) && ['push', 'check'].includes(f.step), said = f.said?.[f.tool], is = load && !said ? f.each?.[f.tool] || (f.to ? null : heldBy()) : null;
   const asks = !lookOnly() && (f.kind === 'm600' ? ['swap', 'check'].includes(f.step) : load && !f.to && !is), into = f.kind === 'm600' ? f.to : said;
   const off = f.kind === 'm600' && (fault() ? `${faultText()}. Return the nozzle to its dock first.` : astray(f) ? (astray(f).lost ? 'The printhead is empty. Continue the change to pick the tool up again.' : 'The nozzle isn’t in the waste bin. Continue the change to move it back there.') : '');
-  return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${is ? `<p class="forit"><i style="background:${esc(is.color)}"></i>${esc([is.type, is.name, rollText(is)].filter(Boolean).join(', '))}</p>` : ''}${p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
+  return `<h2>${esc(p.title)}</h2>${off ? `<p class="w err">${icon('warn', 30)}<span>${esc(off)}</span></p>` : `${whyOff(p)}${is ? `<p class="forit"><i style="background:${esc(is.color)}"></i>${esc([is.type, is.name, rollText(is)].filter(Boolean).join(', '))}</p>` : ''}${words(p, dueFirst)}`}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}
     ${asks && load && !into ? `<p>This screen doesn’t know which spool it is.</p>` : ''}${asks ? `<button class="spoolin" data-act="spoolask">${into ? `<i style="background:${esc(into.color || '#8fa6ad')}"></i><span>New spool <b>${esc([into.name, rollText(into)].filter(Boolean).join(', '))}</b></span>` : `<i class="none"></i><span>Which spool are you loading?</span>`}${icon('right', 26)}</button>` : ''}
     ${queued(p) || (f.note ? `<p class="w err came">${icon('warn', 30)}<span>${esc(f.note)}</span></p>` : sensor && seen !== null ? `<p class="sense ${seen && fresh ? 'good' : ''}">${icon(seen && fresh ? 'check' : 'filament', 30)}${!seen ? 'No filament detected at the inlet' : fresh ? 'Filament detected at the inlet' : 'There’s filament at the inlet. Make sure it’s the new one.'}</p>` : '')}${p.why && p.why !== f.note ? came({ text: p.why }) : ''}${refused()?.text !== f.note ? came(refused()) : ''}`;
 }
@@ -781,7 +797,7 @@ const unsafe = (p) => { if (!atDock(p)) return false; watchHand(() => live() && 
 // (its title is part of what it asks for)
 export const titleOf = (p) => (unsafe(p) ? p.title.replace(/\bpush the head into dock (\d+)/i, 'Dock $1').replace(/\bpush the head\b.*/i, 'Printhead position') : p.title);
 // The plain dialog, for every other prompt
-export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}" data-esc="${leaves(p) ? 'asklater' : ''}"><h2 tabindex="-1"><span id="dlg-title">${esc(titleOf(p))}</span></h2><div class="body">${whyOff(p)}${unsafe(p) ? '' : p.texts.map((x) => `<p>${esc(x)}</p>`).join('')}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${notMine(p) === 'theirs' ? `<div class="group">${btn('Take over', 'docktake', { arg: 'setup', tag: seen(p.at), hold: true, off: !!p.sent, sub: 'Hold' })}</div>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
+export const dialog = (p) => `<div class="veil"><section class="dlg plain" role="dialog" aria-labelledby="dlg-title" data-dlg="prompt ${p.at}" data-esc="${leaves(p) ? 'asklater' : ''}"><h2 tabindex="-1"><span id="dlg-title">${esc(titleOf(p))}</span></h2><div class="body">${whyOff(p)}${unsafe(p) && !dueAt(p) ? '' : words(p, dueSays)}${p.why ? `<p class="w err">${icon('warn', 30)}<span>${esc(messageOf(p.why))}</span></p>` : ''}${notMine(p) === 'theirs' ? `<div class="group">${btn('Take over', 'docktake', { arg: 'setup', tag: seen(p.at), hold: true, off: !!p.sent, sub: 'Hold' })}</div>` : ''}${p.groups.map((g) => `<div class="group">${g.map(pb(p)).join('')}</div>`).join('')}${offerOf(p) >= 0 && !buttons(p).some((b) => ofScan(b.gcode)) ? `<div class="group">${btn('Another material', 'autopick', { arg: offerIs(p), ico: 'filament', off: !!p.sent })}</div>` : ''}${queued(p)}${came(lastMessage())}</div>${foot(p)}</section></div>`;
 
 // The tool, its drive gears and the strand: what the hand has to do
 export function art(step, oldC, newC, n, state) {
