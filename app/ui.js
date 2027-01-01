@@ -341,16 +341,19 @@ export function homeDone() {
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
+// (what is to be done by hand isn't said here with a print scheduled: the questions and the pages that know whether there is time for it say it,
+// see startsSoon)
+const byHands = (x) => (macro('PRINT_AFTER').file ? '' : ` ${x}`);
 // (a label and a text can hold what the printer says itself, as of a lost nozzle: a page writes them with esc())
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
   nozzle: () => [faultText(), `${faultText()}. Recover it first.`],
-  dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}. Move it away from the dock first.`],
+  dock: (n) => [`Printhead may be in dock ${n}`, `The printhead may be in dock ${n}.${byHands('Move it away from the dock first.')}`],
   setup: () => ['Printhead may be in a dock', `The printhead may be in a dock. ${resume()}`],
   screws: () => ['Dock screws are tight', `The dock screws are still tight. ${resume()}`],
-  record: () => ['Check the printhead', 'Couldn’t check whether the printhead was left in a dock. Check the printhead first.'],
+  record: () => ['Check the printhead', `Couldn’t check whether the printhead was left in a dock.${byHands('Check the printhead first.')}`],
   tight: () => ['Dock screws are tight', `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them first.' : ''}`],
-  unsure: () => ['Check the dock screws', 'Couldn’t check whether the dock screws are still tight. Check them first.'],
+  unsure: () => ['Check the dock screws', `Couldn’t check whether the dock screws are still tight.${byHands('Check them first.')}`],
 };
 // Somebody is asked to look at the head, where no other page does that: a record that can not be read (looked:
 // it was said at this screen since it was connected), or a dock that a question of the printer hides

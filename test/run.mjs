@@ -4851,6 +4851,10 @@ await test('bin: answered before the status says that the printer asks, with the
   // (and answered to the end before the status has said a word)
   await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.binLate=9000;sim.bin(3000);sim.publish()`); await p.sim('binfull'); await p.ready('Go on anyway', 9000); await sleep(550); await p.tap('Go on anyway'); await p.see('Is the heat break fan fixed?'); await sleep(550); await p.tap('It’s fixed, continue'); await p.see('Printing'); eq((await ran(p, '/_WASTEBIN/')).length, 2, 'that one too');
 });
+for (const [name, set] of [['when the clock is set forward meanwhile', SET_ON], ['the control', '0']]) await test(`353: the question for the full bin can be answered before the status says that the printer asks, ${name}`, LATE, async (p) => {
+  await runsL(p); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.binLate=9000;sim.publish()`); await p.sim('binfull'); await p.ready('Emptied', 9000); await sleep(550); await p.tap('Emptied'); await p.see('Is the heat break fan fixed?'); await sleep(550); await p.js(set);
+  eq(await p.js('sim.o.indx_waste_bin.asking'), false, 'it hasn’t said so'); await p.tap('It’s fixed, continue'); await p.see('Printing'); eq((await ran(p, '/_WASTEBIN/')).length, 1, 'and it goes out');
+});
 await test('bin: a print from a computer, and its question put away', LATE.replace('&scene=print', ''), async (p) => {
   await p.see('Ready'); await ear(p); await p.js(`(()=>{sim.hostJob(true);sim.o.pause_resume.is_paused=true;sim.changerJob();sim.o.indx_waste_bin={asking:true};sim.bin(3000);sim.publish();sim.prompt('The waste bin is full',['The print is paused.'],['Emptied|_WASTEBIN_EMPTIED WARNING=7|primary','Go on anyway|_WASTEBIN_GO_ON WARNING=7|secondary'])})()`);
   await p.ready('Later'); await sleep(550); await p.tap('Later'); await p.ready('Continue print'); await p.look('bin-host'); await p.tap('Continue print'); await p.ready('Emptied'); await p.js(`sim.o.indx_heatbreak_fan.stalled=true;sim.publish()`); await sleep(600); await p.tap('Emptied'); await p.see('Is the heat break fan fixed?'); await sleep(550); await p.tap('Not yet'); await p.ready('Continue print'); await p.look('bin-host-fan'); await sleep(400); await p.tap('The waste bin is full'); await p.ready('Go on anyway'); eq(await ran(p, '/_WASTEBIN/'), [], 'nothing was sent');
@@ -6724,6 +6728,28 @@ for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`348: no 
   } };
   await round(false); await soonDue(p, 500000); await round(true); eq(await armed157(p), 'cable_clip_4x.gcode', 'and it stays'); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(PAGES348.at(-1)[2]);
 });
+// (the questions of the printer that don't keep such a print from starting: what they ask for, one of their answers, and what can be said of it.  keeps: what
+// stays of their words)
+const DUE348 = (min) => `void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=${min}').catch(()=>{});0`, ASKS348 = [
+  ['cold', `sim.hold(6);sim.cp(6,'dock');void sim._COLD_PULL_DOCK({});0`, 'then reattach the PTFE tube', 'Finish', 'If that’s done already, tap Finish.', 'Cold pull complete'], ['bin', `void sim.scenarios.binfull.call(sim);0`, 'Empty it, then press Emptied', 'Emptied', 'If it’s empty already, tap Emptied.', 'the waste bin is full'],
+  ['heat', `void sim._ST_HEAT_ASK();0`, 'Clear everything off it first', 'Bed only', 'Start the test only if the bed is clear already.', 'the nozzle test will be skipped'], ['setup', `void sim.SETUP_PRINTER();0`, 'every nozzle must be in its dock', 'Start', 'Start only if every nozzle is in its dock already', 'a self-test in which nothing moves'],
+  ['stopped', `sim.calPrompt('Calibration stopped',['The motors are off. Push the head out of the docks and to the middle of the bed by hand. The printer won’t home until you do.','Some measurements have not been saved yet. Saving them restarts Klipper.'],[],['Save|_CAL_SAVE|primary','Close|_CAL_CLOSE|secondary']);0`, 'Push the head out of the docks', 'Close', '', 'Some measurements have not been saved yet'],
+];
+for (const [w, h, q] of [[1280, 720, 'next'], [1280, 720, 'before'], [360, 740, 'next'], [568, 320, 'before']]) await test(`348: ... nor does a question of the printer that doesn’t hold that print back (${w} x ${h}, ${q})`, `speed=8&port=${q}${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  if (w < 1280) await p.size(w, h); await p.see('Ready'); await p.js(`sim.hold(-1);sim.o.toolhead.homed_axes='xyz';sim.publish();0`);
+  for (const [k, go, asks, answer, all, keeps] of ASKS348) {
+    await p.js(DUE348(60)); await sleep(200); await p.js(go); await p.see(asks, 20000); await p.see(keeps); eq((await p.text()).includes(CAN348), false, `${k}: an hour before`); await dead(p, 'Cancel scheduled print');
+    await p.js(DUE348(5)); await p.see(CAN348); await sleep(550); { const t = await p.text(); eq([t.includes(asks), t.includes(all), t.includes(keeps)], [false, true, true], `${k}: no hand is asked for, and the rest is there`); } if (w < 1280) await small(p, `348-asks-${k}-${w}`); else await p.look(`348-asks-${k}-${q}`); if (k !== 'cold') eq(await insight348(p), 0, `${k}: all of the warning is in sight`); await p.find('STOP');
+    await p.ready(answer); await p.ready('Cancel scheduled print'); await p.tap('Cancel scheduled print'); await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.see(asks); await p.gone(CAN348); await p.ready(answer);
+    await p.js(`sim.end();sim.cp(-1,'none');dockside.s.errors=[];dockside.set({flow:null,sheet:null});0`); await sleep(300);
+  }
+  // (in words that this page doesn't know: none of them)
+  await p.js(DUE348(5)); await p.js(`sim.prompt('Cold pull complete',['Unscrew the nozzle and look at it.','Then close the door.'],['Finish|_COLD_PULL_FINISH|primary']);0`); await p.see(CAN348); await p.see(ASKS348[0][4]); eq(await p.js(`/Unscrew|close the door/.test(document.body.innerText)`), false, 'other words'); await p.tap('Cancel scheduled print'); await p.see('Unscrew the nozzle and look at it.'); await p.see('Then close the door.'); await p.js(`sim.end();dockside.set({flow:null,sheet:null});0`); await sleep(300);
+  // and when that print has started behind it
+  for (const [k, go, asks] of ASKS348.slice(0, 2)) {
+    await p.js(DUE348(5)); await p.js(go); await p.see(CAN348, 20000); await comes348(p); await till(p, `dockside.s.p.print_stats.state==='printing'`, 9000); await sleep(400); const t = await p.text(); eq([t.includes(asks), t.includes('Keep your hands out of the printer. Print in progress.')], [false, true], `${k}: once it runs`);
+    await p.js(`sim.end();sim.cp(-1,'none');sim.finish('cancelled');sim.publish();0`); await sleep(600); await p.js(`dockside.acts.go('home');0`); await p.ready('Plate is clear', 15000); await p.tap('Plate is clear'); await p.see('The plate is clear'); await p.js(`sim.script('SDCARD_RESET_FILE').then(()=>0)`); await sleep(400); }
+});
 for (const q of ['port=next', 'port=fan']) await test(`348: ... nor the message of a fan that stopped long before, right before that print or while it runs (${q})`, `speed=4&${q}`, async (p) => {
   const ASKS = 'Check the fan for debris', asks = async () => (await p.text()).includes(ASKS), LINE = 'The heat break fan stopped turning';
   await p.see('Ready'); await sched157(p); await p.js(`dockside.acts.go('home');sim.o.indx_heatbreak_fan={...sim.o.indx_heatbreak_fan,stalled:true};sim.publish();0`); await p.see('Heat break fan stopped'); await p.look('348-fan-message'); eq(await asks(), false, 'an hour before');
@@ -6805,7 +6831,7 @@ await test('353: ... and one that the page asks again by itself takes one after 
 // (one that was put away and comes back has that half second again)
 for (const on of [true, false]) await test(`353: ... nor when it was put away and is brought back${on ? ', also when the clock is set forward in it' : ', the control'}`, LATE, async (p) => {
   await runsL(p); await p.sim('binfull'); await p.ready('Later', 9000); await sleep(550); await p.tap('Later'); await sleep(400); eq(await p.js('dockside.s.prompt'), null, 'put away'); const answer = `dockside.acts.prompt([...dockside.s.prompt.groups.flat(),...dockside.s.prompt.footer][0].gcode)`;
-  await p.js(`dockside.acts.binagain();new Promise((r)=>setTimeout(()=>{${on ? SET_ON : '0'};dockside.set({});${answer};r(0)},60))`); await sleep(300); eq([await p.js('!!dockside.s.prompt.sent'), await ran(p, '/_WASTEBIN|^RESUME/')], [false, []], 'too early'); await sleep(500); await p.js(`${answer};0`); await till(p, 'dockside.s.prompt===null', 9000);
+  await p.js(`dockside.acts.askback();new Promise((r)=>setTimeout(()=>{${on ? SET_ON : '0'};dockside.set({});${answer};r(0)},60))`); await sleep(300); eq([await p.js('!!dockside.s.prompt.sent'), await ran(p, '/_WASTEBIN|^RESUME/')], [false, []], 'too early'); await sleep(500); await p.js(`${answer};0`); await till(p, 'dockside.s.prompt===null', 9000);
 });
 // ... or forward, while something has to last for a moment before it counts.  (q: the question that comes, answered 60 ms later by the finger that was on its way to the page below)
 const soon353 = (p, begin, label, on) => p.js(`${begin};new Promise((r)=>{const t=setInterval(()=>{const q=dockside.s.prompt;if(!q)return;clearInterval(t);setTimeout(()=>{${on ? SET_ON : '0'};dockside.set({});dockside.acts.prompt([...q.groups.flat(),...q.footer].find((b)=>b.label==='${label}').gcode);r(0)},60)},5)})`);
@@ -7095,6 +7121,14 @@ await test('378: ... and all of that is in sight on a phone, with STOP', 'speed=
       if (k === 'head') await p.js(`sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();0`); await p.js(`dockside.set({sheet:{k:'${k}'}});0`); await p.see(title); await p.see(CAN348); await p.ready(last); await small(p, `378-due-${k}-${w}`); if (k !== 'plate') eq(await insight348(p), 0, `${k}, ${w} x ${h}: the warning is in sight`); for (const b of ['Back', 'Cancel scheduled print', last]) await p.find(b); eq((await shape(p))[1], true, `${k}, ${w} x ${h}: STOP is in the window`); await p.find('STOP');
     }
     await p.js(`dockside.set({sheet:null});0`); }
+});
+// (whether they are tight can't be read: the question that comes when it is started asks for it, and knows whether there is time for it)
+for (const [w, h] of [[1280, 720], [360, 740]]) await test(`348: no calibration asks to check the dock screws while a scheduled print can start, as whether they’re tight can’t be read (${w} x ${h})`, `speed=4&port=next${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  const TIGHT = 'Couldn’t check whether the dock screws are still tight.', CHECK = 'Check them first.', open = async (k) => { await p.js(`dockside.set({cal:null,sheet:null});dockside.s.errors=[];dockside.acts.cal('${k}');0`); await p.see('Step '); await sleep(150); }, all = ['heaters', 'bin', 'offsets', 'bed', 'shaper', 'pa'];
+  if (w < 1280) await p.size(w, h); await p.see('Ready'); await sched157(p); await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('home');0`); await noPlate378(p);
+  for (const k of all) { await open(k); await p.see(TIGHT); eq((await p.text()).includes(CHECK), false, `${k}: an hour before`); } await soonDue(p, 500000);
+  for (const k of all) { await open(k); await p.see(CAN348); { let { cut } = await start348(p); for (let i = 0; i < 10 && cut > 1; i++) { await sleep(150); ({ cut } = await start348(p)); } const text = await p.text(); eq([text.includes(TIGHT), cut > 1], [false, false], `${k}: it isn’t asked for, and all of the text is in sight: ${cut} px, ${text}`); } if (w < 1280) await small(p, `348-due-screws-${k}`); else await p.look(`348-due-screws-${k}`); }
+  await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see(`${TIGHT} ${CHECK}`);
 });
 await test('378: the printer’s own setup fetches no tool then, and its "All loosened" goes for all', 'speed=8&port=next', async (p) => {
   await p.see('Ready'); await measured378(p); await p.tap('Done'); await ear(p); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=tools').catch(()=>{});0`); await p.see(/of 9: /, 20000); await sleep(700); await p.tap('Start'); await p.see(LOOSE378); await sleep(400); eq(await ran(p, '/_CAL_TOOLS|SCREEN_PICK|INDX_PICK/'), [], 'nothing is fetched'); await p.tap('Back'); await p.tap('Stop'); await p.see('Calibration stopped'); await p.tap('Close'); await till(p, '!dockside.s.prompt', 9000);
@@ -7542,6 +7576,24 @@ for (const phone of [false, true]) await test(`388: what had the focus and was i
   await p.js(`[...document.querySelectorAll('main button:not(:disabled)')].at(-1).focus();0`); await sleep(300); const was = await has388(p); eq([await y() > 50, await sees()], [true, true], `${was} is far down`); await link388(p, false); await link388(p, true); eq([await has388(p), await sees()], [was, true], 'it is there again');
   await p.js(`for(const e of [document.scrollingElement,...document.querySelectorAll('main,main *')])e.scrollTop=0;0`); await sleep(200); eq(await sees(), false, 'the page is moved away from it'); await link388(p, false); await link388(p, true); eq([await has388(p), await y()], [was, 0], 'and stays there');
 });
+// (what the printer is at takes a button away for a moment.  Once it is on again somebody has moved the page: it stays there)
+await test('388: a button that is off when its page is back moves that page then, and not later', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Control'); await p.see('Not homed'); await p.js(`sim.o.stepper_enable.steppers={...sim.o.stepper_enable.steppers,stepper_x:true};sim.publish();0`); await p.tap('Motors off'); await sleep(500); const y = () => p.js('Math.round(scrollY)'), sees = () => p.js(`(()=>{const e=document.querySelector('main [data-act=motors]'),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3))})()`), busy = (on) => p.js(`sim.o.idle_timeout.state='${on ? 'Printing' : 'Ready'}';sim.publish();0`), off = `document.querySelector('main [data-act=motors]').disabled`;
+  eq([await y() > 10, await sees(), await has388(p)], [true, true, 'BUTTON motors'], 'it is far down');
+  const away = { 'the connection': async () => { await link388(p, false); await busy(true); await link388(p, true); }, 'the dark': async () => { await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await busy(true); await sleep(300); await p.touch(195, 300); await sleep(300); } };
+  for (const [what, go] of Object.entries(away)) {
+    await go(); await till(p, off); const shows = [await y() > 10, await sees()]; await p.fingers([p.line([195, 200], [195, 600])]); await sleep(900); eq(await y(), 0, `${what}: somebody has moved the page`);
+    for (const when of ['on again', 'and after one more time']) { await busy(false); await till(p, `!${off}`); await sleep(500); eq([await y(), await has388(p)], [0, 'BUTTON motors'], `${what}: ${when}`); if (when === 'on again') { await busy(true); await till(p, off); await sleep(300); } }
+    eq(shows, [true, true], `${what}: its page was back, and showed it`); await p.js(`document.querySelector('main [data-act=motors]').scrollIntoView({block:'nearest'});0`); await sleep(300);
+  }
+});
+// (the lost connection closes the dialog, and what had opened it has the focus once the page is back.  The dark leaves it open)
+await test('388: what opened a dialog is in sight again after a lost connection or the dark, if it was so', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); const at = (sel) => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return[e.innerText.split('\\n')[0],e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})()`), last = 'Shut down Pi', opens = async () => { await p.key('Enter'); await p.see('Shut down the Raspberry Pi?'); await sleep(200); }, to = () => p.js(`(()=>{const b=[...document.querySelectorAll('main button')].find((e)=>e.innerText.startsWith('${last}'));b.scrollIntoView({block:'center'});b.focus()})()`);
+  await to(); await sleep(200); eq([await at(), await p.js('scrollY>50')], [[last, true], true], 'it is far down'); await opens(); await link388(p, false); await link388(p, true); eq(await at(), [last, true], 'the connection was lost'); await opens(); await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(150); await p.touch(195, 300); await p.see('Shut down the Raspberry Pi?'); await sleep(900); await p.key('Escape'); await p.gone('Shut down the Raspberry Pi?'); await sleep(200); eq(await at(), [last, true], 'the dark, and then it is closed');
+  // the control: one that was out of sight when its dialog came up moves nothing
+  await p.js('scrollTo(0,0)'); await sleep(200); eq(await at(), [last, false], 'the page is moved away from it'); await opens(); await link388(p, false); await link388(p, true); eq([await at(), await p.js('scrollY')], [[last, false], 0], 'and stays there');
+});
 // (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
 await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
   await runsL(p); await p.js(`(()=>{const c=sim.call.bind(sim);sim.call=(m,...r)=>/emergency/.test(m)?new Promise(()=>{}):c(m,...r)})()`); await p.focus('.stop'); await p.key('Enter'); await sleep(200); await p.key('Enter'); await p.see('STOP sent'); await link388(p, false).catch(() => {}); await till(p, `dockside.ui.halt?.state==='late'`, 6000); await sleep(300); eq((await has388(p)).slice(0, 2), 'H2', 'its title');
@@ -7568,6 +7620,50 @@ await test('388: ... and there a heater that can’t be read is turned off befor
   await p.see('Couldn’t read whether the nozzle heater is on.'); await p.see('turn the heater off first'); await p.ready('Turn off nozzle heater'); eq((await p.text()).includes('Turn motors off'), false, 'one after the other'); await fits(p, 'head-heat-unread'); await p.size(390, 844, true); await fine(p, 'head-heat-unread-phone'); await p.size(1280, 720, false);
   await p.tap('Turn off nozzle heater'); await p.see('Turn them off next.'); eq((await ran(p, '/^M104/')), ['M104 S0'], 'sent'); await fits(p, 'head-heat-unread-next'); await twice388['a finger'](p, 'Turn motors off'); await p.gone('Turn them off next.'); await sleep(600); await p.see('Is the printhead clear of the docks?'); await p.see('turn the heater off first'); await p.ready('Turn off nozzle heater');
   eq(await p.js('sim.o.indx_toolchanger.head_in_dock'), 2, 'nobody has said it'); await p.ready('It’s clear'); await p.tap('It’s clear'); await p.gone('Is the printhead clear'); await till(p, 'sim.o.indx_toolchanger.head_in_dock===null');
+});
+// What cancels a scheduled print is gone once that is through, and the text above the buttons gets shorter: the second press comes to
+// whatever is there by then.  SAYS: what says that somebody has looked.  None of it is pressed, and none is in line with that button, neither
+// before nor after it: then it doesn't matter how far the row moves.  (An answer to the printer in the middle of its dialog is as wide as that: only
+// the presses tell of those.  heard: pressed, and not done, so that all of the places are
+// looked at.  And the printer takes a moment for the cancel)
+const SAYS388 = ['headclear', 'dockaside', 'loosened', 'plateok', 'platego', 'calrun', 'prompt'], SIZES388 = [[1280, 720], [360, 740], [390, 844], [320, 568], [568, 320]], over388 = `!!document.querySelector('.over')`, arm388 = (p) => p.js(`void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=5').catch(()=>{});0`);
+const heard388 = (p) => p.js(`window.did=[];window.real388={...dockside.acts};for(const k of ${JSON.stringify(SAYS388)})dockside.acts[k]=()=>{did.push(k)};window.after388=sim.PRINT_AFTER;sim.PRINT_AFTER=async(a)=>{if(a.CANCEL)await sim.wait(2);return after388.call(sim,a)};0`), line388 = (p, b) => p.js(`[...document.querySelectorAll('#screen button')].filter((e)=>${JSON.stringify(SAYS388)}.includes(e.dataset.act)&&(e.dataset.act!=='prompt'||e.closest('.acts'))&&(!document.querySelector('.over')||e.closest('.over'))).filter((e)=>{const r=e.getBoundingClientRect();return Math.min(r.right,${b.x + b.w / 2})-Math.max(r.left,${b.x - b.w / 2})>1}).map((e)=>e.dataset.act)`);
+const off388 = async (p, how) => {
+  const b = await p.ready('Cancel scheduled print', 9000), l = await line388(p, b), over = await p.js(over388); await p.js('did.length=0;0'); if (how === 'Enter') { await p.js(`[...document.querySelectorAll('#screen button')].findLast((e)=>e.dataset.act==='unlater').focus()`); await p.key('Enter'); } else await p.touch(b.x, b.y);
+  await till(p, `!sim.o['gcode_macro PRINT_AFTER'].file`); await p.gone('Cancel scheduled print'); await sleep(150); if (over && !(await p.js(over388))) l.push('the question is gone'); l.push(...await line388(p, b)); if (how === 'Enter') { await sleep(300); await p.key('Enter'); await sleep(700); await p.key('Enter'); } else for (const k of [-.4, 0, .4]) { await sleep(320); if (over && !(await p.js(over388))) break; await p.touch(b.x + k * b.w, b.y); }   // (a dialog that got shorter: the press was beside it and closed it)
+  return [...new Set([...l, ...(await p.js('did')).map((k) => `${k} pressed`)])];
+};
+for (const [w, h] of SIZES388) {
+  const wide = w === 1280, addr = `speed=4&port=before${wide ? '' : '&page&narrow'}`, size = async (p) => { if (!wide) await p.size(w, h); };
+  await test(`388: "Cancel scheduled print", pressed twice, says nothing about the head, the screws, the plate or the tools (${w} x ${h})`, addr, async (p) => {
+    await size(p); await p.sim('print'); await p.see('Printing'); await p.js(`sim.finish('complete');sim.publish();0`); await p.see('Remove the print from the plate', 15000); await p.tap('Plate is clear'); await p.see('The plate is clear'); await noPlate378(p); await p.js(`sim.o.toolhead.homed_axes='';sim.xy(false);sim.publish();0`); await heard388(p); const out = {};
+    for (const how of wide ? ['a finger', 'Enter'] : ['a finger']) for (const [k, title, open] of Object.entries({ row: ['Keep your hands out of the printer', `dockside.acts.go('home')`], head: [CLEAR, `dockside.set({sheet:{k:'head'}})`], screws: [LOOSE378, `dockside.set({sheet:{k:'screws'}})`], plate: ['Is the plate clear?', `dockside.set({sheet:{k:'plate'}})`], sensors: ['All tools loaded', `dockside.acts.cal('sensors')`] }).map(([k, x]) => [k, ...x])) {
+      await p.js(`dockside.set({sheet:null,cal:null});dockside.s.errors=[];0`); await arm388(p); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file`); await p.js(`sim.o.toolhead.homed_axes='${k === 'screws' ? 'xyz' : ''}';sim.publish();0`); await sleep(k === 'screws' ? 2000 : 300);   // (homed for a moment: the head is in no dock, and the question is about the screws)
+      await p.js(`${k === 'row' ? '' : `dockside.acts.go('home');`}dockside.set({sheet:null});${open};0`); await p.see(title);
+      const l = await off388(p, how); if (l.length) out[`${k}, ${how}`] = l; await p.shot(`388-off-${k}-${w}`);
+    }
+    eq(out, {}, 'said by a second press');
+  });
+  await test(`388: ... nor that it is in the middle, or that the screws are loose (${w} x ${h})`, addr, async (p) => {
+    await size(p); await p.see('Ready'); await sched157(p); await calDocks(p); await p.js(`dockside.acts.calpick(2);dockside.acts.calrun();0`); await till(p, `dockside.ui.cal?.state==='hand'`, 20000); await sleep(300); await p.js(BUSY348); await p.tap('Cancel calibration'); await p.see(AWAY, 9000); await till(p, 'dockside.s.errors.length>0'); await soonDue(p, 300000); await sleep(5600); await p.js(`dockside.s.errors=[];sim.PRINT_AFTER=real;dockside.set({});0`); await p.see(CAN348); await heard388(p);
+    const out = {}, one = async (k, how) => { const l = await off388(p, how); if (l.length) out[`${k}, ${how}`] = l; await p.shot(`388-off-${k}-${w}`); };
+    await one('aside', 'a finger'); eq(await p.js('dockside.ui.cal?.state'), 'aside', 'nobody has said it'); if (wide) { await arm388(p); await p.see(CAN348); await one('aside', 'Enter'); eq(await p.js('dockside.ui.cal?.state'), 'aside', 'nor with Enter'); }
+    await p.js('dockside.acts.dockaside=real388.dockaside;0'); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await p.js(`dockside.s.plate.screws=true;sim.db.plate={...sim.db.plate,screws:true};dockside.set({cal:{...dockside.ui.cal,state:'result',results:{2:1}}});0`); await p.see('Loosen each silver dock screw'); await arm388(p); await p.see(CAN348); await one('done', 'a finger'); if (await p.js(`dockside.ui.cal?.state`) !== 'result') out.done = ['the page is gone'];
+    await p.js(`dockside.set({cal:null,sheet:{k:'screws'}});0`); await p.see(LOOSE378); await arm388(p); await p.see(CAN348); await one('tight', 'a finger'); eq(out, {}, 'said by a second press'); eq(await p.js('dockside.s.plate.screws'), true, 'they are tight');
+  });
+}
+for (const [w, h] of SIZES388) await test(`388: ... nor answers a question of the printer (${w} x ${h})`, `speed=4&port=next${w === 1280 ? '' : '&page&narrow'}`, async (p) => {
+  if (w !== 1280) await p.size(w, h); await p.see('Ready'); await p.js(`sim.hold(-1);sim.o.toolhead.homed_axes='xyz';sim.publish();0`); await heard388(p); const out = {};
+  for (const [k, go, asks] of ASKS348) for (const how of w === 1280 ? ['a finger', 'Enter'] : ['a finger']) {
+    await p.js(go); await p.see(asks, 20000); await arm388(p); await p.see(CAN348); const l = await off388(p, how); if (l.length) out[`${k}, ${how}`] = l; await p.see(asks); await p.shot(`388-off-${k}-${w}`);
+    await p.js(`sim.end();sim.cp(-1,'none');dockside.s.errors=[];dockside.set({flow:null,sheet:null});0`); await sleep(300);
+  }
+  eq(out, {}, 'answered by a second press');
+});
+await test('388: "Plate is clear" at the top of Home, pressed twice, doesn’t cancel the print that it was for', 'speed=4&page&narrow', async (p) => {
+  await ear(p); for (const [w, h] of [...SIZES388.slice(1), SIZES388[0]]) {
+    await p.size(w, h); await waitsPlate(p, 'cable_clip_4x.gcode'); await p.js(`dockside.acts.go('home');0`); const b = await p.ready('Plate is clear'); await p.touch(b.x - b.w * .3, b.y); await till(p, `sim.o['gcode_macro PRINT_AFTER'].file`); for (const k of [-.3, 0, .3]) { await sleep(320); await p.touch(b.x + k * b.w, b.y); }
+    await sleep(400); eq(await armed157(p), 'cable_clip_4x.gcode', `${w} x ${h}: it stays`); await p.js(`dockside.set({selecting:false,sheet:null});sim.script('PRINT_AFTER CANCEL=1').then(()=>0)`); await sleep(600); }
 });
 
 // --- Fingers: STOP, second taps, long presses and bars ---
@@ -7982,6 +8078,33 @@ await test('401: ... also what was opened with a tap, and what has the focus is 
   // the control: a key brings it into the window
   const was = await at(); await night(p); await p.key('ArrowLeft'); await sleep(600); const [x, y, w, h] = await glassOf(p, '[data-act=adjust]'); eq([await has388(p), JSON.stringify(await at()) !== JSON.stringify(was), x + w > 0 && x < 390 && y + h > 0 && y < 844], ['BUTTON adjust', true, true], 'a key');
 });
+// (the place of the window: that of the page, and that of the enlarged part in it.  Down, and then up again a bit: else the browser has the
+// one at its end, and what is put back is right by chance)
+const large401 = async (p, W, H) => { const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), x = W / 2 + 40; return { at, down: async (n) => { for (let i = 0; i < n; i++) await move401(p, [x, H > W ? H - 160 : H - 30], [x, H > W ? 90 : 30]); await move401(p, [x, 140], [x, 240]); const is = await at(); if (is[1] < 60 || is[2] < 200) throw new Error(`not enlarged and further down: ${is}`); return is; } }; };
+const first401 = (p) => p.js(`[...document.querySelectorAll('.files .f[data-act=file]')].find((e)=>e.getBoundingClientRect().bottom>visualViewport.offsetTop+20).dataset.arg`), files401 = async (p, W, H, n) => { await p.see('Ready'); await p.size(W, H); await p.tap('Files'); await p.see('on printer'); if (n > 10) await many398(p, n - 10); await sleep(300); await spread(p, [W / 2 + 20, 30], 60, 200); return large401(p, W, H); };
+for (const [W, H, n] of [[390, 844, 310], [390, 844, 10], [844, 390, 310]]) await test(`401: a list of ${n} files on an enlarged page is where it was after the dark, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, n);
+  for (const [how, wake] of [['a tap', () => touch401(p, '.night')], ['a swipe', () => move401(p, [195, 300], [195, 150])], ['the printer', () => p.js('dockside.set({sleep:false});0')]]) { const was = await down(1), first = await first401(p); await night(p); await wake(); await sleep(500); near401(await at(), was, how); eq(await first401(p), first, how); await sleep(500); }
+});
+const title401 = async (p, sel, what) => { const [x, y] = await glassOf(p, sel); if (x < -2 || x > 200 || y < -2 || y > 280) throw new Error(`${what}: its title is at ${x}, ${y}`); };
+for (const [W, H] of [[390, 844], [844, 390]]) await test(`401: ... and after a lost connection and a look at a file, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, 310), same = async (what, go) => { const was = await at(), first = await first401(p); await go(); near401(await at(), was, what); eq(await first401(p), first, what); };
+  await down(1); await same('its page', async () => { await link388(p, false); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); }); await down(1); await same('the connection itself', async () => { await cutOff(p, 1200); await p.see('Printer connection lost'); await sleep(500); await title401(p, '.prob h1', 'the lost connection'); await again(p); await sleep(300); });
+  await down(1); const look = async () => { await p.js(`dockside.acts.file(${JSON.stringify(await first401(p))});0`); await p.see('Start later'); await sleep(600); await title401(p, 'main h1', 'the file'); await p.js(`dockside.acts.file('');0`); await p.see('on printer'); await sleep(600); }; await same('a look at a file', look);
+  // near the top, too: the title of what was there in between lay further down
+  await smaller(p, [W / 2, H / 2]); await p.js('scrollTo(0,0)'); await sleep(200); await spread(p, [W / 2 + 20, 30], 60, 200); await move401(p, [W / 2, 260], [W / 2, 170]); const top = await at(); eq(top[1] > 5 && top[1] < 100, true, `near the top, at ${top}`); await same('near the top', async () => { await link388(p, false); await link388(p, true); }); await same('near the top, a file', look);
+  // the control: another page begins with its title
+  await p.js(`dockside.acts.go('care');0`); await sleep(600); await title401(p, 'main h1', 'Care');
+});
+await test('401: an enlarged page is where it was after a lost connection, and what has the focus is in the window', 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); await sleep(300); await spread(p, [215, 30], 60, 200); const { at, down } = await large401(p, 390, 844), sees = () => p.js(`(()=>{const v=visualViewport,r=document.activeElement.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x>v.offsetLeft&&x<v.offsetLeft+v.width&&y>v.offsetTop&&y<v.offsetTop+v.height})()`);
+  // a button in the middle of the window, as after a tap on it
+  await into(p, '[data-act=ph24]'); await p.js(`document.querySelector('[data-act=ph24]').focus({preventScroll:true});0`); await sleep(300); const now = await at(); eq(await sees(), true, 'it is there'); for (let i = 0; i < 2; i++) { await link388(p, false); eq(await has388(p), 'nothing', 'its page is gone'); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); eq([await has388(p), await sees()], ['BUTTON ph24', true], 'and there again'); near401(await at(), now, 'its page'); }
+  // for whoever uses fingers alone the title has the focus, and it is somewhere else
+  await p.js(`document.querySelector('main h1').tabIndex=-1;document.querySelector('main h1').focus({preventScroll:true});0`); const was = await down(2); await link388(p, false); await link388(p, true); eq(await has388(p), 'H1 Settings', 'the title has it'); near401(await at(), was, 'the title has it');
+  // enlarged while the connection was away: what has the focus is brought there, and not the title
+  await smaller(p, [195, 400]); await p.js(`(()=>{const b=[...document.querySelectorAll('main button:not(:disabled)')].at(-1);b.scrollIntoView({block:'center'});b.focus()})()`); await sleep(300); const has = await has388(p); await link388(p, false); await spread(p, [195, 380], 60, 200); await link388(p, true); eq([await has388(p), await sees(), (await at())[2] > 200], [has, true, true], 'enlarged meanwhile');
+});
 // The page behind the dark is the one that was left
 await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
   await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
@@ -8017,6 +8140,42 @@ await test('414: a key that wakes the dark screen isn’t for what has the focus
   await p.tap('Files'); await p.js('dockside.acts.find();0'); await p.see('Search files'); await p.key('b'); await night(p); await p.key('a', { repeat: 4 }); await sleep(200); eq(await p.js('[dockside.ui.sleep,dockside.ui.keys.value]'), [false, 'b'], 'a word'); await sleep(700); await p.key('a', { repeat: 1 }); eq(await p.js('dockside.ui.keys.value'), 'baa', 'the next letter'); await p.key('Escape');
   // the key that makes it dark is still down
   await p.tap('Settings'); await p.focus('[data-act=dark]'); for (const k of ['Enter', ' ']) { await p.key(k, { repeat: 4 }); await sleep(200); eq(await p.js('dockside.ui.sleep'), true, `Sleep now, with ${JSON.stringify(k)}`); await p.key(k); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'Sleep now'], 'and the next key'); await sleep(800); }
+});
+// (what had the focus has it again as soon as the page is there, and nobody has seen it yet.  lit: the printer has lit the screen, and no
+// key.  That a print has begun lights it too, up to a second later: that is waited for)
+const lit = async (p) => { await night(p); await p.js('dockside.set({sleep:false});0'); await sleep(50); }, focus414 = (p, sel) => p.js(`document.querySelector(${JSON.stringify(sel)}).focus();0`);
+await test('414: for 0.8 seconds after the dark no key presses what has the focus, whoever has lit the screen', 'speed=2&port=asks', async (p) => {
+  await p.see('Ready'); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await ear(p); await sleep(1500);
+  const each = async (sel, re, all = true) => {
+    const has = async (what) => { await sleep(300); eq([await p.js('dockside.ui.sleep'), await ran(p, re), await p.js(`document.activeElement.matches(${JSON.stringify(sel)})`)], [false, [], true], `${sel}: ${what}`); };
+    for (const keys of [['Enter', 'Enter'], [' ', ' '], ['ArrowLeft', 'Enter'], ['Enter', 'Enter', 'Enter']].slice(0, all ? 4 : 1)) { await focus414(p, sel); await night(p); for (const k of keys) await p.key(k, { ms: 20 }); await has(JSON.stringify(keys)); }
+    for (const k of ['Enter', ' '].slice(0, all ? 2 : 1)) { await focus414(p, sel); await lit(p); await p.key(k); await has(`${JSON.stringify(k)}, and the printer has lit it`); }
+    // one that came down in that time and stays down does nothing later either
+    await focus414(p, sel); await night(p); await p.key('a', { ms: 20 }); await p.key('Enter', { repeat: 6 }); await has('held down'); await lit(p); await p.key(' ', { ms: 1200 }); await has('the space bar, held down');
+    // the control: it counts once the page has been there to be seen
+    await sleep(700); await p.key('Enter', { ms: sel.includes('hold') ? 900 : 60 }); await till(p, `ran.some((l)=>${re}.test(l))`); await sleep(1200); await p.js('ran.length=0;0');
+  };
+  await each('[data-act=jog][data-arg="X-1"]', '/SCREEN_MOVE/'); await each('[data-act=jog][data-arg="Z-1"]', '/SCREEN_MOVE/', false); await each('main [data-act=home][data-hold]', '/HOME|G28/', false);
+  await p.js(`dockside.acts.go('home');sim.scenarios.print();0`); await runsL(p); await p.js('sim.job.next=1e6;0'); await sleep(1200); await each('[data-act=pause]', '/PAUSE/'); await p.see('Paused');
+});
+await test('414: ... nor does it close a dialog or take the focus on, and STOP still takes three presses', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js('sim.job.next=1e6;0'); await sleep(1200); await p.focus('[data-act=adjust]'); await p.key('Enter'); await p.see('Nozzle height'); await p.focus('.dlg .x'); const at = () => p.js('[dockside.ui.sheet?.k??null,document.activeElement.className]'), was = await at();
+  for (const k of ['Escape', 'Tab', 'Enter', 'ArrowDown']) { await night(p); await p.key('a', { ms: 20 }); await p.key(k); await sleep(200); eq(await at(), was, `${k} after a key`); await lit(p); await p.key(k); await sleep(200); eq(await at(), was, `${k} after the printer`); }
+  await sleep(700); await p.key('Escape'); await p.gone('Nozzle height'); eq(await p.at(), 'Adjust', 'the control: later it closes, and the focus goes back');
+  const again = async () => { await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('Ready', 20000); await sleep(1500); await p.focus('.stop'); };
+  await p.focus('.stop'); for (const k of ['Tab', 'a', 'Escape', 'ArrowDown']) { await night(p); await p.key('a', { ms: 20 }); await p.key(k); await sleep(200); eq([await state362(p), await p.at()], [[false, false, 'ready'], 'STOP'], `STOP, and ${k}`); }
+  for (const k of ['Enter', ' ']) { await night(p); await p.key(k); eq(await state362(p), [false, false, 'ready'], `${JSON.stringify(k)} wakes it`); await p.key(k); eq(await state362(p), [false, true, 'ready'], 'the second one'); await sleep(60); await p.key(k); await again(); }
+  await lit(p); await p.key('Enter'); eq(await state362(p), [false, true, 'ready'], 'the printer has lit it'); await sleep(60); await p.key('Enter'); await again();
+  // a page that is busy is told of all three together
+  await night(p); void p.js('(()=>{for(const t=performance.now();performance.now()-t<700;);})()'); await sleep(20); await Promise.all([0, 150, 300].map((ms) => sleep(ms).then(() => p.key('Enter', { ms: 40 })))); await again();
+});
+await test('414: ... and what is typed after that counts, each letter of it', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await p.js('dockside.acts.find();0'); await p.see('Search files'); await p.key('b'); const value = () => p.js('dockside.ui.keys?.value??null');
+  await night(p); for (const k of ['a', 'c', 'Backspace', 'Enter', 'Escape', ' ']) await p.key(k, { ms: 10 }); eq(await value(), 'b', 'in that time'); await sleep(300); for (const k of ['c', 'd', 'e']) await p.key(k, { ms: 10 }); eq(await value(), 'bcde', 'after it');
+  // (two keys at once, as whoever types quickly has: the first one came down in that time)
+  await lit(p); const first = p.key('x', { ms: 1300 }); await sleep(950); await p.key('f', { ms: 10 }); await first; await p.key('x', { ms: 10 }); eq(await value(), 'bcdefx', 'with the one before still down');
+  // the keys on the glass wait for the same time, and no longer
+  const g = await p.js(`(()=>{const r=document.querySelector('.key[data-arg="g"]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await lit(p); await quick(p, g, 2, 150); await sleep(100); eq(await value(), 'bcdefx', 'a finger'); await sleep(700); await quick(p, g, 2, 100); await sleep(150); eq(await value(), 'bcdefxgg', 'a finger, later');
 });
 await test('414: what had the focus has it again after the dark, and the wake button shows it', 'speed=3', async (p) => {
   await p.see('Ready'); await p.key('Tab'); const ring = () => p.js(`(()=>{const e=document.activeElement,c=getComputedStyle(e),r=e.getBoundingClientRect(),by=parseFloat(c.outlineOffset)+parseFloat(c.outlineWidth);return [e.dataset.act,e.matches(':focus-visible')&&c.outlineStyle!=='none',r.left-by>=0&&r.top-by>=0&&r.right+by<=innerWidth&&r.bottom+by<=innerHeight]})()`);
