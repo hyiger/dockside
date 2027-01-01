@@ -2347,4 +2347,17 @@ await test('422: the page on the display of the Raspberry Pi is wide at 1280 x 7
   await p.size(1280, 720); await sleep(400); eq(await wide(), [0, 0, 1280, 720, true, false, false], 'and back'); await p.tap('STOP'); await p.see('Tap again within 4 seconds'); eq(s.sim.o.webhooks.state, 'ready', 'one tap');
 });
 
+// --- 439: what heats, and a chamber that has become critical while it waited for the connection: [what, the line, the press, and what comes before it]
+const LATE439 = [['Heat', /M140 S60/, `dockside.acts.hgo()`, `dockside.acts.heat('bed');dockside.acts.hset(60)`], ['Unload', /UNLOAD_FILAMENT/, `dockside.acts.run()`, `dockside.acts.tfil('unload,1')`], ['Clean', /CLEAN/, `dockside.acts.cleanrun()`, `dockside.acts.sheet('clean')`],
+  ['a cold pull', /COLD_PULL/, `dockside.acts.coldrun(0)`], ['the heater test', /SELFTEST/, `dockside.acts.calrun()`, `dockside.acts.cal('heaters')`]];
+for (const [what, script, press, first] of LATE439) await test(`439: ${what}, held back by a silent connection, is not sent into a chamber that has become critical meanwhile`, 'control=1', async (p, { s }) => {
+  const { sim } = s, air = (state, t) => { sim.guardAir = () => {}; Object.assign(sim.o.chamber_protection, { state, temperature: t }); sim.o['temperature_sensor chamber'].temperature = t; sim.publish(); }, late = async () => { s.quiet(); await sleep(3300); await p.js(`${press};0`); await sleep(300); };
+  await p.see('Ready'); if (first) await p.js(`${first};0`); await sleep(1200); const got = sentTo(s); await late(); air('critical', 70); s.back(); await p.see('The chamber is too hot. The printer keeps the heaters off until', 6000); await p.see('No command was sent'); eq(got(script), [], 'not sent'); air('ok', 40); await sleep(500);
+  await p.js(`dockside.s.errors=[];dockside.set({flow:null,cal:null,sheet:null});${first || ''};0`); await sleep(1200); await late(); s.back(); for (let i = 0; i < 30 && !got(script).length; i++) await sleep(100); eq(got(script).length > 0, true, 'into one that is not, it goes out');
+});
+await test('439: ... and what only cools goes out all the same', 'control=1', async (p, { s }) => {
+  const { sim } = s; sim.o.heater_bed.target = 60; sim.publish(); await p.see('Ready'); await p.ready('Cool down'); const got = sentTo(s); s.quiet(); await sleep(3300); await p.js('dockside.acts.cooldown();0'); await sleep(300); sim.guardAir = () => {}; Object.assign(sim.o.chamber_protection, { state: 'critical', temperature: 70 }); sim.publish(); s.back();
+  for (let i = 0; i < 30 && !got(/TURN_OFF_HEATERS/).length; i++) await sleep(100); eq([got(/TURN_OFF_HEATERS/).length > 0, sim.o.heater_bed.target], [true, 0], 'sent');
+});
+
 process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);

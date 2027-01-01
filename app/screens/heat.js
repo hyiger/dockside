@@ -40,7 +40,7 @@ const AGO = 30000, LIVE = { nozzle: () => s.p.extruder, bed: () => s.p.heater_be
 function trend(k, dead) {
   // (only what was read with the tool and the target of now: a tool that was changed, or another target, is
   // known at once, and the first sample of it comes up to three seconds later)
-  const last = trail.at(-1), all = last && !last.gap && last[k] ? runs(k).at(-1) : null; if (dead) return ['Not updating', 'w'];
+  const last = trail.at(-1), all = last && !last.gap && last[k] ? runs(k).at(-1) : null; if (dead) return ['Not updating', 'w']; if (k === 'chamber' && chamber() === null) return ['No current reading', ''];
   const now = { n: k === 'nozzle' ? held() : 0, target: LIVE[k]?.()?.target ?? null }, fits = (x) => sameHeat({ n: k === 'nozzle' ? x.n : 0, target: x[k][1] }, now);
   let i = all?.length || 0; while (i && fits(all[i - 1])) i--; const run = all?.slice(i);
   if (!run?.length || run.at(-1).t - run[0].t < 9000) return ['Collecting readings', ''];

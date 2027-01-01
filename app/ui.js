@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt, alike } from './store.js';
+import { s, changed, noHeat, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt, alike } from './store.js';
 import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
@@ -71,6 +71,11 @@ export const seen = (...what) => JSON.stringify(what);
 // (sub: the line below it.  When the button is off it says why, and stays readable: style.css.  "how" is one that says how to hold it)
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag, name = '' } = {}) =>
   `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1" aria-describedby="hold-how"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small ${/^Hold\b/.test(sub) ? 'class="how"' : ''}>${esc(sub)}</small>` : ''}</span></button>`;
+// One that heats, or starts a print or goes on with one: off while nothing may heat, and its second line says why (noHeat in store.js).
+// (as: what it sends, where that heats only in a print)
+export const heatBtn = (label, act, o = {}, as) => { const no = noHeat(as); return btn(label, act, no ? { ...o, off: true, sub: no.label } : o); };
+// ... and why, where there is room for a sentence
+export const coldSays = () => (noHeat() ? `<p class="w">${noHeat().text}</p>` : '');
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
@@ -548,7 +553,7 @@ export function changeLeft() {
   return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }
 // (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
-export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
+export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => heatBtn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

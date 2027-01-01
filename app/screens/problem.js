@@ -1,13 +1,13 @@
 // Problems: no connection, Klipper stopped, a nozzle that is lost or
 // not known, a command that was refused
-import { s, gcode, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn, steady, inDoubt, askFirst } from '../store.js';
+import { s, gcode, chamberLost, PLUG, fanLine, clearErrors, pageGone, lastMessage, oneError, forPrint, quietly, rpc, job, session, statusNow, live, addError, renew, toldIn, thisJob, thisPause, samePause, printDo, onLine, looksFor, standsOn, steady, inDoubt, askFirst } from '../store.js';
 import { changeStep, motors } from '../rules.js';
 import { retry, fanFirst, FAN_ASK, PICK_FAN, PICK_SAYS } from './home.js';
 import { carryOn } from './flow.js';
 import { dueSays, dueBtn } from './plate.js';
 import { busy, stillIn } from './calibrate.js';
 import { haveReadings } from './readings.js';
-import { ui, set, acts, icon, btn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, faultText } from '../ui.js';
+import { ui, set, acts, icon, btn, heatBtn, esc, tools, held, occupied, hostJob, fault, failedChange, asksChange, radio, radios, seen, toast, heldUp, pausedWith, changeLeft, atWork, runsCommand, xy, messageOf, whyLast, MOTORS, FRESH, macro, faultText } from '../ui.js';
 
 const look = () => `<button class="chip look" data-act="readings">${icon('eye', 30)}Readings</button>`;
 const page = (cls, ico, title, body, foot = '') => `<div class="prob ${cls}">${icon(ico, 92)}<h1>${title}</h1>${body}${foot ? `<div class="acts">${foot}</div>` : ''}</div>`;
@@ -53,7 +53,7 @@ export const ask = (key, title, body, foot, { cls = '', esc: away = '' } = {}) =
 const heading = (text) => `${icon('warn', 44)}<span id="dlg-title">${text}</span>${look()}`;
 const docks = () => `<div class="docks n${tools().length}" ${radios('Select the tool’s dock')}>${tools().map((t) => `<button class="${ui.guess === t.n ? 'on' : ''}" ${radio(ui.guess === t.n)} data-act="guess" data-arg="${t.n}" aria-label="Dock ${t.n}"><i style="background:${esc(t.color || '#3a5a66')}"></i><b>${t.n}</b></button>`).join('')}</div>`;
 // A print that waits without a tool in the head: which one goes on
-const pickBtn = (n = ui.guess) => btn(n == null ? 'Pick up tool' : `Pick up T${n}`, 'repick', { arg: n ?? '', cls: 'primary', hold: true, tag: seen(fault(), job()), off: n == null || s.running > 0, sub: 'Hold' });
+const pickBtn = (n = ui.guess) => heatBtn(n == null ? 'Pick up tool' : `Pick up T${n}`, 'repick', { arg: n ?? '', cls: 'primary', hold: true, tag: seen(fault(), job()), off: n == null || s.running > 0, sub: 'Hold' }, 'SCREEN_PICK');
 // (only in the pause that it is asked in: see moved() and changed() in sheets.js)
 export const pickable = () => s.p.print_stats?.state === 'paused' && !failedChange() && held() < 0 && pausedWith() !== -1 && !s.p.indx_toolchanger?.busy;
 // (a printer that has noted it goes on with that one only)
@@ -161,7 +161,7 @@ const stayedNow = (d) => { if (stayed && stayed.n === null && d.number && d.numb
 function undone(d, now, safe) {
   const n = d.dock, park = d.kind === 'park', push = !!d.motors_off, hot = heats(), why = changeWhy(d, safe), label = push ? 'Printhead is out' : 'Try again';
   const out = btn('Cancel print', 'nochange', { cls: 'bad', ico: 'close' }) + btn('Later', 'hush', { arg: now }), foot = (body, more) => ask(now, heading(`Tool ${n} wasn’t ${park ? 'parked' : 'picked up'}`), body, out + more, { cls: 'wide' });
-  const wait = (sub) => btn(label, 'none', { off: true, sub }), go = () => btn(label, 'tryagain', { arg: d.number, cls: 'primary', hold: true, tag: seen(now, job()), sub: 'Hold' }), off = (cls) => btn('Turn off nozzle heater', 'nozoff', { cls, off: s.running > 0 });
+  const wait = (sub) => btn(label, 'none', { off: true, sub }), go = () => heatBtn(label, 'tryagain', { arg: d.number, cls: 'primary', hold: true, tag: seen(now, job()), sub: 'Hold' }), off = (cls) => btn('Turn off nozzle heater', 'nozoff', { cls, off: s.running > 0 });
   const bad = (text) => `<p class="w err">${icon('warn', 30)}<span>${text}</span></p>`;
   // (why something that was tried here did not happen: on each of its pages, or it would be gone with the next look)
   const said = `${s.prompt?.why ? `<p class="why">${esc(messageOf(s.prompt.why))}</p>` : ''}${whyLast()}`;
@@ -266,7 +266,7 @@ export function trouble() {
     const left = changeLeft(), n = left ? `${left.tool}` : /T(\d+)/.exec(now)?.[1];
     if (!safe) return ask(`lost ${now}`, heading(n ? `The nozzle for tool ${n} fell off` : 'The nozzle fell off the printhead'), moving(), btn('Later', 'hush', { arg: tc.notice }) + (runsOn() ? pauseIt() : half() && !untold() ? fullBtn(now) : btn('Pick up tool', 'none', { off: true, sub: calm() ? 'The printer is busy' : 'Wait for motion to stop' })));
     const timer = mayStart(now, n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'); if (timer) return timer;
-    const hot = heats(), again = n ? btn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, tag: seen(now, job()), off: left ? atWork() : s.running > 0, sub: 'Hold' }) : pickBtn();
+    const hot = heats(), again = n ? heatBtn(`Pick up T${n} from its dock`, 'repick', { arg: n, cls: 'primary', hold: true, tag: seen(now, job()), off: left ? atWork() : s.running > 0, sub: 'Hold' }, 'SCREEN_PICK') : pickBtn();
     if (hot !== 0) return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p class="w err">${icon('warn', 30)}<span>${hot > 0 ? `The nozzle heater is on, set to ${Math.round(hot)} °C.` : 'The printer isn’t reporting whether the nozzle heater is off.'} Don’t touch the nozzle or the printhead.</span></p><p>${hot > 0 ? 'Turn the heater off before returning the nozzle to its dock.' : 'Recovery will continue once the printer reports that the heater is off.'}</p>`, btn('Later', 'hush', { arg: tc.notice }) + (hot > 0 ? btn('Turn off nozzle heater', 'nozoff', { cls: 'primary', off: s.running > 0 }) : btn('Pick up tool', 'none', { off: true, sub: 'Wait for the heater status' })));
     return ask(`lost ${now}`, heading(n ? `Tool ${n} fell off the head` : 'The nozzle fell off the printhead'), `${whyLast()}<p>${occupied() ? 'The print is paused. ' : ''}The heater is off, but the nozzle may still be hot.</p><p>Let the nozzle cool. Return it by hand to its original dock (${n ?? 'select the dock below'}), then have the printhead pick it up again.${left ? ' The filament change continues after that.' : ''}</p>${n ? '' : docks()}`, btn('Later', 'hush', { arg: tc.notice }) + again, { cls: n ? '' : 'wide' });
   }
@@ -290,7 +290,7 @@ export function watchChamber() {
   const c = s.p.chamber_protection || {}, was = hot; hot = c.state ?? null;
   if (hot !== 'critical' || was === 'critical') return;
   const did = 'The printer turned off the heaters and canceled any print that was running. Its fans stay at full speed until';
-  if (c.temperature == null) addError(`The chamber temperature hasn’t been read for several minutes. ${did} it can be read again.`, 'Chamber temperature lost');
+  if (c.temperature == null) addError(`The chamber temperature hasn’t been read for several minutes. ${did} it can be read again.${chamberLost() === 'plug' ? ` ${PLUG}` : ''}`, 'Chamber temperature lost');
   else addError(`The chamber reached ${Math.round(c.temperature)} °C. ${did} the chamber ${c.recovery_temp > 0 ? `is below ${Math.round(c.recovery_temp)} °C` : 'has cooled'}. Check the chamber before you print again.`, 'Chamber too hot');
 }
 // So with the small fan of the printhead.  In a print the printer pauses, and asks.  Without one it turns the nozzle off, and

@@ -83,11 +83,13 @@ const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of
 // (now, and each time that Klipper starts and makes its status anew)
 function onBoot(sim, f) { const before = sim.boot.bind(sim); sim.boot = () => { before(); f(); }; f(); }
 export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false, later = false) {
-  // #588: under a bed that is hotter the chamber counts as some degrees warmer than its thermistor reads (corrected_temperature in chamber_cooling.py)
+  // #588: a chamber sensor that says 0 has no reading, as one of a board that doesn't answer.  And under a bed that is hotter the chamber counts
+  // as some degrees warmer than its thermistor reads (corrected_temperature in chamber_cooling.py)
   if (later) {
-    const reads = () => sim.o['temperature_sensor chamber'].temperature, now = sim.airNow, says = sim.airSays;
-    sim.airNow = () => { const t = now.call(sim), bed = sim.o.heater_bed.temperature; return t === null || bed <= t || t <= 20 ? t : +(t + 6 / (100 * Math.sqrt(40)) * (bed - t) * Math.sqrt(t - 20)).toFixed(2); };
+    const reads = () => sim.o['temperature_sensor chamber'].temperature, now = sim.airNow, says = sim.airSays, lost = sim.airLost;
+    sim.airNow = () => { const t = reads() ? now.call(sim) : null, bed = sim.o.heater_bed.temperature; return t === null || bed <= t || t <= 20 ? t : +(t + 6 / (100 * Math.sqrt(40)) * (bed - t) * Math.sqrt(t - 20)).toFixed(2); };
     sim.airSays = (t) => `${says(t)}${Math.round(reads()) !== Math.round(t) ? ` (the thermistor reads ${Math.round(reads())}C)` : ''}`;
+    sim.airLost = (age) => (reads() ? lost(age) : `The chamber sensor has given no reading for ${Math.round(age)} seconds (is its thermistor plugged in?)`);
   }
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;

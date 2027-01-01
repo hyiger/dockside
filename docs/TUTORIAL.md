@@ -512,6 +512,11 @@ window back.
 Your printer needs a version of its software from December 27, 2026, or later for this. An older one cancels the
 print when a tool change fails.
 
+**Chamber too hot**, or **Chamber temperature lost.** The printer has turned the heaters off and canceled the print. Until the
+chamber has cooled down, or its temperature can be read again, it turns every heater off at once. So **Preheat**, **Start print**
+and everything else that heats is gray, and says why. Let the chamber cool down. If the message says to check that the chamber
+sensor is plugged in, the chamber shows "--": look at its plug with the printer switched off.
+
 **No connection to the printer?** Dockside says so, and goes on by itself when it is back. A load that you were in the
 middle of goes on where it was, with the spool you chose. When Klipper has not started after a minute, there are
 buttons to restart it or the Raspberry Pi. **Hold** one of them.

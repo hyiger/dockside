@@ -613,6 +613,7 @@ of the port) have none.
 | 431 what STOP says after its first tap covers *Pause*, *Resume* and *Cancel print* | `431:` | fails |
 | 432 the display goes dark while pressure advance asks for a temperature, or while a tool change that failed waits and its question is lost | `432:` | fails |
 | 433 on a phone a finger that begins on the drawing of the bed doesn't scroll the page | `433:` | fails |
+| 439 a chamber sensor that says 0 is shown as 0 °C, and heaters and prints are offered while the printer keeps the heaters off and cancels each print | `439:` in both files; in `test/rules.mjs`: `439:` | fails, *Cool down* and a chamber that is only warm pass |
 | 440 the bars of the fans that the printer holds at full speed can be moved, and nothing happens | `440:` | fails |
 | 442 Home has two temperatures of the chamber, and the one on its tile isn't the one that the printer goes by | `442:` | fails, a printer without `[chamber_protection]` passes |
 

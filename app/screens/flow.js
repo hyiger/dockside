@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent } from '../store.js';
+import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent, noHeat } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueSays, dueFirst, dueBtn, dueSlot } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
@@ -50,7 +50,7 @@ export const answerTo = (p) => `TOOL=${offerOf(p)}${offerNo(p) == null ? '' : ` 
 export const asTheyAre = (tools) => tools.map((n) => stillHas(n, false)).join('');
 export async function startFlow(flow, script, how) {
   if (flow.kind !== 'm600' && occupied()) return toast('Print in progress. Nothing was sent.');
-  if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
+  if (noHeat(script)) return toast(noHeat().text); if (flow.kind !== 'm600' && heldUp()) return;   // (all of them fetch a tool, and put it away)
   set({ flow: { ...flow, step: STEPS[flow.kind][0][0], state: 'work', note: '', before: counts() } }); kept = null;
   await follow(script, true, how, flow.kind === 'm600' ? undefined : onlyAlone());
 }
@@ -559,7 +559,7 @@ const KEEP = 'Keep your hands out of the printer. ';
 // rules.js.  The one that begins the docks has it for all of them.  Nothing moves after the others)
 const MOVES = /^\s*_CAL_DOCK_(MEASURE|ASIDE)\b/i, byHand = (p) => buttons(p).some((b) => MOVES.test(b.gcode)), notMine = (p) => (byHand(p) && !occupied() ? whose('setup') : '');
 const BEGINS = /^\s*_CAL_(DOCKS_START|AGAIN|SKIP|GO)\b/i, leads = (g) => BEGINS.test(g) && (DOCKS.test(g) || /\bSTEP=docks\b/i.test(g) || inDock() || s.p['gcode_macro CALIBRATE_PRINTER']?.step === 'docks') && (s.p.indx_toolchanger?.calibrating ?? null) === null;
-const barred = (p, g) => { const cmd = word(g); if (MOVES.test(g) && notMine(p)) return `${KEEP}${WHOSE[notMine(p)]}${notMine(p) === 'theirs' ? ` ${TAKE}` : ''}`; if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+const barred = (p, g) => { const cmd = word(g); if (MOVES.test(g) && notMine(p)) return `${KEEP}${WHOSE[notMine(p)]}${notMine(p) === 'theirs' ? ` ${TAKE}` : ''}`; if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; if (noHeat(g)) return noHeat().text; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
 // (it doesn't know of docks that were calibrated from Care, see tightNoted: its steps that fetch a tool wait for that, too)
@@ -676,10 +676,10 @@ function words(p, first) {
 }
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
 // macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
-// something that is done on another page, such as the screws of the docks
+// something that is done on another page, such as the screws of the docks, or for the chamber, as all of them heat
 const END = { load: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], change: ['End load', '_LOAD_FILAMENT_ABORT', 'LOAD'], cold: ['End cold pull', '_COLD_PULL_ABORT', 'PULL'] };
 function wayOut(f, p) {
-  const e = END[f.kind], all = buttons(p), waits = (b) => ['setup', 'screws', 'measuring'].includes(hands(b.gcode)?.k); if (!e || !all.length || !all.every((b) => (occupied() ? barred(p, b.gcode) : waits(b)))) return [];
+  const e = END[f.kind], all = buttons(p), waits = (b) => ['setup', 'screws', 'measuring'].includes(hands(b.gcode)?.k); if (!e || !all.length || !all.every((b) => (occupied() ? barred(p, b.gcode) : waits(b) || noHeat(b.gcode)))) return [];
   const no = all.map((b) => new RegExp(`\\b${e[2]}=\\d+`).exec(b.gcode)?.[0]).find(Boolean);
   return [{ label: e[0], color: 'error', gcode: `${e[1]}${no ? ` ${no}` : ''}` }];
 }

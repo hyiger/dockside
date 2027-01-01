@@ -66,7 +66,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
 | `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54): as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
-| `/app/?port=back` | the port since 2026-12-31 (#585 to #590), the newest: as `fan`, and an offer to load that was covered comes back, PCTG isn't taken for PC, a heater test that was refused is kept with its reason, a chamber sensor that says 0 has no reading, and filament that leaves its sensor in a print counts when it comes back |
+| `/app/?port=back` | the port since 2026-12-31 (#585 to #590), the newest: as `fan`, and an offer to load that was covered comes back, PCTG isn't taken for PC, a heater test that was refused is kept with its reason, a chamber sensor that says 0 has no reading, the chamber counts as warmer under a hot bed, and filament that leaves its sensor in a print counts when it comes back |
 | `/app/?port=next&fdb=on&reader=1` | as `next`, with Filament DB switched on and an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
@@ -201,6 +201,10 @@ Placeholder:
 - **A print that paused because the waste bin is full** asks to empty it, and each answer goes on with the print:
   they are held. *Later* puts the question away and *Resume* brings it back. *Care*, *Waste bin* has a switch for
   that pause. **Other fans** that stand still in a print (print, dock, chamber and filter fan) are named at the top.
+- **In a chamber that is too hot, or whose temperature the printer hasn't read for five minutes,** the printer turns every heater off
+  again and cancels each print. Until that is over, whatever heats or starts a print is off here, with the reason. Turning off, *Cool
+  down*, *Cancel* and STOP stay. The fans that the printer holds at full speed then can't be set. A sensor that says 0 isn't plugged in, or
+  is broken: the temperature is "--", and the message says to check the plug.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in

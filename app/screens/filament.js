@@ -4,7 +4,7 @@ import { s, readOwn, statusNow, idOf, steady } from '../store.js';
 import { choices, choice, ownTypes, editFilament, refusedTo } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
-import { ui, set, acts, icon, btn, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, worksOn, waitsNow, stillMoves, WAIT, macro, ink } from '../ui.js';
+import { ui, set, acts, icon, btn, heatBtn, coldSays, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, worksOn, waitsNow, stillMoves, WAIT, macro, ink } from '../ui.js';
 import { startFlow, asTheyAre, offerOf, offerIs, answerTo, notTaken, assign, rollOf } from './flow.js';
 
 export const filling = () => (ui.picker.done ? eachReview() : ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
@@ -15,8 +15,8 @@ export function selection() {
   return `<div class="side seln"><h2>${sel.length === 1 ? `Tool ${sel[0]}` : sel.length ? `${sel.length} tools` : 'Tap tools to select them'}<button class="x" data-act="selend" aria-label="Done selecting">${icon('close', 36)}</button></h2>
    <div class="pair"><button class="chip" data-act="selfull">All loaded tools</button><button class="chip" data-act="selempty">All empty tools</button></div>
    <p>${sel.length > 1 ? `T${sel.join(', T')} in sequence` : ''}</p>
-   ${btn(none.length ? `Load ${none.length > 1 ? none.length + ' empty' : 'T' + none[0].n}` : 'Load', 'pick', { arg: 'load', cls: full.length ? '' : 'primary', off: off || !none.length })}${btn(full.length > 1 ? `Change filament (${full.length})` : 'Change', 'pick', { arg: 'change', cls: full.length ? 'primary' : '', off: off || !full.length })}
-   <div class="pair">${btn('Unload', 'pick', { arg: 'unload', off: off || !full.length })}${btn('Purge', 'pick', { arg: 'purge', off: off || !full.length })}</div></div>`;
+   ${heatBtn(none.length ? `Load ${none.length > 1 ? none.length + ' empty' : 'T' + none[0].n}` : 'Load', 'pick', { arg: 'load', cls: full.length ? '' : 'primary', off: off || !none.length })}${heatBtn(full.length > 1 ? `Change filament (${full.length})` : 'Change', 'pick', { arg: 'change', cls: full.length ? 'primary' : '', off: off || !full.length })}
+   <div class="pair">${heatBtn('Unload', 'pick', { arg: 'unload', off: off || !full.length })}${heatBtn('Purge', 'pick', { arg: 'purge', off: off || !full.length })}</div></div>`;
 }
 acts.selfrom = (n) => { if (!occupied()) set({ selecting: true, sel: new Set([...(ui.selecting ? ui.sel : []), +n]), sheet: null }); };
 acts.select = () => set({ selecting: true, sel: new Set() });
@@ -140,8 +140,8 @@ function eachReview() {
   const { kind, tools: ts, each, note } = ui.picker, verb = kind === 'load' ? 'Load' : 'Change', what = `${ts.length} tools`, odd = [...new Set(ts.map((n) => each[n].type))].filter((t) => !loadable(t)), rolls = ts.filter((n) => each[n].db && !each[n].db.spool);
   const steps = [...(kind === 'change' ? ['The printer retracts the old filament of each tool', 'Pull the old filaments out by hand'] : []), 'The printer moves the first tool to the waste bin', 'Insert the filament for that tool', 'The printer feeds and purges it. Check the color.', 'The other tools follow, one at a time'];
   return `<header>${back('respool')}<h1>${verb} ${what}</h1><span class="sub">Tap a tool to give it another filament</span></header>${noted(note)}<div class="rev re"><div class="eachs scroll">${ts.map((n) => { const x = each[n], sub = rollText(x), twice = ` ${x.name} `.toUpperCase().includes(` ${x.type} `.toUpperCase()); return `<button data-act="eachat" data-arg="${n}"><i style="background:${esc(x.color)};color:${ink(x.color)}">${n}</i><span>${twice ? '' : `<b>${esc(x.type)}</b> `}${esc(x.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`; }).join('')}</div>
-   <div class="says scroll">${odd.length ? `<p class="w">The printer doesn’t know ${esc(odd.join(', '))} and may refuse to load it. Choose the material it’s based on.</p>` : ''}${rolls.length ? `<p class="dimt">Dockside doesn’t know which spool goes into ${rolls.length === ts.length ? 'which tool' : rolls.map((n) => `T${n}`).join(', ')}, so the remaining weight isn’t tracked. To track it, tap ${rolls.length === 1 ? 'that tool' : 'each tool'} and choose its spool.</p>` : ''}<ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div></div>
-   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'runeach', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), each, ui.picker.scan), off: asking || waitsNow(), sub: holdSays() })}</div>`;
+   <div class="says scroll">${coldSays()}${odd.length ? `<p class="w">The printer doesn’t know ${esc(odd.join(', '))} and may refuse to load it. Choose the material it’s based on.</p>` : ''}${rolls.length ? `<p class="dimt">Dockside doesn’t know which spool goes into ${rolls.length === ts.length ? 'which tool' : rolls.map((n) => `T${n}`).join(', ')}, so the remaining weight isn’t tracked. To track it, tap ${rolls.length === 1 ? 'that tool' : 'each tool'} and choose its spool.</p>` : ''}<ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div></div>
+   <div class="acts two">${btn('Back', 'respool')}${heatBtn(`${verb} ${what}`, 'runeach', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), each, ui.picker.scan), off: asking || waitsNow(), sub: holdSays() })}</div>`;
 }
 acts.runeach = () => (stray() ? set({}) : told(ownEach() ? ui.picker?.each : null, loadEach));
 function loadEach(ids) {
@@ -187,9 +187,9 @@ function review() {
   const blob = (c, label, sub, roll = '', more = '') => `<div class="blob" ${more}><i style="background:${esc(c)}"></i><strong>${esc(label)}</strong><span>${esc(sub)}</span>${roll ? `<span class="roll">${esc(roll)}</span>` : ''}</div>`;
   const rolls = !one && to?.db ? '<p class="dimt">Dockside doesn’t know which spool goes into which tool, so the remaining weight isn’t tracked. To track it, load one tool at a time.</p>' : '';
   return `<header>${back('respool')}<h1>${verb} ${what}</h1></header>${noted(note)}<div class="rev"><div class="swap">${kind !== 'load' ? blob(t0.color, one ? t0.type : `${ts.length} tools`, one ? t0.name : ts.join(', ')) : ''}${to && kind !== 'load' ? icon('right', 56) : ''}${to ? blob(to.color, to.type, to.name, one ? rollText(to) : '', 'role="status" aria-label="Filament to load"') : ''}</div>
-   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${to && kind !== 'unload' && kind !== 'purge' && !loadable(to.type) ? `<p class="w">The printer doesn’t know ${esc(to.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : ''}${rolls}</div>
+   <ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${to && kind !== 'unload' && kind !== 'purge' && !loadable(to.type) ? `<p class="w">The printer doesn’t know ${esc(to.type)} and may refuse to load it. Choose the material it’s based on, or add a [filaments ${esc(to.type)}] section to the printer configuration.</p>` : ''}${coldSays()}${rolls}</div>
    ${one && to && !offered ? `<div class="nozrow" ${radios('Nozzle')}><span>Nozzle</span>${[null, ...NOZZLES].map((z) => `<button class="chip ${z === nozzle ? 'on' : ''}" ${radio(z === nozzle)} data-act="noz" data-arg="${z || ''}">${z ? z.replace('HF', ' HF') : `Keep ${esc(one.nozzle)}`}</button>`).join('')}</div>` : ''}
-   <div class="acts two">${btn('Back', 'respool')}${btn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked, ui.picker.keep ? 0 : ui.picker.scan), off: asking || waitsNow(), sub: holdSays() })}</div>`;
+   <div class="acts two">${btn('Back', 'respool')}${heatBtn(`${verb} ${what}`, 'run', { cls: 'primary', hold: true, tag: seen(kind, ts, ts.map((n) => [has(n), tool(n).name]), to, nozzle, ui.picker.asked, ui.picker.keep ? 0 : ui.picker.scan), off: asking || waitsNow(), sub: holdSays() })}</div>`;
 }
 acts.noz = (z) => set({ picker: { ...ui.picker, nozzle: z || null } });
 // (a change of one tool takes no spool at the printer, and one choice for several tools is no roll)
