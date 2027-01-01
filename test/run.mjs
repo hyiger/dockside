@@ -8739,12 +8739,19 @@ await test('438: Extruder offers no temperature of PC, PETG, PP or PA for an emp
 });
 // (a name on the button of its material and on that of its tool: how many lines it has, and that it is inside the ring of the one that is chosen)
 const names438 = (p, x) => p.js(`(()=>{const out=[];for(const b of document.querySelectorAll('.dlg .group .btn'))for(const e of b.querySelectorAll('span,small'))for(const n of e.childNodes){if(n.nodeType!==3||n.data.trim()!=='${x}')continue;const g=document.createRange();g.selectNodeContents(n);const q=b.getBoundingClientRect(),l=[...g.getClientRects()];out.push([l.length,l.every((t)=>t.left-q.left>=2.5&&q.right-t.right>=2.5)])}return out})()`);
+// (the two buttons that set a temperature by hand: how far their words are from the left and right of them, at the least, in px of the glass)
+const room438 = (p) => p.js(`[...document.querySelectorAll('.dlg .acts .btn')].filter((b)=>b.innerText.startsWith('Set ')).map((b)=>{const q=b.getBoundingClientRect(),l=[b,...b.querySelectorAll('*')].flatMap((e)=>[...e.childNodes]).filter((n)=>n.nodeType===3&&n.data.trim()).flatMap((n)=>{const g=document.createRange();g.selectNodeContents(n);return [...g.getClientRects()]});return [b.innerText.replace(/\\s+/g,' ').trim(),+Math.min(...l.flatMap((t)=>[t.left-q.left,q.right-t.right])).toFixed(1)]})`);
 await test('438: ... and both fit on a phone', 'page&narrow&speed=6', async (p) => {
   await p.size(390, 844); await p.see('Ready'); await has438(p, 1, 'PETGCF'); await has438(p, 3, 'PCBLEND');
   for (const [w, h] of [[360, 740], [390, 844], [568, 320]]) {
     await p.size(w, h); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCBLEND')); await small(p, `438-preheat-${w}`); await p.find('Set bed temperature');
     for (const x of ['PCBLEND', 'PETGCF']) eq(await names438(p, x), [[1, true], [1, true]], `${w}: ${x} is whole, in the button of the material and in that of its tool`); await p.tap('Back');
     await has438(p, 3); await p.tap('Control'); await p.tap('Extruder'); await p.see('Select the material that’s in it'); await small(p, `438-extruder-${w}`); await p.find('Set temperature'); await has438(p, 3, 'PCBLEND');
+  }
+  // ... and "temperature" has room in both of its buttons, on the narrowest phones too
+  for (const [w, h] of [[320, 568], [344, 882], [360, 740], [375, 667], [384, 800], [390, 844]]) {
+    await p.size(w, h); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCBLEND')); await sleep(350); const l = await room438(p);
+    eq(l.map(([x]) => x), ['Set bed temperature', 'Set T3 temperature'], `${w}: the buttons`); eq(l.filter(([, px]) => !(px >= 3)), [], `${w}: less than 3 px beside the words`); await small(p, `438-set-${w}`);
   }
   // one that is longer still has two lines there, and nothing of it is beside its button
   await has438(p, 3, 'PEEKBLENDMAX'); await p.size(360, 740); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PEEKBLENDMAX')); await sleep(350); eq(await names438(p, 'PEEKBLENDMAX'), [[2, true], [2, true]], 'a longer one');

@@ -400,6 +400,8 @@ html.narrow .facts,html.narrow .facts.wrap{grid-template-columns:1fr 1fr}html.na
 html.narrow .docks{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}html.narrow .mats{grid-template-columns:repeat(4,1fr)}html.narrow .goal div{flex-wrap:wrap;column-gap:12px;padding:10px 16px}html.narrow .dlg h2 em{flex:1 1 40%;min-width:40%}html.narrow .tight{flex-wrap:wrap}html.narrow .tight .btn{flex:1 0 22%}
 /* (preheat on a phone: a long name has smaller words, so that PCBLEND is in its button on one 360 wide.  One that is longer still goes on in the next line) */
 html.narrow .mats .btn,html.narrow .mats+.tight .btn{overflow-wrap:anywhere}@media (max-width:600px){html.narrow:not(.low) .mats .long{font-size:20px}}@media (max-width:384px){html.narrow:not(.low) .mats .long{font-size:19px;letter-spacing:-.02em}html.narrow:not(.low) .mats+.tight .long small{font-size:18.5px;letter-spacing:-.02em}}
+/* (... and so have its three buttons where there is no preset: "temperature" was as wide as its button, or wider) */
+@media (max-width:384px){html.narrow:not(.low) .dlg:has(.mats) .acts:has(>:nth-child(3)) .btn{font-size:21px;letter-spacing:-.02em;padding-inline:4px}}
 /* the spools to choose from in a filament change of a print: one below the other */
 html.narrow .spin{grid-template-columns:minmax(0,1fr)}
 /* a lost connection, a shutdown, a page that could not be drawn */
