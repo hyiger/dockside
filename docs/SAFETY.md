@@ -146,11 +146,21 @@ hours away at a time that nobody knows. So its page lists what has to be so alre
 minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
 somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
 that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+
+Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament
+change, a cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull
+(inspect the tip, reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), the start of the
+printer's guided setup, and a calibration that was stopped with the head at a dock. They get the same warning and the same
+cancel in place of the printer's sentence about the hand, which comes back after the cancel. The rest of its text stays, and
+so do its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away
+too. Where Dockside doesn't find it, as in other words of the printer, none of its text is shown for that long.
+
 STOP and every *Cancel* stay available in all of these states.
 
 A double tap on *Cancel scheduled print* does nothing more than one. The place of that button stays empty after the cancel
 (`dueSlot`), and what says that somebody has looked is never above, below or in that place: *It's clear*, *It's in the middle*,
-*All loosened*, *Plate is clear*, *All tools empty*. The text above gets shorter by the cancel and moves the row.
+*All loosened*, *Plate is clear*, *All tools empty*, and the answers at the foot of a question of the printer. The text above gets
+shorter by the cancel and moves the row.
 
 ## Commands, and who can still refuse them
 
