@@ -7813,11 +7813,12 @@ await test('359: the tap right after a flick or a drag counts, also when the bro
 await test('359: on a phone the bar of the pages counts while the page glides, also when the browser makes no tap of that, and what glides presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
   await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await deaf(p);
   const control = async () => { await p.js(`dockside.acts.go('control');scrollTo(0,0);0`); await sleep(700); await p.js('ran.length=0;0'); }, FILES = 'nav [data-arg=files]';
-  // (that says something for as long as the browser isn't done with the glide: on a busy computer the finger can be later than that)
+  // (it counts each time.  But only while the browser isn't done with the glide does that say something: on a busy computer the finger can be later
+  // than that.  And where the page has come to its end, the browser is done at once on Linux, and not on a Mac: so there it need not be before that)
   await p.js(`window.glid359=true;addEventListener('scroll',()=>glid359=true,true);addEventListener('scrollend',()=>glid359=false,true);addEventListener('pointerdown',()=>window.then359=glid359,true);0`);
-  const another = async (what, go) => { for (let n = 1; ; n++) { await control(); await go(); if (await p.js('then359')) return eq(await p.js('dockside.ui.view'), 'files', `another page, ${what}`); if (n > 7) throw new Error(`${what}: the browser was done with it before the finger came, ${n} times`); } };
+  const another = async (what, go, always = true) => { for (let n = 1; ; n++) { await control(); await go(); eq(await p.js('dockside.ui.view'), 'files', `another page, ${what}`); if (await p.js('then359') || (!always && n > 2)) return; if (n > 7) throw new Error(`${what}: the browser was done with it before the finger came, ${n} times`); } };
   await another('during the glide', () => glide359(p, FILES, 60));
-  await another('when this one has come to its end', async () => { const b = await placeOf(p, FILES); await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 500 - 50 * (i + 1), 5]), ['up', 8, 200, 250]]); await long(p, b, 60); });
+  await another('when this one has come to its end', async () => { const b = await placeOf(p, FILES); await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 500 - 50 * (i + 1), 5]), ['up', 8, 200, 250]]); await long(p, b, 60); }, false);
   for (const ms of [80, 400]) for (let n = 1; ; n++) {
     await control(); const late = await glide359(p, '.jog.Ym', ms); if (late >= 100 && n < 8) { await sleep(1500); continue; }   // (at rest again, so it counts)
     await sleep(300); eq([late < 100, await ran(p, '/./')], [true, []], `a move arrow during the glide, ${ms} ms, ${late} ms after its last move`); break;
