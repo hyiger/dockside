@@ -56,7 +56,8 @@
 //   - a letter behind the name of a preset makes it another material (PCTG, PETGCF), which has no temperatures (#585)
 //   - a heater test that is refused is kept as skipped, with the reason (#586)
 //   - a chamber sensor that says 0 has no reading, and the temperature that counts is corrected for the bed (#588)
-//   - filament that leaves its sensor in a print or a load counts for its tool when it comes back, and not before (#590)
+//   - filament that leaves its sensor in a print or a load counts for its tool when it comes back, and not before.  M600 notes
+//     its tool as out before it pulls the filament back, and not at its question (#590)
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -100,6 +101,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
   if (docks) sim.counts = []; if (loads) sim.newWords = true;
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
+  const left = new Set();   // the tools whose filament has left the sensor and isn't back
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
   const none = () => ({ number: 0, last: 0, match: null, problem: null, spool: null, loadable: false });
   const fields = () => { if (docks) sim.counts = []; if (loads) sim.o.filament_stock = Object.defineProperty({ reader: !!sim.reader, scan: none() }, 'spools', { get: () => listed() }); if (loads && sim.reader) offer().scan = 0; if (loads) sim.o['gcode_macro SCREEN_FEED'] = { max_push: 10, max_pull: 60 }; if (loads) sim.o['gcode_macro SCREEN_LIVE_Z'] = { max_down: .5, max_up: 1 }; if (loads) sim.o['gcode_macro _FILAMENT_QUEUE'].per_tool = true; if (loads) sim.o['gcode_macro _SCREEN_CHECK'] = { covers: ['job', 'change', 'last_object', ...(needs ? NEEDS : []), ...(asks ? ASKS : []), ...(fans ? FAN0 : [])] }; if (loads) sim.o.indx_auto_retract = { back_at_least: back }; if (docks) tc().head_in_dock = dock; if (docks) lf().active = false; if (loads) Object.assign(lf(), { material: '', spool: {}, fed: false }); map().job = null; drop(); };
@@ -559,11 +561,14 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     // (it is out before the question comes, and the status says so: filaments.out)
     let had = null; const question = sim.ask600.bind(sim), list = sim.slots.bind(sim);
     sim.M600 = (a) => { had = m6().change; return unloads(a); };
-    sim.ask600 = () => { if (had !== null && m6().change !== had && m6().step === 'unloaded' && sim.o.filaments.loaded[m6().tool] !== '---') sim.pulled = { tool: m6().tool, job: m6().job }; had = null; return question(); };
+    sim.ask600 = () => { if (!later && had !== null && m6().change !== had && m6().step === 'unloaded' && sim.o.filaments.loaded[m6().tool] !== '---') sim.pulled = { tool: m6().tool, job: m6().job }; had = null; return question(); };
+    // (since #590 that is noted right before the filament is pulled back, and not at the question: so the tool is empty as well if the
+    // unload stops there.  If the print of a host is over by then, there is no change to go on with, and it is empty at once)
+    if (later) sim.rams600 = (n) => { const f = sim.o.filaments; job(); if (f.loaded[n] === '---') return; if (tc().job_state !== 'none') sim.pulled = { tool: n, job: m6().job }; else { f.loaded[n] = '---'; if (f.slots) f.slots[n] = null; } };
     sim.slots = () => { list(); sim.o.filaments.out = sim.o.filaments.loaded.map((_, i) => out(i)); };
     sim.SET_FILAMENT = (a) => { sets(a); sim.gone.delete(+a.TOOL); if (out(+a.TOOL)) sim.pulled = null; };
     sim.CLEAR_FILAMENT = (a) => { clears(a); sim.slots(); if (out(a.TOOL === undefined ? tc().tool : +a.TOOL)) sim.pulled = null; };
-    sim.fed600 = (n) => { if (sim.hasSlots) sim.SET_FILAMENT_SPOOL({ TOOL: `${n}` }); if (out(n)) { sim.gone.delete(n); if (asks && sim.hasSlots) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; } sim.pulled = null; };
+    sim.fed600 = (n) => { if (sim.hasSlots) sim.SET_FILAMENT_SPOOL({ TOOL: `${n}` }); if (out(n)) { sim.gone.delete(n); left.delete(n); if (asks && sim.hasSlots) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; } sim.pulled = null; };
     sim.undone = (over) => { const x = sim.pulled, f = sim.o.filaments; if (!x || (!over && tc().job_state !== 'none' && tc().job === x.job)) return; f.loaded[x.tool] = '---'; if (f.slots) f.slots[x.tool] = null; sim.slots(); sim.pulled = null; sim.respond(say(`The filament change of tool ${x.tool} wasn't finished, so the tool is now recorded as empty.`)); };
     sim.changerJob = () => { job(); sim.undone(false); };
     // It looks at the sensors every 2 seconds: filament that has left one without a print is forgotten.  What left in a print
@@ -594,12 +599,16 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     const out = (n) => sim.pulled?.tool === n;
     // (changes: how often something was recorded for a tool, also the same once more and where no spool is named, or its
     // filament has left the sensor, in a print as well.  Not what M600 has pulled out: that counts when the new one is fed, and
-    // where the print is over before that only the spool that goes with it does: once, here or as a page asked for the next one)
+    // where the print is over before that only the spool that goes with it does: once, here or as a page asked for the next one.
+    // Since #590 nothing is counted as it leaves: a spool that ran out fed all that its tool used.  It counts when it is back at
+    // the sensor, as it may be another one then, but not for a tool that is empty)
     const slots = sim.slots.bind(sim), clear = sim.CLEAR_FILAMENT, saw = [];
+    if (later) eachBoot(() => { left.clear(); saw.length = 0; });
     sim.slots = () => {
       const f = sim.o.filaments, fs = sim.o.indx_filament_sensors, had = sim.counts.map((c) => c?.n), anew = f.slots && f.loaded.map((m, i) => f.slots[i]?.material !== m); slots(); if (!f.slots) return;
       const more = (i) => { f.slots[i].changes = ++sim.counts[i].n; };
-      f.loaded.forEach((_, i) => { if (anew?.[i] && had[i] !== undefined && sim.counts[i].n === had[i] && !(out(i) && f.loaded[i] === '---')) more(i); if (fs.enabled?.[i] === false || fs.state === 'no_answer') return; const sees = fs.filament_detected[i]; if (saw[i] && !sees && !out(i)) more(i); saw[i] = sees; });
+      f.loaded.forEach((_, i) => { if (anew?.[i] && had[i] !== undefined && sim.counts[i].n === had[i] && !(out(i) && f.loaded[i] === '---')) more(i); if (anew?.[i] || f.loaded[i] === '---') left.delete(i); if (fs.enabled?.[i] === false || fs.state === 'no_answer') return;
+        const sees = fs.filament_detected[i], leaves = saw[i] && !sees, comes = sees && left.delete(i); saw[i] = sees; if ((later ? comes : leaves) && !out(i)) more(i); if (leaves && f.loaded[i] !== '---') left.add(i); });
     };
     sim.CLEAR_FILAMENT = (a) => { const n = a.TOOL === undefined ? tc().tool : +a.TOOL; sim.slots(); const c = sim.counts[n]?.n, was = out(n); clear(a); sim.slots(); if (sim.o.filaments.slots?.[n] && sim.counts[n].n === c && !was) sim.o.filaments.slots[n].changes = ++sim.counts[n].n; };
     // (each pause has a number, whatever began it: PAUSE, M25, a sensor.  One that is paused already is not paused again)

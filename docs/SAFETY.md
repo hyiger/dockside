@@ -616,6 +616,7 @@ of the port) have none.
 | 439 a chamber sensor that says 0 is shown as 0 °C, and heaters and prints are offered while the printer keeps the heaters off and cancels each print | `439:` in both files; in `test/rules.mjs`: `439:` | fails, *Cool down* and a chamber that is only warm pass |
 | 440 the bars of the fans that the printer holds at full speed can be moved, and nothing happens | `440:` | fails |
 | 442 Home has two temperatures of the chamber, and the one on its tile isn't the one that the printer goes by | `442:` | fails, a printer without `[chamber_protection]` passes |
+| 443 the simulated printer counts filament as it leaves its sensor in a print, and has the tool of a filament change as out only at its question. The printer counts it when it's back, and notes the change before it pulls the filament | `443:`, `asks: the printer counts whatever` | fails, the printers from before pass |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

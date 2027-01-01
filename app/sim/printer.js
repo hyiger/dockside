@@ -605,7 +605,7 @@ export class SimPrinter {
     // the material, for the change alone.  A change that goes on after an error keeps what it noted as it began)
     const e = this.o.extruder.target, has = e >= 170 ? e : this.o['gcode_macro RESUME'].last_extruder_temp.temp, own = has >= 170 ? has : 0, is = this.fil(t)[0], temp = own && own >= is - 15 ? own : is;
     this.changerJob(); if (!mine) Object.assign(m, { temp, own }); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
-    await this.heat(temp); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
+    await this.heat(temp); this.rams600?.(t); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
   }
   // (each of its buttons has the numbers of the pause and of the print that it is for, and of the change where that is counted: next.js)
   get no600() { const m = this.o['gcode_macro M600']; return ` PAUSE=${m.pause} JOB=${m.job}${m.change === undefined ? '' : ` CHANGE=${m.change}`}`; }

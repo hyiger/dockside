@@ -410,6 +410,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | OWN-4 | Load it on the printer, look at a second screen | The same name and color there | R | `editor: in a filament change of a print` |
 | FDB-1 | Filament DB on, with a connection string, against your real one. Off again. Forget it | The spools are there, with their weights. The string is never shown or logged | S R | `Filament DB: off and on, a connection string, forgotten` |
 | FDB-2 | Load a spool, print something, compare the weight | It is less by about what the slicer said, once | S R | `Filament DB: the printer takes a print off its spool` |
+| FDB-7 | Cut the filament of the printing tool, no backup, with a spool from Filament DB in it. At the question, **Cancel print**. Then once more in a new print: push new filament in, go on, and let it end | The first time that spool has less by what was printed. The second time that tool is left out, as its filament was changed. A printer from before 2026-12-31 leaves it out both times | S R | `443: a spool that ran out` |
 | FDB-3 | Give a spool that is in one tool to another | Not possible, or it says where it is | S | `168:` `241:` |
 | FDB-4 | Start a print with a spool that has too little | It says how much is missing before the start | S R | `stock: too little` |
 | FDB-5 | Switch Filament DB's computer off, then print | It says that the amounts are unknown. The print starts after some seconds | S R | `235:` |

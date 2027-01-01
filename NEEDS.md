@@ -590,8 +590,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     filament change at rest, `_AUTOLOAD_LOAD`, `COLD_PULL`, cleaning, preheating and `SET_FILAMENT_SPOOL`. `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
     whatever is recorded for a tool, also the same material once more, and that the tool is forgotten because its filament has left the
-    sensor. In a print nothing is forgotten: there it counts when filament is back at the sensor (since #590 of 2026-12-31. A port from
-    before that counts it when it leaves). (A printer from before #511 doesn't count a
+    sensor. In a print and in a load nothing is forgotten: filament that leaves there counts when it is back at the sensor, and if it
+    stays out, once, when the printer forgets it after that (since #590 of 2026-12-31. A port from before that counts it as it
+    leaves, and once more when it forgets it). While it is out, only `SENSOR` tells. (A printer from before #511 doesn't count a
     material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
 
     | What is another one | Text |
@@ -599,7 +600,7 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     | `TYPE` or `CHANGES` | `What is recorded for tool 1 has changed since (it's PETG now), so nothing was done` |
     | `SENSOR` | `The sensor of tool 1 sees filament, so nothing was done`, or `The sensor of tool 1 doesn't see filament any more, so nothing was done` |
     | a load of that tool waits, or its result is looked at | `Tool 1 is being loaded, so nothing was done` |
-    | `M600` has pulled its filament out | `The filament of tool 1 is being changed, so nothing was done` |
+    | `M600` is changing its filament: from right before it pulls the old one back (before #590: once it has) until it feeds the new one | `The filament of tool 1 is being changed, so nothing was done` |
 
     `SENSOR=1` passes while the sensor still sees filament: somebody has read that on the page, and says that it is empty all
     the same. Dockside leaves `SENSOR` out where the sensor says nothing: it is off, or doesn't answer. `_SCREEN_CHECK` isn't used
