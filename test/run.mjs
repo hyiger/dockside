@@ -7746,9 +7746,9 @@ await test('360: a long press on a move arrow is one move, and the long press on
 // (a flick at the edge of the page or list, and while it still glides a finger on what is wanted, as soon as that is in sight.  It says how far
 // the page had gone when the finger came down.  And how many ms after the last move that was: on a busy computer it can be that late that
 // the page is at rest again.  There the flick itself can be too slow as well, and the page stops short of it: then it is flicked once more, from where it began)
-const glide359 = async (p, sel, ms, { x = 8, y = 420, by = 84, dy = 0, of = 'scrollY', least = 20 } = {}) => {
+const glide359 = async (p, sel, ms, { x = 8, y = 420, by = 84, dy = 0, of = 'scrollY', least = 20, slow = 0 } = {}) => {
   await p.js(`window.late359||=(()=>{const o={t:-1e6,is:0};addEventListener('scroll',(e)=>o.t=e.timeStamp,true);addEventListener('pointerdown',(e)=>o.is=Math.round(e.timeStamp-o.t),true);return o})();0`);
-  const flick = () => p.thumb([['down', x, y, 10], ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);
+  const flick = () => p.thumb([['down', x, y + (slow && slow + 20), 10], ...Array.from({ length: slow }, (_, i) => ['move', x, y + slow - i - 1, 100]), ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);   // (slow: dragged for that many tenths of a second before it is thrown)
   await flick(); let more = 2;
   for (let end = Date.now() + 1500; ;) { const b = await p.js(`(()=>{const e=document.querySelector('${sel}'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2+${dy};return{x,y,at:${of},hit:e.contains(document.elementFromPoint(x,y+16))&&e.contains(document.elementFromPoint(x,y-8))}})()`);
     if (b.hit && b.at >= least) { await p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 400]]); return p.js('late359.is'); }
@@ -7804,7 +7804,10 @@ await test('359: the tap right after a flick or a drag counts, also when the bro
     await p.js(`dockside.acts.go('home');0`); await sleep(600); await p.js(`dockside.acts.tool(1);0`); await till(p, `!!document.querySelector('.over .grab')`); await sleep(600); const g = await p.js(`(()=>{const r=document.querySelector('.over .grab').getBoundingClientRect();return[r.x+r.width/2,r.y+20]})()`); await drag359(p, g, [g[0], g[1] + 260]); eq(await p.js('dockside.ui.sheet'), null, 'it is pulled down'); await to('Files'); eq(await view(), 'files', `after a sheet that was pulled down${how}`);
     await p.js(`dockside.acts.go('settings');0`); await p.see('Brightness'); await sleep(600); const b = await p.js(`(()=>{const r=document.querySelector('[data-slide=bright]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, b, [b[0] + 90, b[1]]); await to('Control'); eq(await view(), 'control', `after a bar${how}`);
     // once, and not once more when the browser makes a tap of it after all
-    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); await drag359(p, [640, 700], [640, 630]); await to('X plus'); await sleep(500); eq(await ran(p, '/./'), ['SCREEN_MOVE X=10'], `a move arrow after a drag${how}`); await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(600); await p.js('ran.length=0;0'); const l = await p.js(`(()=>{const r=document.querySelector('[data-act=light]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, [640, 700], [640, 630]); await on(l); await sleep(600); eq((await ran(p, '/SET_LED/')).length, 1, `a switch after a drag${how}`);
+    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); await drag359(p, [640, 700], [640, 630]); await to('X plus'); await sleep(500); eq(await ran(p, '/./'), ['SCREEN_MOVE X=10'], `a move arrow after a drag${how}`);
+    // (a quick swipe that begins on a button is no tap of it, as ever)
+    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); const s = await p.find('X plus'); await drag359(p, [640, 700], [640, 630]); await p.fingers([p.line([s.x, s.y], [s.x - 24, s.y])], 80, 250); await sleep(500); eq(await ran(p, '/./'), [], `a short swipe over an arrow after a drag${how}`);
+    await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(600); await p.js('ran.length=0;0'); const l = await p.js(`(()=>{const r=document.querySelector('[data-act=light]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, [640, 700], [640, 630]); await on(l); await sleep(600); eq((await ran(p, '/SET_LED/')).length, 1, `a switch after a drag${how}`);
   }
 });
 await test('359: on a phone the bar of the pages counts while the page glides, also when the browser makes no tap of that, and what glides presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
@@ -7823,19 +7826,42 @@ await test('359: on a phone the bar of the pages counts while the page glides, a
 // (a display that is slow hears of the whole glide as of one jump, and then of the finger.  The page is at its end by then, so it doesn't move under that finger either)
 await test('359: on a page that is busy a finger that stops its glide starts nothing', 'page&narrow&speed=5&port=asks', async (p) => {
   await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const HOME = '[data-act=home][data-hold]';
-  await p.js(`window.ends=[];window.busy359={};for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);{const work=(ms)=>{const t=performance.now();while(performance.now()-t<(ms||0));};addEventListener('pointerdown',()=>{if(busy359.nth===++busy359.n)work(busy359.down)},true);addEventListener('pointercancel',()=>work(busy359.taken))}0`);
-  // busy when the browser takes the finger, and when a second flick begins: there the page hears that the first glide is over after that finger has gone
-  for (const [what, o] of [['one flick', { taken: 400 }], ['two flicks', { nth: 2, down: 120 }]]) for (let n = 1, tries = 0; n < 4; n++) {
+  await p.js(`window.ends=[];window.busy359={};for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);{const work=(ms)=>{const t=performance.now();while(performance.now()-t<(ms||0));};addEventListener('pointerdown',()=>{if(busy359.nth===++busy359.n)work(busy359.down)},true);addEventListener('pointercancel',()=>work(busy359.taken));addEventListener('touchend',()=>{const ms=busy359.let;if(!ms)return;busy359.let=0;ends.push(['lift',Math.round(scrollY)]);work(ms)},true)}0`);
+  // busy when the browser takes the finger, when that lifts after a slow drag, and when a second flick begins: there the page hears that the first glide is over after that finger has gone
+  for (const [what, o] of [['one flick', { taken: 400 }], ['a slow drag, and then a throw', { let: 400 }], ['two flicks', { nth: 2, down: 120 }]]) for (let n = 1, tries = 0; n < 4; n++) {
     await p.js('scrollTo(0,0)'); await sleep(500); await p.js(`ran.length=0;ends.length=0;busy359={n:0,...${JSON.stringify(o)}};0`);
     if (o.nth) await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 490 - 10 * i, 10]), ['up', 8, 440, 50]]);
-    const late = await glide359(p, HOME, 800, { y: 500, by: o.nth ? 240 : 300, least: 200 }); await sleep(300);
-    const e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), from = e.slice(0, i).findLastIndex(([w]) => w === 'pointerdown'), jumps = i - from - 1;
+    const late = await glide359(p, HOME, 800, { y: o.let ? 470 : 500, by: o.nth ? 240 : o.let ? 200 : 300, least: o.let ? 280 : 200, slow: o.let ? 27 : 0 }); await sleep(300);
+    const e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), from = e.slice(0, i).findLastIndex(([w]) => w !== 'scroll'), jumps = i - from - 1;
     if (late < 100) eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], `Home, ${what}, ${n}`);
     if (late < 100 && jumps > 0 && jumps < 4) continue;
     // (the page was at rest again, where the finger counts, or not that busy: then this one says nothing)
     if (++tries > 11) throw new Error(`${what}: it wasn’t busy, or didn’t glide, ${n}, ${late} ms: ${JSON.stringify(e)}`); n--; await sleep(2500); await p.js(`sim.run('M84');0`); await p.see('Not homed');
   }
   await p.js('busy359={};scrollTo(0,0)'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0;0'); await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest');
+});
+// (a short touch is over before such a page hears of anything: of the finger, that it has lifted, and only then that the page has moved.  And
+// it can come so that the page has heard of no move at all, or right before it isn't busy any more)
+await test('359: ... nor does a short one, which the page hears of before it hears that it has glided', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await sleep(600);
+  await p.js(`window.ends=[];window.work359=null;for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY),e.target.closest?.('.jog.Ym')?1:0]),true);{const go=()=>{const w=work359;work359=null;const t=performance.now();while(performance.now()-t<w.ms);};addEventListener('pointercancel',()=>work359?.at==='taken'&&go());addEventListener('touchend',()=>work359?.at==='lift'&&setTimeout(go,work359.in),true)}0`);
+  // at: when the page begins to be busy.  ms: for how long.  when: how long after the throw the finger comes.  gone: how far the page thinks that it has gone by then
+  for (const [what, o] of [['busy right after the throw', { at: 'lift', in: 30, ms: 400, when: 150, gone: 150 }], ['a page that has heard of no move', { at: 'taken', ms: 600, when: 200, gone: 0 }], ['a finger right before the page goes on', { at: 'lift', in: 30, ms: 200, when: 205, gone: 150 }]]) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`${what}: the page never glided under a finger that it heard of too late: ${JSON.stringify(await p.js('ends.slice(-8)'))}`);
+    const from = o.gone ? 0 : 140; await p.js(`scrollTo(0,${from})`); await sleep(600); const a = await p.js(`(()=>{const r=document.querySelector('.jog.Ym').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`); await p.js(`ran.length=0;ends.length=0;work359=${JSON.stringify(o)};0`);
+    await p.thumb([['down', 8, 420, 10], ...Array.from({ length: 6 }, (_, k) => ['move', 8, 400 - 20 * k, 10]), ['up', 8, 300, o.when], ['down', a.x, Math.min(570, a.y - o.gone), 60], ['up', a.x, Math.min(570, a.y - o.gone), 700]]);
+    const e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), on = e[i][2] && e.at(-1)[1] > e[i][1] + 20; if (!on) continue;   // (on the arrow, as the page saw it, and that was still on its way)
+    n++; eq(await ran(p, '/./'), [], `${what}, ${n}`);
+  }
+  // as busy, and nothing was thrown: there the finger counts
+  await p.js('scrollTo(0,120)'); await sleep(2600); const a = await placeOf(p, '.jog.Ym'); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<400);},50);0`); await sleep(120); await p.thumb([['down', a.x, a.y, 60], ['up', a.x, a.y, 900]]); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10'], 'without a flick');
+});
+await test('359: ... but after a finger that has thrown nothing the next one counts at once', 'page&narrow&speed=1&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.size(390, 800, true); await ear(p); await sleep(800); await p.js(`window.work359=0;addEventListener('pointercancel',()=>{const ms=work359,t=performance.now();work359=0;while(performance.now()-t<ms);});0`); const PAUSE = '#screen main [data-act=pause]';
+  for (const busy of [0, 900]) {
+    await p.js('scrollTo(0,0)'); await sleep(700); await p.js(`dockside.seen();ran.length=0;work359=${busy};0`); await p.thumb([['down', 380, 400, 20], ...Array.from({ length: 6 }, (_, k) => ['move', 380, 390 - 10 * k, 40]), ['move', 380, 340, 300], ['up', 380, 340, 0]]);
+    await till(p, 'scrollY>40'); const b = await placeOf(p, PAUSE); await p.thumb([['down', b.x, b.y, 80], ['up', b.x, b.y, 300]]); await till(p, `ran.some((l)=>/^PAUSE/.test(l))`, 3000); await p.see('Paused'); await p.ready('Resume'); if (!busy) { await p.js(`sim.run('RESUME');0`); await p.gone('Paused'); await p.ready('Pause'); await sleep(600); }
+  }
 });
 // (what has been read out, and how often: a line that comes is one)
 const readOut = async (p) => { await p.js(`window.lines385||=(()=>{const l=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((m)=>m.forEach((x)=>x.addedNodes.forEach((n)=>l.push(n.textContent)))).observe(e,{childList:true});return l})();0`); return p.js('lines385.splice(0)'); };
