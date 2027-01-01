@@ -34,11 +34,23 @@ printer when you try something for the first time.
 
 "Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 
+## Get it
+
+**On a Core One with INDX you don't have to download anything.** The
+[Klipper for that printer](https://github.com/hyiger/coreone-indx-klipper) brings the Dockside that fits it:
+in the browser at `http://<name of the printer>.local/dockside/`, and on a display of the Raspberry Pi. It
+updates Dockside too.
+
+The [releases](https://github.com/hyiger/dockside/releases) here are for a look at the simulated printer on
+your own computer, and for people who set up their Raspberry Pi by hand. So far they are test releases.
+
 ## Run it yourself
+
+Unpack the file of a release, or clone this repository. In that folder:
 
     node serve.mjs
 
-Then open <http://127.0.0.1:8127/app/>. Needs Node 20, nothing to install.
+Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to install.
 
 | Address | What |
 |---|---|
@@ -72,8 +84,8 @@ hosted page talk to a printer in your network, and that page says so. An address
 such as a port that is too large, is said at once, too. Open your copy as `http://127.0.0.1:8127/...`, with the
 number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
 (the page gets no connection then). The server answers the computer it runs on only. For another
-device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/` on
-an SD card image of the port. That copy may act on the printer; `/dockside/look` only shows it.
+device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/`, from
+the card image or the installer of the port. That copy may act on the printer; `/dockside/look` only shows it.
 
 **The printer's own copy is the version that the Klipper port names**, and can be older than what is here. The port's
 installer (`coreone/install.sh`, for the first time and for every update) and its SD card image put `~/dockside` on that
@@ -142,7 +154,7 @@ Placeholder:
   was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
   question that nobody has read. After the dark screen it is 0.8 seconds, and somebody who goes on tapping in one
   place presses what has come up there after 1.5 seconds. A button that is held there begins to fill when that half
-  second is over. The same button again, the keys, the steps and the arrows are as quick as ever, and *STOP* never
+  second is over. The same button again, the keys, the steps and the arrows wait only after the dark screen, and *STOP* never
   waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
   touch does nothing, hammering on it works. What it says between the two is at the top, clear of *Pause*,
@@ -194,7 +206,8 @@ Placeholder:
   the window. A finger that stops a page while it glides presses and holds nothing. One that goes up or down
   scrolls, also from a bar or from the drawing of the bed. A bar follows only a finger that goes sideways.
   Two fingers enlarge the page, up to what the browser allows, and make it small again. Meanwhile one finger moves it,
-  also from a bar or a picture, and what opens is brought into the window. **STOP and the bar of the pages stay where
+  also from a bar or a picture, and what opens is brought into the window. After the dark screen or a
+  lost connection the same part of the page is in it, and so is that of the list of files after a look at one. **STOP and the bar of the pages stay where
   they are on the glass, and as large**, and so does what STOP says.
   Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
@@ -210,7 +223,8 @@ Placeholder:
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
   Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
   which has it again after a lost connection. Any key wakes the dark screen, does nothing else until it
-  lifts, and leaves the focus where it was. A dashed line is around the button, the bar or the object on the bed
+  lifts, and leaves the focus where it was. For 0.8 seconds after the dark no key does anything, whoever has lit the
+  screen, but Enter and the space bar on *STOP*. A dashed line is around the button, the bar or the object on the bed
   that the next key goes to. A title that has the focus has none. The line around a tool in the
   printhead, and around what is selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
@@ -497,7 +511,7 @@ Placeholder:
   connects undoes it. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. What is wrong with
   a print that goes on, such as a fan that stopped, wakes it once and then stands on it, also with **Screen off**. Any touch
-  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**.
+  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**, or three presses of a key where it has the focus.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |

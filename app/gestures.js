@@ -83,6 +83,13 @@ function pin() {
 }
 vv?.addEventListener('resize', pin); vv?.addEventListener('scroll', (e) => { pin(); if (large()) moved(document, e.timeStamp); });
 addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another layout, once it is there)
+// Where the window is on the page.  In one that is enlarged it has a place of its own beside scrollY, and scrollTo leaves that alone.  So a
+// mark is brought into its corner there, as a title is (inWindow in app.js)
+export const windowAt = () => ({ x: vv.pageLeft, y: vv.pageTop });
+export function windowTo({ x, y }) {
+  if (vv.scale < 1.001) return scrollTo(0, y);
+  const e = document.createElement('span'); e.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:1px;height:1px`; document.body.append(e); e.scrollIntoView({ block: 'start', inline: 'start' }); e.remove();
+}
 // What has only just come under a finger is not what that was put down for.  The second of two quick taps lands on what the first
 // one has brought up, or has uncovered, and a tap on a page lands on the question that came in that moment.  So a finger presses
 // only what was there, in that place, for the half second before it came down, by what each drawing had put on the glass.
@@ -94,8 +101,8 @@ addEventListener('dockside-fit', () => vv && queueMicrotask(pin));   // (another
 // what is held and for a bar that is dragged.  They are seen meanwhile: so a hold begins when that half second is over, if the finger
 // is still there, and a bar counts if it was there for that long when the finger lifts (looked).  In a dialog everything is new, its
 // Close too: it can come up by itself.
-//   Never STOP: that comes before all of this (see pressStop).  Nor the keys: they are typed blindly, each beside the last one, they send
-// nothing, and what they do is seen at once.  Nor the same button again, such as a step or an arrow: if it has stayed there since, it is
+//   Never STOP: that comes before all of this (see pressStop).  Nor the keys, but after the dark: they are typed blindly, each beside the
+// last one, they send nothing, and what they do is seen at once.  Nor the same button again, such as a step or an arrow: if it has stayed there since, it is
 // what was meant, whatever it says by now.  Nor a switch, whichever way it stands
 const NEW = 500, AWAKE = 800, ROW = 1500, PLACE = 60, KEYS = new Set(['key', 'keydel', 'keyspace', 'keyshift', 'keylayer']), PRESS = '#screen [data-act], #screen [data-slide], #screen [data-long]';
 let shots = [];                // the last drawings: { t, dark, at, all: [{ el, key, r }], slid }, each on the glass until the next one (at: how far everything was scrolled.  arm: what lay over the rest.  slid: a finger has moved it since)
@@ -108,9 +115,11 @@ function shoot() {
   while (shots[1]?.t < t - 2 * ROW) shots.shift();   // (a page that is busy hears of a finger later)
 }
 const follows = (e) => { const p = point(e), t = e.timeStamp, near = !!tapped && dist(p, tapped) < PLACE, on = near && t - tapped.t < NEW; return { ...p, t, near, from: on ? tapped.from : t, again: on ? tapped.key : null, was: tapped?.t, key: null }; };
+// (was it dark at some moment of the last 0.8 seconds?  Whoever has lit it)
+const dusk = (t) => shots.some((q, i) => q.dark && !(shots[i + 1]?.t < t - AWAKE));
 function early(el, e, { near, from, again, was } = follows(e)) {
   const t = e.timeStamp; if (!el || isStop(el) || ui.sleep) return false;
-  if (shots.some((q, i) => q.dark && !(shots[i + 1]?.t < t - AWAKE))) return true;
+  if (dusk(t)) return true;
   if (KEYS.has(el.dataset.act) || (!near && (el.dataset.hold || el.dataset.slide || !(commands(el) || el.closest('.over'))))) return false;
   const key = which(el), now = shots.at(-1)?.all.find((o) => o.el === el), i = shots.findLastIndex((q) => q.t <= (key === again ? was : Math.max(t - ROW, Math.min(t - NEW, from)))); if (i < 0 || now?.key !== key) return true;
   // (what has moved it since the last drawing was somebody's finger)
@@ -120,6 +129,18 @@ function early(el, e, { near, from, again, was } = follows(e)) {
 }
 // (one that is held or dragged: has it been there for long enough by now, since the finger came down there?)
 const looked = (el, { clientX, clientY }, t) => !early(el, { clientX, clientY, timeStamp: t }, { near: true, from: t });
+// The same for a keyboard that is there.  What had the focus has it again after the dark, and nobody has seen yet what that is.  So for as
+// long as a finger presses nothing, no key does either: it would move the head, pause the print, close a dialog or take the focus on.  And
+// one that came down before that does nothing until it lifts: not its repeats, and not the lift, which is what presses a button with the
+// space bar.
+//   But STOP: Enter and the space bar press that where it has the focus.  With the key that wakes the screen it takes three.
+// (true: this key is not for the page.  keys.js hears it before wakeKey in settings.js does: it can be asked twice for one)
+const idle = new Set();        // the keys that are down and do nothing
+export function blind(e) {
+  const key = e.code || e.key; if (e.type === 'keyup') return idle.delete(key);
+  if (ui.sleep || (dusk(e.timeStamp) && !((e.key === 'Enter' || e.key === ' ') && isStop(document.activeElement)))) idle.add(key); else if (!e.repeat) idle.delete(key);
+  return idle.has(key);
+}
 // (for the tests, that are faster than a hand: what is there now has been looked at)
 export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; };
 // After every drawing: lets go of what is not there any more, and marks a

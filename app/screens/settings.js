@@ -5,6 +5,7 @@ import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
 import { troubled, troubles } from './home.js';
+import { blind } from '../gestures.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
@@ -72,15 +73,12 @@ const fresh = () => { const t = performance.now(), all = troubles().map(([k]) =>
 // (what is wrong by then stands on the dark screen, and doesn't wake it again a moment later)
 acts.dark = () => { fresh(); set({ sleep: true }); };
 acts.wake = () => { touch(); set({ sleep: false }); };
-// Any key wakes it as well, and does nothing else.  It is still down when the page comes up and what had the focus has it again:
-// so nothing of it gets there until it lifts, neither its repeats nor the lift, which is what presses a button with the space bar.
-// (A repeat wakes nothing: Enter on "Sleep now" can still be down.  ui.woke: keys.js hears the keys before this.  True: this one has woken it)
+// Any key wakes it as well, and does nothing else.  Nor do those that come right after it: see blind in gestures.js
+// (A repeat wakes nothing: Enter on "Sleep now" can still be down.  True: this one has woken it)
 export function wakeKey(e) {
-  if (e.type === 'keydown' && !e.repeat) ui.woke = ui.sleep;
-  if (!ui.woke) return;
+  if (!blind(e)) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  if (ui.sleep) { acts.wake(); return true; }
-  if (e.type === 'keyup') ui.woke = false;
+  if (ui.sleep && e.type === 'keydown' && !e.repeat) { acts.wake(); return true; }
 }
 // Whatever asks for somebody keeps it awake, or wakes it
 const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['head', 'screws'].includes(ui.sheet?.k) || ['run', 'hand', 'next', 'aside', 'temp'].includes(ui.cal?.state) || failedChange() || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');

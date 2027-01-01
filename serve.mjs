@@ -15,8 +15,10 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 http.createServer(async (req, res) => {
   try {
     // (in here, too: an address that can't be read, as "/100%" or "//", is one more file that isn't there)
-    let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (path.endsWith('/')) path += 'index.html';
+    // (one slash at the start: with two, normalize on Windows takes it for the name of a computer and leaves ".." in)
+    let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^[\\/]+/, '/'));
+    // (normalize gives "\" on Windows)
+    if (/[\\/]$/.test(path)) path += 'index.html';
     const body = await readFile(join(root, path));
     res.writeHead(200, { 'content-type': (types[extname(path)] || 'application/octet-stream') + '; charset=utf-8',
       'cache-control': 'no-store' });

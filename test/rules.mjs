@@ -216,6 +216,25 @@ for (const [x, want] of [[{}, [215, 215]], [{ off: true }, [215, 215]], [{ temp:
   is('427: a canceled one: its words are of another kind', plateIn({ dropped: { file: 'a.gcode', at: 5, id: 4, mark: 5, what: 5, said: {}, then: [] } }).dropped, { file: 'a.gcode', at: 5, id: 4 });
 }
 
+// --- 350: has the printer's computer run on since a print was scheduled, or was it started anew?
+{
+  const { ranOn } = await import('../app/rules.js');
+  // noted 5000 s after it was started, which was at 1000000 s by its time of day, on a screen whose clock says the same.  h: hours, in s
+  const h = 3600, by = { id: 'a', on: 5000, up: 1000000000, time: 0 }, at = (up, off = 0, id = 'b') => ({ by, up, time: 1000000 + up + off, id });
+  is('350: the same start of Klipper', ranOn(at(6000, 0, 'a')), true); is('350: ... also with a time of day that was put right', ranOn(at(6000, -9 * h, 'a')), true);
+  is('350: Klipper was restarted', ranOn(at(6000)), true);
+  for (const off of [-10 * h, -2 * h, -61, 61, 300, h]) is(`350: ... and its time of day was put right by ${off} s`, ranOn(at(6000, off)), true);
+  is('350: ... by more than it had been on: that can be a new start', ranOn(at(6000, 2 * h)), false);
+  is('350: ... but not for a page that has seen the old start of Klipper on this connection', ranOn({ ...at(6000, 2 * h), heard: ['a', 'b'] }), true); is('350: ... and one that has seen another one knows nothing', ranOn({ ...at(6000, 2 * h), heard: ['b'] }), false);
+  // started anew 100 s after the note: it has been on for a shorter time than then, or it was started that much later
+  is('350: the computer was started anew', ranOn({ by, up: 60, time: 1005000 + 100 + 60, id: 'b' }), false); is('350: ... and has been on for longer than before by now', ranOn({ by, up: 6000, time: 1005000 + 100 + 6000, id: 'b' }), false);
+  is('350: ... without a time of day', ranOn({ by, up: 60, id: 'b' }), false); is('350: nobody can say', ranOn({ by, up: 6000, id: 'b' }), null);
+  // just started, when it was noted: a minute has to do
+  const soon = { id: 'a', on: 20, up: 1000000000, time: 0 }; is('350: noted right after its start', ranOn({ by: soon, up: 100, time: 1000100, id: 'b' }), true); is('350: ... started anew', ranOn({ by: soon, up: 100, time: 1000020 + 90 + 100, id: 'b' }), false);
+  // a note of an older version
+  const old = { id: 'a', up: 1000000000, time: 0 }; is('350: noted by an older version', ranOn({ by: old, up: 6000, time: 1006000, id: 'b' }), true); is('350: ... and put right by more than a minute', ranOn({ by: old, up: 6000, time: 1006061, id: 'b' }), false);
+}
+
 // --- 374: what may still move or heat after the connection was lost, by name.  there: the printer has it, and its page comes back
 {
   const { doubtful } = await import('../app/store.js');
