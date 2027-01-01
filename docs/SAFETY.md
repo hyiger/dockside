@@ -90,16 +90,17 @@ within a print don't.
 | A nozzle came off the head and isn't back, or the head holds one that nobody knows (a print only, now or at its time) | The head lost the nozzle of T*n*, or Unknown nozzle in the printhead | *Recover nozzle*. *Start print* and *Start later* lead there too, and send nothing |
 | A dock was given up or not measured, and X and Y aren't homed | Printhead may be in dock *n* | move it away, then *It's in the middle* |
 | The printer's guided setup left it that way | Printhead may be in a dock | *Resume setup* |
-| The printer's guided setup left the dock screws tight (tool changes only) | Dock screws are tight | *Resume setup* |
-| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes only) | Dock screws are tight | loosen them, then *All loosened* |
+| The printer's guided setup left the dock screws tight (tool changes and prints) | Dock screws are tight | *Resume setup* |
+| A dock was calibrated from Care or a console since the screws were last said to be loose (tool changes and prints) | Dock screws are tight | loosen them, then *All loosened* |
 | The record of all this can't be read, and X and Y aren't homed | Is the printhead clear of the docks? | look at it, then *It's clear* |
-| Whether the dock screws are tight can't be read (tool changes only) | Are the dock screws loosened? | look at them, then *All loosened* |
+| Whether the dock screws are tight can't be read (tool changes and prints) | Are the dock screws loosened? | look at them, then *All loosened* |
 
 A dock is measured with an **empty printhead** (`headEmpty`): the printer would first put the tool away that is in it,
 into a dock whose screw has just been tightened. With a tool or an unknown nozzle in the head, or when that can't be
-read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page names the tool and offers to park
-it. *Start* at the docks of the printer's own setup waits for the same; there the way out is *Stop*, as the printer parks
-nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
+read, *Measure dock*, *Continue to dock* and *Retry dock* send nothing, and the page says which of these it is. A tool that
+the printer knows can be parked right there. For a nozzle that it can't identify the page has no button: *Recover nozzle* is
+the way out, which comes up by itself, and after *Later* is on Home and in Control. *Start* at the docks of the printer's own
+setup waits for the same; there the way out is *Stop*, as the printer parks nothing while its setup waits for an answer. With an empty head the docks can be measured while the screws are tight,
 which is what they are tight for. A tool that comes into the head between two docks, such as in a print, can't be parked
 with these tight screws, and with it no dock can be measured: so *Continue to dock* and *Retry dock* ask to loosen them.
 After that the page offers to park the tool, and goes on with the docks that are left, with the screws tightened again.
@@ -146,7 +147,21 @@ hours away at a time that nobody knows. So its page lists what has to be so alre
 minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
 somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
 that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+
+Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament
+change, a cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull
+(inspect the tip, reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), the start of the
+printer's guided setup, and a calibration that was stopped with the head at a dock. They get the same warning and the same
+cancel in place of the printer's sentence about the hand, which comes back after the cancel. The rest of its text stays, and
+so do its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away
+too. Where Dockside doesn't find it, as in other words of the printer, none of its text is shown for that long.
+
 STOP and every *Cancel* stay available in all of these states.
+
+A double tap on *Cancel scheduled print* does nothing more than one. The place of that button stays empty after the cancel
+(`dueSlot`), and what says that somebody has looked is never above, below or in that place: *It's clear*, *It's in the middle*,
+*All loosened*, *Plate is clear*, *All tools empty*, and the answers at the foot of a question of the printer. The text above gets
+shorter by the cancel and moves the row.
 
 ## Commands, and who can still refuse them
 
@@ -358,7 +373,7 @@ A printer with both of them refuses that print by itself, and says why.
 | A print | file, its number since the start of Klipper, the number of prints from a computer, the start of Klipper (`job()`) | its end, another print, STOP, a lost connection |
 | The tool assignments of a print | as last seen while it ran, in this connection | any change of them |
 | A scheduled print | the printer's own number for it (`ID`). What Dockside knows of it is noted before it is sent (#370), so the other screens have its time, its file and its tools also when the page that sent it is closed before the answer. Until it has a number it is known by the look at the file that is sent with it (`SEEN`), or by how long it waits | another one, also of the same file. The printer refused it, or never got it: the note goes. A screen that has been there all the time finds it too, as it reads the notes again after a refusal. A print that comes more than 15 minutes later isn't taken for the noted one by how long it waits |
-| The time of a scheduled print | noted with it by the printer's own clocks (`by` in `plate.js`): the one that Klipper counts by, which nobody sets and which goes on over a restart of Klipper, and the time of day there, for when the printer's computer was started anew. So the start that a screen shows, its last look, the message after a restart and the wait that *Plate is clear* sends are for the same moment, whatever the clock of that screen says | nothing: a clock that is put right changes only how the time is shown. Noted by an older version of Dockside: the clock of the screen counts, unless it was connected when the print was scheduled. The same where that part of the note can't be read, except that a screen that wasn't connected then takes the last look at once. Without any time that can be read, the message after a restart and *Plate is clear* say so |
+| The time of a scheduled print | noted with it by the printer's own clocks (`by` in `plate.js`): the one that Klipper counts by, which nobody sets and which goes on over a restart of Klipper, and the time of day there, for when the printer's computer was started anew. Whether it was is told by how long it had been on (`ranOn` in `rules.js`), so that a time of day that is put right isn't taken for it. So the start that a screen shows, its last look, the message after a restart and the wait that *Plate is clear* sends are for the same moment, whatever the clock of that screen says | nothing: a clock that is put right changes only how the time is shown. One case is left: the printer's time of day is put forward by more than that computer had been on, and Klipper restarts, and the screen wasn't connected all the while. That looks like a computer that was started anew, and the time of day counts. Noted by an older version of Dockside: the clock of the screen counts, unless it was connected when the print was scheduled. The same where that part of the note can't be read, except that a screen that wasn't connected then takes the last look at once. Without any time that can be read, the message after a restart and *Plate is clear* say so |
 | The filament of a scheduled print | what was in each of its tools when it was scheduled, also when it prints as it was sliced: the material, the filament and, with Filament DB, the roll. It goes with it to the other screens, and while it waits for the plate | another filament or another roll in one of them, or one that was known then and that nobody knows any more: said at once, and canceled shortly before its time. Another name for the same one changes nothing, and neither does a name for one that nobody knew. A tool that is being loaded is not looked at until that load is over |
 | The tool assignments of a scheduled print | chosen here, noted with that print's `ID`, and kept by the printer (`KEEP=1`). A printer before #414 says only that it keeps something, so they are compared once more when the print has begun | the printer keeps nothing any more, or the connection broke while they were sent: canceled, with the reason. The printer didn't start the print: they go back, and the next print is as it is sliced |
 | A tool that took over | the printer's count of takeovers has gone up since this start, and the assignments are the ones that so many takeovers can lead to (`tookOver`) | the last runout is no sign: it can be from any earlier print |

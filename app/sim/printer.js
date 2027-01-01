@@ -65,7 +65,7 @@ export class SimPrinter {
     this.boot();
     // (somebody has said here that the plate is clear.  A printer that Dockside is new to has no such record: a test takes it away)
     this.db.plate = { clear: true, job: null, mark: { id: this.o.indx_toolchanger.extruded_id, jobs: 0, hosts: 0 } };
-    setInterval(() => this.tick(.1), 100); setInterval(() => this.notify('notify_proc_stat_update', { moonraker_stats: { time: Date.now() / 1000 } }), 1000);
+    setInterval(() => this.tick(.1), 100); setInterval(() => this.notify('notify_proc_stat_update', { moonraker_stats: { time: this.time() } }), 1000);
     setInterval(() => this.publish(), 250);
   }
   on(e, fn) { this.handlers[e].push(fn); return this; }
@@ -73,6 +73,8 @@ export class SimPrinter {
   notify(method, ...params) { if (this.up) this.emit('notify', method, params); }
   // (seconds since its computer was started: the clock that Klipper counts by.  passed: a test lets time go by with it)
   uptime() { return performance.now() / 1000 + this.passed; }
+  // (and its time of day.  clockOff: by how much a test has put that right)
+  time() { return Date.now() / 1000 + (this.clockOff || 0); }
   start() { setTimeout(() => { this.up = true; this.emit('open'); }, 150); }
   fileUrl(p) { return p; }
   // (what a slicer writes below the last move.  nozzles: the size for each tool; false: it can't be read)
@@ -133,7 +135,7 @@ export class SimPrinter {
     const o = this.o;
     switch (method) {
       case 'server.connection.identify': return { connection_id: 1 };
-      case 'machine.proc_stats': return { moonraker_stats: [{ time: Date.now() / 1000 - 1.5 }, { time: Date.now() / 1000 - .5 }] };
+      case 'machine.proc_stats': return { moonraker_stats: [{ time: this.time() - 1.5 }, { time: this.time() - .5 }] };
       case 'server.info': return { klippy_connected: true, klippy_state: o.webhooks.state, moonraker_version: 'v0.11.0-4-gb559b9a' };
       case 'machine.system_info': return { system_info: { network: { wlan0: { ip_addresses: [{ family: 'ipv4', address: '192.0.2.42', is_link_local: false }] } } } };
       case 'machine.reboot': this.off(); setTimeout(() => { this.boot(); this.passed = 20 - performance.now() / 1000; this.start(); }, 7000); return;
