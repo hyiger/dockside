@@ -373,8 +373,8 @@ run with the new version before it goes on a printer.
   before #415 not at a dock that was given up from a console. A printer with both refuses that print by itself, and says why.
 - Dock screws that are tight from docks calibrated in Care or at a console: the printer doesn't know of them, and starts a
   scheduled print (`NEEDS.md`, 34).
-- A nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled print: it homes and
-  fetches a tool while somebody may be putting the nozzle back (asked for: `NEEDS.md`, 55).
+- Before #611 (2026-12-31), a nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled
+  print: it homes and fetches a tool while somebody may be putting the nozzle back (`NEEDS.md`, 55).
 - Which filament is in the tools of a scheduled print is looked at by the screens only. With none connected it starts with
   what is in them then.
 

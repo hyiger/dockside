@@ -628,18 +628,22 @@ hyiger/coreone-indx-klipper#523 (both). The simulator has them at `?port=fan`.*
 
 ## What only the printer can check, the fifth part
 
-*Asked for on 2026-12-31 (hyiger/dockside#348). Not in the port, and not in the simulator.*
+*Done. Asked for on 2026-12-31 (hyiger/dockside#348), and in the port since later that day, with hyiger/coreone-indx-klipper#611. The
+simulator doesn't have it.*
 
-55. **No print starts while a nozzle is off the head or unknown.** `_check_can_start` of `virtual_sdcard.py` and
-    `_PRINT_AFTER_START` of `print_delay.cfg` ask `get_unfinished()` what waits for a hand. A nozzle that came off (`notice`) and
-    one that nobody knows (`state: unknown_nozzle`) aren't part of it. So a scheduled print starts at its time, homes and fetches a
-    tool while a screen asks somebody to put the nozzle back into its dock. With an unknown nozzle it fails at the first tool
-    change. Wanted: the refusal that a dock gets, `The delayed print of ... wasn't started because the head lost the nozzle of T3`,
-    and the same for `SDCARD_PRINT_FILE` and `M24`, except to go on with a paused print. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and
-    `INDX_SET_TOOL` end both states already, and must stay possible.
+55. **No print starts while a nozzle is off the head or unknown.** The start of a print asks `get_start_problem()` of
+    `indx_toolchanger.py` what it has to wait for: what waits for a hand, as before, and now a nozzle that came off (`notice`) and one that
+    nobody knows (`state: unknown_nozzle`) too. `SDCARD_PRINT_FILE`, `M24` of a file that waits for its start, `PRINT_AFTER` when it is set
+    and when its time has come, and the print of a host are refused, with what to do about it: `Cannot start an SD print: the head lost the
+    nozzle of T3. Put it back in its dock. Then pick it up with INDX_PICK_TOOL TOOL=<n>, or run INDX_SET_TOOL TOOL=-1 if the head should
+    stay empty.` A paused print goes on as before. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and `INDX_SET_TOOL` stay possible, and a pick that
+    fails doesn't end it.
 
-    Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
-    connected nobody does.
+    A printer from before that starts a scheduled print at its time, homes and fetches a tool while a screen asks somebody to put the
+    nozzle back into its dock. With an unknown nozzle it fails at the first tool change.
+
+    Dockside starts and schedules nothing in that state, on any printer, and cancels what is scheduled as soon as it sees it. With no
+    screen connected, or for a print that is started in Mainsail, only the printer can.
 
 ## For the Pi's display
 
