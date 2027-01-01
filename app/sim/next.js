@@ -640,6 +640,15 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     };
     sim.late = async (f) => { const a = its; its = {}; if (a.FILE !== f || sim.occupied || !other(f, a)) return begins(f); sim.o['gcode_macro PRINT_AFTER'].kept = false; drop(); sim.respond(err(TOLD(f))); };
   }
+  // A heater test that is refused as it begins (the head is locked after a heat fault, or holds a nozzle that nobody knows) has
+  // tested nothing, the bed neither.  That is kept, with the reason, in the place of what an earlier one found.  One that is refused
+  // before, as a print runs or something waits for a hand, changes nothing
+  if (later) sim.testNozzle = async (a) => {
+    try { await was('testNozzle', a); } catch (e) {
+      if (e.constructor.name !== 'Stopped') Object.assign(sim.o.indx_heater_selftest, { nozzle: 'skipped', nozzle_message: e.message, ...(a.BED !== '0' && { bed: 'skipped', bed_message: "the test didn't start" }) });
+      throw e;
+    }
+  };
   fields();
 }
 

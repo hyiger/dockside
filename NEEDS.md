@@ -54,6 +54,8 @@ somebody at the printer.
    printer: each of the nine once from this screen, the docks and the bin first. The tool offsets have been measured from it.
 5. **The heater test** needs `[indx_heater_selftest]`. *In the port's configuration since 2026-12-17
    (hyiger/coreone-indx-klipper#149).* For a printer without it the screen says "Unavailable on this printer".
+   Since 2026-12-31 (hyiger/coreone-indx-klipper#586) the printer also keeps a test that it refuses as it begins, as
+   `skipped` and with the reason, which the card and its page show (#441). One from before keeps nothing of it.
 6. **Cleaning the nozzle** (Care, Maintenance) sends `SCREEN_PICK TOOL=<n>`,
    `INDX_CLEAN_NOZZLE FOR_PROBING=1`, `M104 S0`, `SCREEN_PARK`: the purge and the wipes of a print's
    start and of the bed mesh, out of the bin, and the tool into its dock. (Until 2026-12-22 it was

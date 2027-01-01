@@ -74,16 +74,23 @@ Object.assign(SimPrinter.prototype, {
   },
   async INDX_DOCK_ABORT() { this.o.indx_toolchanger.calibrating = null; this.o.indx_toolchanger.head_open = false; this.respond(say('Dock calibration given up. X and Y have to be homed again.')); },
 
+  // What the heater test needs of the head before it tests anything.  A head that stopped on a heat fault is locked until that is cleared
+  async testNozzle() {
+    if (this.o.indx_head.latched_faults?.length) throw new Error(this.word('The INDX head has faults. Clear them with INDX_HEAD_CLEAR_FAULTS', 'The INDX head has faults (INDX_HEAD_CLEAR_FAULTS)'));
+    if (this.o.indx_toolchanger.tool < 0) await this.pick(0, true);
+  },
   // (NOZZLE=0: the bed alone, as the port's self-test asks for it.  No tool is fetched then and no
-  // nozzle heated, and what is known of the nozzle stays as it was)
+  // nozzle heated, and what is known of the nozzle stays as it was.  While the fan of the heat break stands still the nozzle is
+  // left out, the bed is tested, and the test ends with an error.  Nor does it begin while something waits for a hand)
   async INDX_HEATER_SELFTEST(a = {}) {
-    const t = this.o.indx_heater_selftest, noz = a.NOZZLE !== '0'; this.refusePrint('INDX_HEATER_SELFTEST'); if (noz && this.o.indx_toolchanger.tool < 0) await this.pick(0, true);
+    const t = this.o.indx_heater_selftest, noz = a.NOZZLE !== '0', waits = this.handWaits(); this.refusePrint('INDX_HEATER_SELFTEST'); if (waits) throw new Error(`Not available now: ${waits}`); if (noz) await this.testNozzle(a); const still = noz && this.o.indx_heatbreak_fan?.stalled, heats = noz && !still;
     Object.assign(t, { running: true, ...(noz ? { nozzle: 'failed', nozzle_message: 'the test did not finish' } : {}), bed: 'failed', bed_message: 'the test did not finish' });
-    this.o.extruder.target = 0; this.o.heater_bed.target = 0; if (noz) await this.until(() => this.o.extruder.temperature < 80);
-    const b0 = this.o.heater_bed.temperature; if (noz) this.o.extruder.target = t.nozzle_target; this.o.heater_bed.target = 110; const line = setInterval(() => t.running && this.respond(say(`Heater self-test: ${noz ? `nozzle heating (${Math.round(this.o.extruder.temperature)}C), ` : ''}bed heating (${Math.round(this.o.heater_bed.temperature)}C)`)), 2500 / this.speed);
-    try { if (noz) { await this.until(() => this.o.extruder.temperature > t.nozzle_target - 2); await this.wait(2); Object.assign(t, { nozzle: 'passed', nozzle_message: `${t.nozzle_target}C after 11s, at most 2.08A` }); this.o.extruder.target = 0; } await this.wait(6); } finally { clearInterval(line); t.running = false; this.o.heater_bed.target = 0; }
+    this.o.extruder.target = 0; this.o.heater_bed.target = 0; if (heats) await this.until(() => this.o.extruder.temperature < 80);
+    const b0 = this.o.heater_bed.temperature; if (heats) this.o.extruder.target = t.nozzle_target; this.o.heater_bed.target = 110; const line = setInterval(() => t.running && this.respond(say(`Heater self-test: ${heats ? `nozzle heating (${Math.round(this.o.extruder.temperature)}C), ` : ''}bed heating (${Math.round(this.o.heater_bed.temperature)}C)`)), 2500 / this.speed);
+    try { if (heats) { await this.until(() => this.o.extruder.temperature > t.nozzle_target - 2); await this.wait(2); Object.assign(t, { nozzle: 'passed', nozzle_message: `${t.nozzle_target}C after 11s, at most 2.08A` }); this.o.extruder.target = 0; } await this.wait(6); } finally { clearInterval(line); t.running = false; this.o.heater_bed.target = 0; }
     Object.assign(t, { bed: 'passed', bed_message: `${Math.round(Math.max(this.o.heater_bed.temperature, b0 + 18))}C after 60s at full power` });
-    for (const k of noz ? ['nozzle', 'bed'] : ['bed']) this.respond(say(`Heater self-test: ${k} passed - ${t[`${k}_message`]}`));
+    for (const k of heats ? ['nozzle', 'bed'] : ['bed']) this.respond(say(`Heater self-test: ${k} passed - ${t[`${k}_message`]}`));
+    if (still) { Object.assign(t, { nozzle: 'skipped', nozzle_message: "the heat break fan isn't turning (0 rpm), and the nozzle can't be heated without it" }); throw new Error(`Heater self-test: nozzle skipped - ${t.nozzle_message}`); }
   },
 
   async INDX_FINISH_LOCK() {},

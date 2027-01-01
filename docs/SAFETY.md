@@ -618,6 +618,7 @@ of the port) have none.
 | 442 Home has two temperatures of the chamber, and the one on its tile isn't the one that the printer goes by | `442:` | fails, a printer without `[chamber_protection]` passes |
 | 443 the simulated printer counts filament as it leaves its sensor in a print, and has the tool of a filament change as out only at its question. The printer counts it when it's back, and notes the change before it pulls the filament | `443:`, `asks: the printer counts whatever` | fails, the printers from before pass |
 | 438 *Preheat* heats PCTG as PC, PETGCF as PETG, PPS as PP and PAHT as PA, and *Extruder* an empty tool that had one of them last | `438:` | fails |
+| 441 after a heater test that the printer refused, its card says *No full test since startup*, also where it said *Failed* before, and its page doesn't say why | `441:` in both files | fails, control passes |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

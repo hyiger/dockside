@@ -268,7 +268,7 @@ Placeholder:
   | 1 Filament sensors | `INDX_FILAMENT_SENSOR_CALIBRATE` | what each sensor says now |
   | 2 Homing | `COREXY_HOME_CALIBRATE` | |
   | 3 Docks | `INDX_DOCK_CALIBRATE`, `_ACCEPT`, `_ABORT`, and `_ASIDE` where the printer has it | one dock after another, the hand in between |
-  | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time |
+  | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time, and why the last test skipped one |
   | 5 Bin position | `INDX_CLEANER_CALIBRATE` | how far the bin is off |
   | 6 Tool offsets | `INDX_TOOL_OFFSET_CALIBRATE` | every nozzle in X and Y, and a table |
   | 7 Bed level | `BED_MESH_CALIBRATE` | the bed as it is being touched |

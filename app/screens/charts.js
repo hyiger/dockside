@@ -34,10 +34,10 @@ export function shaperBars(axis, a) {
 
 export const paBars = (list) => `<div class="pab">${list.map((t) => `<div class="${t.now ? 'now' : ''}"><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><i><u style="width:${t.v ? Math.min(100, t.v / .06 * 100) : 0}%"></u></i><em class="${t.bad ? 'w' : ''}">${t.v != null ? t.v.toFixed(4) : t.bad || t.text ? t.bad || t.text : t.now ? 'Measuring' : t.empty ? 'Empty' : '--'}</em></div>`).join('')}</div>`;
 
-// One temperature over the time of the test
-export function heatLine(name, pts, top, now, state) {
+// One temperature over the time of the test.  (why: of one that was skipped, in the place of its curve)
+export function heatLine(name, pts, top, now, state, why) {
   const W = 420, H = 130, t1 = Math.max(20, pts.length ? pts.at(-1)[0] : 0), X = (t) => t / t1 * W, Y = (v) => H - Math.min(1, v / top) * (H - 8);
-  return `<div class="hl"><h3>${name}<b>${now}</b><span class="${state === 'passed' ? 'good' : state === 'failed' ? 'w' : ''}">${{ passed: 'Passed', failed: 'Failed', skipped: 'Skipped', untested: '' }[state] || ''}</span></h3><svg viewBox="0 0 ${W} ${H + 4}" preserveAspectRatio="none" role="img" aria-label="${name} temperature over time"><path class="grid" d="M0 ${Y(top)}H${W}M0 ${H}H${W}"/>${pts.length > 1 ? `<path class="ln" d="M${pts.map(([t, v]) => `${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join('L')}"/>` : ''}</svg></div>`;
+  return `<div class="hl"><h3>${name}<b>${now}</b><span class="${state === 'passed' ? 'good' : state === 'failed' ? 'w' : ''}">${{ passed: 'Passed', failed: 'Failed', skipped: 'Skipped', untested: '' }[state] || ''}</span></h3>${why ? `<p>${esc(why)}</p></div>` : `<svg viewBox="0 0 ${W} ${H + 4}" preserveAspectRatio="none" role="img" aria-label="${name} temperature over time"><path class="grid" d="M0 ${Y(top)}H${W}M0 ${H}H${W}"/>${pts.length > 1 ? `<path class="ln" d="M${pts.map(([t, v]) => `${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join('L')}"/>` : ''}</svg></div>`}`;
 }
 
 // The head in front of a dock, from above, the docks at the front.  (out: it comes out of there)

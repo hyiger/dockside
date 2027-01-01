@@ -2360,4 +2360,11 @@ await test('439: ... and what only cools goes out all the same', 'control=1', as
   for (let i = 0; i < 30 && !got(/TURN_OFF_HEATERS/).length; i++) await sleep(100); eq([got(/TURN_OFF_HEATERS/).length > 0, sim.o.heater_bed.target], [true, 0], 'sent');
 });
 
+// (the error says why, once, on each screen that is there then)
+await test('441: why the heaters weren’t tested is there on the other screens, and after a reload', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const WHY = 'The INDX head has faults. Clear them with INDX_HEAD_CLEAR_FAULTS', opens = async (w) => { await w.js(`dockside.acts.go('care');dockside.set({care:'cal',cal:null});0`); await w.see('Heaters not tested', 9000); await w.tap('4 Heater test'); await w.see(WHY); await w.see("The test didn't start"); };
+  Object.assign(s.sim.o.indx_heater_selftest, { nozzle: 'failed', nozzle_message: 'it heats too slowly', bed: 'passed' }); s.sim.o.indx_head.latched_faults = ['nozzle_max_temp']; s.sim.publish(); await p.js(`dockside.acts.go('care');dockside.acts.cal('heaters');0`); await p.ready('Start', 9000); await p.tap('Start'); await p.see('No result', 20000); await p.see(WHY);
+  await q.see(WHY); await q.tap('OK'); await opens(q); await q.shot('heaters-refused-other'); await p.tap('Back to calibration'); await opens(p); await p.reload(); await p.see('Ready', 20000); await opens(p);
+}), { before: (sim) => next(sim, true, true, true, true, true, true) });
+
 process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);

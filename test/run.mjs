@@ -8768,6 +8768,45 @@ for (const [port, pctg] of [['back', null], ['fan', [275, 100]]]) await test(`43
   await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCTG')); eq(await heat438(p), [[], ''], 'Preheat goes by the newest rule with every printer');
 });
 
+// --- a heater test that the printer refused, and what is kept of it ---
+const card441 = (p) => p.js(`(()=>{const x=document.querySelector('.cal[data-arg=heaters] span');return [x.innerText.trim(),x.className]})()`), part441 = (p) => p.js(`[...document.querySelectorAll('.hl')].map((x)=>[x.querySelector('h3 span').innerText,x.querySelector('p')?.innerText??null])`);
+const has441 = async (p, o) => { await p.js(`Object.assign(sim.o.indx_heater_selftest,${JSON.stringify(o)});sim.publish()`); await sleep(300); return card441(p); }, NONE441 = ['No full test since startup', ''], LOCK441 = 'The INDX head has faults. Clear them with INDX_HEAD_CLEAR_FAULTS';
+for (const [Q, on] of [['speed=8&port=back', ''], ['speed=8&port=back&page&narrow', ', on a phone']]) await test(`441: after a heater test that was refused, the card says so and its page says why${on}`, Q, async (p) => {
+  const pic = async (name) => { if (!on) return p.look(name); for (const [w, h] of [[360, 740], [568, 320], [390, 844]]) { await p.size(w, h); await small(p, `${name}-${w}`); } }, lock = (l) => p.js(`sim.o.indx_head.latched_faults=${JSON.stringify(l)};sim.publish()`), run = (x = '') => p.js(`sim.script('INDX_HEATER_SELFTEST${x}').then(()=>'done',(e)=>e.message)`), list = async () => { await p.js('dockside.acts.uncal()'); await sleep(200); };
+  if (on) await p.size(390, 844); await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); eq(await card441(p), NONE441, 'no test yet');
+  // one that failed, and then one that somebody starts at a console while the head is locked
+  eq(await has441(p, { nozzle: 'failed', nozzle_message: "it isn't heating (less than 20C in 5s)", bed: 'passed', bed_message: '62C after 60s at full power' }), ['Failed', 'w'], 'a failed one');
+  await lock(['nozzle_max_temp']); eq(await run(), LOCK441, 'refused'); await p.see('Heaters not tested'); eq(await card441(p), ['Heaters not tested', 'w'], 'the card after it');
+  await p.js('dockside.s.errors.length=0;dockside.set({})'); await pic('heaters-refused-card'); await p.tap('4 Heater test'); eq(await part441(p), [['Skipped', LOCK441], ['Skipped', "The test didn't start"]], 'the page behind it'); await pic('heaters-refused');
+  // one from this page says it at once, and the page says it again when somebody comes back to it
+  await p.tap('Start'); await p.see('No result'); await p.see(LOCK441); eq((await p.text()).split(LOCK441).length, 2, 'once'); await p.tap('Back to calibration'); eq(await card441(p), ['Heaters not tested', 'w'], 'and then'); await p.tap('4 Heater test'); await p.see(LOCK441); await list();
+  // what is refused before it begins changes nothing: here as something waits for a hand
+  await has441(p, { nozzle: 'passed', bed: 'passed' }); await p.js(`Object.assign(sim.o['gcode_macro COLD_PULL'],{step:'pull',tool:3});0`); eq([/^Not available now: a cold pull is waiting/.test(await run()), await card441(p)], [true, ['Passed', 'good']], 'refused before it began'); await p.js(`sim.o['gcode_macro COLD_PULL'].step='none'`);
+  // the nozzle alone: the bed keeps what it had
+  await run(' BED=0'); await sleep(300); eq(await card441(p), ['Nozzle not tested', 'w'], 'the nozzle alone'); await has441(p, { nozzle: 'untested', bed: 'untested' }); await run(' BED=0'); await sleep(300); eq(await card441(p), ['Heaters not tested', 'w'], 'and a bed that was not tested before');
+  // the longest reason that the printer has
+  await lock([]); await p.js('dockside.s.errors.length=0;dockside.set({})'); await has441(p, { nozzle: 'skipped', nozzle_message: "The INDX head is holding a nozzle, but the printer doesn't know which one. Run INDX_PARK_NOZZLE DOCK=<n> to park it in its dock (the printer checks that the dock is free first), or INDX_SET_TOOL TOOL=<n> to say which one it is.", bed: 'skipped', bed_message: "it's still at 52C, and the test only starts below 40C" });
+  await p.tap('4 Heater test'); await p.see('DOCK=<n> to park it'); eq((await part441(p))[1], ['Skipped', "It's still at 52°, and the test only starts below 40°"], 'the bed'); await pic('heaters-refused-long');
+  if (on) await p.size(1280, 720, false);
+});
+await test('441: a heater that was left out is named, one that failed counts first, and the rest is as before', 'speed=8&port=back', async (p) => {
+  const page = async () => { await p.tap('4 Heater test'); await sleep(200); const is = await part441(p), plots = await p.js(`document.querySelectorAll('.hl svg').length`); await p.js('dockside.acts.uncal()'); await sleep(200); return [is, plots]; };
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); eq([await card441(p), await page()], [NONE441, [[['', null], ['', null]], 2]], 'no test yet');
+  // the fan of the heat break stands still: the printer leaves the nozzle out, and tests the bed
+  await p.sim('fan'); await p.tap('OK'); await p.tap('4 Heater test'); await p.tap('Start'); await p.see('No result', 30000); const WHY = "the heat break fan isn't turning (0 rpm), and the nozzle can't be heated without it"; await p.see(`nozzle skipped - ${WHY}`); eq(await part441(p), [['Skipped', null], ['Passed', null]], 'its curve stays, and the error says it'); await p.look('heaters-fan-run');
+  await p.tap('Back to calibration'); eq([await card441(p), await page()], [['Nozzle not tested', 'w'], [[['Skipped', WHY.replace('the', 'The')], ['Passed', null]], 1]], 'the nozzle'); await p.look('heaters-nozzle-card'); await p.tap('4 Heater test'); await p.look('heaters-nozzle'); await p.js('dockside.acts.uncal()');
+  for (const [o, card, parts] of [[{ nozzle: 'passed', bed: 'skipped', bed_message: 'why <b>' }, ['Bed not tested', 'w'], [['Passed', null], ['Skipped', 'Why <b>']]], [{ nozzle: 'failed', bed: 'skipped' }, ['Failed', 'w'], [['Failed', null], ['Skipped', 'Why <b>']]], [{ nozzle: 'skipped', bed: 'failed' }, ['Failed', 'w'], [['Skipped', WHY.replace('the', 'The')], ['Failed', null]]],
+    // (what a hand had to do at that moment isn't said again later: see messageOf)
+    [{ nozzle: 'skipped', nozzle_message: 'The head may still be in dock 2. Push it straight out of the dock and to the middle of the bed, then run INDX_DOCK_ASIDE', bed: 'passed' }, ['Nozzle not tested', 'w'], [['Skipped', 'The head may still be in dock 2.'], ['Passed', null]]], [{ nozzle: 'skipped', nozzle_message: '', bed: 'passed' }, ['Nozzle not tested', 'w'], [['Skipped', null], ['Passed', null]]], [{ nozzle: 'passed', bed: 'failed' }, ['Failed', 'w'], [['Passed', null], ['Failed', null]]], [{ nozzle: 'passed', bed: 'passed' }, ['Passed', 'good'], [['Passed', null], ['Passed', null]]], [{ nozzle: 'passed', bed: 'untested' }, NONE441, [['Passed', null], ['', null]]]]) eq([await has441(p, o), (await page())[0]], [card, parts], JSON.stringify(o));
+});
+await test('441: the printer of before keeps nothing of a heater test that it refuses, and the card stays as it was', 'speed=8&port=fan', async (p) => {
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await has441(p, { nozzle: 'failed', nozzle_message: 'why', bed: 'passed' }); await p.js(`sim.o.indx_head.latched_faults=['nozzle_max_temp'];sim.script('INDX_HEATER_SELFTEST').catch(()=>{});0`); await p.see(LOCK441); await sleep(300); eq(await card441(p), ['Failed', 'w'], 'the one before it');
+});
+await test('441: the self-test of the printer says it too when the heaters could not be tested', 'speed=8&port=back', async (p) => {
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.js(`sim.o.indx_head.latched_faults=['nozzle_max_temp'];sim.script('_ST_HEAT_ASK');0`); await p.tap('Bed and nozzle'); await p.see('Heaters: NOT TESTED', 20000); await p.see(`Nozzle: NOT TESTED. ${LOCK441}`); await p.see("Bed: NOT TESTED. the test didn't start"); await p.look('heaters-refused-selftest');
+  await p.tap('Close'); await p.see('Heaters not tested'); eq(await card441(p), ['Heaters not tested', 'w'], 'the card');
+});
+
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;
 if (only.ran) console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
