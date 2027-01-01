@@ -81,16 +81,20 @@ Object.assign(SimPrinter.prototype, {
   },
   // (NOZZLE=0: the bed alone, as the port's self-test asks for it.  No tool is fetched then and no
   // nozzle heated, and what is known of the nozzle stays as it was.  While the fan of the heat break stands still the nozzle is
-  // left out, the bed is tested, and the test ends with an error.  Nor does it begin while something waits for a hand)
+  // left out, the bed is tested, and the test ends with an error.  Nor does it begin while something waits for a hand.  A chamber
+  // that gets too hot has the heaters turned off: the test takes that for heaters that don't heat, and ends)
   async INDX_HEATER_SELFTEST(a = {}) {
     const t = this.o.indx_heater_selftest, noz = a.NOZZLE !== '0', waits = this.handWaits(); this.refusePrint('INDX_HEATER_SELFTEST'); if (waits) throw new Error(`Not available now: ${waits}`); if (noz) await this.testNozzle(a); const still = noz && this.o.indx_heatbreak_fan?.stalled, heats = noz && !still;
     Object.assign(t, { running: true, ...(noz ? { nozzle: 'failed', nozzle_message: 'the test did not finish' } : {}), bed: 'failed', bed_message: 'the test did not finish' });
     this.o.extruder.target = 0; this.o.heater_bed.target = 0; if (heats) await this.until(() => this.o.extruder.temperature < 80);
     const b0 = this.o.heater_bed.temperature; if (heats) this.o.extruder.target = t.nozzle_target; this.o.heater_bed.target = 110; const line = setInterval(() => t.running && this.respond(say(`Heater self-test: ${heats ? `nozzle heating (${Math.round(this.o.extruder.temperature)}C), ` : ''}bed heating (${Math.round(this.o.heater_bed.temperature)}C)`)), 2500 / this.speed);
-    try { if (heats) { await this.until(() => this.o.extruder.temperature > t.nozzle_target - 2); await this.wait(2); Object.assign(t, { nozzle: 'passed', nozzle_message: `${t.nozzle_target}C after 11s, at most 2.08A` }); this.o.extruder.target = 0; } await this.wait(6); } finally { clearInterval(line); t.running = false; this.o.heater_bed.target = 0; }
-    Object.assign(t, { bed: 'passed', bed_message: `${Math.round(Math.max(this.o.heater_bed.temperature, b0 + 18))}C after 60s at full power` });
-    for (const k of heats ? ['nozzle', 'bed'] : ['bed']) this.respond(say(`Heater self-test: ${k} passed - ${t[`${k}_message`]}`));
-    if (still) { Object.assign(t, { nozzle: 'skipped', nozzle_message: "the heat break fan isn't turning (0 rpm), and the nozzle can't be heated without it" }); throw new Error(`Heater self-test: nozzle skipped - ${t.nozzle_message}`); }
+    const cold = (d, sec) => `it isn't heating (less than ${d}C in ${sec}s)`; let warms = false;
+    try { if (heats) { await this.until(() => !this.o.extruder.target || this.o.extruder.temperature > t.nozzle_target - 2); const hot = this.o.extruder.target > 0; await this.wait(2); Object.assign(t, hot ? { nozzle: 'passed', nozzle_message: `${t.nozzle_target}C after 11s, at most 2.08A` } : { nozzle_message: cold(20, 5) }); this.o.extruder.target = 0; } await this.wait(6); warms = this.o.heater_bed.target > 0; } finally { clearInterval(line); t.running = false; this.o.heater_bed.target = 0; }
+    Object.assign(t, warms ? { bed: 'passed', bed_message: `${Math.round(Math.max(this.o.heater_bed.temperature, b0 + 18))}C after 60s at full power` } : { bed_message: cold(2, 45) });
+    if (still) Object.assign(t, { nozzle: 'skipped', nozzle_message: "the heat break fan isn't turning (0 rpm), and the nozzle can't be heated without it" });
+    const tested = noz ? ['nozzle', 'bed'] : ['bed'], told = (k) => `${k} ${t[k]} - ${t[`${k}_message`]}`, wrong = tested.filter((k) => t[k] !== 'passed');
+    for (const k of tested) if (t[k] === 'passed') this.respond(say(`Heater self-test: ${told(k)}`));
+    if (wrong.length) throw new Error(`Heater self-test: ${wrong.map(told).join('; ')}`);
   },
 
   async INDX_FINISH_LOCK() {},

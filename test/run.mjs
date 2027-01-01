@@ -8853,6 +8853,18 @@ await test('441: the page of a test that passed says so only for as long as both
   await p.js(DUE348(5)); await till(p, `dockside.s.p['gcode_macro PRINT_AFTER'].file`); eq([await since('failed', `${LOW}. Look into the head`, 'passed', WARM), await since('failed', 'Look into the head', 'failed', OPEN)], [['Failed', LOWS, WARMS], ['Failed', `Nozzle: ${KEPT441}`, `Bed: ${OPEN}`]], 'with a print scheduled'); await p.js(`sim.script('PRINT_AFTER CANCEL=1');0`); await till(p, `!dockside.s.p['gcode_macro PRINT_AFTER'].file`);
   eq(await since('passed', '280C after 11.0s', 'passed', WARM), [BOTH, 'Nozzle: 280° after 11.0 s', WARMS], 'both have passed');
 });
+await test('441: while the heaters are tested nothing is said to have failed, neither when the status comes late nor at a test of another screen', 'speed=8&port=back', async (p) => {
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.tap('4 Heater test');
+  // (each status a quarter of a second late, as over a slow connection, and every heading that the page has on its way noted)
+  await p.js(`(()=>{const n=sim.notify.bind(sim);sim.notify=(k,...a)=>k==='notify_status_update'?void setTimeout(n,250,k,...a):n(k,...a);window.heads=[];new MutationObserver(()=>{const h=document.querySelector('.say h2')?.innerText;if(h&&h!==heads.at(-1))heads.push(h)}).observe(document.body,{childList:true,subtree:true,characterData:true})})()`);
+  await p.tap('Start'); await p.see('Both heaters passed the test', 60000); eq(await p.js(`heads.filter((h)=>/Failed|not tested/.test(h))`), [], 'its own test'); eq(await p.js(`heads.at(-1)`), 'Both heaters passed the test', 'what was noted');
+  await p.js(`void sim.script('INDX_HEATER_SELFTEST').catch(()=>{});0`); await p.see('Test in progress', 9000); eq([await p.js(`[...document.querySelectorAll('.say h2,.say p')].map((x)=>x.innerText)`), /Failed|finish/.test(await p.text())], [['Test in progress'], false], 'of another screen'); await p.look('heaters-tested-elsewhere'); await p.see('Both heaters passed the test', 60000);
+});
+await test('441: a chamber that gets too hot ends the heater test of the simulated printer, with heaters that do not heat', 'speed=8&port=back', async (p) => {
+  await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.tap('4 Heater test'); await p.tap('Start'); await till(p, 'sim.o.extruder.target>0&&sim.o.extruder.temperature>90', 30000);
+  await p.js(`sim.o['temperature_sensor chamber'].temperature=68;0`); await till(p, '!sim.o.indx_heater_selftest.running', 30000);
+  eq(await p.js(`(({nozzle,nozzle_message,bed,bed_message})=>[nozzle,nozzle_message,bed,bed_message])(sim.o.indx_heater_selftest)`), ['failed', "it isn't heating (less than 20C in 5s)", 'failed', "it isn't heating (less than 2C in 45s)"], 'as the printer has it'); await p.see("it isn't heating", 9000); await p.look('heaters-chamber-hot');
+});
 for (const q of ['port=back', '']) await test(`441: a heater test that is sent while something waits for a hand is refused, and its question stays (${q || 'the port before'})`, `speed=8${q && `&${q}`}`, async (p) => {
   const no = (l) => p.js(`sim.script(${JSON.stringify(l)}).then(()=>'done',(e)=>e.said)`), lines = () => p.js(`window.said441.filter((x)=>x.startsWith('!!'))`), title = () => p.js('dockside.s.prompt?.title');
   await p.see('Ready'); await p.js(`window.said441=[];const r=sim.respond;sim.respond=function(t){said441.push(t);return r.call(this,t)};sim.hold(2);sim.cp(2,'pull');sim.publish();sim.prompt('Cold pull',['Pull it out.'],['Abort|_COLD_PULL_ABORT|secondary']);0`); await sleep(400); eq(await title(), 'Cold pull', 'the question');
