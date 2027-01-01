@@ -7788,6 +7788,38 @@ await test('359: a list that glides on the display opens nothing under the finge
   for (const ms of [80, 800]) { await p.js(`document.querySelector('.files').scrollTop=0;0`); await sleep(400); await glide359(p, F, ms, { x: 700, y: 600, by: 240, of: `document.querySelector('.files').scrollTop` }); eq(await is(), [null, '', false], `${ms} ms on a file, during the glide`); }
   await sleep(400); await long(p, await placeOf(p, F), 800); await p.see('Start later'); await p.key('Escape'); await sleep(500); await long(p, await placeOf(p, F), 80); await till(p, '!!dockside.ui.file');
 });
+// (as Chromium has it on Linux: no tap is made of a finger that stops what the last one has thrown, and that goes on for 2 s at most, or until
+// the page has come to rest.  Where the browser does make one, it is taken away here.  A finger that comes later than that has its tap)
+const deaf = (p, is = true) => p.js(`window.deaf359??=(()=>{const o={is:0,up:-1e6,on:false,no:false};let at=[0,0];
+  for(const n of ['mousedown','mouseup','click'])addEventListener(n,(e)=>{if(o.no&&e.isTrusted){e.stopImmediatePropagation();e.preventDefault()}},true);
+  addEventListener('scroll',()=>o.on=true,true);addEventListener('scrollend',()=>o.on=false,true);
+  addEventListener('pointerdown',(e)=>{o.no=o.is&&(o.on||e.timeStamp-o.up<2000);o.up=-1e6;at=[e.clientX,e.clientY]},true);
+  addEventListener('pointerup',(e)=>{if(Math.hypot(e.clientX-at[0],e.clientY-at[1])>=15)o.up=e.timeStamp},true);return o})();deaf359.is=${is};0`);
+const drag359 = (p, a, b) => p.fingers([p.line(a, b)], 200, 250);
+await test('359: the tap right after a flick or a drag counts, also when the browser takes it for a finger that stops something', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); const view = () => p.js('dockside.ui.view'), on = (q) => p.hands([['Start', [q], 60], ['End', [], 100]]), to = async (label) => { const b = await p.find(label); await on([b.x, b.y]); };
+  await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await sleep(600);
+  for (const is of [true, false]) { const how = is ? ', and no tap is made of it' : ''; await deaf(p, is);
+    await p.js(`dockside.acts.go('files');dockside.acts.file('cable_clip_4x.gcode');0`); await p.see('Start print'); await sleep(600); await drag359(p, [500, 45], [900, 45]); eq(await p.js('dockside.ui.file'), null, 'a flick goes back'); await to('Control'); eq(await view(), 'control', `after a flick${how}`);
+    await p.js(`dockside.acts.go('home');0`); await sleep(600); await p.js(`dockside.acts.tool(1);0`); await till(p, `!!document.querySelector('.over .grab')`); await sleep(600); const g = await p.js(`(()=>{const r=document.querySelector('.over .grab').getBoundingClientRect();return[r.x+r.width/2,r.y+20]})()`); await drag359(p, g, [g[0], g[1] + 260]); eq(await p.js('dockside.ui.sheet'), null, 'it is pulled down'); await to('Files'); eq(await view(), 'files', `after a sheet that was pulled down${how}`);
+    await p.js(`dockside.acts.go('settings');0`); await p.see('Brightness'); await sleep(600); const b = await p.js(`(()=>{const r=document.querySelector('[data-slide=bright]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, b, [b[0] + 90, b[1]]); await to('Control'); eq(await view(), 'control', `after a bar${how}`);
+    // once, and not once more when the browser makes a tap of it after all
+    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); await drag359(p, [640, 700], [640, 630]); await to('X plus'); await sleep(500); eq(await ran(p, '/./'), ['SCREEN_MOVE X=10'], `a move arrow after a drag${how}`); await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(600); await p.js('ran.length=0;0'); const l = await p.js(`(()=>{const r=document.querySelector('[data-act=light]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, [640, 700], [640, 630]); await on(l); await sleep(600); eq((await ran(p, '/SET_LED/')).length, 1, `a switch after a drag${how}`);
+  }
+});
+await test('359: on a phone the bar of the pages counts while the page glides, also when the browser makes no tap of that, and what glides presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await deaf(p);
+  const control = async () => { await p.js(`dockside.acts.go('control');scrollTo(0,0);0`); await sleep(700); await p.js('ran.length=0;0'); }, FILES = 'nav [data-arg=files]';
+  // (that says something for as long as the browser isn't done with the glide: on a busy computer the finger can be later than that)
+  await p.js(`window.glid359=true;addEventListener('scroll',()=>glid359=true,true);addEventListener('scrollend',()=>glid359=false,true);addEventListener('pointerdown',()=>window.then359=glid359,true);0`);
+  const another = async (what, go) => { for (let n = 1; ; n++) { await control(); await go(); if (await p.js('then359')) return eq(await p.js('dockside.ui.view'), 'files', `another page, ${what}`); if (n > 7) throw new Error(`${what}: the browser was done with it before the finger came, ${n} times`); } };
+  await another('during the glide', () => glide359(p, FILES, 60));
+  await another('when this one has come to its end', async () => { const b = await placeOf(p, FILES); await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 500 - 50 * (i + 1), 5]), ['up', 8, 200, 250]]); await long(p, b, 60); });
+  for (const ms of [80, 400]) for (let n = 1; ; n++) {
+    await control(); const late = await glide359(p, '.jog.Ym', ms); if (late >= 100 && n < 8) { await sleep(1500); continue; }   // (at rest again, so it counts)
+    await sleep(300); eq([late < 100, await ran(p, '/./')], [true, []], `a move arrow during the glide, ${ms} ms, ${late} ms after its last move`); break;
+  }
+});
 // (a display that is slow hears of the whole glide as of one jump, and then of the finger.  The page is at its end by then, so it doesn't move under that finger either)
 await test('359: on a page that is busy a finger that stops its glide starts nothing', 'page&narrow&speed=5&port=asks', async (p) => {
   await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const HOME = '[data-act=home][data-hold]';
@@ -8149,7 +8181,7 @@ await test('413: a swipe on the dark screen wakes it, and the page behind it is 
   await night(p); await right(); eq(await at(), [false, file, 'move', false, []], 'a file'); await p.see('Start print'); await night(p); await p.mouse([500, 300], [900, 300]); eq((await at()).slice(0, 2), [false, file], 'with a mouse');
   // (the printer wakes it while the finger is on its way)
   await night(p); await p.hands([['Start', [[500, 45]], 20]]); await p.js('dockside.set({sleep:false});0'); await p.hands([['Move', [[900, 45]], 20], ['End', [], 250]]); eq((await at()).slice(0, 2), [false, file], 'a finger that came down in the dark'); await sleep(800); await right(); eq((await at())[1], null, 'on the lit screen it goes back');
-  await p.tap('Control'); await night(p); await left(); eq(await at(), [false, null, 'move', false, []], 'Control'); await sleep(800); await left(); eq((await at())[2], 'feed', 'on the lit screen it is the next tab');
+  await p.tap('Control'); eq(await p.js('dockside.ui.view'), 'control', 'the tap on Control after that swipe'); await night(p); await left(); eq(await at(), [false, null, 'move', false, []], 'Control'); await sleep(800); await left(); eq((await at())[2], 'feed', 'on the lit screen it is the next tab');
   await p.tap('Home'); await p.tap('1 PLA'); await p.tap('Change'); await p.see('Which filament should go in'); await night(p); await right(); eq((await at()).slice(0, 4), [false, null, 'feed', true], 'the choice of a filament'); await sleep(800); await right(); eq((await at())[3], false, 'which it leaves on the lit screen');
   await p.press('1 PLA'); await p.tap('2 PLA'); await p.see('2 tools'); await night(p); await right(); eq(await at(), [false, null, 'feed', false, [1, 2]], 'two tools'); await p.see('2 tools');
 });
