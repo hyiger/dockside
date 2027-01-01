@@ -8721,14 +8721,14 @@ for (const [port, result, why] of [['fan', 'nothing', 'its spool changed during 
 // (and what goes on with anything else is a kind of it, with its bed and nozzle)
 const OTHER438 = ['PCTG', 'PCBLEND', 'PETGCF', 'PPS', 'PPA', 'PAHT'], KIND438 = [['PETG-CF', 'PETG', 85, 230], ['PLA+', 'PLA', 60, 215], ['PA6-CF', 'PA', 100, 285], ['TPU-95A', 'FLEX', 50, 240]];
 const has438 = async (p, n, type) => { await p.js(type ? `sim.script('SET_FILAMENT TOOL=${n} TYPE=${type}')` : `sim.script('CLEAR_FILAMENT TOOL=${n}')`); await till(p, `dockside.s.p.filaments.loaded[${n}]==='${type || '---'}'`); };
-const heat438 = (p) => p.js(`[[...document.querySelectorAll('.goal b')].map((b)=>b.innerText),document.querySelector('.dlg h2 em')?.innerText||'']`), none438 = (x) => `No preset for ${x}. Set the bed and nozzle temperatures manually.`;
+const heat438 = (p) => p.js(`[[...document.querySelectorAll('.goal b')].map((b)=>b.innerText),document.querySelector('.dlg h2 em')?.innerText||'']`), none438 = (x) => `No preset for ${x}. Set the bed and nozzle temperatures manually.`, picks438 = async (p) => /The printer will pick up T\d first/.exec(await p.text())?.[0] ?? '';
 await test('438: Preheat has no temperatures for PCTG, PETGCF, PPS and PAHT, and PETG-CF, PLA+ and PA6-CF keep those of their preset', 'speed=6', async (p) => {
   await p.see('Ready'); await ear(p); for (const [n, x] of OTHER438.entries()) await has438(p, n, x);
-  await p.tap('Preheat'); for (const [n, x] of OTHER438.entries()) { await p.tap(`T${n} ${x}`); await p.see(none438(x)); eq(await heat438(p), [[], ''], `${x}: no temperature, and no preset in the title`); await dead(p, 'Heat bed'); await p.js('dockside.acts.phgo()'); if (x === 'PCBLEND') await p.look('438-preheat'); }
+  await p.tap('Preheat'); for (const [n, x] of OTHER438.entries()) { await p.tap(`T${n} ${x}`); await p.see(none438(x)); eq(await heat438(p), [[], ''], `${x}: no temperature, and no preset in the title`); eq(await picks438(p), '', `${x}: no button here picks up T${n}`); await dead(p, 'Heat bed'); await p.js('dockside.acts.phgo()'); if (x === 'PCBLEND') await p.look('438-preheat'); }
   await p.tap('Bed only'); await p.see(none438('PAHT')); await dead(p, 'Heat the bed'); await p.js('dockside.acts.phgo()'); await sleep(300); eq(await ran(p, '/M140|SET_INDX_TOOL_TEMPERATURE|SCREEN_PICK/'), [], 'nothing heats');
   // the others are as they were
   await p.tap('Back'); for (const [n, [x]] of KIND438.entries()) await has438(p, n, x);
-  await p.tap('Preheat'); for (const [n, [x, from, bed, nozzle]] of KIND438.entries()) { await p.tap(`T${n} ${x}`); await p.see(`uses the printer’s ${from} preset`); eq(await heat438(p), [[`${bed}°`, `${nozzle}°`], `${x} uses the printer’s ${from} preset`], x); }
+  await p.tap('Preheat'); for (const [n, [x, from, bed, nozzle]] of KIND438.entries()) { await p.tap(`T${n} ${x}`); await p.see(`uses the printer’s ${from} preset`); eq(await heat438(p), [[`${bed}°`, `${nozzle}°`], `${x} uses the printer’s ${from} preset`], x); eq(await picks438(p), n === 3 ? '' : `The printer will pick up T${n} first`, `${x}: the tool is fetched for it`); }
   // ... and one that somebody has added at the printer is found by its full name
   await p.tap('Back'); await p.js('sim.profiles.PCTG=[265,80];0'); await has438(p, 4, 'PCTG'); await p.tap('Preheat'); await p.tap('T4 PCTG'); await p.see('265°'); eq(await heat438(p), [['80°', '265°'], 'PCTG printer preset, from the printer configuration'], 'its own');
 });
@@ -8737,18 +8737,26 @@ await test('438: Extruder offers no temperature of PC, PETG, PP or PA for an emp
   for (const x of OTHER438) { await has438(p, 3, x); await has438(p, 3); await p.see('T3 is recorded as empty. Select the material that’s in it, or set the temperature.'); await dead(p, 'Heat to'); await p.find('Set temperature'); eq((await mats(p)).includes('*'), false, `${x}: none is chosen`); } await p.look('438-extruder');
   for (const [x, , , nozzle] of KIND438) { await has438(p, 3, x); await has438(p, 3); await p.see(`T3 is recorded as empty. Heat it for ${x}, or select another material.`); await p.find(`Heat to ${nozzle} °C`); }
 });
+// (a name on the button of its material and on that of its tool: how many lines it has, and that it is inside the ring of the one that is chosen)
+const names438 = (p, x) => p.js(`(()=>{const out=[];for(const b of document.querySelectorAll('.dlg .group .btn'))for(const e of b.querySelectorAll('span,small'))for(const n of e.childNodes){if(n.nodeType!==3||n.data.trim()!=='${x}')continue;const g=document.createRange();g.selectNodeContents(n);const q=b.getBoundingClientRect(),l=[...g.getClientRects()];out.push([l.length,l.every((t)=>t.left-q.left>=2.5&&q.right-t.right>=2.5)])}return out})()`);
 await test('438: ... and both fit on a phone', 'page&narrow&speed=6', async (p) => {
-  await p.size(390, 844); await p.see('Ready'); await has438(p, 3, 'PETGCF');
+  await p.size(390, 844); await p.see('Ready'); await has438(p, 1, 'PETGCF'); await has438(p, 3, 'PCBLEND');
   for (const [w, h] of [[360, 740], [390, 844], [568, 320]]) {
-    await p.size(w, h); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PETGCF')); await small(p, `438-preheat-${w}`); await p.find('Set bed temperature'); await p.tap('Back');
-    await has438(p, 3); await p.tap('Control'); await p.tap('Extruder'); await p.see('Select the material that’s in it'); await small(p, `438-extruder-${w}`); await p.find('Set temperature'); await has438(p, 3, 'PETGCF');
+    await p.size(w, h); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCBLEND')); await small(p, `438-preheat-${w}`); await p.find('Set bed temperature');
+    for (const x of ['PCBLEND', 'PETGCF']) eq(await names438(p, x), [[1, true], [1, true]], `${w}: ${x} is whole, in the button of the material and in that of its tool`); await p.tap('Back');
+    await has438(p, 3); await p.tap('Control'); await p.tap('Extruder'); await p.see('Select the material that’s in it'); await small(p, `438-extruder-${w}`); await p.find('Set temperature'); await has438(p, 3, 'PCBLEND');
   }
+  // one that is longer still has two lines there, and nothing of it is beside its button
+  await has438(p, 3, 'PEEKBLENDMAX'); await p.size(360, 740); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PEEKBLENDMAX')); await sleep(350); eq(await names438(p, 'PEEKBLENDMAX'), [[2, true], [2, true]], 'a longer one');
 });
 // (which temperatures a tool is heated to is up to the printer: one from before says PC for PCTG, and is believed for the tool in its head)
 for (const [port, pctg] of [['back', null], ['fan', [275, 100]]]) await test(`438: the simulated printer has ${pctg ? 'the temperatures of PC' : 'no temperatures'} for PCTG with ?port=${port}`, `speed=6&port=${port}`, async (p) => {
   const temps = (l) => p.js(`${JSON.stringify(l)}.map((x)=>sim.temps(x))`), old = { PCTG: [275, 100], PCBLEND: [275, 100], PETGCF: [230, 85], PPS: [240, 100], PPA: [240, 100], PAHT: [285, 100] };
   eq(await temps(OTHER438), OTHER438.map((x) => (pctg ? old[x] : null)), 'another material'); eq(await temps(KIND438.map(([x]) => x)), KIND438.map(([, , bed, nozzle]) => [nozzle, bed]), 'a kind of it'); eq(await temps(['PC', 'TPU', 'XYZ', '---']), [[275, 100], [240, 50], null, null], 'as ever');
-  await has438(p, 3, 'PCTG'); await openFeed(p); await till(p, `dockside.s.p.filaments.has_parameters===${!!pctg}`);
+  // ... and it says what the printer says for it (cmd_SET_FILAMENT of its filaments.py)
+  const no = (x) => `Tool 3: '${x}' was saved, but it isn't a known material, so the printer has no temperatures for it. Add [filaments ${x}], or set them with M865. Known: ABS, ASA, FLEX, HIPS, PA, PC, PETG, PLA, PP, PVB`;
+  for (const [x, says] of [['XYZ', no('XYZ')], ['---', 'Tool 3: material cleared'], ['PETG-CF', 'Tool 3: PETG-CF -- nozzle 230C'], ['PCTG', pctg ? 'Tool 3: PCTG -- nozzle 275C' : no('PCTG')]]) { await p.js('dockside.s.log.length=0'); await has438(p, 3, x); await till(p, `dockside.s.log.some((l)=>l.includes('Tool 3: '))`); eq(await p.js(`dockside.s.log.filter((l)=>l.includes('Tool 3: ')).map((l)=>l.replace('// ',''))`), [says], `SET_FILAMENT with ${x}`); }
+  await openFeed(p); await till(p, `dockside.s.p.filaments.has_parameters===${!!pctg}`);
   if (pctg) { await p.see('PCTG preset of 275 °C'); await p.find('Heat to 275 °C'); } else { await p.see('No preset for PCTG. Select the material that’s in it, or set the temperature.'); await dead(p, 'Heat to'); await p.look('438-extruder-set'); }
   await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCTG')); eq(await heat438(p), [[], ''], 'Preheat goes by the newest rule with every printer');
 });

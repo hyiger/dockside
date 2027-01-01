@@ -523,8 +523,12 @@ export class SimPrinter {
   }
 
   // --- filament.cfg ------------------------------------------------------
-  // (a material that is set is a spool that nobody has named yet, also when it is the material that it was)
-  SET_FILAMENT(a) { const t = +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); if (this.diskFull) throw new Error('Unable to save variable'); this.o.filaments.loaded[t] = String(a.TYPE).toUpperCase(); if (this.o.filaments.slots) this.o.filaments.slots[t] = null; this.slots(); this.respond(say(`Tool ${t}: ${a.TYPE} -- nozzle ${this.fil(t)[0]}C`)); }
+  // (a material that is set is a spool that nobody has named yet, also when it is the material that it was.  One without
+  // temperatures is kept as well, and the printer says so: cmd_SET_FILAMENT in klippy/extras/filaments.py)
+  SET_FILAMENT(a) {
+    const t = +a.TOOL, x = String(a.TYPE).toUpperCase(), f = this.o.filaments; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); if (this.diskFull) throw new Error('Unable to save variable'); f.loaded[t] = x; if (f.slots) f.slots[t] = null; this.slots();
+    const has = this.temps(x); this.respond(say(`Tool ${t}: ${x === '---' ? 'material cleared' : has ? `${a.TYPE} -- nozzle ${has[0]}C` : `'${x}' was saved, but it isn't a known material, so the printer has no temperatures for it. Add [filaments ${x}], or set them with M865. Known: ${Object.keys(TEMPS).sort().join(', ')}`}`));
+  }
   async UNLOAD_FILAMENT(a) {
     const t = +a.TOOL; this.refusePrint('UNLOAD_FILAMENT');
     this.msg(`Unloading T${t}`); await this.pick(t, true); this.msg(`Unloading T${t}`);

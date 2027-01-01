@@ -136,14 +136,14 @@ const SHEETS = {
   preheat: ({ type, on }) => {
     const t = on >= 0 ? tool(on) : null, off = occupied() || s.running > 0, min = s.idle ? Math.round(s.idle / 60) : null, p = preset(type), why = s.profilesNote, much = p ? tooHot(p, on) : '', moves = on >= 0 && held() !== on && waitsNow();
     const mats = materials([type, ...tools().map((x) => x.type)]), rows = Math.ceil(mats.length / 10);
-    const note = `${much ? `<p class="w">${much}</p>` : ''}${t && !sameAs(t.type, type) && t.type !== type ? `<p class="w">T${on} has ${esc(t.type || 'no filament')}${t.empty ? '' : ' loaded'}. You selected ${esc(type)}.</p>` : ''}<p>${t && held() !== on ? `The printer will pick up T${on} first. ` : ''}${min && rows < 2 && !noHeat() ? `When idle, the printer turns off the heaters after ${min} min.` : ''}</p>`;
+    const note = `${much ? `<p class="w">${much}</p>` : ''}${t && !sameAs(t.type, type) && t.type !== type ? `<p class="w">T${on} has ${esc(t.type || 'no filament')}${t.empty ? '' : ' loaded'}. You selected ${esc(type)}.</p>` : ''}<p>${p && t && held() !== on ? `The printer will pick up T${on} first. ` : ''}${min && rows < 2 && !noHeat() ? `When idle, the printer turns off the heaters after ${min} min.` : ''}</p>`;
     const source = p ? (p.from === type ? `${esc(type)} printer preset` : `${esc(type)} uses the printer’s ${esc(p.from)} preset`) + (p.custom ? ', from the printer configuration' : '') : '';
     const goal = p ? `<div class="goal"><div><span>${icon('bed', 30)}Bed</span><b>${p.bed}°</b></div><div class="${t ? '' : 'same'}"><span>${icon('nozzle', 30)}${t ? `Nozzle T${on}` : 'Nozzle'}</span><b>${t ? p.nozzle + '°' : 'Unchanged'}</b></div></div>`
       : `<div class="goal none"><p class="${why === 'reading' || (!why && !s.profiles) ? '' : 'w'}">${why === 'reading' || (!why && !s.profiles) ? 'Loading temperature presets…' : why ? `Couldn’t retrieve temperature presets (${esc(why)}).` : `No preset for ${esc(type)}. Set the bed and nozzle temperatures manually.`}</p></div>`;
     const go = p ? btn(t ? `Heat bed and T${on}` : 'Heat the bed', 'phgo', { cls: 'primary', hold: true, tag: seen(type, on, t?.type, held(), p.bed, p.nozzle), off: off || !!much || moves, sub: noHeat() ? noHeat().label : !s.limits ? 'Reading the limits' : much ? 'Above the maximum' : moves && !occupied() && worksOn() ? STILL : 'Hold to start' })
       : why && why !== 'reading' ? btn('Try again', 'phread', { cls: 'primary', off: s.running > 0 }) : s.profiles ? btn('Set bed temperature', 'heat', { arg: 'bed', off }) + (held() >= 0 ? btn(`Set T${held()} temperature`, 'heat', { arg: 'nozzle', off }) : '') : btn('Heat', 'none', { cls: 'primary', off: true, sub: 'Loading presets' });
-    return box(`Preheat${source ? `<em>${source}</em>` : ''}`, `<div class="group tight mats" style="--n:${Math.max(7, Math.ceil(mats.length / rows))}" ${radios('Material')}>${mats.map((k) => btn(k, 'phtype', { arg: k, on: k === type || (!mats.includes(type) && sameAs(k, type)) })).join('')}</div>
-     <div class="group tight" ${radios('Select heaters')}>${btn('Bed only', 'phon', { arg: -1, on: on < 0 })}${tools().map((x) => btn(`T${x.n}`, 'phon', { arg: x.n, on: x.n === on, off: x.empty, sub: x.empty ? 'Empty' : x.type })).join('')}</div>
+    return box(`Preheat${source ? `<em>${source}</em>` : ''}`, `<div class="group tight mats" style="--n:${Math.max(7, Math.ceil(mats.length / rows))}" ${radios('Material')}>${mats.map((k) => btn(k, 'phtype', { arg: k, cls: long(k), on: k === type || (!mats.includes(type) && sameAs(k, type)) })).join('')}</div>
+     <div class="group tight" ${radios('Select heaters')}>${btn('Bed only', 'phon', { arg: -1, on: on < 0 })}${tools().map((x) => btn(`T${x.n}`, 'phon', { arg: x.n, on: x.n === on, cls: x.empty ? '' : long(x.type), off: x.empty, sub: x.empty ? 'Empty' : x.type })).join('')}</div>
      ${goal}${note}`, btn('Back', 'sheet') + go, 'wide');
   },
   // A little filament forth or back, to see whether it moves at all
@@ -222,6 +222,8 @@ acts.phon = (n) => { const t = +n >= 0 ? tool(+n) : null; set({ sheet: { ...ui.s
 // The tool first: if the printer refuses that, nothing heats
 // The printer's configuration can allow less than a material's preset wants: why it is not heated, or ''
 const tooHot = (p, on) => [...new Set([notHot('bed', p.bed, 'preset'), on >= 0 ? notHot('nozzle', p.nozzle, 'preset') : ''])].filter(Boolean).join(' ');
+// (six letters or more in one piece: the buttons of a phone have smaller words for it, see style.css.  PETG-CF has two lines there)
+const long = (name) => (/[^ -]{6}/.test(name) ? 'long' : '');
 const preset = (type) => (s.profilesNote === 'reading' ? null : profileOf(type));
 acts.phgo = () => {
   const { type, on } = ui.sheet, p = preset(type); if (occupied()) return toast('Print in progress'); if (!p) return set({}); if (tooHot(p, on)) { set({}); return toast(s.limits && !noHeat() ? 'Above the maximum temperature. Nothing was sent.' : tooHot(p, on)); }
