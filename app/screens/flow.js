@@ -184,16 +184,24 @@ export function followPrompt() {
 // tool then.  Here that is known only a moment after the question is gone.  So this page goes as soon as the other question is there, and
 // not with its answer.  It is back when nothing is asked any more, no load has begun since, and the printer, asked anew, stands still.
 // (A question that is only put away here, see putAway, can still be answered elsewhere.)
-//   (pull: which cold pull it is of.  load, active: the last load before.  One whose Finish was pressed is done with)
+//   (pull: which cold pull it is of.  load, active: the last load before)
+// Nor is it back once its Finish was pressed, and that can be at another screen: the printer then says that a question is over while
+// none is there any more.  (ends: how many were over when the other question was last seen here, so its own end is one more.)  What
+// was said while this screen was away nobody knows: after that it is only kept while the same question is still asked (over, of)
 let tube = null;
+const asksNow = () => s.prompt || askAway(), wordsOf = (p) => JSON.stringify([p.title, p.texts, p.groups, p.footer]), overIt = (p) => ({ over: wordsOf(p), of: session(), ends: s.ends });
+function tubeOver(x) {
+  const p = asksNow(); if (x.of !== session()) { if (!consoleRead()) return false; if (!p || wordsOf(p) !== x.over) return true; }
+  if (p) Object.assign(x, overIt(p)); return s.ends > x.ends + 1;
+}
 const pullNow = () => { const m = macro('COLD_PULL'); return `${m.tool} ${m.pull ?? ''}`; }, loadNow = () => { const { load, active } = macro('LOAD_FILAMENT'); return { load, active: !!active }; };
 const passed = (x) => { const { load, active } = loadNow(); return load !== x.load || (active && !x.active) || pullNow() !== x.pull; };
 const stands = () => live() && consoleRead() && !s.prompt && !askAway() && !ui.flow && !atWork() && !occupied();
-function putOff() { const { shown } = ui.flow; ui.flow = null; tube = shown.sent ? null : { shown, pull: pullNow(), ...loadNow() }; }
+function putOff() { const { shown } = ui.flow; ui.flow = null; tube = shown.sent ? null : { shown, pull: pullNow(), ...loadNow(), ...overIt(s.prompt) }; }
 async function comeBack() {
-  const x = tube; if (!x || !live()) return; if (passed(x)) { tube = null; return; } if (x.asks || !stands()) return;
+  const x = tube; if (!x || !live()) return; if (passed(x) || tubeOver(x)) { tube = null; return; } if (x.asks || !stands()) return;
   x.asks = true; const st = await renew(['gcode_macro LOAD_FILAMENT', 'gcode_macro COLD_PULL', 'indx_toolchanger', 'idle_timeout', 'print_stats', 'pause_resume'], true); if (!st) await nap(1000); x.asks = false;
-  if (st && tube === x && !passed(x) && stands()) s.prompt = { ...x.shown, at: steady() };
+  if (st && tube === x && !passed(x) && !tubeOver(x) && stands()) s.prompt = { ...x.shown, at: steady() };
   set({});
 }
 // "Working" is on the page, and nothing has run for some seconds.  Either the question was put away in another
@@ -639,6 +647,8 @@ acts.prompt = async (g) => {
     const ok = await gcode(checks + g);
     if (up) { if (ok) setTimeout(end, 3000); else end(); }   // (its words can come a little after it is done)
     if (cut(ok, ui.flow)) return;
+    // (an offer that somebody has only closed in Mainsail is still open at the printer, and it then doesn't say that this page is over)
+    if (ok && cmd === '_COLD_PULL_FINISH' && !(await closed(shown, 1500)) && s.prompt === shown) promptLine('// action:prompt_end');
     if (ok ? !(await closed(shown, 10000)) : s.prompt === shown || (mine() && ui.flow.covered)) {
       shown.sent = 0; if (mine() && !ok) ui.flow.note = takeError();
       return set({});

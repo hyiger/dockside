@@ -2322,6 +2322,23 @@ for (const [where, control] of [['at another screen', 'control=1'], ['in Mainsai
   if (control) { await q.tap('PLA'); await q.tap('Any PLA'); await q.tap('Load tool 1'); } else LOAD437(s.sim);
   for (const w of [p, q]) await w.see('Push the filament', 20000); await s.sim.script('_LOAD_FILAMENT_ABORT'); for (const w of [p, q]) await w.gone('Push the filament', 20000); await sleep(1500); eq([await tube437(p), await tube437(q)], [[], []], 'from the offer on, and after an Abort');
 }), { speed: 2, before });
+// (Finish at another screen: the printer keeps which cold pull it was, so only its words tell that the page is done with)
+const NOT437 = (sim) => sim.script(`_AUTOLOAD_DISMISS TOOL=1 OFFER=${sim.offer}`), FINISH437 = (sim) => sim.script(`_COLD_PULL_FINISH PULL=${sim.o['gcode_macro COLD_PULL'].pull}`);
+await test('437: after Finish at another screen “Cold pull complete” is not back at one that was away, and after Not now alone it is not either', 'control=1', async (p, { s }) => {
+  for (const [what, then] of [['Not now and Finish', async () => { await NOT437(s.sim); await FINISH437(s.sim); }], ['Not now', () => NOT437(s.sim)]]) {
+    await done437(s, p); await offer437(s, p); await says437(p); s.cut(); await then(); await p.see('Printer connection lost'); await p.see('Ready', 20000); await sleep(2500); eq([await tube437(p), await p.js('dockside.s.prompt')], [[], null], what);
+  }
+}, { speed: 5, before: BACK437 });
+await test('437: ... nor at one that has another page of the offer open meanwhile', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await done437(s, p, q); await offer437(s, p, q); const load = s.sim._AUTOLOAD_LOAD; s.sim._AUTOLOAD_LOAD = async () => { throw new Error('You can\'t load tool 1 yet'); };
+  await p.tap('PLA'); await p.tap('Any PLA'); await p.tap('Load tool 1'); await p.see('You can\'t load tool 1 yet'); s.sim._AUTOLOAD_LOAD = load; await says437(p); await sleep(600);
+  await q.tap('Not now'); await q.see(TUBE437, 5000); await sleep(600); await q.tap('Finish'); await q.gone(TUBE437, 5000); await sleep(600);
+  await p.tap(await p.js(`[...document.querySelectorAll('button')].some((b)=>b.innerText.trim()==='Close')?'Close':'OK'`)); await sleep(2500); eq([await tube437(p), await p.js('dockside.s.prompt')], [[], null], 'after Finish at the other one');
+}), { speed: 5, before: BACK437 });
+await test('437: “Finish” leaves the page also when the offer over it was only closed in Mainsail, and the printer says nothing', 'control=1', async (p, { s }) => {
+  await done437(s, p); await offer437(s, p); s.sim.respond('// action:prompt_end'); await p.see(TUBE437, 5000); await p.ready('Finish'); await sleep(600); const n = s.sim.store.length;
+  await p.tap('Finish'); await p.gone(TUBE437, 6000); eq(s.sim.store.slice(n).filter((x) => /prompt_end/.test(x.message)).length, 0, 'said by the printer'); await sleep(2500); eq(await p.js('dockside.s.prompt'), null, 'and it stays away');
+}, { speed: 5, before: BACK437 });
 await test('437: ... nor does a screen that loses its connection meanwhile', 'control=1', async (p, { s }) => {
   const cut = async (then = () => {}) => { s.cut(); then(); await p.see('Printer connection lost'); };
   await done437(s, p); await offer437(s, p); await says437(p); await cut(); await p.see('Filament in tool 1', 20000); await sleep(600); eq(await tube437(p), [], 'while the offer is up');

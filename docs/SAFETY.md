@@ -635,6 +635,7 @@ of the port) have none.
 | 441 *Both heaters passed the test* stays on its page after somebody else's test has failed | `441: the page of a test that passed` | fails |
 | 437 an offer to load that comes over *Cold pull complete*, or over the question of a filament change whose print was canceled, loads after one tap on a material, and *Another material* does nothing | `437:` | fails |
 | 437 such an offer is answered at another screen or in Mainsail, and the other screens ask for a hand at the PTFE tube while the head fetches the tool | in `test/socket.mjs`: `437:` | fails |
+| 437 *Finish* is pressed at another screen, and one that was away or had another page open asks for a hand at the PTFE tube again, for a cold pull that is long over | in `test/socket.mjs`: `437: after Finish`, `437: ... nor at one` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

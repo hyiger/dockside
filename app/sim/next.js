@@ -520,6 +520,8 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim._AUTOLOAD_DISMISS = async (a = {}) => { if (sim.offerIs(a)) ends(); };
     sim.AUTOLOAD = async (a) => { if (asked >= 0) ends(); return was('AUTOLOAD', a); };
     sim.LOAD_FILAMENT = async (a) => { await load(a); if (+a.TOOL === asked) asked = -1; };
+    // (nothing is said to be over while an offer is open, also when somebody has closed its question in Mainsail: _FILAMENT_PROMPT_OVER)
+    sim._COLD_PULL_FINISH = async (a) => { sim.ofPull(a); if (asked < 0 && !other()) sim.end(); sim.msg(); };
     setInterval(() => {
       const f = sim.o.filaments, fs = sim.o.indx_filament_sensors; if (!sim.up || asked < 0 || !offer().enabled || fs.state !== 'ok') return;
       if (!fs.filament_detected[asked] || (f.loaded[asked] !== '---' && !f.out?.[asked])) return ends();

@@ -688,7 +688,8 @@ export class SimPrinter {
   _COLD_PULL_PACK(a) { return this.pull(a, 'pack', async () => { this.msg('Packing while cooling'); this.o.extruder.target = 180; await this.wait(4); this.msg('Cooling the nozzle'); this.o.extruder.target = 0; await this.until(() => this.o.extruder.temperature < 62); this.msg('Deep cooling dwell'); await this.wait(4); this.msg('Heating up the nozzle'); await this.heat(80); this.msg('Ready to pull'); }, 'pull', 'Ready to pull', 'The motor will pull the plug out quickly. Keep your hands clear.', '_COLD_PULL_PULL'); }
   _COLD_PULL_PULL(a) { return this.pull(a, 'pull', async (t) => { this.msg('Pulling'); await this.wait(2.5); this.o.extruder.target = 0; this.CLEAR_FILAMENT({ TOOL: t }); this.hand(t, false); this.msg('Remove the filament'); }, 'dock', 'Remove the filament by hand', 'The extruder motor is released. Pull the strand out through the top port. The printer will then warm, wipe, and dock the nozzle.', '_COLD_PULL_DOCK', false); }
   async _COLD_PULL_DOCK(a) { this.pullDue(a, 'dock'); this.end(); this.msg('Wiping and docking'); await this.heat(170); await this.wait(2); await this.dock(); this.cp(this.o['gcode_macro COLD_PULL'].tool, 'none'); this.msg('Cold pull done'); this.prompt('Cold pull complete', ['Inspect the tip: thin strands with dark debris mean a good pull. Repeat until it comes out clean, then reattach the PTFE tube.'], [`Finish|_COLD_PULL_FINISH${this.pullNo}|primary`]); }
-  async _COLD_PULL_FINISH(a) { this.ofPull(a); this.end(); this.cp(-1, 'none'); this.msg(); }
+  // (which cold pull it was stays, as at the printer)
+  async _COLD_PULL_FINISH(a) { this.ofPull(a); this.end(); this.msg(); }
   // (the heater goes off, and the tool stays where it is)
   async _COLD_PULL_ABORT(a = {}) {
     const m = this.o['gcode_macro COLD_PULL']; this.ofPull(a);
