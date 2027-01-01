@@ -8751,7 +8751,7 @@ await test('438: ... and both fit on a phone', 'page&narrow&speed=6', async (p) 
   // ... and "temperature" has room in both of its buttons, on the narrowest phones too
   for (const [w, h] of [[320, 568], [344, 882], [360, 740], [375, 667], [384, 800], [390, 844]]) {
     await p.size(w, h); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PCBLEND')); await sleep(350); const l = await room438(p);
-    eq(l.map(([x]) => x), ['Set bed temperature', 'Set T3 temperature'], `${w}: the buttons`); eq(l.filter(([, px]) => !(px >= 3)), [], `${w}: less than 3 px beside the words`); await small(p, `438-set-${w}`);
+    eq(l.map(([x]) => x), ['Set bed temperature', 'Set T3 temperature'], `${w}: the buttons`); eq(l.filter(([, px]) => !(px >= 2.5)), [], `${w}: less than 2.5 px beside the words`); await small(p, `438-set-${w}`);   // (2.5: letters are a little wider on Linux)
   }
   // one that is longer still has two lines there, and nothing of it is beside its button
   await has438(p, 3, 'PEEKBLENDMAX'); await p.size(360, 740); await p.js(`dockside.acts.go('home');dockside.acts.preheat();0`); await p.see(none438('PEEKBLENDMAX')); await sleep(350); eq(await names438(p, 'PEEKBLENDMAX'), [[2, true], [2, true]], 'a longer one');
