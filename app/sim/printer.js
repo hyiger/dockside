@@ -790,7 +790,8 @@ export class SimPrinter {
     const o = this.o, k = dt * this.speed, on = o.webhooks.state === 'ready';
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
-    const c = o['temperature_sensor chamber'], { gone } = this.air, was = c.temperature || this.air.at; if (gone !== 'board') c.temperature = gone ? 0 : +(was + ((26 + (o.heater_bed.temperature - 26) * .22) - was) * .004 * k).toFixed(2);
+    // (real: what the sensor had before its plug came off.  at is what the protection took for the temperature, and that was 0 until 2026-12-31)
+    const c = o['temperature_sensor chamber'], { gone } = this.air, was = c.temperature || this.air.real || this.air.at; if (!gone) this.air.real = was; if (gone !== 'board') c.temperature = gone ? 0 : +(was + ((26 + (o.heater_bed.temperature - 26) * .22) - was) * .004 * k).toFixed(2);
     if (on) this.guardAir(k);
     this.profile();
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;

@@ -588,7 +588,7 @@ const KEEP = 'Keep your hands out of the printer. ';
 // rules.js.  The one that begins the docks has it for all of them.  Nothing moves after the others)
 const MOVES = /^\s*_CAL_DOCK_(MEASURE|ASIDE)\b/i, byHand = (p) => buttons(p).some((b) => MOVES.test(b.gcode)), notMine = (p) => (byHand(p) && !occupied() ? whose('setup') : '');
 const BEGINS = /^\s*_CAL_(DOCKS_START|AGAIN|SKIP|GO)\b/i, leads = (g) => BEGINS.test(g) && (DOCKS.test(g) || /\bSTEP=docks\b/i.test(g) || inDock() || s.p['gcode_macro CALIBRATE_PRINTER']?.step === 'docks') && (s.p.indx_toolchanger?.calibrating ?? null) === null;
-const barred = (p, g) => { const cmd = word(g); if (MOVES.test(g) && notMine(p)) return `${KEEP}${WHOSE[notMine(p)]}${notMine(p) === 'theirs' ? ` ${TAKE}` : ''}`; if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; if (noHeat(g)) return noHeat().text; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
+const barred = (p, g) => { const cmd = word(g); if (MOVES.test(g) && notMine(p)) return `${KEEP}${WHOSE[notMine(p)]}${notMine(p) === 'theirs' ? ` ${TAKE}` : ''}`; if (DOCKHAND.test(g) && !occupied()) { const why = handWhy(); if (why && (why !== 'motors' || /^_CAL_DOCK_MEASURE$/i.test(cmd))) return KEEP + HANDS[why]; } if (DOCKS.test(g) && !occupied() && headFull()) return `${headFull()} To do that, tap Stop. Then resume setup.`; if (noHeat(g)) return occupied() || startsSoon() ? noHeat().fact : noHeat().text; return !IDLE(cmd) ? '' : occupied() ? `${atDock(p) ? KEEP : ''}Print in progress. ${goesOn(cmd) ? 'Setup' : 'You'} can continue after it ends.` : cmd === '_RELEASE_NOZZLE_RUN' ? otherNozzle(p, g) : ''; };
 // ... or what has to be done by hand before it.  (A printer that keeps the dock itself asks for the head in its
 // setup, and goes on with nothing before: an answer to that is the one that it waits for)
 // (it doesn't know of docks that were calibrated from Care, see tightNoted: its steps that fetch a tool wait for that, too)
@@ -700,10 +700,11 @@ const BYHAND = [[has(/^_COLD_PULL_FINISH$/i), 'inspect the tip and reattach the 
   [has(/^_SETUP_START$/i), 'get the printer ready for this', /\bin its dock\b/i, 'Start only if every nozzle is in its dock already, the printhead is empty and the bed is clear.'],
   [(p) => atDock(p) && ['none', '', undefined].includes(macro('CALIBRATE_PRINTER').step), 'move the printhead', /\bpush the head\b/i, '']];
 const handFor = (p) => BYHAND.find(([is]) => is(p)), dueAt = (p) => (handFor(p) ? startsSoon() : null);
+// (nor is anybody sent in while the head moves or something heats, whoever began it: the printer asks some of it only after it has fetched the tool)
 function words(p, first) {
-  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !(before && occupied() && p.turned?.())) return l(p.texts);
+  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), print = before && occupied() && p.turned?.(), moves = before && !occupied() && atWork(), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
   const rest = p.texts.filter((t) => !asks.test(t));   // (none of them asks for it: the printer has other words by now, and all of them go)
-  return `${due ? first(due, before) : `<p class="w err">${icon('warn', 30)}<span>${KEEP}Print in progress.</span></p>`}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : ''}`;
+  return `${due ? first(due, before) : `<p class="w err">${icon('warn', 30)}<span>${KEEP}${print ? 'Print in progress.' : 'The printer is still moving.'}</span></p>`}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : ''}`;
 }
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
 // macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
@@ -778,7 +779,7 @@ function working() {
 }
 // (what is left to do by hand is said only when no scheduled print can start by itself: see startsSoon)
 const dueNow = (f) => (['unload', 'clean'].includes(f.kind) ? startsSoon() : null);
-const leftFor = (f, says, hand, before) => { const due = dueNow(f); return due ? `<p>${says}</p>${dueFirst(due, before)}` : `<p>${says} ${hand}</p>`; };
+const leftFor = (f, says, hand, before) => { const due = dueNow(f); return due ? `<p>${says}</p>${dueFirst(due, before)}` : atWork() ? `<p>${says}</p><p class="w err">${icon('warn', 30)}<span>${KEEP}The printer is still moving.</span></p>` : `<p>${says} ${hand}</p>`; };
 function finished(f) {
   const t = tool(f.tool), many = f.tools?.length > 1;
   if (f.kind === 'unload') return `<h2>${many ? `Tools ${f.tools.join(', ')} are unloaded` : `Tool ${f.tool} is unloaded`}</h2>${leftFor(f, 'The filament tip is now 55 mm from the nozzle.', 'Pull the filament out of each unloaded tool by hand.', 'pull the filament out')}${many || t.seen === null ? '' : `<p class="sense ${t.seen ? '' : 'good'}">${icon(t.seen ? 'filament' : 'check', 30)}${t.seen ? 'Filament still detected' : 'No filament detected'}</p>`}`;

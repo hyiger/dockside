@@ -4,7 +4,7 @@ import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
 import { s, gcode, chamber, chamberLost, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
+import { startsSoon, plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen, askOpen, askGone, binBack, binAway, askAway, calAway, titleOf } from './flow.js';
 import { cams } from './cam.js';
@@ -28,8 +28,9 @@ export function temps(cls = '') {
 
 // What the printer does about a chamber that is too hot, or that it can not read ('' nothing)
 // (aloud: for who hears it.  Nothing that is read out has a number in it that changes by itself: it would be read again
-// with each degree.  A sensor that says 0 has lost its plug, maybe: that is the only thing that a hand can do about it)
-const chamberText = (aloud = false) => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${{ plug: 'Check chamber sensor plug', board: 'Chamber temperature unavailable' }[chamberLost()] || (aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`)}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
+// with each degree.  A sensor that says 0 has lost its plug, maybe: that is the only thing that a hand can do about it, and it isn't
+// said while a print runs or can start by itself.  steady: whatever is due, for who asks whether this is still the same trouble)
+const chamberText = (aloud = false, steady = false) => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${{ plug: steady || !(occupied() || startsSoon()) ? 'Check chamber sensor plug' : 'Chamber temperature unavailable', board: 'Chamber temperature unavailable' }[chamberLost()] || (aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`)}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
 // The small fan on the printhead that keeps the filament above the nozzle cold: the printer saw it stand still, and not turn since
 // (its question is gone as soon as anybody closes it, at any screen, and a screen that is opened since has never seen it)
 export const fanStopped = () => !!s.p.indx_heatbreak_fan?.stalled;
@@ -92,7 +93,7 @@ const backupRow = () => { const b = backupSays(); return b ? `<button class="lat
 // What is wrong while a print waits or goes on, the most urgent first: [what tells it from anything else, its words].  (Each
 // fan by itself, and the chamber without its degrees: what changes by itself, or becomes less, is nothing new.  See nap)
 const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finished' : allSkipped() ? 'All objects are skipped' : '');
-export const troubles = () => [[fault(), faultText()], [binAsks() && 'bin', 'The waste bin is full'], [chamberText(true), chamberText()], [fanText(), fanText()], [stuckText(), stuckText()], ...fansOut().map((k) => [k, stuckText() || fansText()]), [undone(), undone()], ...poorBackups().map((x) => [`${x.n} ${x.why}`, backupSays().what])].filter(([k]) => k);
+export const troubles = () => [[fault(), faultText()], [binAsks() && 'bin', 'The waste bin is full'], [chamberText(true, true), chamberText()], [fanText(), fanText()], [stuckText(), stuckText()], ...fansOut().map((k) => [k, stuckText() || fansText()]), [undone(), undone()], ...poorBackups().map((x) => [`${x.n} ${x.why}`, backupSays().what])].filter(([k]) => k);
 // ... and the first of it, for where there is no room for more: the dark screen
 export const troubled = () => troubles()[0]?.[1] || '';
 // How a print stands that doesn't run: the title of its page

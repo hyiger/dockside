@@ -154,7 +154,14 @@ the printer*, with *Cancel scheduled print*, and go on after the cancel. A calib
 hours away at a time that nobody knows. So its page lists what has to be so already, and asks nobody to see to it. More than ten
 minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
 somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
-that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+that does. The plug of the chamber sensor is only named while no print runs or can start by itself, and always with *Switch the printer off*
+before it. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+
+**Nor does a page send a hand in while the head moves for something else** (`atWork` in `ui.js`). A question of the printer, or the
+last page of an unload, of a cleaning or of the sensors, is still there when somebody begins a load, a homing or a heater test at
+another screen or in Mainsail, as a load asks only once it has fetched its tool. Such a page says *The printer is still moving* in
+place of what is to be done by hand, and names that again when the printer stands still. It knows of it with the next status of the
+printer, so for a part of a second the old words are still there.
 
 The printer keeps **why a heater test skipped a heater** until the next test, and that can end with what to do at a dock. While a print runs
 or is paused, or a scheduled one can start by itself as above, the page of that test shows what it knows to be a mere fact
@@ -636,6 +643,8 @@ of the port) have none.
 | 437 an offer to load that comes over *Cold pull complete*, or over the question of a filament change whose print was canceled, loads after one tap on a material, and *Another material* does nothing | `437:` | fails |
 | 437 such an offer is answered at another screen or in Mainsail, and the other screens ask for a hand at the PTFE tube while the head fetches the tool | in `test/socket.mjs`: `437:` | fails |
 | 437 *Finish* is pressed at another screen, and one that was away or had another page open asks for a hand at the PTFE tube again, for a cold pull that is long over | in `test/socket.mjs`: `437: after Finish`, `437: ... nor at one` | fails |
+| 437 the head moves for something that was begun elsewhere, and *Cold pull complete*, a full waste bin, the last page of an unload, a cleaning or the sensors, or a heater test that failed still sends a hand to it | `437: no page sends`, `437: “Cold pull complete” sends` | fails |
+| 439 a page that says to keep the hands out, or that stays while a print runs, asks somebody to look at the plug of the chamber sensor | `439: nobody is sent`, `439: ... nor in a print` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

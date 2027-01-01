@@ -517,7 +517,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     let behind = false; const offers = sim.offers.bind(sim), load = sim.LOAD_FILAMENT, ends = () => { const its = asked >= 0; asked = -1; if (!its || !(other() || tc().change_due)) sim.end(); };   // (the question of another one stays)
     eachBoot(() => { asked = -1; behind = false; });
     sim.offers = (t) => { asked = t; behind = false; offers(t); };
-    sim._AUTOLOAD_DISMISS = async (a = {}) => { if (sim.offerIs(a)) ends(); };
+    sim._AUTOLOAD_DISMISS = async (a = {}) => { if (sim.offerIs(a) && (a.TOOL === undefined || +a.TOOL === asked)) ends(); };   // (one that comes late is of an offer that was taken already.  Without a tool it closes what is there)
     sim.AUTOLOAD = async (a) => { if (asked >= 0) ends(); return was('AUTOLOAD', a); };
     sim.LOAD_FILAMENT = async (a) => { await load(a); if (+a.TOOL === asked) asked = -1; };
     // (nothing is said to be over while an offer is open, also when somebody has closed its question in Mainsail: _FILAMENT_PROMPT_OVER)

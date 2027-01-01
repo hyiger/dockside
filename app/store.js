@@ -196,16 +196,19 @@ export const chamber = () => { const c = s.p[CHAMBER], { temperature: t = c?.tem
 // Has the protection lost it?  '' no, 'plug': the sensor says 0, so somebody can look at its plug.  'board': it still says what it said last, so
 // the board that reads it doesn't answer, and the plug is not to blame
 export const chamberLost = () => (unplugged() ? 'plug' : s.p.chamber_protection?.temperature == null ? 'board' : '');
-export const PLUG = 'Check that the chamber sensor is plugged in.';
+// (with the printer switched off, as it is inside: so this can be said at any time, also where it stays until somebody has read it)
+export const PLUG = 'Switch the printer off, then check that the chamber sensor is plugged in.';
 // Until when the printer holds its chamber fans at full speed, and keeps the heaters off
 export const chamberTill = () => { const t = s.p.chamber_protection?.recovery_temp; return chamberLost() ? 'the chamber temperature can be read again' : t > 0 ? `the chamber is below ${Math.round(t)} °C` : 'the chamber has cooled'; };
-// Why nothing may heat now, and no print start or go on: null, or { label, text } as handFirst in ui.js has them.  While the chamber is critical
+// Why nothing may heat now, and no print start or go on: null, or { label, text } as handFirst in ui.js has them, and fact: the same with
+// nothing that somebody is to do, for a page that says to keep the hands out.  While the chamber is critical
 // the printer turns off every heater that somebody turns on, and cancels every print that is started (chamber_protection.py).  So all that
 // heats asks this before, and once more right before it goes out (refusal, asSeen).  What turns off, cools, pauses, stops or cancels doesn't.
 // (script: for that one alone, and null where it heats nothing)
 export const noHeat = (script) => (s.p.chamber_protection?.state !== 'critical' || (script !== undefined && !heats(script)) ? null
-  : chamberLost() ? { label: 'No chamber reading', text: `The printer can’t read the chamber temperature, so it keeps the heaters off.${chamberLost() === 'plug' ? ` ${PLUG}` : ''}` }
-    : { label: 'Chamber too hot', text: `The chamber is too hot. The printer keeps the heaters off until ${chamberTill()}.` });
+  : chamberLost() ? cold('No chamber reading', 'The printer can’t read the chamber temperature, so it keeps the heaters off.', chamberLost() === 'plug' ? ` ${PLUG}` : '')
+    : cold('Chamber too hot', `The chamber is too hot. The printer keeps the heaters off until ${chamberTill()}.`));
+const cold = (label, fact, hand = '') => ({ label, text: fact + hand, fact });
 
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection

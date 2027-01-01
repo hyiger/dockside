@@ -8587,7 +8587,7 @@ const tile442 = (p) => p.js(`[...document.querySelectorAll('.heat .t, .temps > *
 const trail442 = (p, n) => till(p, `import('./screens/heat.js').then(({trail})=>trail.length>=${n})`, 15000), ends442 = (p) => p.js(`import('./screens/heat.js').then(({trail})=>trail.map((x)=>x.chamber?.[0]??null).at(-1))`);
 // (a button by what it begins with, and whether it can be pressed: [its second line, off])
 const button439 = (p, label) => p.js(`(()=>{const b=[...document.querySelectorAll('#screen button')].filter((x)=>x.getClientRects().length&&x.innerText.replace(/\\s+/g,' ').trim().startsWith(${JSON.stringify(label)})).at(-1);return b?[b.innerText.replace(/\\s+/g,' ').trim().slice(${label.length}).trim(),b.disabled]:null})()`);
-const HOT439 = ['Chamber too hot', 'The chamber is too hot. The printer keeps the heaters off until the chamber is below 55 °C.'], LOST439 = ['No chamber reading', 'The printer can’t read the chamber temperature, so it keeps the heaters off.'], PLUG439 = 'Check that the chamber sensor is plugged in.';
+const HOT439 = ['Chamber too hot', 'The chamber is too hot. The printer keeps the heaters off until the chamber is below 55 °C.'], LOST439 = ['No chamber reading', 'The printer can’t read the chamber temperature, so it keeps the heaters off.'], PLUG439 = 'Switch the printer off, then check that the chamber sensor is plugged in.';
 await test('442: Home, the page behind it and its course have one temperature of the chamber, the one that the printer goes by', 'speed=4', async (p) => {
   await p.see('Ready'); await air439(p, 'overheating', 61, 58); await p.see('Chamber at 61 °C: fans at full speed'); eq(await tile442(p), 'Chamber 61°', 'its tile'); eq((await p.text()).includes('58'), false, 'and no second number'); await p.look('chamber-one-number');
   await p.tap('Chamber'); await p.see('Printer readings'); eq([(await row442(p))[0].startsWith('Chamber 61°'), (await p.text()).includes('58')], [true, false], 'the page behind it'); await p.js(`import('./screens/heat.js').then(({trail})=>{trail.length=0})`); await trail442(p, 3); eq(await ends442(p), 61, 'its course');
@@ -8668,7 +8668,7 @@ await test('440: the simulated printer holds its fans, turns the heaters off and
 });
 for (const [port, name] of [['fan', 'before'], ['back', 'since']]) await test(`439: a chamber sensor that is unplugged at the simulated printer, as with the port ${name} 2026-12-31`, `speed=1&port=${port}`, async (p) => {
   await p.see('Ready'); const is = () => p.js('[sim.o.chamber_protection.state,sim.o.chamber_protection.temperature===null]'), said = (re) => p.js(`sim.store.some((x)=>${re}.test(x.message))`); await p.sim('unplug'); await till(p, `dockside.s.p['temperature_sensor chamber'].temperature===0`); await sleep(300); eq(await tile442(p), 'Chamber --', 'Home'); await p.js('sim.air.age+=61;0'); await sleep(700);
-  if (port === 'fan') return eq([await is(), (await p.text()).includes('plug')], [['ok', false], false], 'that one took it for 0 °C');
+  if (port === 'fan') { eq([await is(), (await p.text()).includes('plug')], [['ok', false], false], 'that one took it for 0 °C'); await p.sim('unplug'); await till(p, `dockside.s.p['temperature_sensor chamber'].temperature>0`); await sleep(300); return eq(/^Chamber 2\d°$/.test(await tile442(p)), true, `its reading, as soon as it is plugged in again: ${await tile442(p)}`); }
   await p.see('Check chamber sensor plug: fans at full speed'); eq([await is(), await said('/^\\/\\/ The chamber sensor has given no reading for 6\\d seconds \\(is its thermistor plugged in\\?\\)\\. The chamber fans will run at full power until there.s a reading again$/')], [['overheating', true], true], 'after a minute'); await p.js('sim.air.age+=240;0'); await p.see('Chamber temperature lost'); await p.see(PLUG439); eq([(await is())[0], await said(`/That's critical: the heaters are off, and the chamber fans/`)], ['critical', true], 'after five');
   await p.tap('OK'); await p.sim('unplug'); await p.ready('Preheat'); eq(await is(), ['ok', false], 'plugged in again'); eq(/^Chamber 2\d°$/.test(await tile442(p)), true, 'and its reading'); await p.js(`sim.air.gone='board';sim.air.age=301;0`); await p.see('Chamber temperature lost'); eq(await said(`/The chamber temperature hasn't been read for 30\\d seconds\\. That's critical/`), true, 'a board that doesn’t answer'); eq(/plug/.test(await p.text()), false, 'says nothing of a plug');
 });
@@ -8821,7 +8821,7 @@ for (const [w, h] of [[1280, 720], [360, 740]]) await test(`441: while a print r
   // (and each other error that a start can end with: what failed is said, and what there is to do is not.  Of words that it doesn't know, it says that they are there)
   const LOW = 'Heater self-test: nozzle failed - the heater coil drew only 1.20A (at least 1.70A is expected)', SEAT = 'The nozzle may not be seated right in the head', COLD = 'bed failed - 40C after 60s at full power (50C to 75C is expected)', TWO = "Heater self-test: nozzle skipped - the heat break fan isn't turning (0 rpm), and the nozzle can't be heated without it; bed failed - 40C after 60s at full power (50C to 75C is expected)", note = async (x) => { await p.js(`dockside.set({cal:{...dockside.ui.cal,note:${JSON.stringify(x)}}});0`); await sleep(200); return p.js(`[...document.querySelectorAll('.say .err:not(.out)')].map((e)=>e.innerText.trim())`); };
   for (const [x, is] of [[TWO, [TWO]], [`${LOW}. ${SEAT}`, [`${LOW}.`]], [`${LOW}. ${SEAT}; ${COLD}`, [`${LOW}; ${COLD}`]], ['Calibration stopped without an error message', ['Calibration stopped without an error message']], ["Heater self-test: bed failed - it isn't heating (less than 2C in 45s)", ["Heater self-test: bed failed - it isn't heating (less than 2C in 45s)"]], ['Check the dock screws. No command was sent.', ['No command was sent. The reason is shown here once no print can start.']], ['Push the nozzle into the head; it is loose', [KEPT441]]]) eq(await note(x), is, x);
-  await pic('heaters-due-kept'); await note(PICK441); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await says('canceled', true, [['Skipped', null], BED]); await p.ready('Try again'); await pic('heaters-due-canceled');
+  await pic('heaters-due-kept'); await note(PICK441); await p.tap('Cancel scheduled print'); await p.gone(CAN348); await p.see('Check the printer before trying again.', 5000); await says('canceled', true, [['Skipped', null], BED]); await p.ready('Try again'); await pic('heaters-due-canceled');
   // ... with the bed still heated, and that print again: a place for each button
   await p.js(`sim.o.heater_bed.target=60;sim.publish();${DUE348(5)}`); await p.see(CAN348); for (const b of ['Cancel scheduled print', 'Cool down', 'Try again']) await p.find(b); await p.see('The bed is set to 60°.'); await pic('heaters-due-hot'); await p.js(`sim.o.heater_bed.target=0;sim.publish();sim.script('PRINT_AFTER CANCEL=1');0`); await p.gone(CAN348);
   // and while a print runs, or is paused, that somebody has started since
@@ -8858,7 +8858,7 @@ await test('441: while the heaters are tested nothing is said to have failed, ne
   // (each status a quarter of a second late, as over a slow connection, and every heading that the page has on its way noted)
   await p.js(`(()=>{const n=sim.notify.bind(sim);sim.notify=(k,...a)=>k==='notify_status_update'?void setTimeout(n,250,k,...a):n(k,...a);window.heads=[];new MutationObserver(()=>{const h=document.querySelector('.say h2')?.innerText;if(h&&h!==heads.at(-1))heads.push(h)}).observe(document.body,{childList:true,subtree:true,characterData:true})})()`);
   await p.tap('Start'); await p.see('Both heaters passed the test', 60000); eq(await p.js(`heads.filter((h)=>/Failed|not tested/.test(h))`), [], 'its own test'); eq(await p.js(`heads.at(-1)`), 'Both heaters passed the test', 'what was noted');
-  await p.js(`void sim.script('INDX_HEATER_SELFTEST').catch(()=>{});0`); await p.see('Test in progress', 9000); eq([await p.js(`[...document.querySelectorAll('.say h2,.say p')].map((x)=>x.innerText)`), /Failed|finish/.test(await p.text())], [['Test in progress'], false], 'of another screen'); await p.look('heaters-tested-elsewhere'); await p.see('Both heaters passed the test', 60000);
+  await p.js(`void sim.script('INDX_HEATER_SELFTEST').catch(()=>{});0`); await p.see('Test in progress', 9000); eq([await p.js(`[...document.querySelectorAll('.say h2,.say p')].map((x)=>x.innerText)`), /Failed|finish/.test(await p.text())], [['Test in progress', 'Keep your hands out of the printer.'], false], 'of another screen'); await p.look('heaters-tested-elsewhere'); await p.see('Both heaters passed the test', 60000);
 });
 await test('441: a chamber that gets too hot ends the heater test of the simulated printer, with heaters that do not heat', 'speed=8&port=back', async (p) => {
   await p.see('Ready'); await p.tap('Care'); await p.tap('Calibration'); await p.tap('4 Heater test'); await p.tap('Start'); await till(p, 'sim.o.extruder.target>0&&sim.o.extruder.temperature>90', 30000);
@@ -8894,6 +8894,46 @@ const both437 = async (p, t, what) => {
   await p.tap('PLA'); await p.see(page, 3000); eq([await p.js('dockside.ui.picker.type'), await sent437(p)], ['PLA', []], `${what}: PLA`);
 };
 const loads437 = async (p, t, n) => { await p.tap('Any PLA'); await p.brush(`Load tool ${t}`); await sleep(400); eq(await sent437(p), [], 'only tapped'); await p.tap(`Load tool ${t}`); await p.see(`Load PLA into tool ${t}`, 20000); eq((await sent437(p))[0], `_AUTOLOAD_LOAD TOOL=${t} OFFER=${n} FILAMENT=PLA`, 'held, and with the number of that offer'); };
+// (the protection of the chamber keeps no scheduled print from being due, and while it is only too warm none from going on)
+for (const [w, h] of [[1280, 720], [360, 740]]) await test(`439: nobody is sent to the plug of the chamber sensor while a scheduled print can start, or while one runs (${w} x ${h})`, `speed=4&port=back${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  const plug = async () => /plugged in|sensor plug/.test(await p.text()); if (w < 1280) await p.size(w, h); await p.see('Ready'); await p.js(DUE348(60)); await air439(p, 'critical', null, 0); await p.see('Chamber temperature lost'); await p.see(PLUG439); await p.js('dockside.s.errors=[];dockside.set({});0');
+  const rounds = async (due) => {
+    for (const k of ['heaters', 'bed', 'offsets', 'pa']) { await p.js(`dockside.set({sheet:null,cal:null});dockside.acts.cal('${k}');0`); await p.see(LOST439[1]); if (due) await p.see(CAN348); eq(await plug(), !due, `${k}: ${due ? 'five minutes' : 'an hour'} before`); if (due && w < 1280) await small(p, `439-due-${k}-${w}`); else if (due) await p.look(`439-due-${k}`); }
+    await p.js(`dockside.set({cal:null});void sim._ST_HEAT_ASK();0`); await p.see(LOST439[1], 9000); eq(await plug(), !due, `the question of the printer: ${due ? 'five minutes' : 'an hour'} before`); await p.js(`sim.end();dockside.set({flow:null,sheet:null});dockside.acts.go('home');0`);
+    await p.see(`${due ? 'Chamber temperature unavailable' : 'Check chamber sensor plug'}: heaters off, fans at full speed`);
+  };
+  await rounds(false); await p.js(DUE348(5)); await sleep(600); await rounds(true);
+});
+await test('439: ... nor in a print that goes on while the chamber can’t be read yet', 'speed=4&port=back&scene=print', async (p) => {
+  await p.see('Printing'); await air439(p, 'overheating', null, 0); await p.see('Chamber temperature unavailable: fans at full speed'); eq(/plug/.test(await p.text()), false, 'nobody is sent there'); await p.look('print-chamber-unread');
+});
+await test('438: Preheat that is open when the chamber gets too hot picks up no tool, and sends nobody to heat by hand', 'speed=4&port=back', async (p) => {
+  const words = async () => (await p.text()).replace(/\s+/g, ' '); await p.see('Ready'); await p.js(`dockside.acts.preheat();dockside.acts.phtype('PETG');dockside.acts.phon('4');0`); await p.see('The printer will pick up T4 first.');
+  await air439(p, 'critical', 71, 68); await p.tap('OK'); await p.see(HOT439[1]); eq((await words()).includes('will pick up'), false, 'with a preset'); await p.js(`dockside.acts.phtype('PCTG');0`); await p.see('No preset for PCTG.'); const t = await words(); eq([t.includes(HOT439[1]), t.includes('manually')], [true, false], 'without one'); await p.look('preheat-no-preset-hot');
+  await p.ready('Set bed temperature'); await air439(p, 'ok', 54); await p.see('Set the bed and nozzle temperatures manually.'); await p.js(`dockside.acts.phtype('PETG');0`); await p.see('The printer will pick up T4 first.');
+});
+// --- 437: what sends a hand into the printer, while somebody else has the head move ---
+// (the question, or the page of something that is over, is still there then: a load asks only once it has fetched the tool)
+const GOES437 = [
+  ['cold', `sim.hold(6);sim.cp(6,'dock');void sim._COLD_PULL_DOCK({});0`, 'then reattach the PTFE tube', 'Keep your hands out of the printer. The printer is still moving.'],
+  ['bin', `void sim.scenarios.binfull.call(sim);0`, 'Empty it, then press Emptied', 'Keep your hands out of the printer. The printer is still moving.'],
+  ['unloaded', `dockside.set({flow:{kind:'unload',tool:1,tools:[1],state:'done',step:'out',note:''}});0`, 'Pull the filament out', 'Keep your hands out of the printer. The printer is still moving.'],
+  ['cleaned', `dockside.set({flow:{kind:'clean',tool:1,tools:[1],state:'done',step:'dock',note:''}});0`, 'Clean that off by hand', 'Keep your hands out of the printer. The printer is still moving.'],
+  ['sensors', `dockside.acts.cal('sensors');dockside.set({cal:{k:'sensors',state:'result',pick:[],queue:[],results:{},lines:[],note:''}});0`, 'emove the filament', 'The printer is still moving. Keep your hands out until it stops.'],
+  ['bed', `dockside.acts.cal('bed');dockside.set({cal:{k:'bed',state:'result',mesh:[[0,.5],[.1,.2]],grid:[],pick:[],queue:[],results:{},lines:[],note:''}});0`, 'Check for debris', ''],
+  ['heaters', `dockside.acts.cal('heaters');dockside.set({cal:{k:'heaters',state:'failed',pick:[],queue:[],results:{},lines:[],hist:[],note:'The printer had another error'}});0`, 'Check the printer before trying again', 'The printer is still moving. Keep your hands out until it stops.'],
+];
+for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`437: no page sends a hand into the printer while the head moves for something else (${w} x ${h})`, `speed=8&port=back${w < 1280 ? '&page&narrow' : ''}`, async (p) => {
+  if (w < 1280) await p.size(w, h); await p.see('Ready'); const moves = (on) => p.js(`sim.o.indx_toolchanger.busy=${on};sim.publish();0`);
+  for (const [k, go, asks, says] of GOES437) {
+    await p.js(go); await p.see(asks, 20000); await sleep(600); eq((await p.text()).includes('still moving'), false, `${k}: it stands still`);
+    await moves(true); if (says) await p.see(says, 5000); else await p.gone(asks, 5000); eq((await p.text()).includes(asks), false, `${k}: while it moves`); if (w < 1280) await small(p, `437-moves-${k}-${w}`); else await p.look(`437-moves-${k}`);
+    await moves(false); await p.see(asks, 5000); await p.gone('still moving'); await p.js(`sim.end();sim.cp(-1,'none');dockside.s.errors=[];dockside.set({flow:null,cal:null,sheet:null});0`); await sleep(300);
+  }
+});
+await test('437: “Cold pull complete” sends nobody to the tube while a load that was typed in Mainsail fetches its tool', 'speed=2&port=back', async (p) => {
+  await p.see('Ready'); await done437(p); await p.js(`void sim.script('LOAD_FILAMENT TOOL=6').catch(()=>{});0`); await p.see('The printer is still moving.', 3000); await says437(p); await p.see('Push the filament', 20000); eq(await p.js(`said.filter((x)=>x.includes('${TUBE437}')).length`), 0, 'from then on');
+});
 for (const q of ['', '&fdb=on']) await test(`437: a new offer to load over “Cold pull complete” leads to the filament first, as any other${q && ', with Filament DB'}`, `speed=20&port=fan${q}`, async (p) => {
   await ear(p); await pulled437(p, () => p.js('dockside.acts.coldrun(1)')); await p.sim('push'); await p.see('Filament in tool 1'); if (!q) await p.look('437-over-cold');
   // (put off, it leaves the page of the cold pull as it was)
@@ -8949,6 +8989,7 @@ await test('437: the simulated printer asks an offer that was covered once more,
   await simNo(p, 'COLD_PULL TOOL=1'); eq(await asks437(p), [1, COLD437, n], 'while the cold pull waits'); await simNo(p, '_COLD_PULL_ABORT'); eq([await asks437(p), await asks437(p)], [[2, HAS437, n], [2, HAS437, n]], 'after it, once');
   await simNo(p, 'COLD_PULL TOOL=1'); await simNo(p, `_AUTOLOAD_DISMISS TOOL=6 OFFER=${n}`); eq(await asks437(p), [2, COLD437, n], 'Not now from elsewhere leaves the other question'); await simNo(p, '_COLD_PULL_ABORT'); eq(await asks437(p), [2, null, n], 'and nothing comes back');
   await offers437(p); await p.js('sim.o.indx_filament_sensors.filament_detected[6]=false;0'); eq(await asks437(p), [3, null, n + 1], 'pulled out');
+  await offers437(p); await p.js(`void sim.script('_AUTOLOAD_LOAD TOOL=6 FILAMENT=PLA OFFER='+sim.offer).catch(()=>{});0`); await p.see('Push the filament', 20000); await simNo(p, `_AUTOLOAD_DISMISS TOOL=6 OFFER=${n + 2}`); eq(/Load PLA into tool 6/.test(await p.js('dockside.s.prompt?.title')), true, 'a late Not now leaves the question of the load');
 });
 await test('437: ... also after a print, and as the spool that was held to the reader meanwhile', 'speed=40&port=back&fdb=on&reader=1', async (p) => {
   const later = (on) => p.js(`sim.o['gcode_macro PRINT_AFTER'].asking=${on};0`); await p.see('Ready'); await offers437(p); const n = await p.js('sim.offer');
