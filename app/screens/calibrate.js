@@ -419,31 +419,38 @@ function meshRows(c) {
 // Why a heater was skipped is kept until the next test, and can say what to do in the printer ("Check that dock 0 holds a nozzle.").  While a
 // print runs, or a scheduled one can start by itself, this page asks nobody for that.  So it shows only what it knows to be a mere
 // fact then, and nothing of words that it doesn't know: those can begin with what to do.  All of it is there once no print can start.
-//   (the first five lines: why the printer doesn't begin.  Then: why it skips one, and how one fails.  The test ends with a row of those)
+//   (the first five lines: why the printer doesn't begin.  Then: why it skips one, and how one fails.  The test ends with a row of those.
+// The last line is this page's own, see failure)
 const FACT = new RegExp(`^(?:(?:Heater self-test: )?(?:nozzle|bed) (?:skipped|failed) - )?(?:${[
   /The INDX head (?:is not ready|has faults|has no heater|is holding a nozzle, but the printer doesn't know which one)/,
   /The printer doesn't know which nozzle is in the INDX head/,
   /There is no nozzle in the INDX head(?:, and no dock is calibrated to get one from)?/,
   /Couldn't (?:pick up|park) tool \d+|Dock \d+ isn't calibrated/,
   /No trigger on \w+ after full movement/,
-  /the test didn't start|the nozzle left the head|it's still at \d+C, and the test only starts below \d+C/,
+  /the test didn't (?:start|finish)|the nozzle left the head|it's still at \d+C, and the test only starts below \d+C/,
   /the heat break fan isn't turning \(\d+ rpm\), and the nozzle can't be heated without it/,
   /it isn't heating \(less than \d+C in \d+s\)|it didn't reach \d+C in \d+s \(it's at \d+C\)|its temperature can't be read/,
   /the heater coil drew (?:only )?[\d.]+A \((?:the limit is [\d.]+A|at least [\d.]+A is expected)\)/,
   /\d+C after \d+s at full power \(\d+C to \d+C is expected\)/,
   /INDX hotend thermal runaway: the heater used enough energy for \d+C, but the nozzle measures \d+C/,
-].map((x) => x.source).join('|')})(?:\\.|$)`), facts = (t) => (t || '').split('; ').map((x) => FACT.exec(x)?.[0]).filter(Boolean).join('; ');
-const wentWrong = (t) => (!occupied() && !startsSoon() ? messageOf(t) : notSent(t) ? UNSENT : facts(t));
-// (the error of a test that was started here stands on the same page)
-const noteOf = (c) => (c.k === 'heaters' ? wentWrong(c.note) : messageOf(c.note));
+  /Calibration stopped without an error message/,
+].map((x) => x.source).join('|')})(?:\\.|$)`);
+// (of a row of them only the last one can end with a period)
+const facts = (t) => (t || '').split('; ').map((x) => FACT.exec(x)?.[0]).filter(Boolean).map((x, i, all) => (i < all.length - 1 ? x.replace(/\.$/, '') : x)).join('; ');
+const handsOut = () => occupied() || !!startsSoon(), wentWrong = (t) => (!handsOut() ? messageOf(t) : notSent(t) ? UNSENT : facts(t));
+// The error of a test that was started here stands on the same page.  When nothing of its reason is left (keptBack), the page says that
+// there is one, and when it is shown.  Without that somebody takes what an earlier test has skipped a heater for as the reason
+const keptBack = (t) => handsOut() && !!t && t !== UNSENT && (notSent(t) || !facts(t));
+const whyNot = (t) => (!keptBack(t) ? wentWrong(t) : `${notSent(t) ? `${UNSENT} The reason is` : 'The printer gave a reason. It’s'} shown here ${occupied() ? 'after the print ends' : 'once no print can start'}.`);
+const noteOf = (c) => (c.k === 'heaters' ? whyNot(c.note) : messageOf(c.note));
 const PIC = {
   // (what is not read now is of another time: see boardSays)
   sensors: () => { const f = s.p.indx_filament_sensors, of = boardSays(f?.state); return `${BOARD[of] ? `<p class="w err">${icon('warn', 26)}<span>${BOARD[of]}</span></p>` : ''}<div class="sens">${tools().map((t) => { const st = f?.sensors?.[t.n], was = of !== 'now' && { has_filament: 'filament', no_filament: 'empty' }[st]; return `<div><b class="num" style="background:${esc(t.color || '#22363e')};color:${ink(t.color || '#22363e')}">${t.n}</b><span class="${st === 'not_calibrated' || was ? 'w' : st === 'has_filament' ? 'good' : ''}">${was ? `${of === 'last' ? 'Last' : 'At start'}: ${was}` : { has_filament: 'Filament detected', no_filament: 'Empty', not_calibrated: 'Uncalibrated', disconnected: 'Disconnected' }[st] || '--'}</span></div>`; }).join('')}</div>`; },
   homing: (c) => `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="50" y="50" width="320" height="320" rx="14" fill="none" stroke="#3a5a66" stroke-width="14"/><g stroke="#26424d" stroke-width="2"><path d="M130 57v306M210 57v306M290 57v306M57 130h306M57 210h306M57 290h306"/></g><g transform="translate(${c.state === 'run' ? 108 : 210} ${c.state === 'run' ? 108 : 210})"><rect x="-36" y="-36" width="72" height="72" rx="12" fill="#5d818e"/><circle r="13" fill="#0f1d23"/></g><circle cx="64" cy="64" r="16" fill="${s.p.corexy_home_refine?.calibrated ? '#7fd6a0' : '#ffb257'}"/></svg>`,
   docks: (c) => (c.at != null && c.state !== 'result' && c.state !== 'intro' ? dockArt(c.at, c.state === 'run' && c.note === 'in', c.state === 'aside', c.state === 'aside' ? atWork() || pull() !== '' : c.state !== 'hand' || handWhy(c.at) !== '' || whose(c.at) !== '') : `<div class="dockl">${docks().map((d, i) => { const on = c.pick.includes(i), p = c.state === 'intro'; return `<button data-act="calpick" data-arg="${i}" class="${p && on ? 'on' : ''}" aria-label="Dock ${i}, ${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'not measured'}${c.results[i] ? ', measured now' : ''}" ${p ? pressed(on) : 'disabled'}><b>${i}</b><span class="${d ? '' : 'w'}">${d ? `${d[0].toFixed(1)}, ${d[1].toFixed(1)}` : 'Not measured'}</span>${p && on ? icon('check', 30) : c.results[i] ? `<em class="good">${icon('check', 30)}</em>` : ''}</button>`; }).join('')}</div>`),
   // (why one was skipped, whoever asked for that test.  Not where the error beside it says the same: that can also be about a start that never
-  // got to the test, and then the reason is that of the one before)
-  heaters: (c) => { const t = s.p.indx_heater_selftest || {}, ran = c.state === 'result' || c.state === 'failed', said = c.state === 'failed' ? noteOf(c) : '', why = (k) => { const x = c.state !== 'run' && t[k] === 'skipped' ? wentWrong(t[`${k}_message`]) : ''; return said.includes(x) ? '' : plain(x).replace(/^./, (y) => y.toUpperCase()); }; return `<div class="hls">${heatLine('Nozzle', c.hist.map((h) => [h[0], h[1]]), 290, deg(s.p.extruder?.temperature), ran || c.state === 'intro' ? t.nozzle : t.nozzle === 'passed' ? 'passed' : '', why('nozzle'))}${heatLine('Bed', c.hist.map((h) => [h[0], h[2]]), 110, deg(s.p.heater_bed?.temperature), ran || c.state === 'intro' ? t.bed : t.bed === 'passed' ? 'passed' : '', why('bed'))}</div>`; },
+  // got to the test, and then the reason is that of the one before.  Nor where the reason of that start is kept back: this one would pass for it)
+  heaters: (c) => { const t = s.p.indx_heater_selftest || {}, ran = c.state === 'result' || c.state === 'failed', said = c.state === 'failed' ? noteOf(c) : '', why = (k) => { const x = c.state !== 'run' && t[k] === 'skipped' && !(c.state === 'failed' && keptBack(c.note)) ? wentWrong(t[`${k}_message`]) : ''; return said.includes(x) ? '' : plain(x).replace(/^./, (y) => y.toUpperCase()); }; return `<div class="hls">${heatLine('Nozzle', c.hist.map((h) => [h[0], h[1]]), 290, deg(s.p.extruder?.temperature), ran || c.state === 'intro' ? t.nozzle : t.nozzle === 'passed' ? 'passed' : '', why('nozzle'))}${heatLine('Bed', c.hist.map((h) => [h[0], h[2]]), 110, deg(s.p.heater_bed?.temperature), ran || c.state === 'intro' ? t.bed : t.bed === 'passed' ? 'passed' : '', why('bed'))}</div>`; },
   bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0]; return `<svg class="plot" viewBox="0 0 420 420" aria-hidden="true"><rect x="-40" y="40" width="250" height="340" rx="12" fill="#1b3038" stroke="#35535f" stroke-width="3"/><g transform="translate(${o[0] * 24} ${-o[1] * 24})"><path d="M258 130h120v210H258z" fill="#3a5a66"/><path d="M276 148h84v110h-84z" fill="#0f1d23"/><g stroke="#93abb3" stroke-width="6" stroke-linecap="round"><path d="M282 284v38M298 284v38M314 284v38M330 284v38M346 284v38"/></g></g><path d="M258 130h120v210H258z" fill="none" stroke="#ffb257" stroke-width="3" stroke-dasharray="8 8"/><circle cx="234" cy="200" r="15" fill="#e6f0f2"/></svg>`; },
   offsets: () => offsetPlot(tools().map((t) => ({ n: t.n, color: t.color, o: s.p.indx_toolchanger.offsets?.[t.n] || [0, 0, 0] }))),
   bed: (c) => bedMap(meshRows(c)),
@@ -467,8 +474,9 @@ const OUT = {
     const title = n ? `${n} dock${n > 1 ? 's' : ''} measured` : 'No docks measured'; if (left.length || !docks().length) return [title, `Docks left to measure: ${left.join(', ')}. ${tight && toolIn() ? headFull() : 'Keep the screws tight until you’ve measured every dock.'}`];
     return tight && (due || screwsWhy()) ? [title, `The dock screws are still tight. Until they’re loosened, ${NONE}`] : [title, tight ? `<b>Loosen each silver dock screw exactly one turn, then tap All loosened.</b> Until then, ${NONE}` : LOOSE, 'Then pick up and park each tool once. Check that each tool slides into its dock smoothly.'];
   },
-  // (somebody else's test since then was refused: the picture beside it says why)
-  heaters: () => { const t = s.p.indx_heater_selftest || {}; return [t.nozzle, t.bed].includes('skipped') ? [CAL.heaters.state()[0]] : ['Both heaters passed the test', `Nozzle: ${esc(plain(t.nozzle_message))}`, `Bed: ${esc(plain(t.bed_message))}`]; },
+  // (somebody else's test since then can have failed, or was refused.  Why one was skipped is in the picture beside it)
+  heaters: () => { const t = s.p.indx_heater_selftest || {}, of = (k, name) => { const x = t[`${k}_message`], why = t[k] === 'skipped' ? '' : t[k] === 'passed' ? x : whyNot(x); return why ? `${name}: ${esc(plain(why))}` : ''; };
+    return [t.nozzle === 'passed' && t.bed === 'passed' ? 'Both heaters passed the test' : CAL.heaters.state()[0], of('nozzle', 'Nozzle'), of('bed', 'Bed')]; },
   bin: () => { const o = s.p.indx_nozzle_cleaner?.origin_offset || [0, 0], w = s.p.indx_nozzle_cleaner?.last_calibration?.width; return ['Waste bin located', `The bin is offset from its expected position by ${mm(o[0])} mm along X and ${mm(o[1])} mm along Y.`, 'The printer will now wipe the nozzle across the center of the brush.']; },
   offsets: () => { const e = s.p.indx_tool_offset?.last_result?.closing, off = e ? Math.max(Math.abs(e[0]), Math.abs(e[1])) : null; return ['Tool offsets measured', '', off == null ? '' : `The printer rechecked the first tool. The largest difference along X or Y was ${off.toFixed(3)} mm.`]; },
   bed: (c, due) => { if (!c.mesh) return ['No measurements received', 'The calibration finished, but Dockside couldn’t read the bed mesh from the printer. Run it again, or check the mesh in Klipper.']; const d = spread(c.mesh); return [`${d.toFixed(2)} mm height difference`, d < .3 ? 'The bed mesh can compensate for this variation.' : `The height varies more than expected.${due ? '' : ' Check for debris under the sheet and make sure it lies flat.'}`, 'Each number shows how far the surface is above or below the average height, in hundredths of a millimeter.']; },
