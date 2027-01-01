@@ -325,7 +325,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
       cancels = x.k === 'CANCEL_PRINT'; try { return await sim[x.k]({}); } finally { cancels = false; }
     };
     // (that somebody has asked for it is no error, and the console has none)
-    sim.heat = async (t) => { sim.o.extruder.target = t; if (tc().tool >= 0) tc().targets[tc().tool] = t; await sim.until(() => waiting() || sim.o.extruder.temperature >= t - 1.5); if (waiting()) throw Object.assign(new Error('Print canceled during heat wait'), { asked: true }); };
+    sim.heat = async (t) => { sim.o.extruder.target = t; if (tc().tool >= 0) tc().targets[tc().tool] = t; await sim.until(() => waiting() || sim.tooWarm() || sim.o.extruder.temperature >= t - 1.5); if (waiting()) throw Object.assign(new Error('Print canceled during heat wait'), { asked: true }); };
     const skip = Object.hasOwn(sim, 'EXCLUDE_OBJECT') ? sim.EXCLUDE_OBJECT : (a) => was('EXCLUDE_OBJECT', a);
     sim.EXCLUDE_OBJECT = async (a) => {
       if (a.JOB !== undefined) {

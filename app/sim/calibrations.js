@@ -114,7 +114,7 @@ Object.assign(SimPrinter.prototype, {
     } finally { o.indx_tool_offset.running = false; o.extruder.target = 0; this.msg(); }
   },
 
-  async M190(a) { this.o.heater_bed.target = +a.S; this.msg('Heating the bed'); await this.until(() => this.o.heater_bed.temperature >= +a.S - 1); this.msg(); },
+  async M190(a) { this.o.heater_bed.target = +a.S; this.msg('Heating the bed'); await this.until(() => this.tooWarm('heater_bed') || this.o.heater_bed.temperature >= +a.S - 1); this.msg(); },
   async BED_MESH_CALIBRATE() {
     const o = this.o, n = 7, x = (i) => 10 + i * 230 / (n - 1), y = (j) => 10 + j * 185 / (n - 1), m = Array.from({ length: n }, () => Array(n).fill(0));
     if (o.indx_toolchanger.tool < 0) throw new Error('There is no nozzle in the INDX head to probe with');

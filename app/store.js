@@ -187,6 +187,13 @@ export const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?
 // temperature asks this, before anything moves or heats.
 export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
 
+const CHAMBER = 'temperature_sensor chamber', unplugged = () => s.p[CHAMBER]?.temperature === 0;   // (a sensor that says 0 has no reading: stock_extension.py)
+// Has the printer's [chamber_protection] lost the temperature of the chamber?  '' no, 'plug': the sensor says 0, so somebody can look at its
+// plug.  'board': it still says what it said last, so the board that reads it doesn't answer, and the plug is not to blame
+export const chamberLost = () => (unplugged() ? 'plug' : s.p.chamber_protection?.temperature == null ? 'board' : '');
+// Until when the printer holds its chamber fans at full speed
+export const chamberTill = () => { const t = s.p.chamber_protection?.recovery_temp; return chamberLost() ? 'the chamber temperature can be read again' : t > 0 ? `the chamber is below ${Math.round(t)} °C` : 'the chamber has cooled'; };
+
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
 let clock = null;

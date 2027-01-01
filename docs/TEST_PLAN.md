@@ -310,7 +310,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | CTL-3 | Go to every edge with 50 mm | It stops at the limit, with a word, and touches nothing. **Not near the docks for the first time without a hand at STOP** | S R | `control: home, map, arrows, fans` |
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
-| CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
+| CTL-6 | **Fans and light**: each fan, the filter, the light. Then only in the simulator: **Chamber too hot** | The one that is named, at that strength. 0 is off. In a chamber that is too hot the chamber fans and the filter are at 100% and gray, and the page says until when. After that they have the strength from before | S R | `control: home, map, arrows, fans` `440:` |
 | CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull`; in `test/socket.mjs`: `349:` |
 | CTL-8 | Tap an arrow several times in a row, with 1 mm | Each tap moves, without a wait in between | S R | `368: an arrow is tapped` |
 

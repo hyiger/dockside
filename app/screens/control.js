@@ -1,5 +1,5 @@
 // Control: move, the extruder (feed.js), fans and light
-import { s, gcode, forPrint, unread, motorsOff, readProfiles } from '../store.js';
+import { s, gcode, chamberTill, forPrint, unread, motorsOff, readProfiles } from '../store.js';
 import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
@@ -67,9 +67,12 @@ acts.park = () => (occupied() ? toast('Print in progress') : heldUp() || stillMo
 acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(`SCREEN_PICK TOOL=${n}`, onlyAlone()); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
+const CHAMBER_FANS = 'fan_generic chamber_fans', FILTER = 'fan_generic filtration_fan';
 function air() {
   const v = (key) => Math.round((s.p[key]?.speed || 0) * 100), want = s.p.chamber_cooling?.target, auto = want != null;   // (with a target the printer sets them itself, once a second)
-  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off', off: auto })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
+  // (and with a chamber that is too hot or can't be read it holds them at full speed, also those of a target.  What they are set to meanwhile they get only afterwards)
+  const has = (key) => !s.have || s.have.has(key), list = s.p.chamber_protection?.held_fans, holds = (key) => Array.isArray(list) && list.includes(key), full = [[CHAMBER_FANS, 'the chamber fans'], [FILTER, 'the air filter']].filter(([k]) => has(k) && holds(k)).map(([, x]) => x).join(' and ');
+  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v(CHAMBER_FANS), { zero: 'Off', off: auto || holds(CHAMBER_FANS) })}${!has(FILTER) ? '' : slider('filter', 'Air filter', v(FILTER), { zero: 'Off', off: holds(FILTER) })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${full ? ` The printer holds ${full} at full speed until ${chamberTill()}.` : auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
 }
 // (from here and from Adjust, for the print that runs or for the time without one.  A print that a computer sends has no
 // Adjust: this page is there in all of them)

@@ -565,6 +565,9 @@ heat, and retract 60 mm. If the head has no tool, the page offers to pick one up
 
 ![Fans and light: part cooling, chamber fans, air filter, chamber light](tutorial/control-air.png)
 
+When the chamber is too hot, the printer holds the chamber fans and the air filter at full speed. Their bars are gray then, and
+the page says until when. Afterwards they have the speed from before.
+
 ## Care: cleaning and calibration
 
 Tap **Care** in the bar on the left. **Maintenance** has the things to keep the printer going:

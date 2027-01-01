@@ -613,6 +613,7 @@ of the port) have none.
 | 431 what STOP says after its first tap covers *Pause*, *Resume* and *Cancel print* | `431:` | fails |
 | 432 the display goes dark while pressure advance asks for a temperature, or while a tool change that failed waits and its question is lost | `432:` | fails |
 | 433 on a phone a finger that begins on the drawing of the bed doesn't scroll the page | `433:` | fails |
+| 440 the bars of the fans that the printer holds at full speed can be moved, and nothing happens | `440:` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
