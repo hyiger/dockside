@@ -277,8 +277,9 @@ if (q.get('printer')) {
   await part(import('./sim/setup.js'));
   const sim = window.sim = new SimPrinter({ tools: +(q.get('tools') || 8), speed: +(q.get('speed') || 1), runout: q.get('runout') || 'join', keep: q.get('keep') !== '0', fdb: q.get('fdb') || 'off', slots: q.get('slots') !== '0', beeper: q.get('beeper') === '1', reader: q.get('reader') === '1' });
   // (which port the printer has, the older ones first.  ?port=414 and ?port=415: with what those two brought, 2026-12-24.  ?port=next: that of
-  // 2026-12-27, see there.  ?port=needs and ?port=asks: the two of 2026-12-28.  ?port=fan: since 2026-12-29, the newest.  See NEEDS.md, 44 to 54)
-  const port = q.get('port'); if (['414', '415', 'next', 'needs', 'asks', 'fan'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', ['next', 'needs', 'asks', 'fan'].includes(port), ['needs', 'asks', 'fan'].includes(port), ['asks', 'fan'].includes(port), port === 'fan');
+  // 2026-12-27, see there.  ?port=needs and ?port=asks: the two of 2026-12-28.  ?port=fan: since 2026-12-29.
+  // ?port=back: since 2026-12-31, the newest.  See NEEDS.md, 44 to 54, and the head of sim/next.js)
+  const port = q.get('port'); if (['414', '415', 'next', 'needs', 'asks', 'fan', 'back'].includes(port)) (await part(import('./sim/next.js'))).next(sim, port !== '414', ['next', 'needs', 'asks', 'fan', 'back'].includes(port), ['needs', 'asks', 'fan', 'back'].includes(port), ['asks', 'fan', 'back'].includes(port), ['fan', 'back'].includes(port), port === 'back');
   // (?port=old: with the macros of before 2026-12-20)
   if (port === 'old') (await part(import('./sim/next.js'))).old(sim);
   s.simulated = true;

@@ -4,7 +4,7 @@ A touchscreen for a Prusa Core One with the INDX tool changer on
 [Klipper](https://github.com/hyiger/coreone-indx-klipper). Made for the Raspberry Pi Touch
 Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 
-**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=fan)**, best on a tablet. The printer
+**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=back)**, best on a tablet. The printer
 behind it is simulated, so nothing can break. It has the newest printer software.
 
 **New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
@@ -54,7 +54,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 
 | Address | What |
 |---|---|
-| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=fan` |
+| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=back` |
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
@@ -65,7 +65,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 | `/app/?port=next` | the port of 2026-12-27, up to #491: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
-| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
+| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54): as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
+| `/app/?port=back` | the port since 2026-12-31 (#585 to #590), the newest: as `fan`, and an offer to load that was covered comes back, PCTG isn't taken for PC, a heater test that was refused is kept with its reason, a chamber sensor that says 0 has no reading, and filament that leaves its sensor in a print counts when it comes back |
 | `/app/?port=next&fdb=on&reader=1` | as `next`, with Filament DB switched on and an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |

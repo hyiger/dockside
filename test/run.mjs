@@ -8,11 +8,11 @@ import { JUDGE, MOVES } from './order.mjs';
 const only = chosen(process.argv.slice(2));
 let bad = 0, unopened = 0;
 const audits = {};
-// (PRINTER=415, 414, next, needs, asks or fan: all of them with that version of the printer, see app/sim/next.js, but for those
+// (PRINTER=415, 414, next, needs, asks, fan or back: all of them with that version of the printer, see app/sim/next.js, but for those
 // that are about another one.  port=before: what Dockside does for a printer that leaves it to it, and the newer ones
 // do or refuse themselves, see the tests that begin with 232, 251 and 417.  keep=0: a printer from before that)
 const AS = process.env.PRINTER; if (AS && !PRINTERS.includes(AS)) { console.log(`There is no PRINTER=${AS}.  There are: ${PRINTERS.join(', ')}, and without it the one before them`); process.exit(1); }
-const NEWEST = ['asks', 'fan'].includes(AS);   // (it looks at what a press was meant for: ?port=asks, and ?port=fan on top of it)
+const NEWEST = ['asks', 'fan', 'back'].includes(AS);   // (it looks at what a press was meant for: ?port=asks, and ?port=fan and ?port=back on top of it)
 const SWITCHES = AS === 'needs' || NEWEST ? '&port=next' : '';   // (for what is said of a printer that switches to a backup without a look at its material)
 const LISTED = NEWEST ? '&port=needs' : '';   // (for a file that is another one in Moonraker's answers alone: a printer that looks at it itself has the old one, and refuses it)
 // (what a printer that looks itself is told beside the command: NEEDS.md, 45, 47 and 49 to 52.  The tests of that are in socket.mjs)

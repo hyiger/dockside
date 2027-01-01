@@ -18,7 +18,7 @@ something.
   names, also when you have put a newer one there. With `--no-dockside` the update leaves Dockside as it is. **Settings**,
   **About and messages** says which version you have.
 - **To practice without a printer:**
-  [the Dockside demo](https://hyiger.github.io/dockside/app/?port=fan&beeper=1&reader=1).
+  [the Dockside demo](https://hyiger.github.io/dockside/app/?port=back&beeper=1&reader=1).
   The printer behind it is simulated, so nothing can break. It has the newest printer software, a beeper and
   an NFC reader. The buttons under **Simulate an event**, below the screen, cause what you would have to wait for:
   a full waste bin, a tangled spool, or a nozzle that falls off. Nearly everything on this page can be tried

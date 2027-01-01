@@ -6,7 +6,7 @@
     "start": "node serve.mjs",
     "stamp": "node stamp.mjs",
     "test": "node test/all.mjs",
-    "test:newest": "PRINTER=fan node test/all.mjs run"
+    "test:newest": "PRINTER=back node test/all.mjs run"
   },
   "license": "GPL-3.0-only"
 }

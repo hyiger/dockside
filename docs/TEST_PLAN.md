@@ -53,7 +53,8 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418) |
 | `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48) |
 | `/app/?port=asks` | also looks whether it is still for that plate, that pause, that version of the file and that filament: the port since hyiger/coreone-indx-klipper#509, #510 and #511 (`NEEDS.md`, 49 to 52) |
-| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54). The newest |
+| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54) |
+| `/app/?port=back` | also brings back an offer to load that was covered, takes PCTG for no PC, keeps a heater test that was refused, takes a chamber sensor that says 0 for one without a reading, and counts filament that left in a print when it comes back: the port since hyiger/coreone-indx-klipper#585 to #590. The newest |
 | `/app/?port=next&fdb=on&reader=1` | `next` with Filament DB switched on and an NFC reader for spools (hyiger/coreone-indx-klipper#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
@@ -126,9 +127,9 @@ The browser tests can be added there once they pass reliably on GitHub's compute
 
 For a version to be released, also:
 
-- [ ] `npm run test:newest`: `test/run.mjs` once more, with the newest printer (`PRINTER=fan`). A test that names no printer runs with
+- [ ] `npm run test:newest`: `test/run.mjs` once more, with the newest printer (`PRINTER=back`). A test that names no printer runs with
       the one from before #414 otherwise ([SAFETY.md](SAFETY.md), "What the port closes by itself"). `PARTS=4` does it in four parts.
-- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next`, `--needs`, `--asks` and `--fan`.
+- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next`, `--needs`, `--asks`, `--fan` and `--back`.
 - [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.

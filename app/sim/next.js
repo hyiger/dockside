@@ -50,6 +50,13 @@
 //   #473, merged by 2026-12-27:
 //   - a tool change of a print that fails pauses it, asks, and waits (indx_toolchanger.change_due).  Until it is
 //     repeated (INDX_RETRY_CHANGE) or the print is over, nothing else resumes it or fetches a tool
+//   #585 to #590, merged on 2026-12-31: only with ?port=back, the newest, on top of ?port=fan
+//   - an offer to load that something else has covered before anybody answered comes back, with its number, once the
+//     printer is free (#585)
+//   - a letter behind the name of a preset makes it another material (PCTG, PETGCF), which has no temperatures (#585)
+//   - a heater test that is refused is kept as skipped, with the reason (#586)
+//   - a chamber sensor that says 0 has no reading, and the temperature that counts is corrected for the bed (#588)
+//   - filament that leaves its sensor in a print or a load counts for its tool when it comes back, and not before (#590)
 //   #415:
 //   - the tool changer knows in which dock the head was put by hand (head_in_dock), over a restart too, and
 //     homes, fetches and prints nothing until that dock is measured or somebody says that the head is out
@@ -67,7 +74,7 @@ const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 const NEEDS = ['print_check', 'live_z_from', 'feed_max_back', 'join_material', 'change_ask'];
 // In the port since later that day (#509 to #511; NEEDS.md, items 49 to 52), on top of those: only with ?port=asks
 const ASKS = ['jobs', 'pause', 'tool_record', 'file'];
-// The newest, in the port since 2026-12-29 (#523), only with ?port=fan, on top of those (NEEDS.md, items 53 and 54): a RESUME that is refused while the heat break fan is
+// In the port since 2026-12-29 (#523), only with ?port=fan, on top of those (NEEDS.md, items 53 and 54): a RESUME that is refused while the heat break fan is
 // known to stand still, and what is for a tool with the nozzle that somebody saw
 const FAN0 = ['tool_nozzle', 'resume_fan'];
 const PRINTS = 'not while a print is running or paused';
@@ -75,7 +82,7 @@ const WAITS = (n) => `he head may still be in dock ${n}. Push it straight out of
 
 // (now, and each time that Klipper starts and makes its status anew)
 function onBoot(sim, f) { const before = sim.boot.bind(sim); sim.boot = () => { before(); f(); }; f(); }
-export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false) {
+export function next(sim, docks = true, loads = false, needs = false, asks = false, fans = false, later = false) {
   const of = Object.getPrototypeOf(sim), was = (k, ...a) => of[k].apply(sim, a), tc = () => sim.o.indx_toolchanger, map = () => sim.o.indx_tool_mapping;
   let dock = null, prints = 0;
   const put = (n) => { dock = n; tc().head_in_dock = n; };

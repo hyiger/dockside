@@ -19,7 +19,7 @@
 //   node --experimental-websocket test/order.mjs 100..160     these
 //   node --experimental-websocket test/order.mjs --events 'dock 2,abort,start'      these events, in this order
 //   node --experimental-websocket test/order.mjs 4711 --short       ... and looks for the fewest events that fail
-//   ... --415, --414, --next, --needs, --asks, --fan          with the port since then, or the newest (app/sim/next.js).  PRINTER=fan does the same
+//   ... --415, --414, --next, --needs, --asks, --fan, --back  with the port since then, or the newest (app/sim/next.js).  PRINTER=fan does the same
 // A seed that fails says so with its events, so that they can be run again and become a test in run.mjs.
 //
 // Two printers, by the seed: one that looks itself whether it is free (_SCREEN_CHECK, all versions of the
