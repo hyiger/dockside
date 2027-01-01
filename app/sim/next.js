@@ -237,8 +237,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.choose = ' CHOOSE=1';
     const taken = () => { asked = -1; sim.end(); }, offered = (a) => {
       const t = +a.TOOL; if (!sim.offerIs(a)) throw new Error(`That prompt to load tool ${t} has expired. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
-      if (sim.occupied) throw new Error(`The load of tool ${t}: ${PRINTS}`);
-      if (sim.handWaits()) throw new Error(sim.word(`You can't load tool ${t} yet. Another load, a filament change, a cold pull, or the calibration is waiting for an answer. Finish or abort it first.`, `The load of tool ${t}: another load, a filament change, a cold pull or the calibration waits for an answer. Finish or abort it first`));
+      sim.offerFree(t);
       if (!sim.o.indx_filament_sensors.filament_detected[t]) throw new Error(`That prompt to load tool ${t} has expired because its sensor no longer sees filament. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
       if (tools().loaded[t] !== '---') throw new Error(`That prompt to load tool ${t} has expired because the tool now has ${tools().loaded[t]}`);
     };
@@ -687,7 +686,7 @@ export function old(sim) {
     if (lf.waiting || lf.check) throw new Error(`The load of tool ${lf.tool} waits for an answer: finish or abort it first`);
     if (!['none', '', undefined].includes(sim.o['gcode_macro COLD_PULL'].step)) throw new Error('A cold pull waits for its next step: finish or abort it first');
   };
-  // (nothing looks which command may run, and the questions of a cold pull, a calibration and a filament change have no numbers)
-  sim.gate = () => {}; sim.calNo = () => ''; for (const k of ['pullNo', 'no600']) Object.defineProperty(sim, k, { value: '' });
+  // (nothing looks which command may run, or whether an offer to load can be taken now, and the questions of a cold pull, a calibration and a filament change have no numbers)
+  sim.gate = () => {}; sim.offerFree = () => {}; sim.calNo = () => ''; for (const k of ['pullNo', 'no600']) Object.defineProperty(sim, k, { value: '' });
   onBoot(sim, () => Object.defineProperty(sim.o['gcode_macro COLD_PULL'], 'pull', { get() {}, set() {} }));
 }

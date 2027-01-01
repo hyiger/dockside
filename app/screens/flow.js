@@ -1,7 +1,7 @@
 // Guided steps.  The macro leads: it works, asks through a prompt, and
 // works on.  This page puts each prompt of a known macro into its place
 // in the row of steps; a prompt it does not know gets a plain dialog.
-import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent, noHeat } from '../store.js';
+import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, takeError, takeRefusal, refused, pageGone, clearErrors, lastMessage, headed, onLine, setSpool, readSpools, spoolsRead, nameThere, spoolNow, ofPrinter, keyOf, seeNames, unnamed, unsavedSpool, coolAfter, can, renew, addError, lookOnly, toldIn, job, session, asSeen, live, atRest, steady, commandsHeld, noDoubt, notSent, noHeat, consoleRead } from '../store.js';
 import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueSays, dueFirst, dueBtn, dueSlot } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
@@ -64,7 +64,7 @@ const counts = () => ({ LOAD: macro('LOAD_FILAMENT').load, CHANGE: macro('CHANGE
 let kept = null;
 const changeOf = () => { const m = macro('M600'); return `${job()} ${m.pause ?? ''} ${m.change ?? ''}`; }, ofNow = (x) => !x.of || x.of === changeOf();
 export function putAside() {
-  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, of: f.of ?? changeOf(), ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = null;
+  const f = ui.flow; if (s.link !== 'up') { if (f && !over()) kept = { ...f, of: f.of ?? changeOf(), ...(f.state === 'ask' && f.shown?.sent && f.shown.then ? { state: 'work', step: f.shown.then } : {}) }; } else if (s.klippy !== 'ready') kept = tube = null;
   ui.flow = null;
 }
 function sure(f, p, n) {
@@ -148,10 +148,11 @@ export function followPrompt() {
   // A question of something else came in between, and the macro still waits
   // for the answer to its own: that one again
   if (!s.prompt && ui.flow?.state === 'ask' && ui.flow.covered && waits(ui.flow)) s.prompt = ui.flow.shown.sent ? ui.flow.shown : { ...ui.flow.shown, at: steady() };
-  quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
+  comeBack(); quiet(); missed(); ended(); if (overThen()) { pageGone(); s.prompt = null; ui.flow = null; }
   newly();   // (one that is asked again right here is there from now on, and not only from the next word of the printer)
   const k = known(s.prompt);
   if (k) {
+    tube = null;
     if (givenUp && givenUp.shown !== s.prompt) givenUp = null;   // (another load)
     // (the question can be here before the macro's own words of it: until those are there it can look like
     // another one's.  So the flow that was on the page is kept as long as this question is asked)
@@ -170,13 +171,30 @@ export function followPrompt() {
     const seen = tool(n).seen;
     if (seen === false) ui.flow.gone = true;
     else if (seen && /sees no filament/.test(ui.flow.note)) ui.flow.note = '';
-  } else if (s.prompt && ui.flow?.state === 'ask') ui.flow.covered = true;
+  } else if (s.prompt && ui.flow?.state === 'ask') { if (ui.flow.step === 'look') putOff(); else ui.flow.covered = true; }
   else if (ui.flow?.state === 'ask') goOn();
   // (a spool that is being chosen for a tool is for that tool alone: the next question can be of another one)
   if (ui.sheet?.k === 'spoolin' && !stillAsks(ui.sheet)) ui.sheet = null;
   // Led from elsewhere, and over: nobody here waits for its end.  (A load
   // and a change say so, see below.)
   if (ui.flow?.state === 'work' && !s.running && ({ cold: () => (macro('COLD_PULL').step ?? 'none') === 'none', m600: () => !printing() || !macro('M600').step }[ui.flow.kind]?.())) finish(true);
+}
+// The last page of a cold pull sends a hand to the PTFE tube, and the printer is free by then: it can ask something else over it, as
+// whether to load what was pushed into an empty tool.  That can be answered at another screen or in Mainsail, and the head fetches a
+// tool then.  Here that is known only a moment after the question is gone.  So this page goes as soon as the other question is there, and
+// not with its answer.  It is back when nothing is asked any more, no load has begun since, and the printer, asked anew, stands still.
+// (A question that is only put away here, see putAway, can still be answered elsewhere.)
+//   (pull: which cold pull it is of.  load, active: the last load before.  One whose Finish was pressed is done with)
+let tube = null;
+const pullNow = () => { const m = macro('COLD_PULL'); return `${m.tool} ${m.pull ?? ''}`; }, loadNow = () => { const { load, active } = macro('LOAD_FILAMENT'); return { load, active: !!active }; };
+const passed = (x) => { const { load, active } = loadNow(); return load !== x.load || (active && !x.active) || pullNow() !== x.pull; };
+const stands = () => live() && consoleRead() && !s.prompt && !askAway() && !ui.flow && !atWork() && !occupied();
+function putOff() { const { shown } = ui.flow; ui.flow = null; tube = shown.sent ? null : { shown, pull: pullNow(), ...loadNow() }; }
+async function comeBack() {
+  const x = tube; if (!x || !live()) return; if (passed(x)) { tube = null; return; } if (x.asks || !stands()) return;
+  x.asks = true; const st = await renew(['gcode_macro LOAD_FILAMENT', 'gcode_macro COLD_PULL', 'indx_toolchanger', 'idle_timeout', 'print_stats', 'pause_resume'], true); if (!st) await nap(1000); x.asks = false;
+  if (st && tube === x && !passed(x) && stands()) s.prompt = { ...x.shown, at: steady() };
+  set({});
 }
 // "Working" is on the page, and nothing has run for some seconds.  Either the question was put away in another
 // interface (the X in Mainsail) and the macro still waits for its answer: then it is asked here again.  Or the
@@ -207,9 +225,9 @@ function goOn() {
 }
 // Nothing of this flow goes on
 const over = () => !ui.flow || ['done', 'failed'].includes(ui.flow.state);
-// ... nor of one whose question is covered by an offer to load, if the printer doesn't wait for its answer.  The last one of a cold pull
-// only says what is left to do by hand: the printer is free by then, and offers as at any other time
-export const givesWay = () => over() || (ui.flow.state === 'ask' && ui.flow.covered && (ui.flow.step === 'look' || !waits(ui.flow)));
+// ... nor of one whose question is covered by an offer to load, if the printer doesn't wait for its answer.  (The last one of a cold
+// pull is off the page by then, see putOff)
+export const givesWay = () => over() || (ui.flow.state === 'ask' && ui.flow.covered && !waits(ui.flow));
 // Does the macro still wait for the answer to this step?
 const COLD = { prep: 'pick', tube: 'filament', push: 'flush', flush: 'purge', check: 'pack', pull: 'pull', out: 'dock', look: 'none' };
 function waits({ kind, step }) {

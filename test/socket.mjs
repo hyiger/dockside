@@ -2309,6 +2309,26 @@ for (const [what, other, names] of [['named at the other screen', true, true], [
   } finally { await q?.close(); }
 }, o);
 
+// --- 437: an offer to load over "Cold pull complete", and somebody takes it elsewhere ---
+// (said: all that a page has said since, also behind the question.  The printer's status comes a moment after its words)
+const TUBE437 = 'reattach the PTFE tube', says437 = (w) => w.js(`(()=>{const e=document.getElementById('screen'),f=()=>said.push(e.innerText);window.said=[];new MutationObserver(f).observe(e,{childList:true,subtree:true,characterData:true});f()})()`), tube437 = (w) => w.js(`said.filter((x)=>/PTFE/.test(x)).map((x)=>x.slice(-200))`);
+const done437 = async ({ sim }, ...ws) => { for (const w of ws) await w.see('Ready'); sim.o.filaments.loaded[1] = '---'; sim.o.indx_filament_sensors.filament_detected[1] = false; sim.hold(1); sim.cp(1, 'dock'); sim.script('_COLD_PULL_DOCK').catch(() => {}); for (const w of ws) await w.see(TUBE437, 30000); await sleep(600); };
+const offer437 = async ({ sim }, ...ws) => { sim.o.indx_filament_sensors.filament_detected[1] = true; sim.offers(1); for (const w of ws) await w.see('Filament in tool 1'); await sleep(600); }, LOAD437 = (sim) => sim.script(`_AUTOLOAD_LOAD TOOL=1 FILAMENT=PLA OFFER=${sim.offer}`).catch(() => {});
+const BACK437 = (sim) => { next(sim, true, true, true, true, true, true); asKlipper(sim); };
+for (const [where, control] of [['at another screen', 'control=1'], ['in Mainsail', '']]) for (const [which, before] of [['the newest printer', BACK437], ['one from before #414', asKlipper]]) await test(`437: an offer over “Cold pull complete” is taken ${where}: no screen sends a hand to the tube while the head fetches the tool (${which})`, control, async (p, { s }) => two(p, s, async (q) => {
+  await done437(s, p, q);
+  // put off at one of them it is back at both, and covered anew
+  await offer437(s, p, q); await q.tap('Not now'); await p.see(TUBE437, 5000); await q.see(TUBE437, 5000); await sleep(600); await offer437(s, p, q); await says437(p); await says437(q);
+  if (control) { await q.tap('PLA'); await q.tap('Any PLA'); await q.tap('Load tool 1'); } else LOAD437(s.sim);
+  for (const w of [p, q]) await w.see('Push the filament', 20000); await s.sim.script('_LOAD_FILAMENT_ABORT'); for (const w of [p, q]) await w.gone('Push the filament', 20000); await sleep(1500); eq([await tube437(p), await tube437(q)], [[], []], 'from the offer on, and after an Abort');
+}), { speed: 2, before });
+await test('437: ... nor does a screen that loses its connection meanwhile', 'control=1', async (p, { s }) => {
+  const cut = async (then = () => {}) => { s.cut(); then(); await p.see('Printer connection lost'); };
+  await done437(s, p); await offer437(s, p); await says437(p); await cut(); await p.see('Filament in tool 1', 20000); await sleep(600); eq(await tube437(p), [], 'while the offer is up');
+  await p.tap('Not now'); await p.see(TUBE437, 5000); await sleep(600); await offer437(s, p); await says437(p);
+  s.sim.speed = .5; await cut(() => LOAD437(s.sim)); await p.see('Push the filament', 30000); eq(await tube437(p), [], 'while the tool is fetched');
+}, { before: BACK437 });
+
 // --- The simulated printer and the tests themselves ---
 // (tests)
 const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');

@@ -170,6 +170,11 @@ cancel in place of the printer's sentence about the hand, which comes back after
 so do its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away
 too. Where Dockside doesn't find it, as in other words of the printer, none of its text is shown for that long.
 
+The printer can ask something else over *Cold pull complete*, such as whether to load what was pushed into an empty tool. Somebody
+can answer that at another screen or in Mainsail, and the head moves at once. The screens hear a moment later that a load has begun.
+So that page goes when the other question comes, and not with its answer (`putOff` in `flow.js`). It is back when nothing is asked
+any more, no load has begun since, and the printer, asked anew, stands still.
+
 STOP and every *Cancel* stay available in all of these states.
 
 A double tap on *Cancel scheduled print* does nothing more than one. The place of that button stays empty after the cancel
@@ -629,6 +634,7 @@ of the port) have none.
 | 441 a test that was started there fails for words that the page keeps back: it shows no error, and why an earlier test skipped a heater looks like the reason | `441: a start that never` | fails |
 | 441 *Both heaters passed the test* stays on its page after somebody else's test has failed | `441: the page of a test that passed` | fails |
 | 437 an offer to load that comes over *Cold pull complete*, or over the question of a filament change whose print was canceled, loads after one tap on a material, and *Another material* does nothing | `437:` | fails |
+| 437 such an offer is answered at another screen or in Mainsail, and the other screens ask for a hand at the PTFE tube while the head fetches the tool | in `test/socket.mjs`: `437:` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

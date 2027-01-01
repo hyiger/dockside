@@ -431,6 +431,7 @@ export function promptLine(text) {
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
 let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
+export const consoleRead = () => heard === null;   // (until then nobody knows whether something was asked before this connection)
 let began = 0;   // the time at the printer of the last line that says how Klipper stands: a newer one is that of another start
 function replay(store, now) {
   const start = store.findLast((l) => l.type === 'response' && /^\/\/ Klipper state: /m.test(l.message))?.time || 0;

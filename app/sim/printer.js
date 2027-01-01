@@ -502,7 +502,13 @@ export class SimPrinter {
     this.prompt(`Filament in tool ${t}`, [`Filament was inserted into tool ${t}, which was empty. Choose the material:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}${this.choose || ''}|primary`));
   }
   async _AUTOLOAD_DISMISS(a = {}) { if (this.offerIs(a)) this.end(); }
-  async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That prompt to load tool ${a.TOOL} has expired. To load the tool, run LOAD_FILAMENT TOOL=${a.TOOL}`); this.end(); await this.LOAD_FILAMENT(a); }
+  async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That prompt to load tool ${a.TOOL} has expired. To load the tool, run LOAD_FILAMENT TOOL=${a.TOOL}`); this.offerFree(+a.TOOL); this.end(); await this.LOAD_FILAMENT(a); }
+  // (in a print, or while something else waits for an answer, the offer can't be taken, and stays.  Since 2026-12-22, for
+  // hyiger/coreone-indx-klipper#307: so not with ?port=old)
+  offerFree(t) {
+    if (this.occupied) throw new Error(this.word(`You can't load tool ${t} while a print is running or paused`, `The load of tool ${t}: not while a print is running or paused`));
+    if (this.handWaits()) throw new Error(this.word(`You can't load tool ${t} yet. Another load, a filament change, a cold pull, or the calibration is waiting for an answer. Finish or abort it first.`, `The load of tool ${t}: another load, a filament change, a cold pull or the calibration waits for an answer. Finish or abort it first`));
+  }
   async PRINT_AFTER(a) {
     const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { if (a.ID !== undefined && +a.ID !== m.id) throw new Error(NOT_THAT); m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); if (m.id !== undefined) m.id = this.question(); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
