@@ -2148,6 +2148,19 @@ for (const [when, how, between] of [['after', late355, 'seen.length>5'], ['befor
   await hand280(p); await p.ready('Measure dock'); const go = how(s); void s.sim.script('INDX_DOCK_ACCEPT DOCK=2'); await p.see('Keep your hands out of the printer', 9000); await seen355(p); await till370(() => p.js(between), 'the first of the two is there'); await sleep(300); go(); await p.see('Dock 2 was measured at another screen', 9000);
   eq([...new Set(await p.js('seen'))].filter((x) => x !== 'hands out'), [], 'until both are there it says to keep the hands out, and nothing else'); await p.see('leave the dock screws as they are'); eq(await asks280(p), [false, false, false], 'no hand');
 });
+// (the page goes on to the next dock that the other screen has measured, and waits for that line as it did for the first one.  While it waits
+// there is nothing to cancel any more, and no dock to take over: what it would send was meant for the one before)
+await test('355: ... and so at the next dock, and while it waits nothing of the dock before can be canceled or taken over', 'control=1', async (p, { s }) => {
+  const foot = (p) => p.js(`[...document.querySelectorAll('#screen button')].filter((b)=>/^(Cancel calibration|Take over|Measure dock)/.test(b.innerText.trim())&&!b.disabled).map((b)=>b.innerText.trim().split('\\n')[0])`), line = (n) => new RegExp(` Dock ${n}: x=`);
+  const late = (n) => { const tell = s.sim.notify, kept = []; s.sim.notify = (m, ...a) => { if (kept.length || (m === 'notify_gcode_response' && line(n).test(a[0]))) kept.push([m, ...a]); else tell.call(s.sim, m, ...a); }; return () => { s.sim.notify = tell; for (const x of kept) tell.call(s.sim, ...x); }; };
+  await hand280(p); await p.ready('Measure dock');
+  for (const n of [2, 3]) {
+    if (n === 3) { await sleep(5500); void s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see(/Dock 3 is being|into dock 3/, 20000); await sleep(900); }
+    const go = late(n); void s.sim.script(`INDX_DOCK_ACCEPT DOCK=${n}`); await till370(() => p.js('dockside.s.p.indx_toolchanger.calibrating===null'), 'the status is there'); await p.see(`Checking dock ${n}`, 3000);
+    for (let i = 0; i < 15; i++) { eq([await foot(p), (await p.text()).includes(`Checking dock ${n}`)], [[], true], `dock ${n}: nothing can be pressed for it`); await sleep(100); }
+    go(); await p.see(`Dock ${n} was measured at another screen`, 9000);
+  }
+});
 // (and one that was given up has no such line.  Its page is there as soon as the printer is at rest, and soon if it goes on with something else)
 await test('355: a dock that is given up elsewhere is said to be that, also when the printer goes right on with something else', 'control=1', async (p, { s }) => {
   const AWAY = /Move the printhead away from dock\s2/; await hand280(p); await p.ready('Measure dock'); void s.sim.script('INDX_DOCK_ABORT'); await p.see(AWAY, 4000); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await looked378(p); await p.js(`dockside.acts.go('home');0`);
