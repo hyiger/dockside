@@ -58,6 +58,8 @@ export const HISTORY = [
 // has them, and the other names it takes for one of them
 export const TEMPS = { PLA: [215, 60], PETG: [230, 85], ASA: [260, 100], PC: [275, 100], PVB: [215, 75], ABS: [255, 100], HIPS: [220, 100], PP: [240, 100], FLEX: [240, 50], PA: [285, 100] };
 export const ALIASES = { TPU: 'FLEX', TPE: 'FLEX', NYLON: 'PA', POLYCARBONATE: 'PC' };
+// Is it a kind of that one?  PETG-CF, PLA+ and PA6-CF are of PETG, PLA and PA: no letter follows
+export const variant = (x, of) => x.startsWith(of) && x !== of && !/\p{L}/u.test(x[of.length]);
 
 // The inventory of Filament DB, as the printer's bridge to it gives it
 // (coreone/host/filament_db_bridge.py: the filaments that have a spool in

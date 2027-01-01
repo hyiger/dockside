@@ -109,22 +109,24 @@ export function materials(more = []) {
 // Nozzle and bed for a material, from what the printer listed (store:
 // readProfiles), found as the printer finds them: its own entry, else the
 // material it is another name for, else the longest of the printer's
-// built-in materials that it begins with (PETG-CF: PETG).  Only those: a
+// built-in materials that it is a variant of (PETG-CF: PETG.  But PCTG is
+// no PC: a letter behind it makes it another material, which has no
+// temperatures, hyiger/coreone-indx-klipper#585).  Only the built-in ones: a
 // material that a configuration adds is not taken for names that begin with
 // it (PETG-CF2 is PETG, though there is a PETG-CF), and one that the
 // printer builds in later is not known here, so nothing is heated for it
 // by a guess.  "from" is the entry they come from.  null: not known.
-// (another name for one of them counts too, for a variant of it only: TPU-95A is FLEX)
+// (another name for one of them counts too: TPU-95A is FLEX)
 const BUILT_IN = ['PLA', 'PETG', 'ASA', 'PC', 'PVB', 'ABS', 'HIPS', 'PP', 'FLEX', 'PA'];
 const variant = (name, of) => name.startsWith(of) && name !== of && !/\p{L}/u.test(name[of.length]);
 export function profileOf(name) {
   const l = s.profiles?.list; if (!l || !name) return null;
-  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : [...BUILT_IN.filter((k) => name.startsWith(k)).map((k) => [k, k]), ...Object.entries(SAME).filter(([k]) => variant(name, k))].filter(([, k]) => l[k]).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : [...BUILT_IN.map((k) => [k, k]), ...Object.entries(SAME)].filter(([k, of]) => variant(name, k) && l[of]).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
   return from ? { ...l[from], from } : null;
 }
 // Does the printer load a tool with a material of this name?  One of its list, or a variant of one of its
-// own: no letter follows then (PETG-CF, PA6; but PCTG is no PC).  It refuses all others, also where it would
-// find temperatures.  (Without its list: not known, and the printer says it)
+// own: no letter follows then (PETG-CF, PA6; but PCTG is no PC).  It refuses all others, also where a printer
+// from before #585 has temperatures for them.  (Without its list: not known, and the printer says it)
 export const loadable = (name) => { const n = String(name || '').toUpperCase(), a = s.p.filaments?.available; return !Array.isArray(a) || a.includes(n) || [...BUILT_IN, ...Object.keys(SAME)].some((k) => variant(n, k)); };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'Less than 1 min'; };

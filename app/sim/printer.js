@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY, variant } from './data.js';
 
 // What a module of Klipper says, and what a macro says with RESPOND (the
 // printer has no [respond] default_type of its own)
@@ -364,7 +364,12 @@ export class SimPrinter {
     tc.host_print = !!this.ofHost; tc.print_active = this.occupied; tc.pause_without_print = !!this.o.pause_resume.is_paused && !this.printing && !this.ofHost; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
   // else the material it is another name for, or the longest one it begins with
-  temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
+  // (another name only as a variant: TPU-95A.  A newer port has that for all of them: next.js)
+  temps(x) {
+    const at = TEMPS[x] || ALIASES[x] ? x : [...Object.keys(TEMPS).filter((k) => this.begins(String(x), k)), ...Object.keys(ALIASES).filter((k) => variant(String(x), k))].sort((a, b) => b.length - a.length)[0], base = ALIASES[at] || at;
+    return this.profiles[x] || this.profiles[base] || TEMPS[base] || null;
+  }
+  begins(x, of) { return x.startsWith(of); }
   fil(t) { return this.temps(this.o.filaments.loaded[t]) || TEMPS.PLA; }
   LIST_FILAMENTS() {
     const f = this.o.filaments, names = [...new Set([...Object.keys(TEMPS), ...Object.keys(this.profiles)])].sort();

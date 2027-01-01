@@ -186,7 +186,8 @@ opened and reads the lines "PETG   nozzle 230  bed  85  probe 150  (custom)" fro
 a text made for people: if its wording changes, preheat says that the temperatures could not be read,
 and heats nothing. *Better from the printer:* all of them in the status, for example
 `filaments.materials = {"PETG": {"nozzle": 230, "bed": 85, "custom": false}}`, with the other names
-of a material (`TPU` for `FLEX`), which the screen has to know by itself now. Not tried on the printer.
+of a material (`TPU` for `FLEX`) and the rule for a variant (`PETG-CF` is a `PETG`, but `PCTG` is no `PC`),
+which the screen has to know by itself now. Not tried on the printer.
 
 **A hardened nozzle** is told with `SET_NOZZLE TOOL=<n> HARDENED=<0|1>`, which is there
 (`indx_nozzles.nozzles[n].hardened`). The screen names only what was changed; the printer keeps the

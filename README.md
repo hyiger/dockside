@@ -333,7 +333,9 @@ Placeholder:
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
   its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off. The
   temperatures are the printer's own for that material, with what its configuration changes, and the
-  sheet says which entry they are from. If the printer does not say them, nothing is taken in their place.
+  sheet says which entry they are from: PETG-CF and PLA+ take those of PETG and PLA. A name that goes on with
+  a letter is another material (PCTG isn't PC), and has none unless it was added at the printer. If the
+  printer does not say them, nothing is taken in their place.
 - **Materials** are those that the printer reports, the usual ones first; a material that it knows under
   several names (TPU, its FLEX) has one button. Every one can be loaded without a spool from the list.
 - **Your own filaments.** Settings, "Filaments": a list of material, name, vendor and color that you

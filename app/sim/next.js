@@ -68,7 +68,7 @@
 //   - which tool does the work of which is of one print (indx_tool_mapping.job), and ends with it.  A delayed
 //     one takes it along: another print that starts before has none of it
 //   - PRINT_AFTER AFTER=<id> replaces nothing
-import { FILES, ALIASES } from './data.js';
+import { FILES, ALIASES, variant } from './data.js';
 
 const say = (t) => `// ${t}`, err = (t) => `!! ${t}`;
 // In the port since 2026-12-28 (NEEDS.md, items 44 to 48), only with ?port=needs
@@ -100,6 +100,8 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   const drop = () => { sim.kept = null; Object.assign(map(), { kept: false, kept_id: null, kept_tools: null, kept_joins: null }); };
   const lf = () => sim.o['gcode_macro LOAD_FILAMENT'], offer = () => sim.o['gcode_macro AUTOLOAD'];
   if (docks) sim.counts = []; if (loads) sim.newWords = true;
+  // (a name that goes on with a letter is another material, here as for a load: PCTG had the temperatures of PC)
+  if (later) sim.begins = variant;
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const left = new Set();   // the tools whose filament has left the sensor and isn't back
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
