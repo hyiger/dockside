@@ -133,14 +133,14 @@ async function start(own, close, query, base, ms, silent, first) {
     async ready(label, ms = 5000) { for (const end = Date.now() + ms; ;) { try { return await p.find(label); } catch (e) { if (Date.now() > end) throw e; await sleep(60); } } },
     async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.ready(label, 1000); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
     // fingers: a list of paths, each a list of [x, y].  Every touch says when it was: on a busy computer the browser answers
-    // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none)
-    async fingers(paths, ms = 300) {
+    // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none).  after: ms until the next thing
+    async fingers(paths, ms = 300, after = AFTER_DRAG) {
       const n = Math.max(...paths.map((q) => q.length)), at = (i) => paths.map((q, id) => { const [x, y] = q[Math.min(i, q.length - 1)]; return { x, y, id }; }), t = Date.now() / 1000;
       const touch = (type, touchPoints, i) => send('Input.dispatchTouchEvent', { type: 'touch' + type, touchPoints, timestamp: t + i * ms / n / 1000 });
       await touch('Start', at(0).slice(0, 1), 0);
       if (paths.length > 1) await touch('Start', at(0), 0);
       for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
-      await touch('End', [], n - 1); await sleep(AFTER_DRAG);
+      await touch('End', [], n - 1); await sleep(after);
     },
     // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
     async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },

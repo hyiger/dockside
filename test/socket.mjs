@@ -2137,6 +2137,36 @@ for (const [how, secs] of [['forward', -3600], ['back', 3600]]) await test(`355:
   while (Date.now() - from < 3500) { eq([await asks280(p), await asks280(q)], [NO, NO], 'nobody is asked for a hand'); await sleep(100); } await q.js(`dockside.acts.dockin('2');0`);
   await q.see(PUSH280, 5000); await q.ready('Measure dock'); await sleep(1000); eq([await asks280(p), await asks280(q), sent()], [NO, [true, true, true], 0], 'then it is, and nothing was sent before'); await q.tap('Measure dock'); await q.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
 }));
+// (that a dock was measured is a line of the printer, and that it waits for it no more is in its status.  The printer says the line first, the
+// simulated one the status, and the page can be drawn between the two: on a slow computer a screen that waited there then asked to tighten the
+// screws, and never said that the dock was measured.  seen355: what such a page says from that status on, until it says that)
+const LINE355 = / Dock 2: x=/, seen355 = (p) => p.js(`window.seen=[];setInterval(()=>{const t=document.querySelector('#screen').innerText;if(dockside.s.p.indx_toolchanger.calibrating===null&&!t.includes('measured at another screen'))seen.push(['Push the printhead','Tighten the silver screw','ended at another screen','Hold to start'].filter((x)=>t.includes(x)).join()||(t.includes('Keep your hands out of the printer')?'hands out':t))},20);0`);
+// (each of them keeps back what comes second, and gives what lets it go.  After the line that is all that the printer tells, in the order in which it was said)
+const late355 = (s) => { const tell = s.sim.notify, kept = []; s.sim.notify = (m, ...a) => { if (kept.length || (m === 'notify_gcode_response' && LINE355.test(a[0]))) kept.push([m, ...a]); else tell.call(s.sim, m, ...a); }; return () => { s.sim.notify = tell; for (const x of kept) tell.call(s.sim, ...x); }; };
+const first355 = (s) => { const respond = s.sim.respond; s.sim.respond = function (t) { if (LINE355.test(t)) this.publish = () => {}; return respond.call(this, t); }; return () => { delete s.sim.publish; }; };
+for (const [when, how, between] of [['after', late355, 'seen.length>5'], ['before', first355, `dockside.s.log.some((x)=>${LINE355}.test(x))`]]) await test(`355: a screen that waited at a dock says that it was measured elsewhere, also when that line comes ${when} the status`, 'control=1', async (p, { s }) => {
+  await hand280(p); await p.ready('Measure dock'); const go = how(s); void s.sim.script('INDX_DOCK_ACCEPT DOCK=2'); await p.see('Keep your hands out of the printer', 9000); await seen355(p); await till370(() => p.js(between), 'the first of the two is there'); await sleep(300); go(); await p.see('Dock 2 was measured at another screen', 9000);
+  eq([...new Set(await p.js('seen'))].filter((x) => x !== 'hands out'), [], 'until both are there it says to keep the hands out, and nothing else'); await p.see('leave the dock screws as they are'); eq(await asks280(p), [false, false, false], 'no hand');
+});
+// (the page goes on to the next dock that the other screen has measured, and waits for that line as it did for the first one.  While it waits
+// there is nothing to cancel any more, and no dock to take over: what it would send was meant for the one before)
+await test('355: ... and so at the next dock, and while it waits nothing of the dock before can be canceled or taken over', 'control=1', async (p, { s }) => {
+  const foot = (p) => p.js(`[...document.querySelectorAll('#screen button')].filter((b)=>/^(Cancel calibration|Take over|Measure dock)/.test(b.innerText.trim())&&!b.disabled).map((b)=>b.innerText.trim().split('\\n')[0])`), line = (n) => new RegExp(` Dock ${n}: x=`);
+  const late = (n) => { const tell = s.sim.notify, kept = []; s.sim.notify = (m, ...a) => { if (kept.length || (m === 'notify_gcode_response' && line(n).test(a[0]))) kept.push([m, ...a]); else tell.call(s.sim, m, ...a); }; return () => { s.sim.notify = tell; for (const x of kept) tell.call(s.sim, ...x); }; };
+  await hand280(p); await p.ready('Measure dock');
+  for (const n of [2, 3]) {
+    if (n === 3) { await sleep(5500); void s.sim.script('INDX_DOCK_CALIBRATE DOCK=3'); await p.see(/Dock 3 is being|into dock 3/, 20000); await sleep(900); }
+    const go = late(n); void s.sim.script(`INDX_DOCK_ACCEPT DOCK=${n}`); await till370(() => p.js('dockside.s.p.indx_toolchanger.calibrating===null'), 'the status is there'); await p.see(`Checking dock ${n}`, 3000);
+    for (let i = 0; i < 15; i++) { eq([await foot(p), (await p.text()).includes(`Checking dock ${n}`)], [[], true], `dock ${n}: nothing can be pressed for it`); await sleep(100); }
+    go(); await p.see(`Dock ${n} was measured at another screen`, 9000);
+  }
+});
+// (and one that was given up has no such line.  Its page is there as soon as the printer is at rest, and soon if it goes on with something else)
+await test('355: a dock that is given up elsewhere is said to be that, also when the printer goes right on with something else', 'control=1', async (p, { s }) => {
+  const AWAY = /Move the printhead away from dock\s2/; await hand280(p); await p.ready('Measure dock'); void s.sim.script('INDX_DOCK_ABORT'); await p.see(AWAY, 4000); await p.ready('It’s in the middle'); await p.tap('It’s in the middle'); await p.gone('Move the printhead away'); await looked378(p); await p.js(`dockside.acts.go('home');0`);
+  await hand280(p); await p.ready('Measure dock'); await seen355(p); let over; s.sim.OTHER_WORK = () => new Promise((r) => { over = r; }); void s.sim.script('INDX_DOCK_ABORT\nOTHER_WORK'); await p.see(AWAY, 9000); eq([s.sim.o.idle_timeout.state, (await asks280(p))[0]], ['Printing', false], 'it works still'); await p.see('The printer is still working. Keep your hands out of it.');
+  eq((await p.js('seen')).filter((x) => /Push|Tighten|Hold to start/.test(x)), [], 'no hand was asked for meanwhile'); over(); await p.see('The X and Y motors are off', 9000);
+});
 await test('355: a page that is loaded anew takes its dock over again, and one that lost the printer goes on', 'control=1', async (p, { s }) => {
   const sent = accepts355(s); await hand280(p); await p.ready('Measure dock'); s.cut(); await p.see(PUSH280, 20000); await p.ready('Measure dock'); eq(await asks280(p), [true, true, true], 'after a lost connection');
   await p.reload(); await p.see(THEIRS355, 20000); await p.see('after this page was loaded again'); await p.ready('Cancel calibration'); await p.ready('Take over'); await p.tap('Take over'); await p.see(PUSH280, 12000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); eq(sent(), 1, 'measured');
@@ -2357,8 +2387,10 @@ for (const another of [false, true]) await test(`407: a screen that was away wri
   await away308(q, s, async () => { await goes(); await sleep(1000); if (another) { sim.script('M600').catch(() => {}); await p.see('55 mm back', 20000); await sleep(600); await goes(); await sleep(1000); } });
   await q.see('Printing', 20000); await sleep(5000); eq([sim.o['gcode_macro M600'].change, sim.o.filaments.slots[n].spool_id ?? null, sim.o.filaments.slots[n].name ?? null], another ? [2, null, null] : [1, 'sp-3', 'Prusament PLA Jungle Green'], 'what the tool has');
 }), { fdb: 'on', before: (sim) => next(sim, true, true, true, true) });
+// (each one is begun as a person does it: the tools of that dialog are off until the printer has said that the command before is over.
+// It says so up to a quarter of a second after the question of a cold pull that was stopped has gone, and nothing is begun until then)
 await test('407: the button of an earlier cold pull, or of a step that is over, pressed on a second page does nothing', 'control=1', async (p, { s }) => two(p, s, async (q) => {
-  const is = () => { const m = s.sim.o['gcode_macro COLD_PULL']; return [m.step, m.pull]; }, begins = async () => { await p.js('dockside.acts.coldrun(6);0'); await p.see('Have light-colored PLA ready', 20000); await q.see('Have light-colored PLA ready', 20000); await sleep(600); };
+  const is = () => { const m = s.sim.o['gcode_macro COLD_PULL']; return [m.step, m.pull]; }, begins = async () => { await p.js(`dockside.acts.sheet('cold');0`); await p.ready('T6', 20000); await p.tap('T6'); await p.see('Have light-colored PLA ready', 20000); await q.see('Have light-colored PLA ready', 20000); await sleep(600); };
   // the press of one is on its way while the other one stops this cold pull and begins another
   await begins(); onWay311(s, /^_COLD_PULL_PICK/, async () => { await p.tap('Stop'); await p.gone('Have light-colored PLA ready', 9000); await begins(); }); await q.tap('Continue'); await q.see('This button belongs to an earlier cold pull', 30000); eq([is(), await errs407(p)], [['pick', 2], []], 'the new one still asks, and only that page is told');
   // ... and while the other one has answered the same question

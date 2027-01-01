@@ -134,8 +134,12 @@ For a version to be released, also:
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
 
-**On Linux** (Chrome for Testing 159, 2026-12-25) the browser drops a tap that comes about a quarter of a second after a
-drag. So the test driver waits for a second there after each drag. NAV-3 shows whether a person notices it.
+**On Linux** the browser goes on with what a finger has thrown, for up to two seconds and also where nothing on the page moves. A
+finger that comes down in that time stops it, and the browser makes no tap of that (Chrome 158 and 159). So the page presses by
+itself when that finger lifts (`soft` in `app/gestures.js`, the tests that begin with `359:`). On a page or a list that glides, or
+has just come to its end, the first tap still only stops it. NAV-3 shows whether a person notices any of it. The test driver waits for
+a second there after each drag. A list also glides further there than on a Mac, so a test has to look what is in sight once it
+rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glide as on Linux.
 
 ## 5. Test cases
 
@@ -148,7 +152,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | --- | --- | --- | --- | --- |
 | NAV-1 | Open each of **Home**, **Files**, **Control**, **Care**, **Settings** | The page opens at once, the bar shows where you are, nothing is cut off | S L D P | `home, 8 and 4 tools` |
 | NAV-2 | Open a window, close it with the ×, by pulling it down, and with a tap beside it | It closes each time, and nothing was sent | S D P | `abort, and back by a flick` |
-| NAV-3 | Pull a window down with a quick flick, and tap another page in the bar **right after it**. The same after a drag on the **Brightness** bar | The tap counts. In Chromium 159 on Linux it can get lost for a moment after a drag (see part 4), and the display runs Chromium on Linux | D | – |
+| NAV-3 | Pull a window down with a quick flick, and tap another page in the bar **right after it**. The same after a drag on the **Brightness** bar | The tap counts. The display runs Chromium on Linux, which makes no tap of it, so the page presses by itself (see part 4) | D | `359: the tap right after a flick` |
 | NAV-4 | Tap a *Hold* button briefly, hold it and slide off, hold it to the end | Only the last one does something, and once | S D P | `every button that is held is tied to what it showed` |
 | NAV-9 | Press **Pause** and a move arrow for a second and let go, also with the finger half beside the button. The same, and slide off before you let go | The first counts, once. The second does nothing | S D P | `360:` |
 | NAV-10 | Tap twice in one place, as quickly as you can: **Delete** and **Start later** of a file, **Later** on a question with another one below it, **Retry STOP** (switch the network off, then STOP), and the dark display where **Pause** and a move arrow are. Go on tapping there. Then type a temperature and a name, and tap a step and an arrow quickly | The second tap does nothing, and what came up is still there. Half a second later it can be pressed. Somebody who goes on tapping presses it after one and a half seconds. Every key, step and arrow counts | S D P | `356:` `358:` `361:` `410:` `356 to 410:` |
