@@ -278,7 +278,8 @@ was one of those.
 **What is pressed is for what the page stood on** when the finger came down (hyiger/dockside#338), also when all it says stays the
 same. A hold ends when there is another print, another pause, another filament change or another dock in it by then. A tap that
 sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A finger
-that stops a page while it glides presses and holds nothing: what is under it has only slid there (hyiger/dockside#359). A question
+that stops a page while it glides presses and holds nothing: what is under it has only slid there (hyiger/dockside#359). That holds on a
+display that is slow, too, which hears of the whole glide as of one jump. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when

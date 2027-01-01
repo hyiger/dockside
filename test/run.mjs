@@ -7744,36 +7744,66 @@ await test('360: a long press on a move arrow is one move, and the long press on
   await long(p, await p.find('runout_test'), 120); await till(p, `dockside.ui.file==='runout_test.gcode'`);
 });
 // (a flick at the edge of the page or list, and while it still glides a finger on what is wanted, as soon as that is in sight.  It says how far
-// the page had gone when the finger came down)
+// the page had gone when the finger came down.  And how many ms after the last move that was: on a busy computer it can be that late that
+// the page is at rest again.  There the flick itself can be too slow as well, and the page stops short of it: then it is flicked once more, from where it began)
 const glide359 = async (p, sel, ms, { x = 8, y = 420, by = 84, dy = 0, of = 'scrollY', least = 20 } = {}) => {
-  await p.thumb([['down', x, y, 10], ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);
-  for (const end = Date.now() + 1500; ;) { const b = await p.js(`(()=>{const e=document.querySelector('${sel}'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2+${dy};return{x,y,at:${of},hit:e.contains(document.elementFromPoint(x,y+16))&&e.contains(document.elementFromPoint(x,y-8))}})()`);
-    if (b.hit && b.at >= least) { await p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 400]]); return; } if (Date.now() > end) throw new Error(`${sel} never came under the finger while the page glided`); }
+  await p.js(`window.late359||=(()=>{const o={t:-1e6,is:0};addEventListener('scroll',(e)=>o.t=e.timeStamp,true);addEventListener('pointerdown',(e)=>o.is=Math.round(e.timeStamp-o.t),true);return o})();0`);
+  const flick = () => p.thumb([['down', x, y, 10], ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);
+  await flick(); let more = 2;
+  for (let end = Date.now() + 1500; ;) { const b = await p.js(`(()=>{const e=document.querySelector('${sel}'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2+${dy};return{x,y,at:${of},hit:e.contains(document.elementFromPoint(x,y+16))&&e.contains(document.elementFromPoint(x,y-8))}})()`);
+    if (b.hit && b.at >= least) { await p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 400]]); return p.js('late359.is'); }
+    if (Date.now() > end) { if (!more--) throw new Error(`${sel} never came under the finger while the page glided: ${JSON.stringify(b)}`); await p.js(of === 'scrollY' ? 'scrollTo(0,0)' : `${of}=0;0`); await sleep(400); await flick(); end = Date.now() + 1500; } }
 };
 await test('359: on a phone a finger that stops a gliding page starts nothing, and presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
   await p.see('Ready'); await p.size(390, 600, true); await ear(p); const HOME = '[data-act=home][data-hold]', none = async (what) => { await sleep(300); eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], what); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400); };
   await p.js(`window.ends=[];for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);0`);
   await p.tap('Control'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0');
-  // (the page was on its way when the finger came down, and stood still after it: else this says nothing)
-  await p.js('ends.length=0'); await glide359(p, HOME, 800); const e = await p.js('ends'), i = e.findLastIndex(([n]) => n === 'pointerdown'); if (!(i > 3 && e[i - 1][0] === 'scroll' && e[i - 1][1] > e[i - 3][1])) throw new Error(`no glide: ${JSON.stringify(e.slice(-8))}`); await none('Home, during the glide');
+  // (the page was on its way when the finger came down: else this says nothing.  On a busy computer it can be at rest again by then, and there
+  // the finger counts.  So it is done once more, after what that has done is undone)
+  const during = async (what, sel, ms, o, undo = () => 0) => {
+    for (let n = 1; ; n++) {
+      await p.js('ends.length=0'); const late = await glide359(p, sel, ms, o), e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'); if (late < 100 && i > 1 && e[i - 1][0] === 'scroll' && e[i - 1][1] > e[i - 2][1]) return none(what);
+      if (n > 7) throw new Error(`${what}: no glide, the last move was ${late} ms before the finger: ${JSON.stringify(e.slice(-8))}`); await sleep(2500); await undo(); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+    }
+  };
+  await during('Home, during the glide', HOME, 800, {}, async () => { if ((await ran(p, '/HOME/')).length) await till(p, `sim.o.toolhead.homed_axes==='xyz'`); await p.js(`sim.run('M84');0`); await p.see('Not homed'); });
   // at rest it is a hold as ever, and a flick that begins on it is none
   await p.js(`document.querySelector('${HOME}').scrollIntoView({block:'center'})`); await sleep(400); const b = await placeOf(p, HOME); await p.thumb([['down', b.x, b.y, 12], ...Array.from({ length: 6 }, (_, k) => ['move', b.x, b.y - 14 * (k + 1), 12]), ['move', b.x, b.y - 84, 700], ['up', b.x, b.y - 84, 700]]); await none('a flick that begins on it');
   // the page moves under a finger that is down already, as when it was too busy to tell of its glide before
   { const b = await placeOf(p, HOME); await Promise.all([long(p, b, 800), sleep(250).then(() => p.js('scrollBy(0,scrollY>40?-30:30)'))]); await none('it moved under the finger'); }
   await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(500);
   // the bed, and a move arrow with a short touch
-  await glide359(p, '.map[data-long]', 800, { least: 12 }); await none('the bed, during the glide'); for (const n of [1, 2]) { await glide359(p, '.jog.Ym', 80); await none(`an arrow that only stopped it, ${n}`); }
+  const homed = async () => { if (await p.js(`sim.o.toolhead.homed_axes!=='xyz'`)) { await p.js(`sim.run('SCREEN_HOME');0`); await till(p, `sim.o.toolhead.homed_axes==='xyz'`); } };
+  await during('the bed, during the glide', '.map[data-long]', 800, { least: 12 }, homed); for (const n of [1, 2]) await during(`an arrow that only stopped it, ${n}`, '.jog.Ym', 80, {}, homed);
   const m = await placeOf(p, '.bed .area'); await long(p, { x: m.x - 30, y: m.y - 20 }, 800); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 1, 'the bed, at rest'); await p.ready('Y minus'); await long(p, await placeOf(p, '.jog.Ym'), 80); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 2, 'an arrow, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
   // the bar of the pages and STOP don't glide with it
   await glide359(p, '.stop', 60); eq(await p.js('!!dockside.ui.armed'), true, 'STOP, during the glide'); await sleep(4100); await p.js('scrollTo(0,0)'); await sleep(300); await glide359(p, 'nav [data-arg=files]', 60); eq(await p.js('dockside.ui.view'), 'files', 'another page, during the glide');
   // a file
-  await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await sleep(600); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400); await glide359(p, '[data-act=start]', 800); await none('Start print, during the glide');
+  const file = async () => { await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await sleep(600); }; await file(); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+  await during('Start print, during the glide', '[data-act=start]', 800, {}, async () => { if (await p.js(`sim.o.print_stats.state==='printing'`)) { await p.js(`dockside.acts.go('home');0`); await cancel(p); await p.js('dockside.acts.plateok();0'); await p.see('The plate is clear'); await p.tap('Close'); await till(p, `sim.o.print_stats.state==='standby'`); await p.js(`dockside.acts.go('files');0`); } await file(); });
   await long(p, await placeOf(p, '[data-act=start]'), 800); await till(p, `sim.o.print_stats.state==='printing'`);
 });
 await test('359: a list that glides on the display opens nothing under the finger that stops it', 'speed=5&port=asks', async (p) => {
   await p.see('Ready'); await p.sim('library'); await p.tap('Files'); await p.see('310 on printer'); await sleep(600); const F = '.files .f:nth-child(17)', is = () => p.js(`[dockside.ui.file,dockside.ui.sheet?.k||'',dockside.ui.selecting]`);
   for (const ms of [80, 800]) { await p.js(`document.querySelector('.files').scrollTop=0;0`); await sleep(400); await glide359(p, F, ms, { x: 700, y: 600, by: 240, of: `document.querySelector('.files').scrollTop` }); eq(await is(), [null, '', false], `${ms} ms on a file, during the glide`); }
   await sleep(400); await long(p, await placeOf(p, F), 800); await p.see('Start later'); await p.key('Escape'); await sleep(500); await long(p, await placeOf(p, F), 80); await till(p, '!!dockside.ui.file');
+});
+// (a display that is slow hears of the whole glide as of one jump, and then of the finger.  The page is at its end by then, so it doesn't move under that finger either)
+await test('359: on a page that is busy a finger that stops its glide starts nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const HOME = '[data-act=home][data-hold]';
+  await p.js(`window.ends=[];window.busy359={};for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);{const work=(ms)=>{const t=performance.now();while(performance.now()-t<(ms||0));};addEventListener('pointerdown',()=>{if(busy359.nth===++busy359.n)work(busy359.down)},true);addEventListener('pointercancel',()=>work(busy359.taken))}0`);
+  // busy when the browser takes the finger, and when a second flick begins: there the page hears that the first glide is over after that finger has gone
+  for (const [what, o] of [['one flick', { taken: 400 }], ['two flicks', { nth: 2, down: 120 }]]) for (let n = 1, tries = 0; n < 4; n++) {
+    await p.js('scrollTo(0,0)'); await sleep(500); await p.js(`ran.length=0;ends.length=0;busy359={n:0,...${JSON.stringify(o)}};0`);
+    if (o.nth) await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 490 - 10 * i, 10]), ['up', 8, 440, 50]]);
+    const late = await glide359(p, HOME, 800, { y: 500, by: o.nth ? 240 : 300, least: 200 }); await sleep(300);
+    const e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), from = e.slice(0, i).findLastIndex(([w]) => w === 'pointerdown'), jumps = i - from - 1;
+    if (late < 100) eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], `Home, ${what}, ${n}`);
+    if (late < 100 && jumps > 0 && jumps < 4) continue;
+    // (the page was at rest again, where the finger counts, or not that busy: then this one says nothing)
+    if (++tries > 11) throw new Error(`${what}: it wasn’t busy, or didn’t glide, ${n}, ${late} ms: ${JSON.stringify(e)}`); n--; await sleep(2500); await p.js(`sim.run('M84');0`); await p.see('Not homed');
+  }
+  await p.js('busy359={};scrollTo(0,0)'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0;0'); await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest');
 });
 // (what has been read out, and how often: a line that comes is one)
 const readOut = async (p) => { await p.js(`window.lines385||=(()=>{const l=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((m)=>m.forEach((x)=>x.addedNodes.forEach((n)=>l.push(n.textContent)))).observe(e,{childList:true});return l})();0`); return p.js('lines385.splice(0)'); };
