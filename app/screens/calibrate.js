@@ -177,6 +177,10 @@ acts.calrun = async (a) => {
 // loaded again or lost the printer, or another screen.
 let ended = null;   // { n, till }: answered here, and the printer has not said so yet
 let found = null;   // { n, of }: the last dock that the printer has said it measured, whoever asked for it
+// (it says that in a line, and its status says apart from that that it waits for the dock no more.  Either of them can be here
+// first.  So a dock that ended at another screen is not called given up while the line can still come: the command that says it
+// still runs then.  That is waited for, and not for longer than LINE, as something else can be at work by now)
+const LINE = 5000; let untold = 0;   // untold: since when a dock has ended without that line, by performance.now()
 onLine((text) => { const m = /^(?:\/\/ )?Dock (\d+): x=/.exec(text); if (m) found = { n: +m[1], of: session() }; });
 export function followDock() {
   followHand();
@@ -200,6 +204,7 @@ export function followDock() {
   // motors off?)
   if ((c?.state === 'aside' || (c?.state === 'hand' && xy() === 'unknown')) && !asking) asking = setTimeout(() => { asking = 0; const st = ui.cal?.state; if (st === 'aside') syncPlate(); if (['aside', 'hand'].includes(st) && xy() === 'unknown') renew(['stepper_enable'], true); }, 3000);
   if (n === null || (ended && steady() > ended.till)) ended = null;
+  if (n !== null) untold = 0;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
     const state = tc.busy ? 'run' : 'hand';
@@ -212,6 +217,7 @@ export function followDock() {
   // (answered elsewhere, and said so: who waits here for that dock would push the head into it once more)
   if (mine && c.seen && !['next', 'aside'].includes(c.state)) {
     const got = found?.n === c.at && found.of === session(), results = got ? { ...c.results, [c.at]: true } : c.results;
+    if (!got && atWork() && !occupied()) { if (!untold) { untold = performance.now(); setTimeout(() => set({}), LINE + 20); } if (performance.now() - untold < LINE) return; }
     ui.cal = aside({ ...fresh('docks'), at: c.at, results, there: got ? c.at : null, state: Object.keys(results).length ? 'result' : 'intro' }); if (!got && ui.cal.state !== 'aside') toast(`The calibration of dock ${c.at} ended at another screen.`);
   }
   // (the page was loaded anew since, or Klipper has restarted.  Not over a question of the printer, which can be
@@ -490,14 +496,15 @@ export function calibrate() {
     foot = btn(`Skip T${c.at}`, 'calskip', { off: waitsNow() }) + btn(c.temp ? `Heat to ${c.temp} °C` : 'Choose a temperature', 'calheat', { cls: 'primary', hold: true, tag: seen(c.at, c.name, c.temp), off: !c.temp || off || waitsNow(), sub: worksOn() ? STILL : c.temp ? 'Hold to heat and measure' : '' });
   } else if (st === 'hand') {
     // (asked for as long as it is so, and for no moment longer: see hand)
-    watchHand(asksHand); const who = occupied() ? '' : whose(c.at), why = handWhy(c.at) || who, told = c.note !== 'in' ? dockNote(c) : '', out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
+    // (over: this dock is done with, and how it ended is waited for, see LINE.  There is nothing left to cancel or to take over)
+    watchHand(asksHand); const over = untold > 0, who = occupied() || over ? '' : whose(c.at), why = over ? 'over' : handWhy(c.at) || who, told = c.note !== 'in' ? dockNote(c) : '', out = `<p class="w err">${icon('warn', 30)}<span>Keep your hands out of the printer.</span></p>`;
     say = ['theirs', 'soon'].includes(who) ? `<h2>${who === 'soon' ? `Taking over dock ${c.at}` : handLost(c.at) ? `Another screen has taken over dock ${c.at}` : `Dock ${c.at} is being calibrated at another screen`}</h2>${told}${out}<p>${who === 'soon' ? 'The other screen has to see that first. This page says when you can push the printhead.' : 'Somebody may be pushing the printhead by hand, and it can move at any moment.'}</p>${who === 'soon' ? '' : `<p>${TAKE}</p>`}`
       : !why ? `<h2>Push the printhead into dock ${c.at}</h2>${told}<p>The X and Y motors are off.</p><ol class="todo"><li>Push the printhead straight into dock ${c.at} by hand until it stops.</li><li>Let go and move your hands clear.</li><li>Press and hold <b>Measure dock</b>. The printhead moves then.</li></ol>`
       : why === 'on' ? `<h2>Don’t push the printhead</h2>${told}<p class="w err">${icon('warn', 30)}<span>The X and Y motors are on, so the printhead can’t be moved by hand.</span></p><p>To measure dock ${c.at}, tap Cancel calibration, turn the motors off when asked, and start again.</p>`
         : why === 'motors' ? `<h2>Don’t push the printhead yet</h2>${told}<p class="w err">${icon('warn', 30)}<span>Couldn’t read whether the X and Y motors are off.</span></p><p>Dockside keeps asking the printer. You can also cancel the calibration.</p>`
           : why === 'moving' ? `<h2>The printer is moving</h2>${told}${out}<p>You can push the printhead into dock ${c.at} after it stops.</p>`
             : `<h2>Checking dock ${c.at}</h2>${told}${out}<p>${['job', 'quiet'].includes(why) ? HANDS[why] : WHOSE[why] || 'Waiting for the printer.'}</p>`;
-    foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 }) + (who === 'theirs' ? btn('Take over', 'docktake', { arg: c.at, tag: seen(session()), hold: true, off, sub: 'Hold' }) : '') + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session(), why), cls: why ? '' : 'primary', hold: true, off: off || !!why, sub: occupied() ? 'Print in progress' : why === 'on' ? 'Motors are on' : why ? 'Not available yet' : 'Hold' });
+    foot = btn('Cancel calibration', 'dockabort', { tag: seen(c.at), cls: 'bad', off: s.running > 0 || over }) + (who === 'theirs' ? btn('Take over', 'docktake', { arg: c.at, tag: seen(session()), hold: true, off, sub: 'Hold' }) : '') + btn('Measure dock', 'dockin', { arg: c.at, tag: seen(session(), why), cls: why ? '' : 'primary', hold: true, off: off || !!why, sub: occupied() ? 'Print in progress' : why === 'on' ? 'Motors are on' : why ? 'Not available yet' : 'Hold' });
   } else if (st === 'aside') {
     watchHand(asksHand); const why = pull(), moves = atWork() || why === 'moving', m = xy(), on = !moves && why === 'on', ask = why === 'motors', wait = !moves && !['', 'on', 'motors'].includes(why), free = btn('Turn motors off', 'dockfree', { cls: ask ? '' : main, off: off || moves }), out = btn('It’s in the middle', 'dockaside', { cls: main, tag: seen(c.at), off: off || moves || wait });
     // (not only after a calibration: a tool change of a print that is over can have left the head in a dock, with a hot nozzle)
