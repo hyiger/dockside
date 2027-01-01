@@ -67,7 +67,7 @@ async function openOne(query, base, ms, silent) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);
-  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };
+  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); again(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };   // (a folder that can't be cleared yet, on a busy computer, is no reason to end all tests)
   try { return await start(own, close, query, base, ms, silent); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
