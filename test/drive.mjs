@@ -59,16 +59,17 @@ for (const n of ['SIGINT', 'SIGTERM']) process.on(n, () => process.exit(1));
 
 // A browser can stop while it starts, on a busy computer: it then says nothing, for good, and a run of all tests hung there for
 // an hour (2026-12-27, twice).  That has nothing to do with the test, so another one gets a try.  start: how long it has
-export async function open(query, base = PAGE, ms = 15000, start = 30000) {
-  for (let tries = 2; ; tries--) try { return await openOne(query, base, ms, start); }
+// (first: for its first page, and each further one three times as long.  One that is only slow comes then, and isn't ended each time)
+export async function open(query, base = PAGE, ms = 15000, start = 30000, first = 5000) {
+  for (let tries = 2; ; tries--, first *= 3) try { return await openOne(query, base, ms, start, first); }
   catch (e) { if (!e.silent || !tries) throw e; console.warn(`${e.message}. Trying another one`); }
 }
-async function openOne(query, base, ms, silent) {
+async function openOne(query, base, ms, silent, first) {
   const dir = mkdtempSync(join(tmpdir(), 'dockside-'));
   const chrome = spawn(CHROME, ['--headless=new', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,720', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const own = { chrome, dir, ws: null }; left.add(own);
-  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); wipe(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };
-  try { return await start(own, close, query, base, ms, silent); }
+  const close = async () => { own.ws?.close(); await gone(chrome); await sleep(100); again(dir); left.delete(own); wiped.add(dir); setTimeout(again, 1000, dir).unref(); };   // (a folder that can't be cleared yet, on a busy computer, is no reason to end all tests)
+  try { return await start(own, close, query, base, ms, silent, first); }
   catch (e) { await close().catch((x) => console.warn('not cleaned up:', x.message)); throw e; }
 }
 // The browser tells its address before its first page is there: that is waited for.  (The whole of an
@@ -83,11 +84,11 @@ export async function firstPage(host, ms = 5000) {
 }
 // (what a browser that starts has to do within that time)
 const within = (ms, what, f) => new Promise((r, no) => { const t = setTimeout(() => no(Object.assign(new Error(`The browser started and ${what} within ${ms / 1000} s`), { silent: true })), ms); f((x) => { clearTimeout(t); r(x); }, (e) => { clearTimeout(t); no(e); }); });
-async function start(own, close, query, base, ms, silent) {
+async function start(own, close, query, base, ms, silent, first) {
   const { chrome } = own;
   const browser = await within(silent, 'didn’t say where it is', (r, no) => { let t = ''; chrome.once('error', no); chrome.once('exit', (c) => no(new Error(`The browser ended by itself (${c})\n${t}`))); chrome.stderr.on('data', (d) => { t += d; const m = /ws:\/\/[^\s]+/.exec(t); if (m) r(m[0]); }); });
   const host = new URL(browser).host;
-  const page = await firstPage(host);
+  const page = await firstPage(host, first);
   const ws = own.ws = new WebSocket(page.webSocketDebuggerUrl);
   await within(silent, 'didn’t answer', (r, no) => { ws.onopen = r; ws.onerror = () => no(new Error('The browser closed the connection')); });
   let id = 0; const wait = new Map(), problems = [];
