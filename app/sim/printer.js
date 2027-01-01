@@ -37,6 +37,8 @@ const NOT_THAT = 'That answer was for a delayed print that is no longer waiting.
 const RAISES = new Set(('AUTOLOAD CALIBRATE_PRINTER CHANGE_ALL CHANGE_FILAMENT COLD_PULL INDX_RELEASE_NOZZLE LOAD_ALL LOAD_FILAMENT M600 PRINT_AFTER PURGE_FILAMENT SCREEN_FEED SCREEN_HOME SCREEN_LIVE_Z SCREEN_MOVE SCREEN_PARK SCREEN_PICK SELFTEST_PRINTER SETUP_PRINTER UNLOAD_ALL UNLOAD_FILAMENT WASTEBIN _AUTOLOAD_LOAD _AUTOLOAD_SPOOL _CAL_AGAIN _CAL_ASKED _CAL_BED_DOWN _CAL_BED_RUN _CAL_BIN_RUN _CAL_CHECK _CAL_CLOSE _CAL_DOCKS_DONE _CAL_DOCKS_START _CAL_DOCK_ASIDE _CAL_DOCK_ASK _CAL_DOCK_GO _CAL_DOCK_MEASURE _CAL_DOCK_ON _CAL_DOCK_SKIP _CAL_FREE _CAL_GO _CAL_HEIGHT_RUN _CAL_HOME_FIND _CAL_HOME_MEASURE _CAL_NEXT _CAL_OFFSETS_RUN _CAL_SAVE _CAL_SENSORS_RUN _CAL_SHAPER_RUN _CAL_SKIP _CAL_STOP _CAL_TOOLS_FIRST _CAL_TOOLS_REST _CHANGE_ALL_ABORT _CHANGE_ALL_LOAD _CHANGE_FILAMENT_ABORT _CHANGE_FILAMENT_LOAD _COLD_PULL_ABORT _COLD_PULL_CHECK _COLD_PULL_DOCK _COLD_PULL_FILAMENT _COLD_PULL_FINISH _COLD_PULL_FLUSH _COLD_PULL_PACK _COLD_PULL_PICK _COLD_PULL_PULL _COLD_PULL_PURGE _LOAD_FILAMENT_ABORT _LOAD_FILAMENT_AGAIN _LOAD_FILAMENT_DONE _LOAD_FILAMENT_RUN _PRINT_AFTER_CLEAR _PRINT_CHANGE_CHECK _PRINT_CHANGE_LOAD _PRINT_CHANGE_PURGE _PRINT_CHANGE_RESUME _PRINT_CHECK _RELEASE_NOZZLE_RUN _SCREEN_CHECK _SCREEN_FEED_RUN _SETUP_START _ST_FREE _ST_HEAT_RUN _ST_RUN _TOOL_CHANGE_CANCEL _WASTEBIN_EMPTIED _WASTEBIN_EXTENDED _WASTEBIN_GO_ON').split(' '));
 // What moves the head (the HEAD commands of klippy/extras/indx_gate.py that are here), and what of it goes down to the bed
 const HEADS = new Set(['P0', 'INDX_PICK_TOOL', 'INDX_PARK_NOZZLE', 'INDX_FINISH_LOCK', 'INDX_CLEAN_NOZZLE', 'INDX_TOOL_OFFSET_CALIBRATE', 'INDX_PA_CALIBRATE', 'G28', 'BED_MESH_CALIBRATE', 'SHAPER_CALIBRATE']), TO_BED = new Set(['INDX_TOOL_OFFSET_CALIBRATE', 'G28', 'BED_MESH_CALIBRATE', 'SHAPER_CALIBRATE']);
+// (and of its IDLE commands the two that test the heaters.  The others look for themselves here)
+const HEATS = new Set(['INDX_HEATER_SELFTEST', '_ST_HEAT_RUN']);
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
@@ -281,10 +283,10 @@ export class SimPrinter {
   }
   // An error, as Klipper says it on the console: with several lines all of it as text, and the first one as the error.  said:
   // what the command gets as its answer, before Dockside takes that apart (test/fake-moonraker.mjs).  nested: what was refused
-  // is another command that this macro runs, and then the console has it once for each of the two
+  // is another command that this macro runs, and then the console has it once for each of the two.  bare: the macro hasn't begun
   refuse(e, line) {
     const own = line.trim().split(/\s/, 1)[0].toUpperCase(), name = e.nested ?? (own === 'SCREEN_FEED' ? '_SCREEN_FEED_RUN' : own);
-    e.said = RAISES.has(name) ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
+    e.said = RAISES.has(name) && !e.bare ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
     const l = e.said.trim().split('\n'); for (let i = name === own ? 1 : 2; i--;) { if (l.length > 1) this.respond(l.map(say).join('\n')); this.respond(`!! ${l[0].trim()}`); }
   }
   async run(line) {
@@ -305,8 +307,10 @@ export class SimPrinter {
   no(macro, now, before) { throw Object.assign(new Error(this.word(now, before)), { nested: macro }); }
   // Which command may run now, looked at as its turn comes (klippy/extras/indx_gate.py): nothing from outside moves the head while
   // something waits for a hand, or while a file prints.  Of a print that is paused the part is still on the bed, and nothing goes
-  // down there (that one since #435, of the same day as the new words)
+  // down there (that one since #435, of the same day as the new words).  Nor does a test of the heaters begin while something waits for a hand, and
+  // that stays as it is.  (said without the name of a button's command, and not by its macro: see refuse)
   gate(name, a) {
+    if (HEATS.has(name)) { const waits = this.occupied ? '' : this.handWaits(); if (waits) throw Object.assign(new Error(`${name[0] === '_' ? 'Nothing was done' : name}: ${waits}.`), { bare: true }); return; }
     if (!HEADS.has(name)) return; const no = (why) => { throw new Error(`${name}: ${why}.`); }, waits = this.handWaits(name === 'INDX_PICK_TOOL' && !this.occupied ? +a.TOOL : -1), is = this.o.indx_toolchanger.job_state; if (waits) no(waits);
     if (this.job && is === 'printing') no(this.word('a file is printing, and only the print can move the head. Run PAUSE first', 'a file is printing, and only the print itself moves the head. PAUSE it first'));
     if (this.newWords && is === 'paused' && TO_BED.has(name) && !(name === 'G28' && !('Z' in a) && ('X' in a || 'Y' in a))) no('not available while a print is paused, because the print is still on the bed. Resume or cancel it first');

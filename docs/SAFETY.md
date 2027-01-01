@@ -156,6 +156,11 @@ minutes before, there is time for the hand, and nobody is asked to cancel anythi
 somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
 that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
 
+The printer keeps **why a heater test skipped a heater** until the next test, and that can end with what to do at a dock. While a print runs
+or is paused, or a scheduled one can start by itself as above, the page of that test shows what it knows to be a mere fact
+(`FACT` in `calibrate.js`), such as *Couldn't pick up tool 0*, and nothing of words that it doesn't know. The same goes for the error
+of a test that was started there. All of it is there again once no print can start.
+
 Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament
 change, a cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull
 (inspect the tip, reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), the start of the
@@ -619,6 +624,7 @@ of the port) have none.
 | 443 the simulated printer counts filament as it leaves its sensor in a print, and has the tool of a filament change as out only at its question. The printer counts it when it's back, and notes the change before it pulls the filament | `443:`, `asks: the printer counts whatever` | fails, the printers from before pass |
 | 438 *Preheat* heats PCTG as PC, PETGCF as PETG, PPS as PP and PAHT as PA, and *Extruder* an empty tool that had one of them last | `438:` | fails |
 | 441 after a heater test that the printer refused, its card says *No full test since startup*, also where it said *Failed* before, and its page doesn't say why | `441:` in both files | fails, control passes |
+| 441 the page of the heater test asks somebody to look into a dock while a print runs, or while a scheduled one can start by itself | `441: while a print`, `348: no page asks` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

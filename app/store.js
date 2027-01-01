@@ -450,7 +450,7 @@ function replay(store, now) {
 // A name in a command.  In quotes, as Klipper reads them: with a space in
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
-const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
+export const UNSENT = 'No command was sent.'; const UNKNOWN = `Waiting for printer status. ${UNSENT}`;
 // (is that why it failed?  Then nothing of it has moved or heated anything, and what is on is somebody else's)
 export const notSent = (why) => !!why && why.includes(UNSENT);
 // The commands of this screen that the printer has not answered yet.  out: it has gone out.  Until then it is with this screen: the
