@@ -628,6 +628,7 @@ of the port) have none.
 | 441 the page of the heater test asks somebody to look into a dock while a print runs, or while a scheduled one can start by itself | `441: while a print`, `348: no page asks` | fails |
 | 441 a test that was started there fails for words that the page keeps back: it shows no error, and why an earlier test skipped a heater looks like the reason | `441: a start that never` | fails |
 | 441 *Both heaters passed the test* stays on its page after somebody else's test has failed | `441: the page of a test that passed` | fails |
+| 437 an offer to load that comes over *Cold pull complete*, or over the question of a filament change whose print was canceled, loads after one tap on a material, and *Another material* does nothing | `437:` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.

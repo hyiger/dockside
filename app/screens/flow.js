@@ -207,6 +207,9 @@ function goOn() {
 }
 // Nothing of this flow goes on
 const over = () => !ui.flow || ['done', 'failed'].includes(ui.flow.state);
+// ... nor of one whose question is covered by an offer to load, if the printer doesn't wait for its answer.  The last one of a cold pull
+// only says what is left to do by hand: the printer is free by then, and offers as at any other time
+export const givesWay = () => over() || (ui.flow.state === 'ask' && ui.flow.covered && (ui.flow.step === 'look' || !waits(ui.flow)));
 // Does the macro still wait for the answer to this step?
 const COLD = { prep: 'pick', tube: 'filament', push: 'flush', flush: 'purge', check: 'pack', pull: 'pull', out: 'dock', look: 'none' };
 function waits({ kind, step }) {
@@ -598,7 +601,7 @@ acts.prompt = async (g) => {
   const k = CMD[word(g)], abort = /_(ABORT|DISMISS)$/.test(word(g));
   // A material in the printer's offer: the vendor and color come next, and then the load
   const into = word(g).toUpperCase() === '_AUTOLOAD_LOAD' ? offerOf(shown) : -1, type = /\bFILAMENT=(\S+)/i.exec(g)?.[1];
-  if (into >= 0 && type && over()) return acts.autopick(`${offerIs(shown)},${type}`);
+  if (into >= 0 && type && givesWay()) return acts.autopick(`${offerIs(shown)},${type}`);
   // (a filament change that a question of the printer offers is for the print that it was asked in)
   if (cmd === 'M600' && !/\bJOB=/i.test(g)) g += shown.of || '';
   // (the printer looks once more itself: at the fan, for what heats the nozzle in a print or lets it go on, and for a print that is
@@ -631,7 +634,7 @@ acts.prompt = async (g) => {
   }
   // Any other question
   const alone = starts(g) ? onlyAlone(() => hands(g)?.label || '') : undefined; shown.sent = steady(); late++;
-  if (/^_AUTOLOAD_(LOAD|SPOOL)$/.test(cmd) && over()) ui.flow = null;   // a new load: the page of the last one is done with
+  if (/^_AUTOLOAD_(LOAD|SPOOL)$/.test(cmd) && givesWay()) ui.flow = null;   // a new load: the page of the last one is done with
   // (a delayed print is as sliced.  A printer that keeps the tools with it puts them back by itself; for one
   // that does not they are set behind the answer: an answer that is refused changes nobody's tools)
   const ok = await gcode(checks + (cmd === '_PRINT_AFTER_CLEAR' && canMap() && !keeps() ? `${g}\n${AS_SLICED}` : g), alone);

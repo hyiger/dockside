@@ -102,6 +102,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   if (docks) sim.counts = []; if (loads) sim.newWords = true;
   // (a name that goes on with a letter is another material, here as for a load: PCTG had the temperatures of PC)
   if (later) sim.begins = variant;
+  let asked = -1, scanned = null;   // the tool that the offer to load asks about, and what says which spool was held to the reader for it
   const back = Array(sim.tools).fill(0);   // (kept over a restart)
   const left = new Set();   // the tools whose filament has left the sensor and isn't back
   let listed = () => [];   // the spools that Filament DB has given the printer.  (No page is told of the list: it is asked for)
@@ -234,15 +235,16 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.UNLOAD_FILAMENT = async (a) => { await was('UNLOAD_FILAMENT', a); back[+a.TOOL] = 0; };
     // The printer's own questions after its offer
     sim.choose = ' CHOOSE=1';
-    const offered = (a) => {
+    const taken = () => { asked = -1; sim.end(); }, offered = (a) => {
       const t = +a.TOOL; if (!sim.offerIs(a)) throw new Error(`That prompt to load tool ${t} has expired. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
       if (sim.occupied) throw new Error(`The load of tool ${t}: ${PRINTS}`);
+      if (sim.handWaits()) throw new Error(sim.word(`You can't load tool ${t} yet. Another load, a filament change, a cold pull, or the calibration is waiting for an answer. Finish or abort it first.`, `The load of tool ${t}: another load, a filament change, a cold pull or the calibration waits for an answer. Finish or abort it first`));
       if (!sim.o.indx_filament_sensors.filament_detected[t]) throw new Error(`That prompt to load tool ${t} has expired because its sensor no longer sees filament. To load the tool, run LOAD_FILAMENT TOOL=${t}`);
       if (tools().loaded[t] !== '---') throw new Error(`That prompt to load tool ${t} has expired because the tool now has ${tools().loaded[t]}`);
     };
     sim._AUTOLOAD_LOAD = async (a) => {
       offered(a); if (a.CHOOSE === '1' && stock(a.FILAMENT).length) return sim._AUTOLOAD_SPOOL({ TOOL: a.TOOL, FILAMENT: a.FILAMENT, OFFER: sim.offer });
-      sim.end(); await sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: a.FILAMENT });
+      taken(); await sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: a.FILAMENT });
     };
     sim._AUTOLOAD_SPOOL = async (a) => {
       const t = +a.TOOL, type = a.FILAMENT, some = stock(type), key = (x) => x.vendor.toLowerCase().replace(/\W+/g, '_'), of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`; offered(a);
@@ -251,11 +253,11 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
         const { number, spool } = scan(), at = spool?.spool_id ? tools().slots.findIndex((y) => y?.spool_id === spool.spool_id) : -1;
         if (a.SCAN !== `${number}` || !spool) throw new Error(`Tool ${t} wasn't loaded because another tag has been scanned since then. Check the prompt and try again.`);
         if (at >= 0) throw new Error(`Tool ${t} wasn't loaded because that spool is now in tool ${at}`);
-        sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, SCAN: a.SCAN });
+        taken(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, SCAN: a.SCAN });
       }
       if (a.SPOOL !== undefined) {
         if (a.SPOOL !== 'none' && !some.some((x) => x.spool_id === a.SPOOL)) throw new Error(`Tool ${t} wasn't loaded because that spool is no longer in the inventory, or another tool has it now. Go back and choose again.`);
-        sim.end(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, ...(a.SPOOL === 'none' ? {} : { SPOOL: a.SPOOL }) });
+        taken(); return sim.LOAD_FILAMENT({ TOOL: a.TOOL, FILAMENT: type, ...(a.SPOOL === 'none' ? {} : { SPOOL: a.SPOOL }) });
       }
       const vendors = [...new Set(some.map(key))], one = vendors.length === 1, mine = one || a.VENDOR ? some.filter((x) => key(x) === (a.VENDOR ?? vendors[0])) : [], twice = (x) => mine.filter((y) => y.label === x.label).length > 1;
       const list = mine.length ? mine.map((x) => `${x.label}${twice(x) && x.left_g !== null ? ` ${x.left_g} g` : ''}|${of} FILAMENT=${type} SPOOL=${x.spool_id}|primary`) : vendors.map((v) => `${some.find((x) => key(x) === v).vendor}|${of} FILAMENT=${type} VENDOR=${v}|primary`);
@@ -483,18 +485,20 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   // A spool is held to the reader: { id } one of Filament DB, { spool } what its tag says, or { problem }.  With
   // { number } it is the one that tagRead has numbered before.  (last is not there: the port before #451)
   if (loads && sim.reader) {
-    let asks = -1; const MATERIALS = ['PLA', 'PETG', 'ASA', 'PC', 'TPU'];
-    const ask = (t, why) => sim.prompt(`Filament in tool ${t}`, [why || `Filament was inserted into tool ${t}, which was empty. Hold the spool to the reader, or choose the material:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`], MATERIALS.map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${sim.offer} CHOOSE=1|primary`));
-    sim.offers = (t) => { was('offers', t); asks = t; offer().scan = made(); ask(t); };
-    sim.end = () => { asks = -1; was('end'); };
+    const MATERIALS = ['PLA', 'PETG', 'ASA', 'PC', 'TPU'];
+    const ask = sim.askLoad = (t, why) => sim.prompt(`Filament in tool ${t}`, [why || `Filament was inserted into tool ${t}, which was empty. Hold the spool to the reader, or choose the material:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`], MATERIALS.map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${sim.offer} CHOOSE=1|primary`));
+    sim.offers = (t) => { asked = t; offer().scan = made(); was('offers', t); };
+    if (!later) sim.end = () => { asked = -1; was('end'); };   // (the newest one knows what its offer is over with: see below)
     const of451 = () => sim.o.filament_stock.scan.last !== undefined, made = () => sim.o.filament_stock.scan.last ?? sim.o.filament_stock.scan.number;
     sim.tagRead = () => (sim.o.filament_stock.scan = { ...sim.o.filament_stock.scan, last: made() + 1 }).last;
     sim.holdSpool = ({ id, spool, problem = null, number = made() + 1 }) => {
       if (number <= sim.o.filament_stock.scan.number) throw new Error(`filament_stock/scan: nobody waits for scan ${number}`);
       const f = id && sim.fdb.items.find((x) => x.spools.some((r) => r.id === id)), sp = f ? { spool_id: id, filament_id: f.id, type: f.type, vendor: f.vendor, name: f.name, color: f.color, left_g: f.spools.find((r) => r.id === id).left_g } : spool ? { spool_id: null, filament_id: null, type: '', vendor: '', name: '', color: null, left_g: null, ...spool } : null;
-      const x = sim.o.filament_stock.scan = { number, ...(of451() ? { last: Math.max(made(), number) } : {}), match: !sp ? null : sp.spool_id ? 'spool' : sp.filament_id ? 'filament' : null, problem, spool: sp && { ...sp, vendor_key: sp.vendor.toLowerCase().replace(/\W+/g, '_'), label: sp.name }, loadable: !!sp && sim.o.filaments.available.includes(sp.type) };
-      const t = asks; if (t < 0 || sim.o.filaments.loaded[t] !== '---' || number <= offer().scan) return;
-      offer().scan = number; const at = sp?.spool_id ? sim.o.filaments.slots.findIndex((y) => y?.spool_id === sp.spool_id) : -1, of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`, load = (m) => `${m}|${of} FILAMENT=${m} SCAN=${x.number}|primary`;
+      sim.o.filament_stock.scan = { number, ...(of451() ? { last: Math.max(made(), number) } : {}), match: !sp ? null : sp.spool_id ? 'spool' : sp.filament_id ? 'filament' : null, problem, spool: sp && { ...sp, vendor_key: sp.vendor.toLowerCase().replace(/\W+/g, '_'), label: sp.name }, loadable: !!sp && sim.o.filaments.available.includes(sp.type) };
+      if (asked >= 0 && sim.o.filaments.loaded[asked] === '---' && number > offer().scan && !(later && waits())) scanned(asked);
+    };
+    scanned = (t) => {
+      const x = sim.o.filament_stock.scan, { spool: sp, problem } = x; offer().scan = x.number; const at = sp?.spool_id ? sim.o.filaments.slots.findIndex((y) => y?.spool_id === sp.spool_id) : -1, of = `_AUTOLOAD_SPOOL TOOL=${t} OFFER=${sim.offer}`, load = (m) => `${m}|${of} FILAMENT=${m} SCAN=${x.number}|primary`;
       if (problem) return ask(t, { unreadable: "The printer couldn't read the tag. Take the spool away, then hold it to the reader again for two seconds. Or choose the material:", not_openprinttag: "That isn't an OpenPrintTag, so the printer can't tell what filament it is. Choose the material:", not_filament: "That tag isn't for a filament. Choose the material:" }[problem]);
       if (at >= 0) return ask(t, `That spool is already in tool ${at}. To load a different one, choose its material:`);
       const name = (sp.name.toLowerCase().startsWith(sp.vendor.toLowerCase()) ? sp.name : `${sp.vendor} ${sp.name}`).trim() || sp.type || 'Filament', out = [`Another spool|${of}|secondary`, `Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${sim.offer}|secondary`];
@@ -503,6 +507,26 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     };
     const turns = [{ id: 'sp-3' }, { spool: { type: 'PETG', vendor: 'Examplevendor', name: 'Examplevendor PETG Sea Blue', color: '#1c72c4' } }, { problem: 'unreadable' }, { id: 'sp-1' }, { spool: { type: 'PCTG', vendor: 'Examplevendor', name: 'Examplevendor PCTG Clear', color: '#cfd8d8' } }]; let turn = 0;
     sim.more = { ...sim.more, spool: () => sim.holdSpool(turns[turn++ % turns.length]) };
+  }
+  // An offer to load that nobody has answered before a print began, or before another macro asked something, is asked again at the
+  // first look that finds the printer free: the same one, with its number (_AUTOLOAD_LOOK, #585).  So it takes the place of a last
+  // message that is still up, such as "Cold pull complete".  What only moves or heats has asked nothing, and brings none back.  It
+  // is over with its answer, without its filament, and when its tool has been loaded otherwise.  (The printer looks at every
+  // tool, here only at the one that is asked about: a new offer comes from the button below the screen)
+  const other = () => sim.waitsForAnswer() || !['none', '', undefined].includes(sim.o['gcode_macro CALIBRATE_PRINTER']?.step) || sim.o['gcode_macro PRINT_AFTER'].asking, waits = () => sim.occupied || other() || dock !== null;
+  if (later) {
+    let behind = false; const offers = sim.offers.bind(sim), load = sim.LOAD_FILAMENT, ends = () => { const its = asked >= 0; asked = -1; if (!its || !(other() || tc().change_due)) sim.end(); };   // (the question of another one stays)
+    eachBoot(() => { asked = -1; behind = false; });
+    sim.offers = (t) => { asked = t; behind = false; offers(t); };
+    sim._AUTOLOAD_DISMISS = async (a = {}) => { if (sim.offerIs(a)) ends(); };
+    sim.AUTOLOAD = async (a) => { if (asked >= 0) ends(); return was('AUTOLOAD', a); };
+    sim.LOAD_FILAMENT = async (a) => { await load(a); if (+a.TOOL === asked) asked = -1; };
+    setInterval(() => {
+      const f = sim.o.filaments, fs = sim.o.indx_filament_sensors; if (!sim.up || asked < 0 || !offer().enabled || fs.state !== 'ok') return;
+      if (!fs.filament_detected[asked] || (f.loaded[asked] !== '---' && !f.out?.[asked])) return ends();
+      if (waits()) { behind = true; return; } if (sim.o.idle_timeout.state === 'Printing') return;
+      if (sim.reader && sim.o.filament_stock.scan.number > offer().scan) { behind = false; scanned(asked); } else if (behind) { behind = false; sim.askLoad(asked); }
+    }, (sim.reader ? 500 : 2000) / sim.speed);
   }
 
   // A print takes the tools that were set for it, and they go with it: one of a file or of a computer

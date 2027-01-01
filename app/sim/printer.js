@@ -496,8 +496,9 @@ export class SimPrinter {
   // after a start of Klipper: two delayed prints do not have numbers that follow each other)
   question() { return this.asked = (this.asked ?? 40) + 1; }
   offerIs(a) { return a.OFFER === undefined || +a.OFFER === this.offer; }   // (an answer to an earlier offer does nothing)
-  offers(t) {
-    const n = this.offer = this.question();
+  offers(t) { this.offer = this.question(); this.askLoad(t); }
+  askLoad(t) {
+    const n = this.offer;
     this.prompt(`Filament in tool ${t}`, [`Filament was inserted into tool ${t}, which was empty. Choose the material:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}${this.choose || ''}|primary`));
   }
   async _AUTOLOAD_DISMISS(a = {}) { if (this.offerIs(a)) this.end(); }

@@ -5,7 +5,7 @@ import { choices, choice, ownTypes, editFilament, refusedTo } from './fils.js';
 import { fdbOn, rollIn, rollText } from './fdb.js';
 import { scanned, scanFresh, scanMade, scans } from './scan.js';
 import { ui, set, acts, icon, btn, heatBtn, coldSays, esc, tools, tool, back, printing, occupied, materials, sameAs, radio, radios, seen, toast, loadable, atWork, worksOn, waitsNow, stillMoves, WAIT, macro, ink } from '../ui.js';
-import { startFlow, asTheyAre, offerOf, offerIs, answerTo, notTaken, assign, rollOf } from './flow.js';
+import { startFlow, asTheyAre, offerOf, offerIs, answerTo, givesWay, notTaken, assign, rollOf } from './flow.js';
 
 export const filling = () => (ui.picker.done ? eachReview() : ui.picker.to || ui.picker.keep ? (ui.picker.kind === 'name' ? named() : review()) : picker());
 
@@ -54,7 +54,7 @@ acts.pick = (kind) => openPicker(kind, [...ui.sel].sort());
 // flow.js): the vendor and color are chosen too, and then the offer is answered with that material.
 // (offer: the tool of the offer, asked: which offer it is.  The picker goes away when that offer does,
 // also when another one for the same tool has come: that is about other filament)
-// (the page of a load or other step that is over gives way to it: nothing of it goes on.  The
+// (the page of a load or other step that is over gives way to it, see givesWay: nothing of it goes on.  The
 // filaments, their editor with what was typed, and a preview wait behind it, and are back when it
 // is over and what was opened from it is closed.)
 const BEHIND = ['view', 'keys', 'fil', 'fils', 'hue', 'cat', 'viewer'];
@@ -70,7 +70,7 @@ export function putBack(dead) {
 // (arg: which offer, and the material that was tapped in it.  scanAsked: the printer notes itself which scans are for its
 // offer, and this is the same question: a spool that was held to the reader for it, and comes only now, is for this page)
 const scanAsked = () => Math.min(s.p['gcode_macro AUTOLOAD']?.scan ?? scanMade(), scanMade());
-acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = offerOf(s.prompt); if (n < 0 || offerIs(s.prompt) !== asked || s.prompt.sent || (ui.flow && !['done', 'failed'].includes(ui.flow.state))) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: n, asked, tools: [n], had: [has(n)], type: want || firstType(), to: null, keep: false, nozzle: null, scan: scanAsked() } }); };
+acts.autopick = (arg) => { const [asked, want] = String(arg).split(','), n = offerOf(s.prompt); if (n < 0 || offerIs(s.prompt) !== asked || s.prompt.sent || !givesWay()) return; readOwn(); behind = Object.fromEntries(BEHIND.map((k) => [k, ui[k] ?? null])); set({ ...Object.fromEntries(BEHIND.map((k) => [k, null])), view: 'home', sheet: null, selecting: false, flow: null, picker: { kind: 'load', offer: n, asked, tools: [n], had: [has(n)], type: want || firstType(), to: null, keep: false, nozzle: null, scan: scanAsked() } }); };
 // A spool that is held to the printer's reader while a filament is being chosen, also when the choice is on
 // its last page: it is the chosen one now.  Any scan ends a hold of the button that loads, also one that can't
 // be used: somebody is just saying something else, and what the page says to it was not read yet.  One whose material the printer can not load waits in the list

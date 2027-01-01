@@ -8868,6 +8868,57 @@ await test('441: the self-test of the printer says it too when the heaters could
   await p.tap('Close'); await p.see('Heaters not tested'); eq(await card441(p), ['Heaters not tested', 'w'], 'the card');
 });
 
+// --- 437: an offer to load over the last page of something that is over ---
+const PULL437 = ['Remove the PTFE', 'Filament check', 'Ready to flush', 'Did melted PLA', 'Ready to pull', 'Remove the filament by hand', 'Cold pull complete'], sent437 = (p) => ran(p, '/AUTOLOAD|LOAD_|PICK_TOOL|COLD_PULL_FINISH/');
+const pulled437 = async (p, begin) => { await begin(); await p.see('Unload the tool'); for (const w of PULL437) { await sleep(550); await p.ready('Continue', 9000); await p.tap('Continue'); await p.see(w, 40000); } await p.js('ran.length=0'); };
+// Both ways into the choice, and nothing goes to the printer before the hold there
+const both437 = async (p, t, what) => {
+  const title = `Filament in tool ${t}`, page = `Which filament is in tool ${t}?`; await p.see(title, 9000); await sleep(550);
+  await p.tap('Another material'); await p.see(page, 3000); eq([await p.js('[dockside.ui.flow,dockside.ui.picker.offer]'), await sent437(p)], [[null, t], []], `${what}: Another material`); await p.tap('Back'); await p.see(title); await sleep(550);
+  await p.tap('PLA'); await p.see(page, 3000); eq([await p.js('dockside.ui.picker.type'), await sent437(p)], ['PLA', []], `${what}: PLA`);
+};
+const loads437 = async (p, t, n) => { await p.tap('Any PLA'); await p.brush(`Load tool ${t}`); await sleep(400); eq(await sent437(p), [], 'only tapped'); await p.tap(`Load tool ${t}`); await p.see(`Load PLA into tool ${t}`, 20000); eq((await sent437(p))[0], `_AUTOLOAD_LOAD TOOL=${t} OFFER=${n} FILAMENT=PLA`, 'held, and with the number of that offer'); };
+for (const q of ['', '&fdb=on']) await test(`437: a new offer to load over “Cold pull complete” leads to the filament first, as any other${q && ', with Filament DB'}`, `speed=20&port=fan${q}`, async (p) => {
+  await ear(p); await pulled437(p, () => p.js('dockside.acts.coldrun(1)')); await p.sim('push'); await p.see('Filament in tool 1'); if (!q) await p.look('437-over-cold');
+  // (put off, it leaves the page of the cold pull as it was)
+  await sleep(550); await p.tap('Not now'); await p.see('reattach the PTFE tube'); await p.ready('Finish'); await p.js('ran.length=0'); await p.sim('push');
+  const n = await p.js('sim.offer'); await both437(p, 1, 'over the cold pull'); await loads437(p, 1, n);
+});
+await test('437: an offer that a cold pull has covered comes back over “Cold pull complete” with its number, and leads to the filament first', 'speed=20&port=back', async (p) => {
+  await ear(p); await p.sim('push'); await p.see('Filament in tool 6'); const n = await p.js('sim.offer'), titles = () => p.js(`sim.store.map((x)=>/prompt_begin (.*)/.exec(x.message)?.[1]).filter(Boolean)`);
+  await pulled437(p, () => p.js(`void sim.script('COLD_PULL TOOL=1');0`)); await p.see('Filament in tool 6', 9000); await sleep(600);
+  eq([(await titles()).filter((x) => x === 'Filament in tool 6').length, (await titles()).at(-2), await p.js('[sim.offer,dockside.ui.flow.step,dockside.ui.flow.covered]')], [2, 'Cold pull complete', [n, 'look', true]], 'once more, at the end and not before');
+  await both437(p, 6, 'the one that came back'); await loads437(p, 6, n);
+});
+await test('437: the load of a spool at the reader, over “Cold pull complete”, ends that page: nobody is sent to the tube while the head moves', `speed=5&port=fan&fdb=on&reader=1`, async (p) => {
+  await ear(p); await p.js(`sim.o.filaments.loaded[1]='---';sim.o.indx_filament_sensors.filament_detected[1]=false;sim.hold(1);sim.cp(1,'dock');void sim._COLD_PULL_DOCK({});0`); await p.see('Cold pull complete', 30000); await sleep(600); await p.sim('push'); await p.see('Hold the spool to the reader'); await held423(p, PLA423); await p.see('Prusament PLA Jungle Green, 238 g left'); await sleep(600);
+  await p.js(`window.tube=[];setInterval(()=>{const t=document.getElementById('screen').innerText;if(/PTFE/.test(t)&&!/Jungle Green, 238 g/.test(t))tube.push(t.slice(0,80))},30)`); await p.tap('Load'); await p.see('Load PLA into tool 1', 20000); eq(await p.js('tube'), [], 'while the tool is fetched');
+});
+// (nobody takes that question away when the print is canceled elsewhere, and the filament that was pushed in for it is offered)
+await test('437: ... and so does one over the question of a filament change whose print is canceled', 'speed=8&port=fan&scene=print', async (p) => {
+  await p.see('Printing'); await ear(p); await p.js(`void sim.script('M600').catch(()=>{});0`); await p.see('55 mm back', 20000); await sleep(600);
+  await p.js(`void sim.script('CANCEL_PRINT').then(()=>{sim.o.indx_filament_sensors.filament_detected[1]=true;sim.offers(1)});0`); await p.see('Filament in tool 1', 20000); eq(await flowIs(p), ['m600', 'ask', 'swap'], 'under it'); await p.js('ran.length=0'); await both437(p, 1, 'over the change');
+});
+await test('437: an offer over a step of a cold pull that still waits opens nothing, and leaves that step', 'speed=20&port=fan', async (p) => {
+  await ear(p); await p.js('dockside.acts.coldrun(1)'); await p.see('Unload the tool'); await sleep(550); await p.tap('Continue'); await p.see('Press down the blue fitting', 20000); await p.js(`sim.o.indx_filament_sensors.filament_detected[6]=true;sim.offers(6);ran.length=0;0`);
+  await p.see('Filament in tool 6'); await sleep(550); await p.tap('Another material'); await sleep(400); eq([await p.js('dockside.ui.picker'), await sent437(p), await flowIs(p)], [null, [], ['cold', 'ask', 'tube']], 'Another material');
+  await p.tap('PLA'); await p.see(`You can't load tool 6 yet`); eq([await p.js('dockside.ui.picker'), await flowIs(p)], [null, ['cold', 'ask', 'tube']], 'the printer refuses PLA'); await p.ready('Not now'); await p.tap('Not now'); await p.see('Press down the blue fitting'); await p.ready('Continue');
+});
+// (the printer itself: how often it has asked about tool 6, the title that is up, and the number of its offer)
+const asks437 = async (p) => { await sleep(400); return p.js(`[sim.store.filter((x)=>/prompt_begin \\w+ in tool 6$/.test(x.message)).length,dockside.s.prompt?.title??null,sim.offer]`); }, offers437 = (p) => p.js('sim.o.indx_filament_sensors.filament_detected[6]=true;sim.offers(6)'), HAS437 = 'Filament in tool 6', COLD437 = 'INDX cold pull - tool 1';
+await test('437: the simulated printer asks an offer that was covered once more, when nothing else waits, and only then', 'speed=40&port=back', async (p) => {
+  await p.see('Ready'); await offers437(p); const n = await p.js('sim.offer');
+  await simNo(p, 'G28'); await simNo(p, 'M104 S50'); eq(await asks437(p), [1, HAS437, n], 'after a move and a heater that were sent');
+  await simNo(p, 'COLD_PULL TOOL=1'); eq(await asks437(p), [1, COLD437, n], 'while the cold pull waits'); await simNo(p, '_COLD_PULL_ABORT'); eq([await asks437(p), await asks437(p)], [[2, HAS437, n], [2, HAS437, n]], 'after it, once');
+  await simNo(p, 'COLD_PULL TOOL=1'); await simNo(p, `_AUTOLOAD_DISMISS TOOL=6 OFFER=${n}`); eq(await asks437(p), [2, COLD437, n], 'Not now from elsewhere leaves the other question'); await simNo(p, '_COLD_PULL_ABORT'); eq(await asks437(p), [2, null, n], 'and nothing comes back');
+  await offers437(p); await p.js('sim.o.indx_filament_sensors.filament_detected[6]=false;0'); eq(await asks437(p), [3, null, n + 1], 'pulled out');
+});
+await test('437: ... also after a print, and as the spool that was held to the reader meanwhile', 'speed=40&port=back&fdb=on&reader=1', async (p) => {
+  const later = (on) => p.js(`sim.o['gcode_macro PRINT_AFTER'].asking=${on};0`); await p.see('Ready'); await offers437(p); const n = await p.js('sim.offer');
+  await later(true); await sleep(400); await held423(p, PLA423); eq(await asks437(p), [1, HAS437, n], 'while a delayed print asks'); await later(false); eq(await asks437(p), [2, 'PLA in tool 6', n], 'the spool');
+  await p.js(`void sim.script('SDCARD_PRINT_FILE FILENAME="cable_clip_4x.gcode"').catch(()=>{});0`); await till(p, 'sim.occupied', 9000); eq((await asks437(p))[0], 2, 'in the print'); await simNo(p, 'CANCEL_PRINT'); eq(await asks437(p), [3, HAS437, n], 'after it');
+});
+
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;
 if (only.ran) console.log(Object.keys(audits).length ? '\nLook at:' : '\nNothing too small, cut or off the screen');
 for (const [k, v] of Object.entries(audits)) console.log(' ', k, v.join(' | '));
