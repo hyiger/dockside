@@ -177,6 +177,10 @@ acts.calrun = async (a) => {
 // loaded again or lost the printer, or another screen.
 let ended = null;   // { n, till }: answered here, and the printer has not said so yet
 let found = null;   // { n, of }: the last dock that the printer has said it measured, whoever asked for it
+// (it says that in a line, and its status says apart from that that it waits for the dock no more.  Either of them can be here
+// first.  So a dock that ended at another screen is not called given up while the line can still come: the command that says it
+// still runs then.  That is waited for, and not for longer than LINE, as something else can be at work by now)
+const LINE = 5000; let untold = 0;   // untold: since when a dock has ended without that line, by performance.now()
 onLine((text) => { const m = /^(?:\/\/ )?Dock (\d+): x=/.exec(text); if (m) found = { n: +m[1], of: session() }; });
 export function followDock() {
   followHand();
@@ -200,6 +204,7 @@ export function followDock() {
   // motors off?)
   if ((c?.state === 'aside' || (c?.state === 'hand' && xy() === 'unknown')) && !asking) asking = setTimeout(() => { asking = 0; const st = ui.cal?.state; if (st === 'aside') syncPlate(); if (['aside', 'hand'].includes(st) && xy() === 'unknown') renew(['stepper_enable'], true); }, 3000);
   if (n === null || (ended && steady() > ended.till)) ended = null;
+  if (n !== null) untold = 0;
   if (s.running || (n !== null && ended?.n === n)) return;
   if (n !== null) {
     const state = tc.busy ? 'run' : 'hand';
@@ -212,6 +217,7 @@ export function followDock() {
   // (answered elsewhere, and said so: who waits here for that dock would push the head into it once more)
   if (mine && c.seen && !['next', 'aside'].includes(c.state)) {
     const got = found?.n === c.at && found.of === session(), results = got ? { ...c.results, [c.at]: true } : c.results;
+    if (!got && atWork() && !occupied()) { if (!untold) { untold = performance.now(); setTimeout(() => set({}), LINE + 20); } if (performance.now() - untold < LINE) return; }
     ui.cal = aside({ ...fresh('docks'), at: c.at, results, there: got ? c.at : null, state: Object.keys(results).length ? 'result' : 'intro' }); if (!got && ui.cal.state !== 'aside') toast(`The calibration of dock ${c.at} ended at another screen.`);
   }
   // (the page was loaded anew since, or Klipper has restarted.  Not over a question of the printer, which can be
