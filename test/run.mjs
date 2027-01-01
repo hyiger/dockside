@@ -3799,7 +3799,7 @@ for (const [port, of] of [['', ''], ['&port=next', ' (#429)']]) await test(`232:
 });
 // Every hold says what it is about, so that one that means something else since does not go off
 await test('every button that is held is tied to what it showed', 'speed=1', async (p) => {
-  const src = await p.js(`(async()=>{const list=performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/\\/app\\/(screens\\/)?[a-z]+\\.js/.test(n));const out=[];for(const u of list){const t=await(await fetch(u)).text();for(const l of t.split('\\n'))for(const m of l.matchAll(/hold: true/g)){const a=l.lastIndexOf('btn(',m.index),part=l.slice(Math.max(0,a),l.indexOf('})',m.index)+2);if(!/\\btag\\b/.test(part))out.push(u.split('/').at(-1).split('?')[0]+': '+part.slice(0,110))}}return out})()`);
+  const src = await p.js(`(async()=>{const list=performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/\\/app\\/(screens\\/)?[a-z]+\\.js/.test(n));const out=[];for(const u of list){const t=await(await fetch(u)).text();for(const l of t.split('\\n'))for(const m of l.matchAll(/hold: true/g)){const a=Math.max(l.lastIndexOf('btn(',m.index),l.lastIndexOf('heatBtn(',m.index)),e=l.slice(m.index).search(/\\}[,)]/),part=l.slice(Math.max(0,a),e<0?undefined:m.index+e+1);if(!/\\btag\\b/.test(part))out.push(u.split('/').at(-1).split('?')[0]+': '+part.slice(0,110))}}return out})()`);
   eq(src, [], 'holds without a tag');
 });
 // --- the port that notes a load when it feeds (hyiger/coreone-indx-klipper#417, #418) ---------------------
@@ -8560,7 +8560,7 @@ await test('393: a tool change that failed is as the tutorial says, step by step
   await p.sim('nopick'); await p.see(/wasn.t picked up/); await off(); await p.see('sits straight in dock'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
   await p.sim('stuck'); await p.see('Turn the heater off before you move the printhead'); await off(); await p.see('push it to the middle of the bed'); await p.brush('Printhead is out'); await sleep(400); eq(await state(), 'paused', 'only tapped'); await p.tap('Printhead is out'); await p.see('Printing', 20000);
   // (and that's what the button is called without this)
-  await sleep(300); await p.tap('Pause'); await p.ready('Resume', 9000); await page.look(); eq(['Turn off nozzle heater', 'Try again', 'Printhead is out', 'Later', 'Finish tool change'].filter((x) => !quoted393('**A tool change failed.**', '**No connection').includes(x)), [], 'not in the tutorial'); eq(page.lacks(quoted393('**A tool change failed.**', '**No connection')), [], 'not on the pages');
+  await sleep(300); await p.tap('Pause'); await p.ready('Resume', 9000); await page.look(); eq(['Turn off nozzle heater', 'Try again', 'Printhead is out', 'Later', 'Finish tool change'].filter((x) => !quoted393('**A tool change failed.**', '**Chamber too hot**').includes(x)), [], 'not in the tutorial'); eq(page.lacks(quoted393('**A tool change failed.**', '**Chamber too hot**')), [], 'not on the pages');
 });
 
 // (a run is written down by these numbers: one that stands for two cases says of neither whether it was tried)
