@@ -417,7 +417,8 @@ Placeholder:
   printer", "No current reading" and "not live" are three different things. "Temperatures" there has the
   nozzle, the bed and the chamber over the last ten minutes, with their targets and whether each one
   is heating, cooling or steady. The page notes them itself while it is open, and a lost connection
-  is a gap in the line.
+  is a gap in the line. The chamber's is the temperature that the printer goes by, on Home as well: under a hot bed about 3° more
+  than its sensor reads.
 - **Switching off, restarting and saving** ask the printer first whether a print runs, and do
   nothing if it does not answer. Switching off also needs the heaters to go off. All of them are for a
   printer at rest: while it works, also for another screen or Mainsail, or waits for an answer, the

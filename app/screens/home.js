@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
+import { s, gcode, chamber, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -21,9 +21,9 @@ acts.cooldown = () => (occupied() ? toast('Print in progress') : coolDown('TURN_
 acts.light = (on) => gcode(`SET_LED LED=chamber_light WHITE=${+on ? 0.5 : 0}\nSET_PIN PIN=aux_light VALUE=${+on ? 1 : 0}`);
 
 export function temps(cls = '') {
-  const { extruder: e = {}, heater_bed: b = {} } = s.p, c = s.p['temperature_sensor chamber'] || {}, n = held();
+  const { extruder: e = {}, heater_bed: b = {} } = s.p, n = held();
   const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act === 'heat' && o.temperature != null ? 'off' : ''}</i></button>`;
-  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', c, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
+  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', { temperature: chamber() }, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
 }
 
 // What the printer does about a chamber that is too hot, or that it can not read ('' nothing)

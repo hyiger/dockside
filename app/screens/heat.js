@@ -4,14 +4,14 @@
 //
 // One sample every three seconds, two hundred at most.  While the printer is not there nothing is known,
 // and the lines have a gap: what came before is not joined to what comes after.
-import { s, live, onChange, steady } from '../store.js';
+import { s, live, onChange, steady, chamber } from '../store.js';
 import { deg, esc, held, icon, fault, faultText } from '../ui.js';
 import { sameHeat } from '../rules.js';
 
 const EVERY = 3000, SPAN = 600000;
 export const trail = [];   // { t, n (tool), nozzle, bed, chamber } with [now, target], or { t, gap }
 const pair = (o) => (o?.temperature == null ? null : [o.temperature, o.target ?? null]);
-const CHAMBER = 'temperature_sensor chamber';
+const CHAMBER = 'temperature_sensor chamber', air = () => ({ temperature: chamber() });   // (without a reading the line has a gap)
 const has = (o) => !!s.p[o] && (!s.have || s.have.has(o));
 function sample() {
   const t = steady(), last = trail.at(-1);
@@ -19,7 +19,7 @@ function sample() {
   if (!live()) { if (last && !last.gap) trail.push({ t, gap: true }); return; }
   // (a page in the background is called less often: what it did not see is a gap too)
   if (last && !last.gap && t - last.t > 4 * EVERY) trail.push({ t: last.t + EVERY, gap: true });
-  const n = held(); trail.push({ t, n, nozzle: n >= 0 ? pair(s.p.extruder) : null, bed: pair(s.p.heater_bed), chamber: pair(s.p[CHAMBER]) });
+  const n = held(); trail.push({ t, n, nozzle: n >= 0 ? pair(s.p.extruder) : null, bed: pair(s.p.heater_bed), chamber: pair(air()) });
 }
 setInterval(sample, EVERY);
 // (the end of a connection right away: the next sample may see the new one already)
@@ -36,7 +36,7 @@ function runs(k) {
   return all;
 }
 // What it does now, in words: over the last half minute
-const AGO = 30000, LIVE = { nozzle: () => s.p.extruder, bed: () => s.p.heater_bed, chamber: () => s.p[CHAMBER] };
+const AGO = 30000, LIVE = { nozzle: () => s.p.extruder, bed: () => s.p.heater_bed, chamber: air };
 function trend(k, dead) {
   // (only what was read with the tool and the target of now: a tool that was changed, or another target, is
   // known at once, and the first sample of it comes up to three seconds later)
@@ -74,6 +74,6 @@ export function heatPage(dead) {
     return `<section class="card hrow ${dead ? 'old' : ''}"><div><h2>${label}</h2><b>${there ? deg(o?.temperature) : '--'}</b>${o?.target > 0 ? `<em>Target ${deg(o.target)}</em>` : there && o?.target === 0 ? '<em>Heater off</em>' : ''}<span class="${cls}">${cls ? icon('warn', 22) : ''}${says}</span></div>${there ? chart(k, label, says) : ''}</section>`;
   };
   const n = held();
-  return `<div class="trails">${row('nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', 'extruder', n >= 0 ? s.p.extruder : null)}${row('bed', 'Bed', 'heater_bed', s.p.heater_bed)}${row('chamber', 'Chamber', CHAMBER, s.p[CHAMBER])}
+  return `<div class="trails">${row('nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', 'extruder', n >= 0 ? s.p.extruder : null)}${row('bed', 'Bed', 'heater_bed', s.p.heater_bed)}${row('chamber', 'Chamber', CHAMBER, air())}
    <div class="hkey"><span><i></i>Actual</span><span><i class="goal"></i>Target</span><div><span>10 min ago</span><span>5 min</span><span>Now</span></div></div></div>`;
 }

@@ -187,7 +187,12 @@ export const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?
 // temperature asks this, before anything moves or heats.
 export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
 
-const CHAMBER = 'temperature_sensor chamber', unplugged = () => s.p[CHAMBER]?.temperature === 0;   // (a sensor that says 0 has no reading: stock_extension.py)
+// How warm the chamber is, or null without a reading.  A printer with [chamber_protection] goes by the temperature of that one: what the
+// thermistor reads, and some degrees more under a hot bed, as it hangs low in the chamber (chamber_cooling.py of the port).  So every page
+// shows that one, and no second number beside it.  A sensor that says 0 has no reading, on every printer: its thermistor isn't plugged in, or
+// is broken (stock_extension.py)
+const CHAMBER = 'temperature_sensor chamber', unplugged = () => s.p[CHAMBER]?.temperature === 0;
+export const chamber = () => { const c = s.p[CHAMBER], { temperature: t = c?.temperature } = s.p.chamber_protection || {}; return !c || unplugged() ? null : t ?? null; };
 // Has the printer's [chamber_protection] lost the temperature of the chamber?  '' no, 'plug': the sensor says 0, so somebody can look at its
 // plug.  'board': it still says what it said last, so the board that reads it doesn't answer, and the plug is not to blame
 export const chamberLost = () => (unplugged() ? 'plug' : s.p.chamber_protection?.temperature == null ? 'board' : '');

@@ -162,7 +162,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | HOM-1 ◆ | Compare the cards with the printer: number, material, color, nozzle, empty, **Active** | All as it is. The active tool is the one in the head | S L | `home with 4 tools` |
-| HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree | L R | `temperatures, nozzle and bed each on its own` |
+| HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree. Only the chamber can be about 3° warmer here while the bed is hot: the printer corrects what its sensor reads, and goes by that | L R | `temperatures, nozzle and bed each on its own` `442:` |
 | HOM-3 | Look for **Check offsets** on a tool that was measured and on one that wasn't | Only on the one that wasn't | S L | `215:` |
 | HOM-4 | Switch the light with the bulb at the top. Switch it in Mainsail | The light and the bulb follow, from both sides | R D | `the light and the switches do what they said` |
 | HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`; in `test/socket.mjs`: `camera: listed by the home name` |
