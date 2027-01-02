@@ -332,8 +332,14 @@ scroll with a finger. So it looks at how far that finger has been, in which dire
 each finger on the glass, also for one that lifts while another rests there. It is a guess only for a finger that went that far in the
 last tenth of a second before it lifted, or that the page heard of late: had it gone there earlier, the browser would have said so. Such
 a finger doesn't press by itself when it lifts, however long it had rested before. When the browser makes a tap of it after all, the guess
-is taken back, and that tap presses. Where the browser makes none, as of a long press that slips at its end, nothing is pressed. In a list
-on the display, which moves nothing, a finger that slips by less than 15 px still presses. A question
+is taken back, and that tap presses, also when a busy page hears of several quick taps at once. Where the browser makes none, nothing is
+pressed: that is so for a long press that slips at its end (in the last tenth of a second, and on a slow display a frame more), and for a
+firm press whose finger rolls by more than about a button's edge, upward at last. In a list
+on the display, which moves nothing, a finger that slips by less than 15 px still presses. A page that came over http, as from most
+printers, is told only the last of the places where a finger has been since the last frame. So what sends something and is pressed
+firmly goes out a tenth of a second after the finger has lifted, and only if the page has stayed where it was. What is to be held for
+0.6 seconds on a page that was busy until then waits for the next frame, which tells where the finger has gone meanwhile. And a tap under
+which the page slides away before it lifts presses nothing, though a browser can make a tap of it. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when
