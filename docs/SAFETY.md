@@ -279,13 +279,57 @@ was one of those.
 
 **What is pressed is for what the page stood on** when the finger came down (hyiger/dockside#338), also when all it says stays the
 same. A hold ends when there is another print, another pause, another filament change or another dock in it by then. A tap that
-sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A question
+sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A finger
+that stops a page while it glides presses and holds nothing: what is under it has only slid there (hyiger/dockside#359). A display
+that is busy hears of the whole glide as of one jump, or of nothing before the finger. So after a page was thrown a finger counts only
+once the frames show that the page had been at rest for a tenth of a second when that finger came down. Until then that goes for each
+finger, also for the second of two quick taps, and a tap that comes before such a frame waits for it. A finger that has rested
+before it lifted has thrown nothing, and the next one counts at once. Nor does a page that is busy hear that the browser has begun to
+scroll with a finger. So it looks at how far that finger has been, in which direction, and whether the browser may scroll there
+(`strays` and `pans` in `app/gestures.js`): one that has scrolled presses nothing when it lifts, and may have thrown the page. That goes for
+each finger on the glass, also for one that lifts while another rests there. It is a guess only for a finger that went that far in the
+last tenth of a second before it lifted, or that the page heard of late: had it gone there earlier, the browser would have said so. Such
+a finger doesn't press by itself when it lifts, however long it had rested before. When the browser makes a tap of it after all, the guess
+is taken back, and that tap presses, also when a busy page hears of several quick taps at once. Where the browser makes none, nothing is
+pressed: that is so for a long press that slips at its end (in the last tenth of a second, and on a slow display a frame more), and for a
+firm press whose finger rolls by 18 px or so, first aside and then up. In a list
+on the display, which moves nothing, a finger that slips by less than 15 px still presses. A page that came over http, as from most
+printers, is told only the last of the places where a finger has been since the last frame. So a finger that has moved while such a page
+was busy for 80 ms or longer can have been anywhere, and counts as one that isn't clear, also when it lifts beside where it came down.
+Chrome says whether it has gone further than for a tap: one that has only trembled is clear. So over http, on a page that is so busy, a
+firm press whose finger rolls by more than about 8 px can do nothing, and has to be made again. A touch on a bar that isn't clear changes it
+once the browser makes a tap of it, and a finger that is far aside on a bar has dragged it. What is left of that, over http and on a page
+that is so busy: a finger that scrolls up and down again from a bar and lifts 9 to 30 px beside where it began can change that bar by a
+step or two, and after a short drag of a bar the next finger can be ignored for about a quarter of a second. Both are seen on the bar.
+Where somebody has enlarged the page, a finger moves the page and never drags a bar. When a page that is busy hears of two fingers at once,
+also on the display or over https, the tap of the first one comes first, as it can choose how far the second one moves the head. The
+second one goes out right after it. If the browser makes no tap of the first one, the second has to be made again, and Dockside says so. What is to be
+held for 0.6 seconds, in a page that can scroll and was busy until then, waits for the next frame, which tells where the finger has gone
+meanwhile. And a tap under which the page slides away before it lifts presses nothing, though a browser can make a tap of it. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when
 the file was looked at, and that time goes with it when it is set again, not the time of that tap: so a file that was replaced while
 the print waited for a clear plate opens its page, and nothing is scheduled (#369). And what a tool holds is looked at once
 more by the printer in front of a start, a load, an unload, a filament change at rest, cleaning, a cold pull and preheating (#340).
+
+**What has only just come under a finger isn't pressed** (hyiger/dockside#356, #358, #361, #410, #414). The second of two quick taps
+lands on what the first one has brought up or uncovered: the answer to a question, a move arrow below *Retry STOP*, *Pause* on a
+display that was dark. A finger presses only what was there, in that place, for the half second before it came down, and after the
+dark for 0.8 seconds. Taps that go on in one place, less than half a second apart, press what has come up there once it has been
+there for 1.5 seconds: whoever hammers on *Pause* pauses the print. That goes by what was drawn, so it holds for everything that can
+come up, and also for what a longer text has pushed under the finger. It is one rule, `early` in `app/gestures.js`. *STOP* and *Retry
+STOP* come before it and are never held up. After a STOP nothing else on the page can be pressed until the printer has confirmed it,
+or somebody has closed the message that it hasn't. The rule is about fingers and a mouse. With the
+keyboard a dialog that opens has the focus on its title, where Enter does nothing. But after the dark what had the focus has it again,
+and nobody has seen yet what that is. So for the same 0.8 seconds, whoever has lit the screen, no key does anything (`blind`, in the same
+file), and one that is held from then on does nothing until it lifts. Only *STOP* and *Retry STOP* can be pressed with Enter and the
+space bar where they have the focus: from the dark, STOP takes three presses, as it takes three taps.
+In a dialog all of its buttons wait, *Close* too,
+and a question that is asked once more is a new one, also with the same words.
+Elsewhere what only leads to another page waits only where the last tap was, and so does what is held or dragged. A hold there begins
+to fill when the half second is over, and a bar counts if it has been there for that long when the finger lifts. The keys for a name or
+a number wait only after the dark: they send nothing, and what they do is seen at once.
 
 **The fan of the heat break** is looked at by the printer too, in front of everything in a print that heats the nozzle or goes on:
 `_PRINT_CHECK JOB=<n> FAN=0`, and `RESUME … FAN=0` where the printer lists `resume_fan` (#344, `NEEDS.md`, 53). When somebody has just
@@ -318,7 +362,7 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #434 | `pause_resume.paused_tool`: the tool that was in the head when the print paused | *Resume* with another tool, or with none if there was one | offers **Pick up T**n, held, in place of *Resume*, and sends only that tool. With an empty head it names the tool, and doesn't ask for it. A printer that doesn't know it is asked as before |
 | #429 | an aborted load leaves a tool that was empty recorded as empty, also when filament was fed | - | offers **Unload** for an empty tool whose sensor sees filament. It asks for the material and tells the printer (`SET_FILAMENT`), which heats the nozzle for it |
 | #435 | the pause and the print that a filament change belongs to (`gcode_macro M600`: `pause`, `job`, `step`) | *Resume* before the change is done, and any other pick when its nozzle came off | offers **Continue change**, held, which is `M600`. Only for that pause, and not while the printer is at work: in another one `M600` would begin a new change and take the filament out |
-| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses a print once for a stall, until the fan has turned again | shows it for as long as it lasts, also in a print from a computer and on the dimmed screen, and says it once when no print runs. *Resume* and the other steps that heat the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, or that waited until the printer turned the nozzle off, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. A nozzle temperature that somebody sets by hand in a print asks the same first. Without a print it is sent as it is, and the printer keeps the nozzle off by itself. *Heater off* and the bed never wait for it |
+| #434 | `indx_heatbreak_fan.stalled`: the fan above the nozzle stands still | goes on with nothing hot: a print pauses, and the nozzle heater goes off. But it pauses a print once for a stall, until the fan has turned again | shows it for as long as it lasts, also in a print from a computer and on the dark screen, and says it once when no print runs. *Resume* and the other steps that heat the nozzle again in a pause ask first whether the fan was fixed: a filament change that goes on, or that waited until the printer turned the nozzle off, *Load again*, a tool that is picked up, a tool change that is repeated, the answers to the full bin. That answer is for this print and this stall. A fan that stops while the command waits brings the question again. A nozzle temperature that somebody sets by hand in a print asks the same first. Without a print it is sent as it is, and the printer keeps the nozzle off by itself. *Heater off* and the bed never wait for it |
 | #420, #421 | `indx_stuck_filament.stuck_tool`, `stuck_job`, `cause`: the filament of that tool is stuck, or the tool pulls none | goes on printing: it pauses the print, and says it until that pause is over | names the tool and the reason for that long, also at the camera, on the dimmed screen and on a screen that connects later. For a tool that isn't feeding, *Change filament* comes before *Resume* |
 | #435 | speed and flow | goes back to 100 % for each print: when its file is loaded, when its host says that it begins, and when it is over | sends that only to a printer that still has them set |
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |

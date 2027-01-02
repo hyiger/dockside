@@ -128,8 +128,12 @@ For a version to be released, also:
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
 
-**On Linux** (Chrome for Testing 159, 2026-12-25) the browser drops a tap that comes about a quarter of a second after a
-drag. So the test driver waits for a second there after each drag. NAV-3 shows whether a person notices it.
+**On Linux** the browser goes on with what a finger has thrown, for up to two seconds and also where nothing on the page moves. A
+finger that comes down in that time stops it, and the browser makes no tap of that (Chrome 158 and 159). So the page presses by
+itself when that finger lifts (`soft` in `app/gestures.js`, the tests that begin with `359:`). On a page or a list that glides, or
+has just come to its end, the first tap still only stops it. NAV-3 shows whether a person notices any of it. The test driver waits for
+a second there after each drag. A list also glides further there than on a Mac, so a test has to look what is in sight once it
+rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glide as on Linux.
 
 ## 5. Test cases
 
@@ -142,10 +146,12 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | --- | --- | --- | --- | --- |
 | NAV-1 | Open each of **Home**, **Files**, **Control**, **Care**, **Settings** | The page opens at once, the bar shows where you are, nothing is cut off | S L D P | `home, 8 and 4 tools` |
 | NAV-2 | Open a window, close it with the ×, by pulling it down, and with a tap beside it | It closes each time, and nothing was sent | S D P | `abort, and back by a flick` |
-| NAV-3 | Pull a window down with a quick flick, and tap a button **right after it**. The same after a drag on the **Brightness** bar | The tap counts. In Chromium 159 on Linux it can get lost for a moment after a drag (see part 4), and the display runs Chromium on Linux | D | – |
+| NAV-3 | Pull a window down with a quick flick, and tap another page in the bar **right after it**. The same after a drag on the **Brightness** bar | The tap counts. The display runs Chromium on Linux, which makes no tap of it, so the page presses by itself (see part 4) | D | `359: the tap right after a flick` |
 | NAV-4 | Tap a *Hold* button briefly, hold it and slide off, hold it to the end | Only the last one does something, and once | S D P | `every button that is held is tied to what it showed` |
-| NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape | Every button can be reached, the focus is visible, a held Enter is a hold. After a page opens or the pressed button is gone, a second Enter presses nothing | S | `with the keyboard` `388:` |
-| NAV-6 | Go through **Home**, a load, a calibration and a print with a screen reader | Names, states and choices are read out. A question is announced, and so is what comes up by itself, once | S | `72:` `heard:` |
+| NAV-9 | Press **Pause** and a move arrow for a second and let go, also with the finger half beside the button. The same, and slide off before you let go | The first counts, once. The second does nothing | S D P | `360:` |
+| NAV-10 | Tap twice in one place, as quickly as you can: **Delete** and **Start later** of a file, **Later** on a question with another one below it, **Retry STOP** (switch the network off, then STOP), and the dark display where **Pause** and a move arrow are. Go on tapping there. Then type a temperature and a name, and tap a step and an arrow quickly | The second tap does nothing, and what came up is still there. Half a second later it can be pressed. Somebody who goes on tapping presses it after one and a half seconds. Every key, step and arrow counts | S D P | `356:` `358:` `361:` `410:` `356 to 410:` |
+| NAV-5 | Use the whole demo with the keyboard only: Tab, arrows, Enter, Escape. **Sleep now** too, and then wake the screen with any key, once held down, and once with **Enter** pressed twice, quickly, while a move arrow has the focus. Then three times on **STOP** | Every button can be reached, a dashed line shows which button, bar or object on the bed has the focus, also on the tool in the printhead and on what is selected or chosen (a title that has it shows none), a held Enter is a hold. A short one, and the space bar, say that. After a page opens or the pressed button is gone, a second Enter presses nothing. The key that wakes the screen does nothing else, nor does a second quick one, and the focus is where it was. **STOP** stops the printer with the third press | S | `with the keyboard`, `415:` `385:` `388:` `414:` |
+| NAV-6 | Go through **Home**, a load, a calibration and a print with a screen reader | Names, states and choices are read out. A question is announced, and so is what comes up by itself, once. A *Hold* button says that it has to be held, and again when it is only tapped | S | `72:` `heard:` `385:` |
 | NAV-7 | Open the look-only address. Try each page and STOP | It says **View only**. Whatever would act is off, STOP too | L | `test/socket.mjs` |
 | NAV-8 | Load the page while the printer is switched off, then switch it on | It says that there is no connection, and goes on by itself when there is one | L D | `test/socket.mjs` |
 
@@ -226,7 +232,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | --- | --- | --- | --- | --- |
 | FILE-1 | Send a file from PrusaSlicer while **Files** is open | It appears by itself, with picture, time and material | L D | `48:` |
 | FILE-2 | **Newest**, **A–Z**, folders, **History** | The right order. The history says how each print ended, and which files are gone | S L D P | `files: folders, by name` `history` |
-| FILE-3 | Search, filter by material and by number of tools, both together | Only what fits, also among 300 files (**Add 300 files**). The list stays where it was after a look at a file, and after a lost connection. With some thousand files on the printer it scrolls without an empty place, and the first tap on **STOP** shows **AGAIN** as fast as on **Home** | S D | `76:` `388:` `398:` |
+| FILE-3 | Search, filter by material and by number of tools, both together | Only what fits, also among 300 files (**Add 300 files**). The list stays where it was after a look at a file, a lost connection, and the dark screen, whoever wakes it. With some thousand files on the printer it scrolls without an empty place, and the first tap on **STOP** shows **AGAIN** as fast as on **Home** | S D | `76:` `388:` `398:` `414:` |
 | FILE-4 | **Tile size**, by button and with two fingers | Readable at every size | S D P | `files: names and tools at every size` |
 | FILE-5 | Press a file long: **Open**, **Start later**, **Delete** | As named. Deleting asks first, and it isn't there in Mainsail either | S R D | `136:` |
 | FILE-6 ◆ | Open a file that fits, one with the wrong material, and one with more tools than there are | **Ready to print**, or exactly what is wrong. *Hold* **Print anyway** only where that is possible | S L | `tools of a file` |
@@ -264,7 +270,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | PRN-3 | Compare percent, time left, finish and layer with Mainsail at the start, in the middle and at the end | The same, within a minute and a layer. A finish on another day names the day, as *05:00 tomorrow* | L R | `71:` `426:` |
 | PRN-18 | Tap the time left. Then set the speed to 150 %, skip an object, and **Pause** and **Resume** with it open. Then let the print end | The same time left as on Home, and in words where it comes from: the slicer, the speed, the skipped objects. No finish time in the pause. It closes when the print ends, and **STOP** is there all the time | S R D | `time:` |
 | PRN-4 | **Pause**, wait 10 minutes, **Resume** | The head moves away, the heat stays or comes back, no blob, no shift | S R D | `print, pause, adjust, change, cancel` |
-| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow`; in `test/socket.mjs`: `310:` |
+| PRN-5 | **Adjust** speed, flow and part cooling. Then **Pause**, and open **Adjust** again. Then start the next print from Dockside | The printer has the numbers shown, and the print page shows a speed that isn't 100 %. In the pause only the fan can be set. The next print starts at 100 % | S R D | `print, pause, adjust, change, cancel` `print: speed and flow`; in `test/socket.mjs`: `310:` `372:` |
 | PRN-16 | **Adjust**, **Nozzle height** in the first layer: 0.05 lower, then higher, then **0 mm**. Set it once while the bed still heats. Then **Pause** and **Resume**. Then start the next print | The lines get flatter and rounder. The change comes when the heating is over. It is the same after the pause, and 0 in the next print. Below −0.15 mm the button asks for a hold and says why | S R | `height:` `317:` |
 | PRN-19 | Two screens, one print, **Adjust** open on both. Set the **Nozzle height** on one. Then, on the other, tap **+0.01** | Both show the same height before the tap, and the step goes on from it. If both are tapped in the same moment, both end up with the height that the printer has. A screen whose step came to nothing says that the height was changed somewhere else, if it has seen the other one | R | in `test/socket.mjs`: `304:` |
 | PRN-20 | A print with a backup. While it runs, set another material for the backup tool, or pull its filament out of the inlet | The top of the page says which backup to check and what happens if the tool runs out. A tap opens that tool. It goes when the filament is right again | S | `backup:` |
@@ -334,7 +340,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | CAL-8 | **Tool offsets**, one tool, then all | Close to the last ones. A two-color print fits together | S R | `calibration: list, offsets, save` |
 | CAL-9 | **Bed mesh** | The picture has the hills where a ruler or Mainsail shows them | S R | `calibration: bed` `115:` |
 | CAL-10 | **Vibrations** | A result for X and Y. No loose part rattles | S R | `calibration: vibrations` |
-| CAL-11 | **Pressure advance**, one tool | A number is kept for this tool and no other | S R | `calibration: pressure advance` `189:` |
+| CAL-11 | **Pressure advance**, one tool. Then one whose material has no temperature on the printer, and leave its question alone for longer than **Sleep after** | A number is kept for this tool and no other. The screen stays on until the question is answered | S R | `calibration: pressure advance` `189:` `432:` |
 | CAL-12 | **Save** after a result. Again, and leave without it | Klipper restarts, and the value is there. Without it: the page says that it is lost | S R | `calibration: a result that is not saved is lost` |
 | CAL-13 | Stop a calibration in the middle, with **Stop** and once with STOP | It ends. No heat stays on | S R | `calibration: stop in the middle` `126:` |
 | CAL-14 ◆ | **Repeat setup** from the start to the end | Self-test, then nine steps. **Skip**, **Stop** and **Resume setup** do what they say, also after a restart in between | S R | `74:` |
@@ -347,9 +353,9 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | FLT-1 | **STOP**, then **AGAIN**, idle and cold | Klipper is shut down. The page says so only when the printer has confirmed it, and that the nozzle and the bed may still be hot | S R D | `faults: shutdown, stop, connection` |
-| FLT-2 | STOP once, and wait 5 seconds. STOP, and tap somewhere else | Nothing stops | S D P | `STOP with a key: held is one, twice is two` |
+| FLT-2 | STOP once, and wait 5 seconds. STOP, and tap somewhere else. In a print: STOP once, then **Pause** | Nothing stops. The print pauses at the first tap | S D P | `STOP with a key: held is one, twice is two` `431:` |
 | FLT-3 | STOP while something heats | All targets off, and the temperature falls | R | `111:` |
-| FLT-4 | STOP from the dark display | The first tap wakes it, the next two stop | D | `dark screen: sleeps, wakes` |
+| FLT-4 | STOP from the dark display: with three taps, with the palm three times, with a finger that slips three times, and with one that stays for a second. And with a palm that stays on the glass beside the finger | The first touch wakes it, the next two stop, each time | D | `dark screen: sleeps, wakes` `362:` |
 | FLT-5 | STOP on every page, in every window and with the keyboard open | It can be seen and pressed everywhere | S D P | `stop works inside a flow` |
 | FLT-6 | *Hold* **Restart firmware** after a STOP | Ready in some seconds. Nothing moves or heats. The print of before is over | S R | `faults: shutdown, stop, connection` |
 | FLT-7 ◆ | **Nozzle falls off**, idle, idle with a print scheduled, and in a print | It pauses, the heater goes off, and it says which tool and what to do. **Later** and **Recover nozzle** work. The scheduled print is canceled, and that is said. No file starts and none is scheduled until the nozzle is recovered | S | `faults: lost and unknown nozzle` `44:` `348:` |
@@ -361,7 +367,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-13 | `sudo reboot` on the Raspberry Pi during a print that you can lose (last of all) | After the start, Dockside doesn't say that the print still runs | R | – |
 | FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Tool** n**'s filament is stuck** names it. After **Close** the print is still paused, and its page says why. It goes on where it was | S R | `420:` |
 | FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **Tool** n **isn't feeding** names it. Then the filament change of that tool, step by step | S R | `421:` |
-| FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little | It counts, each time | D P | `STOP` |
+| FLT-16 | STOP twice with the palm on the glass beside it, with a finger that slips a little, and with another finger that scrolls a long list and then rests on it. From the dark: FLT-4 | It counts, each time | D P | `STOP` `357:` |
 | FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds. Once more, and hold **Home** in the first 2 seconds. Keep your hands out | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost. The second time that page says that **Home** wasn't confirmed, and to keep your hands out, and so it does until **OK** when the printer is there again | R D | in `test/socket.mjs`: `silence:` `374:` |
 | FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
 | FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
@@ -380,8 +386,8 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | SET-1 | **Brightness**, lowest and highest | The light of the display follows. The lowest can still be read | D | `settings` `146:` |
-| SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never** | Dark, and the light is off. The tap that wakes it presses nothing | S D | `dark screen: sleeps, wakes` |
-| SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
+| SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never**. Wake it with a tap, and with a swipe while a file is open. Put the clock of the computer forward by hours, while Home says **Ready** | Dark, and the light is off. The clock doesn't make it dark, only the time without a touch. The touch that wakes it presses nothing, and the page is as it was left | S D | `dark screen: sleeps, wakes` `413:` `420:` |
+| SET-3 | **During a print**: each of the three. With **Screen off** and with **Show progress**, stop the print fan while the screen is dark | As named. A question of the printer wakes it, and so does an error. The fan does it once. When the screen is dark again the warning stands on it, at low light, until the fan turns | S D | `dark screen: sleeps, wakes, shows the print` `175:` `384:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
 | SET-5 | **Offer to load new filament** off, then push filament in. On again, `AUTOLOAD ENABLE=0` in Mainsail, and open Dockside on another screen. Then **Restart Klipper** | No question. The switch stays off on both screens, and is on again after the restart | S R | `prompts: autoload and waste bin` `399:` |
 | SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
@@ -423,10 +429,11 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
-| PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` `sizes:` |
+| PHO-1 | Each page, upright and sideways, on an iPhone and an Android phone | One column, or the bar at the left. Nothing cut off by the notch or the browser's bars. STOP always in sight | P | `66:` `sizes:` `400:` `428:` |
 | PHO-2 | A load, a print and a calibration step from the phone | What the hands have to do comes first. Every button can be reached | P | `66: on a phone the steps of a load` |
-| PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed | It scrolls, and nothing starts | P | `66: on a phone a finger scrolls the page` |
+| PHO-3 | Scroll with a finger on a *Hold* button, on a bar and on the drawing of the bed. Then flick the page, and stop it with a finger on each of them that rests there for a second | It scrolls, nothing starts, and the bar keeps its value | P | `66: on a phone a finger scrolls the page` `359:` `363:` `433:` |
 | PHO-4 | Lock the phone for 10 minutes during a print, unlock it | The numbers are those of now, or it says that it is connecting | P | – |
+| PHO-5 | Enlarge **Home**, **Control** and a dialog with two fingers, move about with one, also from a bar, and turn the phone. Tap **STOP** once meanwhile. Scroll down in **Files**, up again a bit, and let the screen sleep. There again, switch the network off and on, and look at a file. The same in **Settings** with the network. Then make it small again, once with the fingers on the large picture | The text gets larger. **STOP** and the bar stay where they are, and what STOP says is in sight. No bar changes its value. After the dark, the network and the file the same part of the page is in the window. *Printer connection lost* has its title there | P | `401:` |
 
 ### On the Raspberry Pi's display
 

@@ -49,7 +49,7 @@ a real printer.
 - **Tap** a button to open something or to choose.
 - **Hold** a button that says *Hold* or *Hold to start*. Keep your finger on it for a moment, until
   it starts. These buttons make the printer move or heat, so a brush of the finger does nothing.
-  With a mouse, hold the button down.
+  With a mouse, hold the button down. On a keyboard, hold Enter.
 - **Close** a window with the **×** at its top right, or by pulling it down. The **<** at the top
   left goes back one page.
 - **STOP** is always at the bottom left. See [STOP](#stop).
@@ -586,8 +586,10 @@ says what each step does and how long it takes.
 ![Settings: brightness, sleep, clock, and the printer's name and address](tutorial/settings.png)
 
 - **Brightness**, and **Sleep after**: when nobody has touched the display for that long, it goes
-  dark. Tap it to wake it. A question or a problem of the printer wakes it too. **Sleep now** makes
+  dark. Any touch or key wakes it, and does nothing else. A question or a problem of the printer wakes it too. **Sleep now** makes
   it dark at once.
+- **A problem that lets the print go on,** such as a print fan that stopped or a chamber that is too warm, wakes the
+  display once. When it is dark again, the warning stands on it for as long as the problem lasts, also with **Screen off**.
 - **During a print:** the display shows how far the print is, goes dark, or stays as it is. For a print
   that a computer sends it shows only that there is one, as the printer doesn't know how far it is.
 - **Clock:** 24 hours, or AM and PM.

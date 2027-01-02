@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, atWork, followScrews } from './ui.js';
+import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, atWork, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
@@ -14,10 +14,10 @@ import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
 import { sheet, scanIn } from './screens/sheets.js';
 import { fatal, trouble, unstopped, freshGuess, watchChamber, watchFan } from './screens/problem.js';
-import { settings, nap, touch, shade, asleep } from './screens/settings.js';
+import { settings, nap, touch, wakeKey, shade, asleep } from './screens/settings.js';
 import { viewer, watchViewer } from './screens/bed.js';
 import { readings, trouble$ } from './screens/readings.js';
-import { listen, settle } from './gestures.js';
+import { listen, settle, seen, windowAt, windowTo } from './gestures.js';
 import { Moonraker } from './api/moonraker.js';
 
 const q = new URLSearchParams(location.search), root = document.getElementById('screen');
@@ -34,7 +34,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
   if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, askAway, watchViewer]) safely(w);
-  if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
+  if (s.klippy === 'shutdown') { ui.halt = null; ui.armed = 0; }   // it has stopped (also when somebody has gone on tapping)
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
   if ((ui.sheet?.of !== undefined && ui.sheet.of !== job()) || (ui.sheet?.asks && ui.sheet.asks !== s.prompt)) ui.sheet = null;
@@ -71,7 +71,8 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (['head', 'screws'].includes(ui.sheet?.k) || ui.sheet?.over ? sheet() : trouble() || (ui.sheet?.asks ? sheet() : plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
+  // (until the printer has said that it stopped, nothing that is shown can be pressed, but STOP: it may still do what it is told)
+  const waits = ui.halt?.state === 'sent', over = ui.halt && !waits ? unstopped() : dead || ui.readings ? '' : safely(() => (['head', 'screws'].includes(ui.sheet?.k) || ui.sheet?.over ? sheet() : trouble() || (ui.sheet?.asks ? sheet() : plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)
@@ -82,8 +83,8 @@ function view() {
   const edits = calRuns ? '' : ui.keys ? 'keys' : ui.fil || ui.fils ? 'fils' : '';
   return `<nav class="${locked ? 'locked' : ''}" aria-label="Pages">${NAV.map(([k, i, l]) => `<button class="${ui.view === k && !locked ? 'on' : ''}" data-act="go" data-arg="${k}" ${ui.view === k && !locked ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${icon(i, 36)}${k === 'home' && printing() ? 'Print' : l}</button>`).join('')}
    ${look ? `<button class="stop none" disabled aria-label="View-only mode. Emergency stop is unavailable on this screen.">${icon('eye', 36)}<b>View only</b><span>STOP disabled</span></button>` : `<button class="stop ${ui.armed ? 'armed' : ''}" data-act="estop" ${ui.armed ? 'aria-label="Again: STOP the printer"' : ''} ${s.link !== 'up' || s.klippy === 'shutdown' ? 'disabled' : ''}>${icon('stop', 36)}${ui.armed ? 'AGAIN' : 'STOP'}</button>`}</nav>
-   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + esc(ui.view)}" ${over ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over">${over}</div>` : ''}
-   ${ui.armed ? `<div class="arm">${ARMED}</div>` : ui.halt?.state === 'sent' ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
+   <main class="${inFlow ? 'inflow' : edits ? 'v-' + edits : 'v-' + esc(ui.view)}" ${over || ui.halt ? 'inert' : ''}>${safely(() => (ui.readings ? readings(dead) : dead || (inFlow ? flow() : edits === 'keys' ? typing() : edits ? filaments() : ui.viewer ? viewer() : VIEWS[ui.view]())), BROKEN)}</main>${over ? `<div class="over" ${waits ? 'inert' : ''}>${over}</div>` : ''}
+   ${ui.armed && ui.unarmed !== ui.armed ? `<div class="arm" data-act="unarm">${ARMED}</div>` : waits ? `<div class="arm">${HALTING}</div>` : ui.toast ? `<div class="toast">${esc(ui.toast.text)}</div>` : ''}${shade()}`;
 }
 
 // Narrow, when the window is small: every page has a layout for it (index.html says how large the
@@ -107,6 +108,7 @@ addEventListener('dockside-fit', shape);
 // has to know who may have a hand in the printer
 const ear = (cls, how) => { const e = document.createElement('div'); e.className = cls; for (const k in how) e.setAttribute(k, how[k]); return e; };
 const calm = ear('ear', { 'aria-live': 'polite' }), loud = ear('ear loud', { role: 'alert', 'aria-atomic': 'false' }); root.after(calm, loud);
+const how = ear('', { id: 'hold-how', hidden: '' }); how.textContent = HOLD; loud.after(how);   // (what every button that has to be held is described by)
 const but = (text) => text.replace(/\d+\s*°/g, '°');
 function say(e, lines) {
   const now = new Map(lines.filter(Boolean).map((x) => [but(x), x])), there = [...e.children].map((p) => [but(p.textContent), p]);
@@ -142,11 +144,29 @@ function inSight() {
   // (what says to keep the hands out stands above it, and comes first where there is no room for both)
   over?.querySelector('p.hands')?.scrollIntoView({ block: 'nearest' });
 }
+// A phone's page that is enlarged is more than its window: what opens, or comes up by itself, is brought there with its title.  Else
+// somebody looks at the middle of another page, or, after STOP, at nothing at all
+//   Not a page that is back.  Of one that the dark screen or a lost connection has taken away, the same part is put into the window again
+// (away: where that was, and top: how far the page itself was scrolled, as a dialog goes by that), and a list is where it was (listAgain).
+// Nor one whose button was brought into sight (focusAgain).  back: one of these
+const large = () => document.documentElement.classList.contains('large');
+let open$ = [], away = null, back = false;
+function pageAgain() {
+  back = listAgain(); if (ui.sleep || !live()) return; const was = away; away = null;
+  if (was && was.page === page && large()) { scrollTo(0, was.top); windowTo(was); back = true; }
+}
+function inWindow() {
+  if (ui.sleep) return;   // (what has come up behind the dark screen is brought there when that is gone)
+  const over = root.querySelector('.over .dlg'), was = open$, now = open$ = [page, over?.dataset.dlg || '', !!root.querySelector('main>.prob')]; if (!large()) return;
+  if (over ? now[1] !== was[1] : !back && (now[0] !== was[0] || now[2] !== was[2])) (over || root.querySelector('main')).querySelector('h1,h2')?.scrollIntoView({ block: 'start', inline: 'start' });
+}
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
 const draw = () => {
-  clearTimeout(due); due = 0; last = performance.now(); const had = focused(); if (!live()) leave(had);
-  morph(root, view()); shape(); settle(); listAgain(); focusAgain(had); inSight(); tell();
+  clearTimeout(due); due = 0; last = performance.now(); const had = slept === undefined ? focused() : slept; if (ui.sleep || !live()) leave(had);
+  // (what opens a dialog: looked at before that lies over it.  What others have written has no "<" in here)
+  const html = view(); if (!open && had && html.includes('<div class="over"')) had.near = isSeen(had.el);
+  morph(root, html); shape(); settle(); pageAgain(); slept = ui.sleep ? had : undefined; if (!ui.sleep) focusAgain(had); inSight(); inWindow(); tell();
 };
 // With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
 // is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
@@ -154,17 +174,27 @@ const draw = () => {
 // dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
 //   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
 // says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
-//   leave: such a page is drawn anew when it is back, from its top.  So the list of the files is put back to where it was, and what
-// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
-//   part: the bar, the page or the dialog.  What does the same in another one of them is another button
+//   leave: such a page is drawn anew when it is back, from its top (but for an enlarged one: pageAgain).  So the list of the files is put back to where it was, and what
+// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is.
+// That is for the drawing in which the page is back, also if that button is off then: later somebody may have moved the page.
+// What opened a dialog was in sight if it was so when that came up (near): it has the focus once the dialog is gone, which can be with the
+// connection
+//   part: the bar, the page or the dialog.  What does the same in another one of them is another button, and the bar can be reached
+// while a dialog is open
 //   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
 // Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
-let open = '', opener = null, waits = null, shown = '';
+//   slept: the dark screen takes the place of all that, and what had the focus has it again once it is gone.  It is brought into sight
+// as after a lost connection, and also if a key has woken the screen.  Not a title: Enter does nothing there.  (undefined: it isn't dark,
+// null: nothing had it)
+//   nth: which one it is of those there that do the same: a page can have two ways to the times
+let open = '', opener = null, waits = null, shown = '', slept;
 const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg, part: e.closest('nav,main,.over')?.localName });
+const same = (o) => (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };   // (a switch says in its arg what it would do next)
+const like = (o) => (!o?.act ? [] : [...root.querySelectorAll('button[data-act],[tabindex="0"]')].filter((e) => same(o)(e) && !e.closest('[inert]')));
 // (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
 const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
-const leave = (had) => { keepAt(); if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
-const focused = () => { const e = document.activeElement; return e === document.body ? waits : root.contains(e) ? mark(e) : null; };
+const leave = (had) => { keepAt(); away ??= large() && { page, top: scrollY, ...windowAt() }; if (had?.el.isConnected) had.seen = isSeen(had.el); if (opener) opener.seen = opener.near; };   // (the last moment in which the page is there)
+const focused = () => { const e = document.activeElement; if (e === document.body) return waits; if (!root.contains(e)) return null; const o = mark(e); return { ...o, nth: like(o).indexOf(e) }; };
 function focusAgain(had) {
   const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
   if (opens && !open) opener = had;
@@ -172,13 +202,13 @@ function focusAgain(had) {
   open = key; shown = page; waits = null;
   if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
   if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
-  // (a switch says in its arg what it would do next)
-  const same = (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
-  const is = !o ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
+  const all = like(o), is = o?.el.isConnected && same(o)(o.el) ? o.el : all[o?.nth] || all[0];
   const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
   if (stays && to === now && !to.disabled) return;
-  now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
-  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !(stays && o.seen && !isSeen(h)) });
+  const hid = stays && o.seen && !isSeen(h); if (hid) back = true;
+  now.blur(); if (!h || h.closest('.prob')) { waits = o; return; }
+  if (h.disabled) { if (hid) h.scrollIntoView({ block: 'nearest' }); waits = { ...o, el: h, seen: false }; return; }
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !hid });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
@@ -194,18 +224,22 @@ onChange((why) => {
 setInterval(() => !due && draw(), 15000);   // the clock
 setInterval(nap, 1000);
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, touch, true);
+// (drawn at once: a page that is busy hears of several keys together, and the next one is for STOP if that had the focus)
+for (const n of ['keydown', 'keyup']) addEventListener(n, (e) => { if (!wakeKey(e)) return; if (slept) slept.seen = true; draw(); }, true);
 
 // The emergency stop: two taps in the same place within 4 seconds.  One
 // stray touch does nothing, hammering on it does.  Whether the printer has
 // stopped is what its status says, not that the command was sent.
+//   (t: when it was pressed.  On a page that is busy that is before it is told of it, and two taps are told at once)
 let armedAt = 0;
-acts.estop = () => {
+acts.estop = (_, { t = performance.now() } = {}) => {
   if (lookOnly()) return toast('View-only mode. You can’t stop the printer from this screen.');
-  const t = performance.now();
   if (ui.armed && t - armedAt > 120) return halt();
   armedAt = t; set({ armed: t });
   setTimeout(() => ui.armed === t && set({ armed: 0 }), 4000);
 };
+// (a tap on what is said of it puts that away, for whatever lies under it.  STOP waits on: it is no answer to that)
+acts.unarm = () => set({ unarmed: ui.armed });
 async function halt() {
   eraOver();   // a start that still waits for an answer ends here, whatever STOP did
   const h = { state: 'sent', why: '' }, to = (o) => { if (ui.halt === h) { Object.assign(h, o); set({}); } };
@@ -218,6 +252,7 @@ acts.unhalt = () => set({ halt: null });
 // A flick sideways: back where there is a way back, else the next tab
 acts.flick = (d) => {
   if (ui.readings) return d < 0 ? acts.unread() : undefined;
+  if (root.querySelector('main.v-keys,main.v-fils')) return;   // (a filament that is edited, and the keyboard: the page that this is for is behind them)
   if (ui.sheet || s.prompt || ui.flow || ui.halt || !live()) return;
   if (d < 0 && ui.viewer) return acts.unview();
   if (d < 0 && ui.picker) return ui.picker.to || ui.picker.done ? acts.respool() : acts.unpick();
@@ -255,5 +290,5 @@ if (q.get('printer')) {
 }
 // (?view=files: that page first.  An address can come from anybody: only the name of a page is one)
 if (Object.hasOwn(VIEWS, q.get('view'))) ui.view = q.get('view');
-window.dockside = { ui, s, acts, set, setSpool, spoolNow, renameSpools };
+window.dockside = { ui, s, acts, set, setSpool, spoolNow, renameSpools, seen };
 draw(); arrived();

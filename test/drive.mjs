@@ -113,16 +113,17 @@ async function start(own, close, query, base, ms, silent, first) {
     reload: () => send('Page.reload'),   // as the button of the browser does
     text: () => js(`document.getElementById('screen').innerText`),
     // what the browser gives a screen reader: every part with its role, its name and its state
-    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
+    async ax() { await send('Accessibility.enable'); return (await send('Accessibility.getFullAXTree')).result.nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '', about: n.description?.value || '', ...Object.fromEntries((n.properties || []).map((q) => [q.name, String(q.value?.value)])) })); },
     // until the screen says it
     async see(words, ms = 15000) {
       const end = Date.now() + ms;
       for (;;) { const t = await p.text().catch(() => ''); if (words instanceof RegExp ? words.test(t) : t.includes(words)) return t; if (Date.now() > end) throw new Error(`Not seen: ${words}\n--- screen ---\n${t}`); await sleep(60); }
     },
     async gone(words, ms = 15000) { const end = Date.now() + ms; while ((await p.text()).includes(words)) { if (Date.now() > end) throw new Error('Still there: ' + words); await sleep(60); } },
+    // (the page takes no tap on what has only just come up, and a hand is there later than a test: so what is found has been looked at.  seen in gestures.js)
     async find(label) {
       const at = await js(`(()=>{const L=${JSON.stringify(label)};const top=[...document.querySelectorAll('#screen button, #screen [data-act]')].filter(b=>!b.disabled&&(b.innerText??b.textContent).replace(/\\s+/g,' ').trim().startsWith(L)||b.getAttribute('aria-label')===L);
-        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y)))return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}return null})()`);
+        for(const b of top.reverse()){b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(b.contains(document.elementFromPoint(x,y))){dockside.seen?.();return{x,y,hold:!!b.dataset.hold,w:r.width,h:r.height}}}return null})()`);
       if (!at) throw new Error(`No button "${label}" that can be pressed\n--- screen ---\n${await p.text()}`);
       return at;
     },
@@ -132,21 +133,28 @@ async function start(own, close, query, base, ms, silent, first) {
     async ready(label, ms = 5000) { for (const end = Date.now() + ms; ;) { try { return await p.find(label); } catch (e) { if (Date.now() > end) throw e; await sleep(60); } } },
     async tap(label) { if (await js('!!dockside.s.prompt&&Date.now()-dockside.s.prompt.at<520')) await sleep(520); const b = await p.ready(label, 1000); await p.touch(b.x, b.y, b.hold ? 760 : 60); },
     // fingers: a list of paths, each a list of [x, y].  Every touch says when it was: on a busy computer the browser answers
-    // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none)
-    async fingers(paths, ms = 300) {
+    // each of them late, and a quick finger would become a slow one (a flick that takes more than 0.7 s is none).  after: ms until the next thing
+    async fingers(paths, ms = 300, after = AFTER_DRAG) {
       const n = Math.max(...paths.map((q) => q.length)), at = (i) => paths.map((q, id) => { const [x, y] = q[Math.min(i, q.length - 1)]; return { x, y, id }; }), t = Date.now() / 1000;
       const touch = (type, touchPoints, i) => send('Input.dispatchTouchEvent', { type: 'touch' + type, touchPoints, timestamp: t + i * ms / n / 1000 });
       await touch('Start', at(0).slice(0, 1), 0);
       if (paths.length > 1) await touch('Start', at(0), 0);
       for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
-      await touch('End', [], n - 1); await sleep(AFTER_DRAG);
+      await touch('End', [], n - 1); await sleep(after);
     },
-    // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
-    async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
+    // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, [].
+    // (late: a page that is busy answers late, and the fingers don't wait for that)
+    async hands(steps, late) { for (const [what, on, ms = 60] of steps) { const said = send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await (late ? said.catch(() => {}) && 0 : said); await sleep(ms); } },
+    // thumb: a finger that the browser itself takes apart into taps, long presses and glides (its own touches of above have none
+    // of that): [down, move or up, x, y, ms until the next].  Every touch of this page is one from then on.  (It gives no answer to them.)
+    // Each says when it was meant, and a step that comes late makes the next short one shorter: else a busy computer makes a slow finger of a
+    // quick one, and that throws nothing.  Not a long step, which is a finger that rests or a wait.  (as: desktop is a browser that scrolls with a finger from
+    // 15 px on only, and makes a tap of one that slips by less, as the display's.  mobile: from 8 px on)
+    async thumb(steps, as = 'mobile') { await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: as }); let t = Date.now(); for (const [what, x, y, ms = 60] of steps) { send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[what], x, y, button: 'left', buttons: what === 'up' ? 0 : 1, clickCount: 1, timestamp: t / 1000 }).catch(() => {}); if (ms < 100) { t += ms; await sleep(Math.max(0, t - Date.now())); } else { await sleep(ms); t = Date.now(); } } },
     line: ([x1, y1], [x2, y2], n = 12) => Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]),
     async pinch(x, y, from, to) { await p.fingers([p.line([x - from / 2, y], [x - to / 2, y]), p.line([x + from / 2, y], [x + to / 2, y])], 400); },
     async press(label) { const b = await p.ready(label, 1000); await p.touch(b.x, b.y, 650); return b; },
-    async slide(name, dx) { const b = await js(`(()=>{const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
+    async slide(name, dx) { const b = await js(`(()=>{dockside.seen?.();const r=document.querySelector('[data-slide="${name}"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width}})()`); await p.fingers([p.line([b.x, b.y], [b.x + dx * b.w, b.y])]); },
     async brush(label) { const b = await p.ready(label, 1000); await p.touch(b.x, b.y, 60); },   // a short touch, also on a hold button
     // a key: down, down again as often as it repeats, and up
     async key(key, { repeat = 0, ms = 60 } = {}) {

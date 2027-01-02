@@ -3,9 +3,10 @@ import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, 
 import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
-export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, halt: null, toast: null, hushed: null };
-//   (a question keeps what it was asked about: see standsOn)
-export const set = (o) => { if (o.sheet) o.sheet.stands ??= standsOn(); Object.assign(ui, o); changed('ui'); };
+export const ui = { view: 'home', sheet: null, keys: null, fils: null, fil: null, hue: null, sel: new Set(), file: null, control: 'move', step: 10, hand: null, flow: null, picker: null, selecting: false, care: 'up', cal: null, map: null, sleep: false, off: null, viewer: null, object: null, objectOf: '', zoom: { k: 1, x: 0, y: 0 }, cols: 4, lib: 'new', dir: '', find: '', only: null, libAt: null, back: null, readings: null, fed: 0, slide: null, aim: null, armed: 0, unarmed: 0, halt: null, toast: null, hushed: null };
+//   (a question keeps what it was asked about: see standsOn.  And it has a number: the same words once more are another question)
+let asked = 0;
+export const set = (o) => { if (o.sheet) { o.sheet.stands ??= standsOn(); o.sheet.nth ??= ++asked; } Object.assign(ui, o); changed('ui'); };
 export const acts = {};
 // A screen that only looks sends nothing (no control=1 in its address).  What
 // would send is shown as not there before somebody presses it, and a press
@@ -63,9 +64,13 @@ export const pressed = (on) => `aria-pressed="${!!on}"`;
 // says yes to and does not read on the button itself (which tool is in the head, what is loaded, for
 // which print): when that changes the hold is over (gestures.js).
 // (tag: these, as one text)
+//   Who hears the button is told how to press it (hold-how: app.js has that text).  The second line of some says it to
+// the eye, and "Resume" says nothing of it
+export const HOLD = 'Press and hold this button, or hold Enter.';
 export const seen = (...what) => JSON.stringify(what);
+// (sub: the line below it.  When the button is off it says why, and stays readable: style.css.  "how" is one that says how to hold it)
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag, name = '' } = {}) =>
-  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+  `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1" aria-describedby="hold-how"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small ${/^Hold\b/.test(sub) ? 'class="how"' : ''}>${esc(sub)}</small>` : ''}</span></button>`;
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };

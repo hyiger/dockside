@@ -1,6 +1,6 @@
 // Home: the printer when it does not print, and the print when it does
 import { heightText, letHeight } from './height.js';
-import { backs, stands, backupSays } from './files.js';
+import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
 import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
@@ -89,10 +89,12 @@ const stuckText = () => { const x = stuckNow(); return !x ? '' : x.cause === 'em
 const beside = (text) => (fanStopped() ? fanRow(`<span class="w">${text}</span>`) : `<span class="w">${text}</span>`);
 // A backup that the print can not just go on with.  A tap leads to the tool whose order it is
 const backupRow = () => { const b = backupSays(); return b ? `<button class="late" data-act="tool" data-arg="${b.tool}"><span class="w">${esc(b.what)}</span> <span>${esc(b.then)}</span></button>` : ''; };
-// What is wrong while a print waits or goes on, in a few words and the most urgent first, for where there is no room
-// for more: the dimmed screen
+// What is wrong while a print waits or goes on, the most urgent first: [what tells it from anything else, its words].  (Each
+// fan by itself, and the chamber without its degrees: what changes by itself, or becomes less, is nothing new.  See nap)
 const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finished' : allSkipped() ? 'All objects are skipped' : '');
-export const troubled = () => (fault() ? faultText() : (binAsks() ? 'The waste bin is full' : '') || chamberText() || fanText() || stuckText() || fansText() || undone() || backupSays()?.what || '');
+export const troubles = () => [[fault(), faultText()], [binAsks() && 'bin', 'The waste bin is full'], [chamberText(true), chamberText()], [fanText(), fanText()], [stuckText(), stuckText()], ...fansOut().map((k) => [k, stuckText() || fansText()]), [undone(), undone()], ...poorBackups().map((x) => [`${x.n} ${x.why}`, backupSays().what])].filter(([k]) => k);
+// ... and the first of it, for where there is no room for more: the dark screen
+export const troubled = () => troubles()[0]?.[1] || '';
 // How a print stands that doesn't run: the title of its page
 const STANDS = { paused: 'Paused', complete: 'Finished', cancelled: 'Canceled', error: 'Print stopped due to an error' };
 // ... and any print of now, beside the picture of the camera: its file (one of a computer has none here) and how far it is

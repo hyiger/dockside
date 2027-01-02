@@ -28,7 +28,7 @@ const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw 
 // (and at the printer, which counts by a clock of its own: so many seconds after when this was asked first)
 const PASSED = (secs) => `sim.passed=(window.up0??=sim.passed)+${secs};sim.notify('notify_status_update',{},sim.uptime?.())`;
 // The clock of the page goes on by that many seconds
-const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;${PASSED(`${secs}`)};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch, or the display goes dark)
+const LATER = (secs) => `(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${secs}*1000;${PASSED(`${secs}`)};dispatchEvent(new PointerEvent('pointerdown'));dockside.set({})})()`;   // (with a touch: before #420 the display went dark by the clock)
 // So many seconds have really passed, by both clocks of the page.  (LATER and SET_ON are the one that can be set)
 const ON = (secs) => `(()=>{for(const o of [Date,performance]){const n=o.now.bind(o);o.now=()=>n()+${secs * 1000}}})()`, SET_ON = `(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+3600000})()`;
 // ... until a scheduled print is that many milliseconds ahead
@@ -376,7 +376,7 @@ await test('settings', 'speed=4', async (p) => {
   await p.tap('Settings'); await p.see('192.0.2.42'); await p.look('settings'); await p.slide('bright', -.45); await sleep(200); eq(await p.js('dockside.s.prefs.bright'), 60, 'brightness'); await p.tap('2:30 PM'); await p.tap('Home'); await p.see(/[AP]M/); await p.look('home-12h'); await p.tap('Settings'); await p.tap('14:30'); await p.slide('bright', .5);
   await p.tap('Offer to load new filament'); await sleep(300); await p.sim('push'); await sleep(600); if ((await p.text()).includes('Choose the material')) throw new Error('offered although it is off'); await p.js('sim.restart()'); await p.see('is starting'); await p.see('Brightness', 20000); await sleep(500); eq(await p.js(`sim.o['gcode_macro AUTOLOAD'].enabled`), false, 'told again after a start');
   await p.tap('About and messages'); await p.look('about'); await p.tap('Close');
-  await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart Pi'); await p.see('Restarting the Raspberry Pi'); await p.see('Brightness', 20000); await sleep(1000); await p.tap('Shut down Pi'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await p.see('Raspberry Pi shutting down'); await p.look('switched-off');
+  await p.tap('Shut down Pi'); await p.see('Shut down the Raspberry Pi?'); await p.look('switch-off'); await p.tap('Back'); await p.tap('Restart Pi'); await p.tap('Restart Pi'); await p.see('Restarting the Raspberry Pi'); await p.see('Brightness', 20000); await sleep(1000); await p.tap('Shut down Pi'); const b = await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .btn')].at(-1).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.js('dockside.seen?.()'); await p.touch(...b); await p.see('Raspberry Pi shutting down'); await p.look('switched-off');
 });
 await test('dark screen: sleeps, wakes, shows the print', 'speed=3', async (p) => {
   await p.tap('Settings'); await p.tap('Sleep now'); await p.gone('Brightness'); await p.look('dark-idle'); await p.touch(640, 360); await p.see('Brightness'); await p.js('dockside.s.prefs.sleep=.03'); await p.gone('Brightness', 6000); await p.touch(64, 640); await p.see('Brightness'); eq(await p.js('dockside.ui.armed'), 0, 'the tap that wakes is no STOP');
@@ -1232,7 +1232,7 @@ await test('119: file details that say nothing of the tools', 'speed=4', async (
   // one that does say T0 alone
   await as({ referenced_tools: [0], filament_weights: [2], filament_type: 'PLA', estimated_time: 600 }); await p.see('Ready to print'); await p.find('0 PLA');
 });
-const till = async (p, what, ms = 8000) => { for (const end = Date.now() + ms; !(await p.js(what)); await sleep(50)) if (Date.now() > end) throw new Error('Never: ' + what); };
+const till = async (p, what, ms = 8000, step = '') => { for (const end = Date.now() + ms; !(await p.js(what)); await sleep(50)) if (Date.now() > end) throw new Error(`Never: ${what}${step && ` (${step})`}`); };
 // The database takes nothing while the spool of a tool is forgotten, and the next try comes when the load is over
 await test('130: a spool that could not be forgotten at once does not come back', 'speed=6', async (p) => {
   await spy(p); const kept = () => p.js(`[sim.spoolsKept[1]?.name??null,dockside.s.spools[1]?.name??null]`), refuse = () => p.js(`fail.push(['post_item','Disk full'],['delete_item','Disk full'])`), again = () => p.js(`fail.length=0`);
@@ -1702,7 +1702,7 @@ await test('171: the cleaning is for the tool and the filament that it names', '
   await p.js('sim.hold(-1);sim.publish()'); await sleep(400); await p.tap('Clean the nozzle'); await p.see('Pick up a tool first'); await p.js('sim.hold(3);sim.publish()'); await p.see('T3 heats up'); await p.tap('Clean Hold'); await p.see('Clean tool 3'); eq((await ran(p, '/SCREEN_PICK|INDX_CLEAN/')).slice(0, 2), ['SCREEN_PICK TOOL=3', 'INDX_CLEAN_NOZZLE FOR_PROBING=1'].slice(0, (await ran(p, '/SCREEN_PICK|INDX_CLEAN/')).length), 'T3');
 });
 await test('175: the display stays on, or sleeps, for a print of a host too', 'speed=4', async (p) => {
-  const later = (min) => p.js(`(()=>{const R=window.RealDate||=Date;window.by=(window.by||0)+${min}*60000;window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}}})()`), asleep = () => p.js('dockside.ui.sleep');
+  const later = (min) => p.js(`(()=>{const R=window.RealDate||=Date;window.by=(window.by||0)+${min}*60000;window.Date=class extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+by)}static now(){return R.now()+by}};window.perf0||=performance.now.bind(performance);performance.now=()=>perf0()+by})()`), asleep = () => p.js('dockside.ui.sleep');
   await p.js(`dockside.s.prefs.print='on'`); await p.js(BEGINS.host[0]); await knows(p); await sleep(1200); await later(12); await sleep(1500); eq(await asleep(), false, 'a host prints');
   // its end wakes nobody, and counts as a touch: the time runs from there
   await p.js(BEGINS.host[1]); await knows(p, false); await sleep(1500); eq(await asleep(), false, 'right after it'); await later(6); await sleep(1300); eq(await asleep(), false, 'six minutes'); await later(6); await sleep(1300); eq(await asleep(), true, 'twelve minutes');
@@ -3037,7 +3037,7 @@ await test('again: the map sends no distance while the printhead is on its way',
 });
 await test('again: a tap counts for the button that the finger came down on', 'speed=4', async (p) => {
   // the light is off, and somebody else turns it on under the finger
-  await ear(p); await p.see('Ready'); const at = JSON.parse(await p.js(`(()=>{const r=document.querySelector('[data-act="light"]').getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`)); await Promise.all([p.touch(...at, 420), sleep(120).then(() => p.js(`sim.o['led chamber_light'].color_data=[[0,0,0,.5]];sim.publish()`))]); await p.see('This has just changed. Check it, then tap again.'); eq(await ran(p, '/SET_LED/'), [], 'it stays on'); await p.touch(...at); await sleep(300); eq(await ran(p, '/SET_LED/'), ['SET_LED LED=chamber_light WHITE=0'], 'and off, when that is what is meant');
+  await ear(p); await p.see('Ready'); await p.js('dockside.seen?.()'); const at = JSON.parse(await p.js(`(()=>{const r=document.querySelector('[data-act="light"]').getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`)); await Promise.all([p.touch(...at, 420), sleep(120).then(() => p.js(`sim.o['led chamber_light'].color_data=[[0,0,0,.5]];sim.publish()`))]); await p.see('This has just changed. Check it, then tap again.'); eq(await ran(p, '/SET_LED/'), [], 'it stays on'); await p.touch(...at); await sleep(300); eq(await ran(p, '/SET_LED/'), ['SET_LED LED=chamber_light WHITE=0'], 'and off, when that is what is meant');
   // STOP is what it is
   await p.tap('Files'); await p.see('on printer');
 });
@@ -4973,7 +4973,7 @@ await test('print: a canceled print says how far it got', 'speed=2&scene=print',
 // --- an order of backup spools (281)
 // (at the printer, too: the screen reads the spools again when a file is opened)
 const lefts = (p, o, more = {}) => p.js(`(()=>{for(const [n,g] of Object.entries(${JSON.stringify(o)})){const x={...dockside.s.spools[n],left:g,...${JSON.stringify(more)}};sim.keepSpool(+n,x);dockside.s.spools[n]=x}dockside.set({})})()`), joinL = (p) => p.js('dockside.ui.map?.join');
-const picker = async (p, g = 0) => { await p.js(`dockside.acts.maptool('${g}')`); await p.see(/If T\d runs out/); await sleep(250); }, after = async (p, n, t) => { await till(p, `!!document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]')`); await p.js(`document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').scrollIntoView({block:'center'})`); await sleep(100); const b = await p.js(`(()=>{const r=document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.touch(...b); await sleep(250); };
+const picker = async (p, g = 0) => { await p.js(`dockside.acts.maptool('${g}')`); await p.see(/If T\d runs out/); await sleep(250); }, after = async (p, n, t) => { await till(p, `!!document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]')`); await p.js(`document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').scrollIntoView({block:'center'})`); await sleep(100); const b = await p.js(`(()=>{const r=document.querySelector('[data-act="mapjoin"][data-arg="${n},${t}"]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.js('dockside.seen?.()'); await p.touch(...b); await sleep(250); };
 const offered = (p, n) => p.js(`[...document.querySelectorAll('[data-act="mapjoin"]')].map(b=>b.dataset.arg.split(',').map(Number)).filter(([a,b])=>a===${n}&&b>=0).map(([,b])=>b)`);
 const ORDER = async (p, left = { 0: 6, 2: 2, 1: 5 }) => { await openFile(p, 'runout_test.gcode', 'T0 has too little filament'); await lefts(p, left); await picker(p); await after(p, 0, 2); await after(p, 2, 1); };
 await test('order: a print that fits only with two backups, and two runouts one after the other', 'speed=4', async (p) => {
@@ -5513,9 +5513,11 @@ await test('said: the look before the heater is turned off gets no answer', LATE
   await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await refusing(p); await p.js('noLook=true;0'); await p.tap('Turn off nozzle heater'); await p.see('No command was sent', 9000); eq((await p.text()).includes('Command not sent.'), false, 'said once'); await p.js('noLook=false;0');
   await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out', 9000); eq([await times(p, 'No command was sent'), await unread(p)], [0, []], 'over');
 });
+// (the docks move up once the head has been seen to stand still, a second after that page opened.  A finger is for what has been in its place for a while)
+const docksStill = async (p) => { await p.see('Which nozzle is in the printhead'); await sleep(300); await p.gone('The printhead may move', 9000); await sleep(600); };
 for (const [what, q] of [['at rest', 'port=next&speed=8'], ['in a paused print', LATE]]) await test(`said: an unknown nozzle isn’t parked, ${what}`, q, async (p) => {
   if (q === LATE) { await runsL(p); await p.js(`void sim.script('PAUSE')`); await p.see('Paused', 9000); await sleep(800); } else await p.see('Ready');
-  await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200);
+  await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p);
   const three = async () => { await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); };
   await three(); await p.see('Dock 3 isn’t free'); await sleep(2200); eq([await times(p, 'Dock 3 isn’t free'), await dlgName(p)], [1, 'Which nozzle is in the printhead?'], 'why, on its page'); await p.look(`said-unknown-${what}`);
   await p.js('sim.INDX_PARK_NOZZLE=parks;0'); await three(); await p.gone('Which nozzle is in the printhead', 12000); await sleep(800); eq([await dlgName(p), await unread(p)], ['', []], 'parked, and nothing to say');
@@ -5527,7 +5529,7 @@ await test('said: a message from before doesn’t come between a tool change and
 });
 // The printer counts itself as at work for half a second after its last move, and it asks before that is over
 for (const port of ['next', 'needs']) await test(`said: only what repeats a tool change is called that (${port})`, LATE.replace('next', port), async (p) => {
-  await runsL(p); await p.js(`(()=>{const n=sim._TOOL_CHANGE_ASK;sim._TOOL_CHANGE_ASK=async(...a)=>{const e=Date.now()+800;(function f(){sim.o.idle_timeout.state=Date.now()<e?'Printing':'Ready';sim.publish();if(Date.now()<e)setTimeout(f,30)})();return n.apply(sim,a)};window.rep=0;new MutationObserver(()=>{if(/Repeating the tool change/.test(document.getElementById('screen').textContent))rep++}).observe(document.getElementById('screen'),{childList:true,subtree:true,characterData:true})})()`); await listen314(p);
+  await runsL(p); await p.js(`(()=>{const n=sim._TOOL_CHANGE_ASK;sim._TOOL_CHANGE_ASK=async(...a)=>{const e=Date.now()+800;(function f(){const on=Date.now()<e;sim.o.idle_timeout.state=on?'Printing':'Ready';sim.publish();if(on)setTimeout(f,30)})();return n.apply(sim,a)};window.rep=0;new MutationObserver(()=>{if(/Repeating the tool change/.test(document.getElementById('screen').textContent))rep++}).observe(document.getElementById('screen'),{childList:true,subtree:true,characterData:true})})()`); await listen314(p);
   const none = async (what) => eq([(await news314(p)).filter((x) => /Repeating/.test(x)), await p.js('rep')], [[], 0], what);   // (the motors: slowly, or it could be missed)
   await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await sleep(1000); await none('the change that fails'); await p.js(`(()=>{const c=sim.call.bind(sim);sim.call=async(m,q,k)=>{if(m==='printer.gcode.script')await new Promise(r=>setTimeout(r,900));return c(m,q,k)}})()`);
   await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out', 9000); await sleep(1000); await none('the heater'); await p.js('sim.xy(true);sim.publish()'); await p.ready('Turn motors off', 9000); await p.js('window.v0=sim.speed;sim.speed=1;0'); await p.tap('Turn motors off'); await p.ready('Printhead is out', 12000); await sleep(1300); await none('the motors'); await p.js('sim.speed=v0;0');
@@ -5619,7 +5621,7 @@ await test('said: a pull of a tap goes by what the filament is back at least, al
 });
 // What was read on its page is over with that page, and what nobody has read is kept
 const inView = (p, q) => p.js(`(()=>{const e=document.querySelector(${JSON.stringify(q)});if(!e)return null;const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.bottom-4)===e||e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-4))||[r.top,r.bottom,innerHeight].map(Math.round).join(' ')})()`);
-const parkNo = async (p) => { await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); await p.see('Dock 3 isn’t free'); await sleep(1500); };
+const parkNo = async (p) => { await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); await p.see('Dock 3 isn’t free'); await sleep(1500); };
 await test('once: what was read on the page of an unknown nozzle doesn’t come back with Later, nor when another screen has parked it', 'port=next&speed=8', async (p) => {
   await p.see('Ready'); await parkNo(p); await p.tap('Later'); await sleep(1200); eq([await dlgName(p), await unread(p)], ['', []], 'later');
   await p.sim('normal').catch(() => {}); await p.js(`dockside.set({hushed:null});sim.INDX_PARK_NOZZLE=parks;0`); await sleep(600); if (!(await dlgName(p))) await p.sim('unknown'); await parkNo(p); await p.js(`sim.INDX_PARK_NOZZLE=parks;void sim.script('INDX_PARK_NOZZLE DOCK=6').catch(()=>{});0`); await p.gone('Which nozzle is in the printhead', 15000); await sleep(1500); eq([await dlgName(p), await unread(p)], ['', []], 'parked at another screen');
@@ -5669,7 +5671,7 @@ for (const [how, end] of [['', 'sim.end();'], [', which takes its place', '']]) 
   await p.js(`${end}${asks('Two')}0`); await p.see('Two fine'); await p.gone('One fine'); await p.ready('Two fine'); await sleep(700); await p.tap('Two fine'); await p.gone('Two fine'); await sleep(1500); await p.see('may still start by itself'); eq(await dlgName(p), 'Check the scheduled print', 'by itself'); await p.tap('OK'); await sleep(400); eq(await unread(p), [], 'read');
 });
 await test('once: what came up a moment before Later stays until OK', 'port=next&speed=8', async (p) => {
-  await p.see('Ready'); await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000);
+  await p.see('Ready'); await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000);
   await p.js(`(()=>{const o=new MutationObserver(()=>{if(/isn’t free/.test(document.getElementById('screen').textContent)){o.disconnect();setTimeout(()=>dockside.acts.hush(document.querySelector('.dlg [data-act=hush]').dataset.arg),200)}});o.observe(document.getElementById('screen'),{childList:true,subtree:true,characterData:true})})();0`); await p.tap('Park in dock 3'); await p.gone('Which nozzle is in the printhead', 9000); await sleep(3000); await p.see('Dock 3 isn’t free'); eq(await dlgName(p), 'Printer rejected the command', 'still there'); await p.tap('OK'); await sleep(400); eq([await dlgName(p), await unread(p)], ['', []], 'read');
 });
 await test('once: a dock that another screen has just canceled is no error here', 'speed=4&port=next', async (p) => {
@@ -7380,7 +7382,7 @@ await test('380: ... at rest, in a print of a computer, over the camera and on a
 await test('380: ... and a question of the printer’s setup has one way back on Home', 'speed=6&port=next', async (p) => {
   const ways = () => p.js(`[...document.querySelectorAll('header button')].filter((b)=>b.innerText.trim()==='Show prompt').map((b)=>b.dataset.act)`), setup = () => p.js(`(()=>{const c=sim.o['gcode_macro CALIBRATE_PRINTER'];return[c.step,c.running]})()`);
   await p.see('Ready'); await p.js('sim.hold(-1);sim.publish()'); await p.js(`void sim.script('CALIBRATE_PRINTER STEP=docks').catch(()=>{});0`); await p.see('2 of 9: Docks', 20000); await sleep(600); await p.tap('Start'); await p.see('Push the head into dock 0', 30000); await p.ready('Measure');
-  await p.js(`window.real=sim._CAL_DOCK_MEASURE;sim._CAL_DOCK_MEASURE=async()=>{throw new Error('Busy')};0`); await p.tap('Measure'); await p.see('Busy'); await sleep(600); await ear(p); await p.ready('Later'); await p.tap('Later'); await p.see('Setup needs your input'); await p.ready('OK'); await p.tap('OK'); await sleep(400); await p.look('prompt-away-setup');
+  await p.js(`window.real=sim._CAL_DOCK_MEASURE;sim._CAL_DOCK_MEASURE=async()=>{throw new Error('Busy')};0`); await p.tap('Measure'); await p.see('Busy'); await sleep(1300); await ear(p); await p.ready('Later'); await p.tap('Later'); await p.see('Setup needs your input'); await sleep(400); await p.look('prompt-away-setup');   // (a second later it counts as read, and doesn't come up again)
   eq([await ways(), await setup()], [['askback'], ['docks', false]], 'one button'); await p.tap('Show prompt'); await p.see('Push the head into dock 0'); eq(await ran(p, '/./'), [], 'and it sends nothing'); await sleep(600);
   // (the question of something else that is away is not that of the setup, whose own one is gone: both can be reached)
   await p.js(`dockside.s.prompt=null;0`); await ask380(p, ...HEAT380); await p.see('Waiting for the chamber'); await sleep(600); await p.tap('Later'); await sleep(400); eq(await ways(), ['askback', 'setup'], 'two questions'); await p.focus('header [data-act=setup]'); await p.key('Enter'); await p.see('Push the head into dock 0'); await sleep(600); await p.tap('Stop'); await p.see('Calibration stopped');
@@ -7513,13 +7515,14 @@ await test('387: a connection string that is given up is not sent, and with the 
 });
 // 388: the focus stays on what had it, or goes to the title of what is there instead
 const has388 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':e.tagName+' '+(e.dataset.act||e.textContent).trim()})()`), ears388 = (p) => p.js(`[...document.querySelectorAll('.ear p')].map((e)=>e.textContent)`);
-const title388 = async (p, text, why, tag = 'H1') => { await till(p, `document.activeElement.tagName==='${tag}'`, 3000).catch(() => {}); await sleep(200); eq(await has388(p), `${tag} ${text}`, why); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
+const frame388 = (p) => p.js('getComputedStyle(document.activeElement).outlineStyle');
+const title388 = async (p, text, why) => { await till(p, `document.activeElement.tagName==='H1'`, 3000).catch(() => {}); await sleep(200); eq([await has388(p), await frame388(p)], [`H1 ${text}`, 'none'], `${why}: and no frame around it`); eq((await ears388(p)).filter((x) => x.includes(text)), [], `${why}: read out once`); };
 await test('388: a second Enter presses nothing that took the place of the button', 'speed=4', async (p) => {
   await ear(p); await p.focus('[data-act=select]'); await p.key('Enter'); await p.see('Tap tools to select them'); await title388(p, 'Ready', 'Select tools is gone'); await sleep(600); await p.key('Enter'); await p.key(' '); await sleep(600); eq([await ran(p, '/./'), await p.js(`sim.o['led chamber_light'].color_data[0][3]`)], [[], 0], 'no light, nor anything else');
   // the control: a switch that is pressed stays the same button, and the next Enter puts it back
   await p.focus('[data-act=light]'); for (const on of [true, false]) { await p.key('Enter'); await till(p, `(sim.o['led chamber_light'].color_data[0][3]>0)===${on}`); await sleep(400); eq(await has388(p), 'BUTTON light', 'the light keeps it'); }
   // Preheat is a dialog: as before
-  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq((await has388(p)).startsWith('H2 Preheat'), true, 'its title'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
+  await p.focus('[data-act=selend]'); await p.key('Enter'); await title388(p, 'Ready', 'Cancel is gone'); await p.focus('[data-act=preheat]'); await p.key('Enter'); await p.see('Bed only'); eq([(await has388(p)).startsWith('H2 Preheat'), await frame388(p)], [true, 'none'], 'its title: and no frame around it either'); await p.key('Escape'); await sleep(300); eq(await has388(p), 'BUTTON preheat', 'and back');
 });
 await test('388: a page that opens has the focus at its title, and one that is drawn again leaves it', 'speed=4', async (p) => {
   await p.focus('nav [data-arg="files"]'); await p.key('Enter'); await p.see('cable_clip'); await title388(p, 'Files', 'a page at the left'); await p.key('Tab'); eq(await p.js(`!!document.activeElement.closest('main')`), true, 'Tab goes into the page');
@@ -7574,6 +7577,24 @@ for (const phone of [false, true]) await test(`388: what had the focus and was i
   await p.see('Ready'); if (phone) await p.size(390, 844); if (phone) { await p.tap('Settings'); await p.see('Sleep now'); } else { await p.tap('Files'); await p.tap('History'); await p.see('Finished'); } const y = () => p.js(`Math.round([document.scrollingElement,...document.querySelectorAll('main,main *')].reduce((a,e)=>a+e.scrollTop,0))`), sees = () => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`);
   await p.js(`[...document.querySelectorAll('main button:not(:disabled)')].at(-1).focus();0`); await sleep(300); const was = await has388(p); eq([await y() > 50, await sees()], [true, true], `${was} is far down`); await link388(p, false); await link388(p, true); eq([await has388(p), await sees()], [was, true], 'it is there again');
   await p.js(`for(const e of [document.scrollingElement,...document.querySelectorAll('main,main *')])e.scrollTop=0;0`); await sleep(200); eq(await sees(), false, 'the page is moved away from it'); await link388(p, false); await link388(p, true); eq([await has388(p), await y()], [was, 0], 'and stays there');
+});
+// (what the printer is at takes a button away for a moment.  Once it is on again somebody has moved the page: it stays there)
+await test('388: a button that is off when its page is back moves that page then, and not later', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Control'); await p.see('Not homed'); await p.js(`sim.o.stepper_enable.steppers={...sim.o.stepper_enable.steppers,stepper_x:true};sim.publish();0`); await p.tap('Motors off'); await sleep(500); const y = () => p.js('Math.round(scrollY)'), sees = () => p.js(`(()=>{const e=document.querySelector('main [data-act=motors]'),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-3))})()`), busy = (on) => p.js(`sim.o.idle_timeout.state='${on ? 'Printing' : 'Ready'}';sim.publish();0`), off = `document.querySelector('main [data-act=motors]').disabled`;
+  eq([await y() > 10, await sees(), await has388(p)], [true, true, 'BUTTON motors'], 'it is far down');
+  const away = { 'the connection': async () => { await link388(p, false); await busy(true); await link388(p, true); }, 'the dark': async () => { await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await busy(true); await sleep(300); await p.touch(195, 300); await sleep(300); } };
+  for (const [what, go] of Object.entries(away)) {
+    await go(); await till(p, off); const shows = [await y() > 10, await sees()]; await p.fingers([p.line([195, 200], [195, 600])]); await sleep(900); eq(await y(), 0, `${what}: somebody has moved the page`);
+    for (const when of ['on again', 'and after one more time']) { await busy(false); await till(p, `!${off}`); await sleep(500); eq([await y(), await has388(p)], [0, 'BUTTON motors'], `${what}: ${when}`); if (when === 'on again') { await busy(true); await till(p, off); await sleep(300); } }
+    eq(shows, [true, true], `${what}: its page was back, and showed it`); await p.js(`document.querySelector('main [data-act=motors]').scrollIntoView({block:'nearest'});0`); await sleep(300);
+  }
+});
+// (the lost connection closes the dialog, and what had opened it has the focus once the page is back.  The dark leaves it open)
+await test('388: what opened a dialog is in sight again after a lost connection or the dark, if it was so', 'speed=4&page&narrow&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); const at = (sel) => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return[e.innerText.split('\\n')[0],e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})()`), last = 'Shut down Pi', opens = async () => { await p.key('Enter'); await p.see('Shut down the Raspberry Pi?'); await sleep(200); }, to = () => p.js(`(()=>{const b=[...document.querySelectorAll('main button')].find((e)=>e.innerText.startsWith('${last}'));b.scrollIntoView({block:'center'});b.focus()})()`);
+  await to(); await sleep(200); eq([await at(), await p.js('scrollY>50')], [[last, true], true], 'it is far down'); await opens(); await link388(p, false); await link388(p, true); eq(await at(), [last, true], 'the connection was lost'); await opens(); await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(150); await p.touch(195, 300); await p.see('Shut down the Raspberry Pi?'); await sleep(900); await p.key('Escape'); await p.gone('Shut down the Raspberry Pi?'); await sleep(200); eq(await at(), [last, true], 'the dark, and then it is closed');
+  // the control: one that was out of sight when its dialog came up moves nothing
+  await p.js('scrollTo(0,0)'); await sleep(200); eq(await at(), [last, false], 'the page is moved away from it'); await opens(); await link388(p, false); await link388(p, true); eq([await at(), await p.js('scrollY')], [[last, false], 0], 'and stays there');
 });
 // (what STOP says when it didn’t reach the printer has the focus while STOP is off, and gives it back)
 await test('388: ... and a dialog that opens while STOP is off has it until then', 'speed=4&scene=print', async (p) => {
@@ -7649,12 +7670,1085 @@ await test('388: "Plate is clear" at the top of Home, pressed twice, doesn’t c
 
 // --- Fingers: STOP, second taps, long presses and bars ---
 // (touch)
+// (a list or a page that a finger has begun to scroll: the browser tells of the next finger as a touch, and of no pointer.  The browser
+// that is driven here lifts all fingers at once: for one that stays, the other one is told to the page as the browser tells it)
+for (const W of [0, 390]) await test(`357: STOP counts while another finger scrolls, or rests after it${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await p.see('Printing'); await p.sim('library'); await p.tap('Files'); await p.see('on printer'); await sleep(600); const { x, y } = await p.find('STOP'), X = W ? 195 : 700, now = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), top = () => p.js(`Math.round(scrollY+(document.querySelector('.files')?.closest('.scroll')?.scrollTop||0))`);
+  await p.js(`window.told=[];for(const n of ['pointerdown','touchstart'])addEventListener(n,(e)=>e.target.closest('[data-act=estop]')&&told.push(n),true);0`); let f = [X, 500, 1];
+  const scroll = async (rest = 0) => { f = [X, 500, 1]; const was = await top(); await p.hands([['Start', [f]]]); for (let i = 1; i <= 8; i++) await p.hands([['Move', [f = [X, 500 - 9 * i, 1]], 20]]); await sleep(rest); if (await top() < was + 30) throw new Error('the finger does not scroll'); }, told = () => p.js('told.splice(0)'), back = async () => { await p.tap('Restart firmware'); await p.see('on printer', 20000); await till(p, `sim.o.webhooks.state==='ready'`); await sleep(800); };
+  // it is still scrolling, and then it rests on the glass
+  await scroll(); await p.hands([['Start', [f, [x, y, 2]], 80], ['End', [], 200]]); eq([await now(), await told()], [[true, 'ready'], ['touchstart']], 'one press'); await scroll(300); await p.hands([['Start', [f, [x, y, 2]], 80], ['End', [], 200]]); await p.see('Emergency stop activated'); eq(await now(), [false, 'shutdown'], 'two');
+  await back();
+  // it stays there for both
+  await scroll(300); const one = (n, id, dx = 0) => p.js(`(()=>{const e=document.querySelector('[data-act=estop]'),f=new Touch({identifier:${id},target:e,clientX:${x}+${dx},clientY:${y}});e.dispatchEvent(new TouchEvent('${n}',{bubbles:true,changedTouches:[f],touches:${n === 'touchstart' ? '[f]' : '[]'}}))})();0`), tap = async () => { await one('touchstart', 7); await sleep(80); await one('touchend', 7); await sleep(150); };
+  await tap(); eq(await now(), [true, 'ready'], 'one press beside a finger that stays'); await tap(); await till(p, `sim.o.webhooks.state==='shutdown'`); await p.hands([['End', [], 200]]); await back();
+  // a palm is one press here too, also when it comes off bit by bit, and what leaves STOP or is taken back is none
+  await scroll(300); await p.hands([['Start', [f, [x - 25, y, 2]], 20], ['Start', [f, [x - 25, y, 2], [x + 25, y, 3]], 80], ['End', [], 400]]); eq(await now(), [true, 'ready'], 'a palm'); await sleep(4000); eq(await now(), [false, 'ready'], 'over');
+  await one('touchstart', 7, -25); await one('touchstart', 8, 25); await one('touchend', 7, -25); await sleep(500); await one('touchend', 8, 25); await sleep(200); eq(await now(), [true, 'ready'], 'one after the other'); await sleep(4000);
+  await scroll(300); await p.hands([['Start', [f, [x, y, 2]], 60], ['Move', [f, [x, y - 200, 2]], 60], ['End', [], 300]]); eq(await now(), [false, 'ready'], 'let go beside it'); await one('touchstart', 7); await one('touchcancel', 7); await one('touchend', 7); await sleep(200); eq(await now(), [false, 'ready'], 'canceled');
+  // told both ways, as without another finger, it is one.  And the next tap is one as ever
+  await told(); await p.touch(x, y); eq([await now(), await told()], [[true, 'ready'], ['pointerdown', 'touchstart']], 'both ways'); await sleep(4000); await p.tap('Home'); eq(await p.js('dockside.ui.view'), 'home', 'the next tap');
+});
+await test('403: two taps on STOP stop the printer, also when a busy page hears of both at once', 'speed=2&port=asks&scene=print', async (p) => {
+  await p.see('Printing'); await sleep(500); const { x, y } = await p.find('STOP'), now = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), again = async () => { await p.tap('Restart firmware'); await p.see('Ready'); await p.see('STOP'); await sleep(300); };
+  const busy = (ms) => { const done = p.js(`new Promise((r)=>{const t=performance.now();while(performance.now()-t<${ms});r(0)})`); return sleep(30).then(() => () => done); }, taps = (n, gap) => p.thumb(Array.from({ length: n }, () => [['down', x, y, 50], ['up', x, y, gap - 50]]).flat());
+  // (not busy: as ever)
+  await taps(2, 200); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], 'two taps, not busy'); await again();
+  // two and three, by a finger; its late clicks leave STOP alone
+  for (const [n, ms] of [[2, 450], [3, 700]]) { const free = await busy(ms); await taps(n, 200); await free(); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], `${n} taps in ${ms} ms`); await again(); }
+  // one is one
+  const free = await busy(450); await taps(1, 200); await free(); await sleep(500); eq(await now(), [true, 'ready'], 'one tap'); await sleep(4000); eq(await now(), [false, 'ready'], 'over');
+  // a palm is one press: both of its spots lift within the same moment, or are down together
+  const at = (n, on, ms) => sleep(ms).then(() => p.hands([[n, on, 0]])), a = [x - 30, y, 0], b = [x + 30, y, 1];
+  { const free = await busy(600); await Promise.all([at('Start', [a], 0), at('Start', [a, b], 40), at('End', [], 300)]); await free(); await sleep(400); eq(await now(), [true, 'ready'], 'a palm'); await sleep(4000); }
+  // two presses of a key
+  await p.focus('.stop'); { const free = await busy(600); await Promise.all([p.key('Enter'), sleep(220).then(() => p.key('Enter'))]); await free(); await p.see('Emergency stop activated'); await sleep(300); eq(await now(), [false, 'shutdown'], 'two presses of Enter'); }
+});
+// (what a browser tells the page of a finger, in order: tapsOf(p) from then on, and empties it)
+const tapsOf = async (p) => { await p.js(`window.seen0||=(()=>{const l=[];for(const n of ['contextmenu','click','pointercancel'])addEventListener(n,(e)=>e.detail===0&&n==='click'?0:l.push(n),true);return l})();0`); return p.js('seen0.splice(0)'); };
+const placeOf = (p, sel) => p.js(`(()=>{const e=document.querySelector('${sel}');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`), long = (p, b, ms) => p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 500]]);
+for (const W of [0, 390]) await test(`360: a plain button acts when the finger lifts from it, however long it was down, and once${W ? ', on a phone' : ''}`, `speed=5&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  // (no tool change: the words for one move the page of a phone under the finger, and that is another matter)
+  await runsL(p); await p.js('sim.job.next=1e6;0'); if (W) await p.size(390, 844, true); await tapsOf(p); const sent = (re) => ran(p, re), state = () => p.js('sim.o.print_stats.state');
+  // (0.9 s is a long press for the browser: it makes no tap of it.  0.4 s is none, and it makes one, which is no second press)
+  for (const [ms, says] of [[900, true], [400, false]]) {
+    await p.js('ran.length=0'); await long(p, await p.ready('Pause'), ms); await p.see('Paused'); eq([await sent('/PAUSE/'), (await tapsOf(p)).includes('contextmenu')], [['PAUSE JOB=1'], says], `Pause, ${ms} ms`);
+    // a button that has to be held: not with a short one, and once with a long one
+    await sleep(600); const b = await p.ready('Resume'); await long(p, b, 200); eq([await sent('/RESUME/'), await state()], [[], 'paused'], 'Resume, too short'); await long(p, b, 900); await p.see('Printing'); eq((await sent('/RESUME/')).length, 1, 'Resume'); await tapsOf(p); await sleep(600);
+  }
+  // it opens a question, and is no answer to it
+  for (const ms of [900, 400, 100]) { await long(p, await p.ready('Cancel print'), ms); await p.see('Cancel this print?'); eq([await p.at(), await state()], ['Cancel this print?', 'printing'], `Cancel print, ${ms} ms`); await p.tap('Keep printing'); await p.gone('Cancel this print?'); }
+  // it slides off its button, or the button is one for another print by then: nothing, and only that is said
+  await p.js('ran.length=0'); const a = await p.ready('Pause'), drag = [['down', a.x, a.y, 60], ...p.line([a.x, a.y], [a.x, a.y - 160], 6).slice(1).map(([x, y]) => ['move', x, y, 30]), ['up', a.x, a.y - 160, 500]]; await p.thumb(drag); eq([await sent('/PAUSE/'), (await p.text()).includes('just changed')], [[], false], 'let go beside it');
+  await p.js(`setTimeout(()=>{const pub=sim.publish;sim.publish=()=>{};sim.finish('complete');sim.scenarios.print();sim.publish=pub;sim.publish()},300);0`); await long(p, await p.ready('Pause'), 900); await p.see('This has just changed. Check it, then tap again.'); eq(await sent('/PAUSE/'), [], 'for another print by then');
+});
+// (the browser moves such a finger onto the button, and tells the page where it is all the same)
+for (const W of [0, 390]) await test(`360: a finger that comes down just beside a button presses it, however long, and STOP too${W ? ', on a phone' : ''}`, `speed=5&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  await runsL(p); await p.js('sim.job.next=1e6;0'); if (W) await p.size(390, 844, true); const sent = (re) => ran(p, re), armed = () => p.js('!!dockside.ui.armed');
+  const beside = async (label, dx, dy) => { const b = await p.ready(label), at = { x: b.x + dx * (b.w / 2 + 3), y: b.y + dy * (b.h / 2 + 3) }; eq(await p.js(`document.elementFromPoint(${at.x},${at.y})?.closest('[data-act]')?.dataset.act??null`), null, `beside ${label}`); return at; };
+  for (const ms of [100, 400, 900]) {
+    await p.js('ran.length=0;0'); await long(p, await beside('Pause', 0, -1), ms); await p.see('Paused', 3000); eq(await sent('/PAUSE/'), ['PAUSE JOB=1'], `Pause, ${ms} ms`);
+    await sleep(600); await long(p, await p.ready('Resume'), 900); await p.see('Printing'); await sleep(600);
+    // STOP, on the side where nothing else is.  Then it takes a second tap, and that is not made here
+    await long(p, W ? await beside('STOP', 0, -1) : await beside('STOP', 1, 0), ms); eq(await armed(), true, `STOP, ${ms} ms`); await p.js('dockside.set({armed:0});0'); await sleep(500);
+  }
+  // further away it is beside it, and one that slides off is, too
+  const far = await beside('Pause', 0, -1), up = { x: far.x, y: far.y - 40 }; await p.js('ran.length=0;0'); if (await p.js(`!document.elementFromPoint(${up.x},${up.y})?.closest('[data-act]')`)) for (const ms of [100, 900]) await long(p, up, ms);
+  await p.thumb([['down', far.x, far.y, 60], ...p.line([far.x, far.y], [far.x, far.y - 90], 5).slice(1).map(([x, y]) => ['move', x, y, 60]), ['up', far.x, far.y - 90, 500]]); eq(await sent('/PAUSE/'), [], 'not beside it');
+});
+await test('360: a long press on a move arrow is one move, and the long press on a file and on the bed stay what they are', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); await tapsOf(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await tapsOf(p); const moves = () => ran(p, '/SCREEN_MOVE/');
+  await long(p, await p.find('X plus'), 900); await sleep(300); eq([await moves(), await tapsOf(p)], [['SCREEN_MOVE X=10'], ['contextmenu']], '900 ms'); await p.ready('X plus'); await long(p, await p.find('X plus'), 100); await sleep(300); eq((await moves()).length, 2, '100 ms');
+  await p.ready('X plus'); await sleep(500); await long(p, await placeOf(p, '.bed .area'), 300); eq((await moves()).length, 2, 'the bed, too short'); const m = await placeOf(p, '.bed .area'); await long(p, { x: m.x - 60, y: m.y - 40 }, 900); await sleep(300); eq((await moves()).length, 3, 'the bed, held');
+  // (the menu of the file, whose Delete lies over that of the question that it opens: the tap that the browser makes of 0.4 s comes down there)
+  await p.tap('Files'); await p.see('on printer'); const f = await p.find('runout_test'); await long(p, f, 900); await p.see('Start later'); eq(await p.js('dockside.ui.file'), null, 'the menu, and not the file'); await sleep(600);
+  for (const [ms, says] of [[120, 'click'], [400, 'click'], [900, 'contextmenu']]) { await tapsOf(p); await long(p, await p.find('Delete'), ms); await p.see('permanently deletes the file'); await sleep(300); eq(await tapsOf(p), [says], `what the browser makes of ${ms} ms`); eq(await p.js(`dockside.s.files.some((f)=>f.path==='runout_test.gcode')&&!!document.querySelector('.over .dlg')`), true, `Delete, ${ms} ms: asked, and not answered`); await p.tap('Keep file'); await p.gone('permanently deletes'); if (ms < 900) { await long(p, await p.find('runout_test'), 900); await p.see('Start later'); await sleep(600); } }
+  await long(p, await p.find('runout_test'), 120); await till(p, `dockside.ui.file==='runout_test.gcode'`);
+});
+// (a flick at the edge of the page or list, and while it still glides a finger on what is wanted, as soon as that is in sight.  It says how far
+// the page had gone when the finger came down.  And how many ms after the last move that was: on a busy computer it can be that late that
+// the page is at rest again.  There the flick itself can be too slow as well, and the page stops short of it: then it is flicked once more, from where it began)
+const glide359 = async (p, sel, ms, { x = 8, y = 420, by = 84, dy = 0, of = 'scrollY', least = 20, slow = 0 } = {}) => {
+  await p.js(`window.late359||=(()=>{const o={t:-1e6,is:0};addEventListener('scroll',(e)=>o.t=e.timeStamp,true);addEventListener('pointerdown',(e)=>o.is=Math.round(e.timeStamp-o.t)||0,true);return o})();0`);   // (|| 0: not -0, which comes here as undefined)
+  const flick = () => p.thumb([['down', x, y + (slow && slow + 20), 10], ...Array.from({ length: slow }, (_, i) => ['move', x, y + slow - i - 1, 100]), ...Array.from({ length: 6 }, (_, i) => ['move', x, y - by / 6 * (i + 1), 10]), ['up', x, y - by, 0]]);   // (slow: dragged for that many tenths of a second before it is thrown)
+  await flick(); let more = 2;
+  for (let end = Date.now() + 1500; ;) { const b = await p.js(`(()=>{const e=document.querySelector('${sel}'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2+${dy};return{x,y,at:${of},hit:e.contains(document.elementFromPoint(x,y+16))&&e.contains(document.elementFromPoint(x,y-8))}})()`);
+    if (b.hit && b.at >= least) { await p.thumb([['down', b.x, b.y, ms], ['up', b.x, b.y, 400]]); return p.js('late359.is'); }
+    if (Date.now() > end) { if (!more--) throw new Error(`${sel} never came under the finger while the page glided: ${JSON.stringify(b)}`); await p.js(of === 'scrollY' ? 'scrollTo(0,0)' : `${of}=0;0`); await sleep(400); await flick(); end = Date.now() + 1500; } }
+};
+await test('359: on a phone a finger that stops a gliding page starts nothing, and presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); const HOME = '[data-act=home][data-hold]', none = async (what) => { await sleep(300); eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], what); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400); };
+  await p.js(`window.ends=[];for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);0`);
+  await p.tap('Control'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0');
+  // (the page was on its way when the finger came down: else this says nothing.  On a busy computer it can be at rest again by then, and there
+  // the finger counts.  So it is done once more, after what that has done is undone)
+  const during = async (what, sel, ms, o, undo = () => 0) => {
+    for (let n = 1; ; n++) {
+      await p.js('ends.length=0'); const late = await glide359(p, sel, ms, o), e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'); if (late < 100 && i > 1 && e[i - 1][0] === 'scroll' && e[i - 1][1] > e[i - 2][1]) return none(what);
+      if (n > 7) throw new Error(`${what}: no glide, the last move was ${late} ms before the finger: ${JSON.stringify(e.slice(-8))}`); await sleep(2500); await undo(); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+    }
+  };
+  await during('Home, during the glide', HOME, 800, {}, async () => { if ((await ran(p, '/HOME/')).length) await till(p, `sim.o.toolhead.homed_axes==='xyz'`); await p.js(`sim.run('M84');0`); await p.see('Not homed'); });
+  // at rest it is a hold as ever, and a flick that begins on it is none
+  await p.js(`document.querySelector('${HOME}').scrollIntoView({block:'center'})`); await sleep(400); const b = await placeOf(p, HOME); await p.thumb([['down', b.x, b.y, 12], ...Array.from({ length: 6 }, (_, k) => ['move', b.x, b.y - 14 * (k + 1), 12]), ['move', b.x, b.y - 84, 700], ['up', b.x, b.y - 84, 700]]); await none('a flick that begins on it');
+  // the page moves under a finger that is down already, as when it was too busy to tell of its glide before
+  { const b = await placeOf(p, HOME); await Promise.all([long(p, b, 800), sleep(250).then(() => p.js('scrollBy(0,scrollY>40?-30:30)'))]); await none('it moved under the finger'); }
+  await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(500);
+  // the bed, and a move arrow with a short touch
+  const homed = async () => { if (await p.js(`sim.o.toolhead.homed_axes!=='xyz'`)) { await p.js(`sim.run('SCREEN_HOME');0`); await till(p, `sim.o.toolhead.homed_axes==='xyz'`); } };
+  await during('the bed, during the glide', '.map[data-long]', 800, { least: 12 }, homed); for (const n of [1, 2]) await during(`an arrow that only stopped it, ${n}`, '.jog.Ym', 80, {}, homed);
+  const m = await placeOf(p, '.bed .area'); await long(p, { x: m.x - 30, y: m.y - 20 }, 800); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 1, 'the bed, at rest'); await p.ready('Y minus'); await long(p, await placeOf(p, '.jog.Ym'), 80); await sleep(300); eq((await ran(p, '/SCREEN_MOVE/')).length, 2, 'an arrow, at rest'); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+  // the bar of the pages and STOP don't glide with it
+  await glide359(p, '.stop', 60); eq(await p.js('!!dockside.ui.armed'), true, 'STOP, during the glide'); await sleep(4100); await p.js('scrollTo(0,0)'); await sleep(300); await glide359(p, 'nav [data-arg=files]', 60); eq(await p.js('dockside.ui.view'), 'files', 'another page, during the glide');
+  // a file
+  const file = async () => { await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await sleep(600); }; await file(); await p.js('ran.length=0;scrollTo(0,0)'); await sleep(400);
+  await during('Start print, during the glide', '[data-act=start]', 800, {}, async () => { if (await p.js(`sim.o.print_stats.state==='printing'`)) { await p.js(`dockside.acts.go('home');0`); await cancel(p); await p.js('dockside.acts.plateok();0'); await p.see('The plate is clear'); await p.tap('Close'); await till(p, `sim.o.print_stats.state==='standby'`); await p.js(`dockside.acts.go('files');0`); } await file(); });
+  await long(p, await placeOf(p, '[data-act=start]'), 800); await till(p, `sim.o.print_stats.state==='printing'`);
+});
+await test('359: a list that glides on the display opens nothing under the finger that stops it', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.sim('library'); await p.tap('Files'); await p.see('310 on printer'); await sleep(600); const F = '.files .f:nth-child(17)', is = () => p.js(`[dockside.ui.file,dockside.ui.sheet?.k||'',dockside.ui.selecting]`);
+  for (const ms of [80, 800]) { await p.js(`document.querySelector('.files').scrollTop=0;0`); await sleep(400); await glide359(p, F, ms, { x: 700, y: 600, by: 240, of: `document.querySelector('.files').scrollTop` }); eq(await is(), [null, '', false], `${ms} ms on a file, during the glide`); }
+  await sleep(400); await long(p, await placeOf(p, F), 800); await p.see('Start later'); await p.key('Escape'); await sleep(500); await long(p, await placeOf(p, F), 80); await till(p, '!!dockside.ui.file');
+});
+// (as Chromium has it on Linux: no tap is made of a finger that stops what the last one has thrown, and that goes on for 2 s at most, or until
+// the page has come to rest.  Where the browser does make one, it is taken away here.  A finger that comes later than that has its tap)
+const deaf = (p, is = true) => p.js(`window.deaf359??=(()=>{const o={is:0,up:-1e6,on:false,no:false};let at=[0,0];
+  for(const n of ['mousedown','mouseup','click'])addEventListener(n,(e)=>{if(o.no&&e.isTrusted){e.stopImmediatePropagation();e.preventDefault()}},true);
+  addEventListener('scroll',()=>o.on=true,true);addEventListener('scrollend',()=>o.on=false,true);
+  addEventListener('pointerdown',(e)=>{o.no=o.is&&(o.on||e.timeStamp-o.up<2000);o.up=-1e6;at=[e.clientX,e.clientY]},true);
+  addEventListener('pointerup',(e)=>{if(Math.hypot(e.clientX-at[0],e.clientY-at[1])>=15)o.up=e.timeStamp},true);return o})();deaf359.is=${is};0`);
+const drag359 = (p, a, b) => p.fingers([p.line(a, b)], 200, 250);
+// (it scrolls there from 15 px on only: one that slips by less is a tap, if it makes one)
+await test('359: a tap on a file right after a flick opens it, also when its finger slips a little', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await deaf(p); await p.tap('Files'); await p.see('on printer'); await sleep(600);
+  for (const [dx, dy] of [[0, 0], [0, -9], [0, 12], [9, 0]]) {
+    await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.see('Start print'); await sleep(700); await p.thumb([['down', 500, 45, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 560 + 60 * k, 45, 16]), ['up', 860, 45, 500]], 'desktop'); eq(await p.js('dockside.ui.file'), null, 'a flick goes back');
+    const { x, y } = await placeOf(p, '.files .f:nth-child(3)'); await p.thumb([['down', x, y, 20], ['move', x + dx / 2, y + dy / 2, 30], ['move', x + dx, y + dy, 30], ['up', x + dx, y + dy, 700]], 'desktop'); eq([!!(await p.js('dockside.ui.file')), await p.js('deaf359.no')], [true, true], `it slips by ${dx}, ${dy}`);
+  }
+});
+await test('359: the tap right after a flick or a drag counts, also when the browser takes it for a finger that stops something', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); const view = () => p.js('dockside.ui.view'), on = (q) => p.hands([['Start', [q], 60], ['End', [], 100]]), to = async (label) => { const b = await p.find(label); await on([b.x, b.y]); };
+  await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await sleep(600);
+  for (const is of [true, false]) { const how = is ? ', and no tap is made of it' : ''; await deaf(p, is);
+    await p.js(`dockside.acts.go('files');dockside.acts.file('cable_clip_4x.gcode');0`); await p.see('Start print'); await sleep(600); await drag359(p, [500, 45], [900, 45]); eq(await p.js('dockside.ui.file'), null, 'a flick goes back'); await to('Control'); eq(await view(), 'control', `after a flick${how}`);
+    await p.js(`dockside.acts.go('home');0`); await sleep(600); await p.js(`dockside.acts.tool(1);0`); await till(p, `!!document.querySelector('.over .grab')`); await sleep(600); const g = await p.js(`(()=>{const r=document.querySelector('.over .grab').getBoundingClientRect();return[r.x+r.width/2,r.y+20]})()`); await drag359(p, g, [g[0], g[1] + 260]); eq(await p.js('dockside.ui.sheet'), null, 'it is pulled down'); await to('Files'); eq(await view(), 'files', `after a sheet that was pulled down${how}`);
+    await p.js(`dockside.acts.go('settings');0`); await p.see('Brightness'); await sleep(600); const b = await p.js(`(()=>{const r=document.querySelector('[data-slide=bright]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, b, [b[0] + 90, b[1]]); await to('Control'); eq(await view(), 'control', `after a bar${how}`);
+    // once, and not once more when the browser makes a tap of it after all
+    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); await drag359(p, [640, 700], [640, 630]); await to('X plus'); await sleep(500); eq(await ran(p, '/./'), ['SCREEN_MOVE X=10'], `a move arrow after a drag${how}`);
+    // (a quick swipe that begins on a button is no tap of it, as ever)
+    await p.ready('X plus'); await sleep(900); await p.js('ran.length=0;0'); const s = await p.find('X plus'); await drag359(p, [640, 700], [640, 630]); await p.fingers([p.line([s.x, s.y], [s.x - 24, s.y])], 80, 250); await sleep(500); eq(await ran(p, '/./'), [], `a short swipe over an arrow after a drag${how}`);
+    await p.js(`dockside.acts.go('home');0`); await p.see('Ready'); await sleep(600); await p.js('ran.length=0;0'); const l = await p.js(`(()=>{const r=document.querySelector('[data-act=light]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await drag359(p, [640, 700], [640, 630]); await on(l); await sleep(600); eq((await ran(p, '/SET_LED/')).length, 1, `a switch after a drag${how}`);
+  }
+});
+await test('359: on a phone the bar of the pages counts while the page glides, also when the browser makes no tap of that, and what glides presses nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await deaf(p);
+  const control = async () => { await p.js(`dockside.acts.go('control');scrollTo(0,0);0`); await sleep(700); await p.js('ran.length=0;0'); }, FILES = 'nav [data-arg=files]';
+  // (it counts each time.  But only while the browser isn't done with the glide does that say something: on a busy computer the finger can be later
+  // than that.  And where the page has come to its end, the browser is done at once on Linux, and not on a Mac: so there it need not be before that)
+  await p.js(`window.glid359=true;addEventListener('scroll',()=>glid359=true,true);addEventListener('scrollend',()=>glid359=false,true);addEventListener('pointerdown',()=>window.then359=glid359,true);0`);
+  const another = async (what, go, always = true) => { for (let n = 1; ; n++) { await control(); await go(); eq(await p.js('dockside.ui.view'), 'files', `another page, ${what}`); if (await p.js('then359') || (!always && n > 2)) return; if (n > 7) throw new Error(`${what}: the browser was done with it before the finger came, ${n} times`); } };
+  await another('during the glide', () => glide359(p, FILES, 60));
+  await another('when this one has come to its end', async () => { const b = await placeOf(p, FILES); await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 500 - 50 * (i + 1), 5]), ['up', 8, 200, 250]]); await long(p, b, 60); }, false);
+  for (const ms of [80, 400]) for (let n = 1; ; n++) {
+    await control(); const late = await glide359(p, '.jog.Ym', ms); if (late >= 100 && n < 8) { await sleep(1500); continue; }   // (at rest again, so it counts)
+    await sleep(300); eq([late < 100, await ran(p, '/./')], [true, []], `a move arrow during the glide, ${ms} ms, ${late} ms after its last move`); break;
+  }
+});
+// (a display that is slow hears of the whole glide as of one jump, and then of the finger.  The page is at its end by then, so it doesn't move under that finger either)
+await test('359: on a page that is busy a finger that stops its glide starts nothing', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const HOME = '[data-act=home][data-hold]';
+  await p.js(`window.ends=[];window.busy359={};for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY)]),true);{const work=(ms)=>{const t=performance.now();while(performance.now()-t<(ms||0));};addEventListener('pointerdown',()=>{if(busy359.nth===++busy359.n)work(busy359.down)},true);addEventListener('pointercancel',()=>work(busy359.taken));addEventListener('touchend',()=>{const ms=busy359.let;if(!ms)return;busy359.let=0;ends.push(['lift',Math.round(scrollY)]);work(ms)},true)}window.frames359=[];(function f(t){frames359.push([t,scrollY]);requestAnimationFrame(f)})(0);addEventListener('pointerdown',(e)=>window.down359=e.timeStamp,true);0`);
+  // busy when the browser takes the finger, when that lifts after a slow drag, and when a second flick begins: there the page hears that the first glide is over after that finger has gone
+  for (const [what, o] of [['one flick', { taken: 400 }], ['a slow drag, and then a throw', { let: 400 }], ['two flicks', { nth: 2, down: 120 }]]) for (let n = 1, tries = 0; n < 4; n++) {
+    await p.js('scrollTo(0,0)'); await sleep(500); await p.js(`ran.length=0;ends.length=0;frames359.length=0;busy359={n:0,...${JSON.stringify(o)}};0`);
+    if (o.nth) await p.thumb([['down', 8, 500, 10], ...Array.from({ length: 6 }, (_, i) => ['move', 8, 490 - 10 * i, 10]), ['up', 8, 440, 50]]);
+    await glide359(p, HOME, 800, { y: o.let ? 470 : 500, by: o.nth ? 240 : o.let ? 200 : 300, least: o.let ? 280 : 200, slow: o.let ? 27 : 0 }); await sleep(300);
+    // (since when it was at rest, by what the frames showed at their time: such a page hears of the glide a long time after it has come to its end.  Not by those after that: homing makes the page longer)
+    const late = await p.js(`(()=>{const l=frames359.filter(([t])=>t<down359+120);return Math.round(down359-l.find(([,y],i)=>l.slice(i).every((f)=>f[1]===y))[0])||0})()`), e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), from = e.slice(0, i).findLastIndex(([w]) => w !== 'scroll'), jumps = i - from - 1;
+    if (late < 100) eq([await ran(p, '/./'), await p.js('sim.o.print_stats.state')], [[], 'standby'], `Home, ${what}, ${n}`);
+    if (late < 100 && jumps > 0 && jumps < 4) continue;
+    // (the page was at rest again, where the finger counts, or not that busy: then this one says nothing)
+    if (++tries > 25) throw new Error(`${what}: it wasn’t busy, or didn’t glide, ${n}, ${late} ms: ${JSON.stringify(e)}`); n--; await sleep(2500); await p.js(`sim.run('M84');0`); await p.see('Not homed');
+  }
+  await p.js('busy359={};scrollTo(0,0)'); await p.see('Not homed'); await sleep(500); await p.js('ran.length=0;0'); await long(p, await placeOf(p, HOME), 800); await p.gone('Not homed'); eq(await ran(p, '/HOME/'), ['SCREEN_HOME'], 'Home, at rest');
+});
+// (a short touch is over before such a page hears of anything: of the finger, that it has lifted, and only then that the page has moved.  And
+// it can come so that the page has heard of no move at all, or right before it isn't busy any more)
+await test('359: ... nor does a short one, which the page hears of before it hears that it has glided', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 600, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await sleep(600);
+  await p.js(`window.ends=[];window.work359=null;for(const n of ['pointerdown','scroll'])addEventListener(n,(e)=>ends.push([n,Math.round(scrollY),e.target.closest?.('.jog.Ym')?1:0]),true);{const go=()=>{const w=work359;work359=null;const t=performance.now();while(performance.now()-t<w.ms);};addEventListener('pointercancel',()=>work359?.at==='taken'&&go());addEventListener('touchend',()=>work359?.at==='lift'&&setTimeout(go,work359.in),true)}0`);
+  // at: when the page begins to be busy.  ms: for how long.  when: how long after the throw the finger comes.  gone: how far the page thinks that it has gone by then
+  for (const [what, o] of [['busy right after the throw', { at: 'lift', in: 30, ms: 400, when: 150, gone: 150 }], ['a page that has heard of no move', { at: 'taken', ms: 600, when: 200, gone: 0 }], ['a finger right before the page goes on', { at: 'lift', in: 30, ms: 200, when: 205, gone: 150 }]]) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`${what}: the page never glided under a finger that it heard of too late: ${JSON.stringify(await p.js('ends.slice(-8)'))}`);
+    const from = o.gone ? 0 : 140; await p.js(`scrollTo(0,${from})`); await sleep(600); const a = await p.js(`(()=>{const r=document.querySelector('.jog.Ym').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`); await p.js(`ran.length=0;ends.length=0;work359=${JSON.stringify(o)};0`);
+    await p.thumb([['down', 8, 420, 10], ...Array.from({ length: 6 }, (_, k) => ['move', 8, 400 - 20 * k, 10]), ['up', 8, 300, o.when], ['down', a.x, Math.min(570, a.y - o.gone), 60], ['up', a.x, Math.min(570, a.y - o.gone), 700]]);
+    const e = await p.js('ends'), i = e.findLastIndex(([w]) => w === 'pointerdown'), on = e[i][2] && e.at(-1)[1] > e[i][1] + 20; if (!on) continue;   // (on the arrow, as the page saw it, and that was still on its way)
+    n++; eq(await ran(p, '/./'), [], `${what}, ${n}`);
+  }
+  // as busy, and nothing was thrown: there the finger counts
+  await p.js('scrollTo(0,120)'); await sleep(2600); const a = await placeOf(p, '.jog.Ym'); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<400);},50);0`); await sleep(120); await p.thumb([['down', a.x, a.y, 60], ['up', a.x, a.y, 900]]); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10'], 'without a flick');
+});
+await test('359: ... but after a finger that has thrown nothing the next one counts at once', 'page&narrow&speed=1&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.size(390, 800, true); await ear(p); await sleep(800); await p.js(`window.work359=0;addEventListener('pointercancel',()=>{const ms=work359,t=performance.now();work359=0;while(performance.now()-t<ms);});0`); const PAUSE = '#screen main [data-act=pause]';
+  for (const busy of [0, 900]) {
+    await p.js('scrollTo(0,0)'); await sleep(700); await p.js(`dockside.seen();ran.length=0;work359=${busy};0`); await p.thumb([['down', 380, 400, 20], ...Array.from({ length: 6 }, (_, k) => ['move', 380, 390 - 10 * k, 40]), ['move', 380, 340, 300], ['up', 380, 340, 0]]);
+    await till(p, 'scrollY>40'); const b = await placeOf(p, PAUSE); await p.thumb([['down', b.x, b.y, 80], ['up', b.x, b.y, 300]]); await till(p, `ran.some((l)=>/^PAUSE/.test(l))`, 3000); await p.see('Paused'); await p.ready('Resume'); if (!busy) { await p.js(`sim.run('RESUME');0`); await p.gone('Paused'); await p.ready('Pause'); await sleep(600); }
+  }
+  // where a tap has no number (Safari): Resume is held, of which the browser makes no tap, and later Pause is tapped in the same place
+  await p.js(`addEventListener('click',(e)=>Object.defineProperty(e,'pointerId',{value:undefined}),true);0`); await p.js('scrollTo(0,0)'); await sleep(700); const r = await p.ready('Resume'); await p.thumb([['down', r.x, r.y, 900], ['up', r.x, r.y, 200]]); await p.see('Printing'); await p.ready('Pause'); await sleep(1500);
+  await p.js('ran.length=0;0'); const b = await placeOf(p, PAUSE); eq(Math.hypot(b.x - r.x, b.y - r.y) < 30, true, 'Pause is where Resume was'); await p.thumb([['down', b.x, b.y, 80], ['up', b.x, b.y, 900]]); eq((await ran(p, '/^PAUSE JOB/')).length > 0, true, 'Pause after a Resume that was held');
+});
+// (homed, and from then on what is sent is only noted: the head stays, and every button as it is)
+// (most printers serve the page by http, and there the browser tells only the last of the places where a finger has been: tests are at localhost, where it tells them all)
+const http359 = (p) => p.js('delete PointerEvent.prototype.getCoalescedEvents;0');
+const homed359 = async (p, H) => { await p.see('Ready'); await p.size(390, H, true); await ear(p); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Y minus'); await sleep(600); await p.js('sim.run=(l)=>{ran.push(l);return Promise.resolve()};0'); };
+// (a page that is busy.  work: for how long, once the browser has taken a finger.  heavy: a slow display, where each frame takes that long, by tasks or by what the
+// frames themselves do (by).  seen: what it has heard, and where the page was at the time of each frame, by what the browser says with it)
+const slow359 = (p, of = 'document.scrollingElement') => p.js(`window.slow359={work:0,heavy:0,by:'',seen:[]};{const o=slow359,spend=(ms)=>{const t=performance.now();while(performance.now()-t<ms);},y=()=>${of}?.scrollTop||0;
+  (function f(t){o.seen.push(['frame',t,y()]);if(o.by==='frames')spend(o.heavy);requestAnimationFrame(f)})(0);(function f(){if(o.by==='tasks')spend(o.heavy);setTimeout(f,o.by==='tasks'?0:30)})();
+  addEventListener('pointercancel',()=>{const ms=o.work;o.work=0;spend(ms)});for(const n of ['pointerdown','pointercancel'])addEventListener(n,(e)=>o.seen.push([n,e.timeStamp,y(),e.target.closest?.('[data-act],[data-slide]')?.className||'']),true)}0`);
+const heard359 = async (p) => { const l = await p.js('slow359.seen'), down = l.findLast(([n]) => n === 'pointerdown'), frames = l.filter(([n]) => n === 'frame'), end = l.at(-1)[2], t = down[1]; return { on: down[3], from: down[2], end, taken: l.some(([n]) => n === 'pointercancel'), before: frames.findLast(([, x]) => x <= t)?.[2], rested: t - frames.find(([, x, y], i) => frames.slice(i).every((f) => f[2] === y))[1] }; };
+const thumb359 = ([x, y], by, when, n = 6, ms = 10) => [['down', x, y, ms], ...Array.from({ length: n }, (_, k) => ['move', x, y - by / n * (k + 1), ms]), ['up', x, y - by, when]], on359 = async (p, sel, most = 570) => { const b = await p.js(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); return [b[0], Math.min(most, b[1])]; };
+// (the page is busy once, for so long, and so long after the next finger has come down.  Chrome keeps timers back while a finger rests: so it is a frame that begins it)
+const stall359 = (p, after, ms) => p.js(`addEventListener('pointerdown',(e)=>{const f=()=>{if(performance.now()-e.timeStamp<${after})return requestAnimationFrame(f);const t=performance.now();while(performance.now()-t<${ms});};requestAnimationFrame(f)},{once:true});0`);
+const tap359 = (b, ms, then) => [['down', ...b, ms], ['up', ...b, then]];
+await test('359: ... nor does the second of two quick taps, or one right after a touch on something else', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 600); await slow359(p);
+  const a = async () => { await p.js('scrollTo(0,140)'); await sleep(900); return on359(p, '.jog.Ym'); };
+  for (const [what, first] of [['the same arrow', a], ['the same arrow, for longer', a], ['the same arrow, where a tap has no number', a], ['the bar of the pages', () => on359(p, 'nav [data-arg=control]')], ['no button', () => [380, 300]], ['STOP', () => on359(p, '.stop')]]) for (let n = 0, tries = 0; n < 2; tries++) {
+    if (tries > 12) throw new Error(`${what}: the page never glided under the last of these fingers: ${JSON.stringify(await heard359(p))}`);
+    const b = await a(), f = await first(); await p.js(`window.noid359??=(addEventListener('click',(e)=>noid359&&Object.defineProperty(e,'pointerId',{value:undefined}),true),false);noid359=${what.endsWith('number')};ran.length=0;slow359.seen=[];slow359.work=600;0`); await p.thumb([...thumb359([8, 420], 120, 150), ...tap359(f, what.endsWith('longer') ? 250 : 50, 60), ...tap359(b, 50, 900)]);
+    const h = await heard359(p); if (/Ym/.test(h.on) && h.end > h.from + 20) { n++; eq(await ran(p, '/./'), [], `after a touch on ${what}, ${n}`); } if (what === 'STOP') await sleep(4100);
+  }
+  // as busy, and nothing was thrown: there both of them count, each for itself
+  await a(); await sleep(1700); const b = await on359(p, '.jog.Ym'); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<500);},30);0`); await sleep(60); await p.thumb([...tap359(b, 50, 70), ...tap359(b, 50, 900)]); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10', 'SCREEN_MOVE Y=-10'], 'two taps without a flick');
+  // (one that is pressed for longer counts when it lifts, and the tap that the browser makes of it comes after that of the next finger has been heard)
+  for (const noid of [true, false]) for (const [l1, l2] of [[380, 60], [60, 380], [380, 380]]) { await sleep(900); await p.js(`noid359=${noid};ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<900);},30);0`); await sleep(60); await p.thumb([...tap359(b, l1, 80), ...tap359(b, l2, 1200)]); eq((await ran(p, '/./')).length, 2, `pressed for ${l1} and ${l2} ms${noid ? ', where a tap has no number' : ''}`); }
+  // (its tap has come, and then the page is busy)
+  for (const noid of [true, false]) for (const busy of [100, 300]) { await sleep(900); await p.js(`noid359=${noid};ran.length=0;addEventListener('click',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},100),{once:true,capture:true});0`); await p.thumb([...tap359(b, 380, 150), ...tap359(b, 60, 1200)]); eq((await ran(p, '/./')).length, 2, `a firm press, and a tap while the page is busy for ${busy} ms${noid ? ', where a tap has no number' : ''}`); }
+});
+// (Safari gives a tap no number, and the time at which it makes it.  So the tap of a finger on STOP that is heard late isn't known from a second one)
+await test('359: one tap on STOP is never two, whatever is touched right before or after it', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js(`window.halts=0;sim.shutdown=()=>{halts++};addEventListener('click',(e)=>{const t=performance.now();Object.defineProperty(e,'pointerId',{value:undefined});Object.defineProperty(e,'timeStamp',{value:t})},true);0`);
+  for (const after of [true, false]) for (let n = 1; n < 4; n++) {
+    await p.js('dockside.set({armed:0,halt:null});scrollTo(0,80);0'); await sleep(1000); const s = await p.js(`(()=>{const r=document.querySelector('.stop').getBoundingClientRect();return[r.x+r.width/2,r.top,r.bottom]})()`), b = await on359(p, '.jog.Ym'); await p.js(`halts=0;ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<500);},0);0`); await sleep(40);
+    if (after) { await p.thumb([...tap359([s[0], s[1] + 12], 60, 130), ...tap359(b, 60, 900)]); eq([await p.js('halts'), !!(await p.js('dockside.ui.armed')), await ran(p, '/./')], [0, true, ['SCREEN_MOVE Y=-10']], `STOP, and then an arrow, ${n}`); }
+    else { await p.thumb([['down', s[0], s[1] - 8, 30], ['move', s[0], s[1] - 18, 30], ['up', s[0], s[1] - 18, 120], ...tap359([s[0], s[1] + 12], 60, 900)]); eq([await p.js('halts'), !!(await p.js('dockside.ui.armed'))], [0, true], `a slip beside STOP, and then STOP, ${n}`); }
+  }
+  // (and two are two.  Safari can take a finger beside STOP for one on it, and then it gives only the tap to STOP)
+  for (const beside of [false, true]) { await p.js('dockside.set({armed:0,halt:null});halts=0;0'); await sleep(1000); const s = await p.js(`(()=>{const r=document.querySelector('.stop').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await p.thumb(tap359(s, 60, 300)); if (beside) await p.js(`{const q=document.querySelector('.stop'),x=q.getBoundingClientRect().left-4,o={bubbles:true,cancelable:true,clientX:x,clientY:${s[1]}},on=q.closest('nav');for(const n of ['pointerdown','pointerup'])on.dispatchEvent(new PointerEvent(n,{...o,pointerId:99,pointerType:'touch',isPrimary:true}));q.dispatchEvent(new MouseEvent('click',{...o,detail:1}))}0`); else await p.thumb(tap359(s, 60, 500)); await sleep(300); eq(await p.js('halts'), 1, `STOP twice${beside ? ', the second time beside it' : ''}`); }
+  // (after a flick on a busy page the browser can say of the finger on STOP that it was canceled: then only its touch presses, and the tap that the browser makes of it comes later)
+  for (let n = 1, c = 0; n < 7; n++) { await p.js('dockside.set({armed:0,halt:null});scrollTo(0,40);halts=0;0'); await sleep(1000); const s = await p.js(`(()=>{const r=document.querySelector('.stop').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.js(`window.cancels=0;{const busy=(ms)=>{const t=performance.now();while(performance.now()-t<ms);};let k=0;const f=()=>{if(++k===2){removeEventListener('touchend',f);busy(200)}};addEventListener('touchend',f);addEventListener('pointercancel',()=>{cancels++},{once:true});addEventListener('pointerdown',()=>setTimeout(()=>busy(380),40),{once:true})}0`); await sleep(40);
+    await p.thumb([['down', 8, 420, 60], ...[1, 2, 3, 4, 5].map((k) => ['move', 8, 420 - 8 * k, 8]), ['up', 8, 380, 300], ...tap359(s, 60, 1100)]); c += await p.js('cancels'); eq([await p.js('halts'), !!(await p.js('dockside.ui.armed'))], [0, true], `STOP once after a flick, ${n}`); if (n === 6) eq(c > 2, true, `it was canceled ${c} times of 6`); }
+});
+// (what is pressed firmly goes out at the lift, so it is for what was chosen by then, and before whatever is touched next)
+for (const http of [false, true]) await test(`359: a firm press goes out when the finger lifts${http ? ', over http' : ''}`, 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 844); if (http) await http359(p); await p.js(`dockside.acts.step('1');0`); await p.js('scrollTo(0,1e4)'); await sleep(900); const b = await on359(p, '.jog.Ym', 800), c = await p.js(`(()=>{const r=[...document.querySelectorAll('[data-act=step]')].find(e=>e.innerText.trim()==='50').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`);
+  for (const when of [40, 70]) for (let n = 1; n < 3; n++) { await p.js(`dockside.acts.step('1');ran.length=0;0`); await sleep(900); await p.thumb([...tap359(b, 400, when), ...tap359(c, 50, 600)]); eq([await ran(p, '/./'), await p.js('dockside.ui.step')], [['SCREEN_MOVE Y=-1'], 50], `the next finger comes ${when} ms later, ${n}`); }
+  // (one that trembles, and one that rolls aside over its button, on a slow page too.  Over http the second one counts only where the page has missed less than 80 ms
+  // of it: so a try in which this computer was slower than that says nothing)
+  await slow359(p); for (const heavy of [0, 100]) for (let n = 1; n < 4; n++) { await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 30], ...Array.from({ length: 29 }, (_, k) => ['move', b[0] + k % 2, b[1], 30]), ['up', ...b, 900]]); eq((await ran(p, '/./')).length, 1, `a finger that trembles, frames of ${heavy} ms, ${n}`); }
+  await p.js(`window.gaps359=[];{let last=0;const f=(t)=>{last=t;requestAnimationFrame(f)};requestAnimationFrame(f);addEventListener('pointermove',()=>gaps359.push(performance.now()-last),true)}0`);
+  for (const heavy of [0, 50]) for (let n = 1, tries = 0; n < 4; tries++) {
+    if (tries > 14) { console.log(`       (a finger that rolls, frames of ${heavy} ms: this computer was too slow for it, ${n - 1} of 3)`); break; }
+    await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;gaps359.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 300], ...[3, 6, 9, 11].map((d) => ['move', b[0] + d, b[1] - d / 4, 25]), ['up', b[0] + 11, b[1] - 3, 700]]);
+    if (http && (await p.js('gaps359')).some((ms) => ms > 70)) continue;
+    eq((await ran(p, '/./')).length, 1, `a finger that rolls, frames of ${heavy} ms, ${n++}`);
+  }
+});
+// (a page that is busy for all of two fingers hears of the lift of the second one before it hears of the tap of the first.  What the first one has chosen, or what was
+// chosen when it pressed, is what the move is for: 1 mm here, and never 50)
+await test('359: ... but not before the tap of the finger that came first', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 844); await p.js('scrollTo(0,1e4)'); await sleep(900); const b = await on359(p, '.jog.Ym', 800), at = (mm) => p.js(`(()=>{const r=[...document.querySelectorAll('[data-act=step]')].find(e=>e.innerText.trim()==='${mm}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), one = await at(1), fifty = await at(50);
+  for (const [what, from, first, then, end] of [['a move, and then a longer step', 1, b, fifty, 50], ['a shorter step, and then a move', 50, one, b, 1]]) for (const [long, busy] of [[330, 480], [550, 700], [760, 980]]) for (let n = 1; n < 3; n++) {
+    await p.js(`document.activeElement?.blur();dockside.acts.step('${from}');ran.length=0;0`); await sleep(900); await stall359(p, 0, busy); await p.thumb([['down', ...first, 30], ['move', first[0] + 1, first[1] + 2, 30], ['up', first[0] + 1, first[1] + 2, 60], ['down', ...then, long], ['up', ...then, 900]]); const sent = await ran(p, '/./'), step = await p.js('dockside.ui.step');
+    eq([sent, step], [['SCREEN_MOVE Y=-1'], end], `${what}, ${long} ms, ${n}`);   // (also where the browser makes no tap of the second one, as that was too long)
+  }
+  // (the first one has slipped, and the browser makes no tap of it: then nobody knows what the second one was for)
+  await p.js(`dockside.acts.step('50');ran.length=0;0`); await sleep(900); await stall359(p, 0, 980); await p.thumb([['down', ...one, 30], ['move', one[0] + 12, one[1], 30], ['up', one[0] + 12, one[1], 60], ['down', ...b, 760], ['up', ...b, 300]]); await p.see('This has just changed'); await sleep(900); eq(await ran(p, '/./'), [], 'after one that the browser makes no tap of');
+});
+// (over http the page isn't told where that finger has been, and it can lift beside where it came down)
+await test('359: over http a finger that scrolls there and back presses nothing, and changes no bar', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await http359(p); await slow359(p);
+  const back = async (sel, top, [x, y], aside, rest, what) => { for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`${what}: the page never went with that finger`);
+    await p.js(`scrollTo(0,${top});0`); await sleep(900); await p.js('ran.length=0;slow359.seen=[];0'); await stall359(p, rest - 20, 300); await p.thumb([['down', x, y, rest], ...[10, 20, 30, 20, 10, 2].map((d, k) => ['move', x + aside * (k + 1) / 6, y - d, 20]), ['up', x + aside, y - 2, 1100]]);
+    if (!(await p.js(`slow359.seen.some(([k,,y])=>k==='frame'&&Math.abs(y-${top})>5)`))) continue;
+    n++; eq(await ran(p, '/./'), [], `${what}, ${n}`);
+  } };
+  await p.js('scrollTo(0,120);0'); await sleep(600); const b = await on359(p, '.jog.Ym', 590); for (const aside of [2, 10, 20]) await back('.jog.Ym', 120, b, aside, 350, `an arrow, ${aside} px aside`);
+  await p.js(`dockside.acts.ctab('air');0`); await p.size(390, 400, true); await sleep(900); await p.js('scrollTo(0,60);0'); await sleep(600); const c = await p.js(`(()=>{const r=document.querySelector('[data-slide=fan]').getBoundingClientRect();return[r.x+r.width*.75,r.y+r.height/2]})()`), fan = (l) => l.filter((x) => /M10[67]/.test(x)).length;
+  await back('[data-slide=fan]', 60, c, 2, 60, 'a bar');
+  // (and what is meant counts: a tap on the bar, once the browser says that it was one, and two of them)
+  for (const [what, by, heavy, many] of [['a tap', '', 250, 1], ['a tap, slow frames', 'frames', 100, 1], ['two taps', 'frames', 100, 2]]) for (let n = 1; n < 3; n++) {
+    await p.js(`slow359.by='';scrollTo(0,60);sim.o.fan.speed=.2;sim.publish();0`); await sleep(900); const v = await p.js(`+document.querySelector('[data-slide=fan]').dataset.value`); await p.js(`ran.length=0;slow359.heavy=${heavy};slow359.by='${by}';0`); await sleep(300); if (!by) await stall359(p, 15, heavy);
+    await p.thumb(Array.from({ length: many }, () => [['down', ...c, 30], ['move', c[0] + 1, c[1], 30], ['move', c[0] + 1, c[1] + 1, 30], ['up', c[0] + 1, c[1] + 1, 250]]).flat()); await sleep(900); const l = await ran(p, '/./'); eq([fan(l), v], [many, 20], `${what}, ${n}: ${l}`);
+  }
+  // (one that was dragged aside has thrown nothing: the next one counts at once)
+  await p.size(390, 700, true); await p.js(`slow359.by='';scrollTo(0,0);0`); await sleep(900); const d = await on359(p, '[data-slide=chamber]'), e = await on359(p, '[data-slide=light]');
+  for (let n = 1; n < 4; n++) { await p.js(`slow359.by='';ran.length=0;slow359.heavy=100;slow359.by='frames';0`); await sleep(500); await p.thumb([['down', d[0] - 40, d[1], 40], ...Array.from({ length: 10 }, (_, k) => ['move', d[0] - 33 + 7 * k, d[1] - k % 3, 20]), ['up', d[0] + 30, d[1] - 1, 120], ...tap359([e[0] + 60, e[1]], 60, 1200)]); eq([(await ran(p, '/FAN_SPEED/')).length, (await ran(p, '/LED/')).length], [1, 1], `a bar that was dragged, and another one right after it, ${n}`); await p.js(`slow359.by='';0`); await sleep(500); }
+});
+// (then it hears of the finger that it came down and went up further on, and nothing of that the browser has taken it)
+await test('359: ... nor one on a page that was busy for all of the flick', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await slow359(p); const there = (y, l, ms) => [['down', 8, y, ms], ...l.map((d) => ['move', 8, y - d, ms]), ['up', 8, y - l.at(-1), 300]];
+  // (a short one, and one that is back where it began when it lifts, as well: a browser scrolls with a finger from 8 px on, and goes by where it has been)
+  for (const [what, from, sel, go] of [['60 px', 0, '.jog.Yp', there(420, [10, 20, 30, 40, 50, 60], 16)], ['14 px', 40, '.jog.Ym', there(300, [4, 7, 11, 14], 8)], ['there and back', 180, '.jog.Ym', there(300, [40, 70, 55, 38, 20, 3], 8)]]) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 20) throw new Error(`${what}: the page never glided under a finger without that: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';scrollTo(0,${from})`); await sleep(1500); const b = await on359(p, sel, 590); await p.js(`ran.length=0;slow359.heavy=250;slow359.by='frames';0`); await sleep(260 + 60 * (tries % 4)); await p.js('slow359.seen=[];0'); await p.thumb([...go, ...tap359(b, 60, 1000)]);
+    const h = await heard359(p); if (h.taken || !/jog/.test(h.on) || Math.abs(h.end - h.before) < 12) continue;
+    n++; eq(await ran(p, '/./'), [], `${what}, while it glided from ${h.before} to ${h.end}, ${n}`);
+  }
+});
+await test('359: ... also when another finger rested on the glass meanwhile', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await slow359(p); const palm = [300, 130, 1];
+  for (let n = 0, tries = 0; n < 4; tries++) {
+    if (tries > 20) throw new Error(`the page never glided under a finger without that: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';scrollTo(0,0)`); await sleep(1300); const [x, y] = await on359(p, '.jog.Ym', 590); await p.js(`ran.length=0;slow359.heavy=250;slow359.by='frames';0`); await sleep(260 + 60 * (tries % 4)); await p.js('slow359.seen=[];0');
+    await p.hands([['Start', [[8, 420]], 16], ['Start', [[8, 420], palm], 16], ...Array.from({ length: 6 }, (_, k) => ['Move', [[8, 400 - 20 * k], palm], 12]), ['End', [], 450], ['Start', [[x, y, 2]], 50], ['End', [], 1400]], true);
+    const h = await heard359(p); if (h.taken || !/jog/.test(h.on) || Math.abs(h.end - h.before) < 12) continue;
+    n++; eq(await ran(p, '/./'), [], `where the page believed the arrow to be, ${n}`);
+  }
+});
+// (one finger alone: it scrolls a little, and the page hears only that it came down on a button and lifted there.  The page that isn't busy is told that the browser has taken it)
+for (const http of [false, true]) await test(`359: ... nor does a finger that has scrolled a little press what it came down on${http ? ', over http' : ''}`, 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); if (http) await http359(p); const drag = async (l, ms, busy) => { await p.js('scrollTo(0,100)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym', 560); await p.js(`ran.length=0;${busy ? `setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},40)` : ''};0`); await sleep(80); await p.thumb([['down', x, y, ms], ...l.map((d) => ['move', x, y - d, ms]), ['up', x, y - l.at(-1), 900]]); return p.js('scrollY'); }, even = (by) => Array.from({ length: 8 }, (_, k) => by * (k + 1) / 8);
+  for (const [what, l, ms] of [['20 px', even(20), 50], ['26 px', even(26), 39], ['there and back', [10, 25, 45, 60, 70, 70, 60, 45, 30, 18, 10], 32]]) for (const busy of [700, 0]) { const y = await drag(l, ms, busy); eq(await ran(p, '/./'), [], `${what}${busy ? ', busy' : ''}`); if (what !== 'there and back') eq(y > 105, true, `${what}: the page is at ${y}`); }
+  // (and the page doesn't know for sure in which direction the browser took it)
+  for (const [what, l] of [['up, aside, up', [[3, 5], [5, 7.5], [10, 9], [13, 15], [14, 21]]], ['up first, then across', [[4, 5], [6, 7], [10, 9], [14, 13], [17, 18]]]]) { await p.js('scrollTo(0,100)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym', 560); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<700);},40);0`); await sleep(80); await p.thumb([['down', x, y, 90], ...l.map(([a, b]) => ['move', x - a, y - b, 80]), ['up', x - l.at(-1)[0], y - l.at(-1)[1], 1200]]); eq([await ran(p, '/./'), await p.js('scrollY') > 105], [[], true], what); }
+  // (out and back within a moment in which the page is busy: it lifts where it was)
+  for (let n = 1; n < 4; n++) { await p.js('scrollTo(0,120)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym', 560), at = (d, ms) => ['move', x, y - d, ms]; await p.js(`ran.length=0;window.most=0;addEventListener('scroll',()=>most=Math.max(most,Math.abs(scrollY-120)));addEventListener('pointerdown',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<260);},340),{once:true});0`); await p.thumb([['down', x, y, 120], at(2, 20), at(5, 220), ...[12, 22, 30, 30, 22, 12].map((d) => at(d, 12)), at(5, 12), ['up', x, y - 5, 900]]); eq([await ran(p, '/./'), await p.js('most>3')], [[], true], `out and back in one moment, ${n}`); }
+  // (a browser that scrolls from 15 px on, and the finger rests just there)
+  for (let n = 1; n < 4; n++) { await p.js('scrollTo(0,120)'); await sleep(900); const [x, y] = (await on359(p, '.jog.Ym', 560)).map(Math.round); await p.js(`ran.length=0;addEventListener('pointerdown',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<250);},315),{once:true});0`); await p.thumb([['down', x, y, 80], ...[3, 6, 9, 12].map((d) => ['move', x, y - d, 12]), ['move', x, y - 15, 212], ['move', x, y - 19, 10], ['up', x, y - 19, 900]], 'desktop'); eq([await ran(p, '/./'), await p.js('scrollY') > 120], [[], true], `it rests at the edge of a scroll, ${n}`); }
+  // (one that only rolls on its button presses it)
+  await drag(even(6), 50, 700); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10'], 'it rolls');
+  // right after something was dragged sideways, when the browser may make no tap of a finger: a flick that is short and quick
+  for (let n = 1; n < 7; n++) {
+    await p.js('scrollTo(0,40)'); await sleep(900); await p.thumb([['down', 200, 300, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 210 + 10 * k, 300, 16]), ['up', 260, 300, 900]]); const b = await on359(p, '.jog.Ym', 620); await p.js('ran.length=0;0');
+    await p.thumb(thumb359(b, 9, 900, 4, 8)); eq([await ran(p, '/./'), await p.js('scrollY') > 50], [[], true], `a short flick after a drag, ${n}`);
+  }
+  // (the same where the page has come to its end: nothing moves, and it was no tap)
+  for (const busy of [0, 200, 200]) {
+    await p.js('scrollTo(0,1e5)'); await sleep(900); await p.thumb([['down', 200, 300, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 210 + 10 * k, 300, 16]), ['up', 260, 300, 900]]); const b = await on359(p, '.jog.Ym', 620); await p.js(`ran.length=0;${busy ? `setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},40)` : ''};0`); await sleep(70);
+    await p.thumb(thumb359(b, 9, 900, 4, 8)); eq(await ran(p, '/./'), [], `a short flick at the end of the page, busy for ${busy} ms`);
+  }
+  // a quick one beside the buttons, which has lifted before the page is told, and a tap right after it
+  for (let n = 1; n < 7; n++) { await p.js('scrollTo(0,60)'); await sleep(900); const b = await on359(p, '.jog.Ym', 620); await p.js('ran.length=0;0'); await p.thumb([...thumb359([8, 300], 9, 35, 4, 8), ...tap359(b, 50, 900)]); eq(await ran(p, '/./'), [], `a tap 35 ms after a short flick, ${n}`); }
+});
+// (one that has rested on a button for longer than for a tap would press it when it lifts.  The browser says that it scrolls only after the page has answered, and by then that one
+// is gone.  And the page glides after that)
+await test('359: ... nor does one that has rested on it and scrolls at the last moment, nor the next one', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await slow359(p);
+  for (const [what, by, edge, stall] of [['24 px', 24, false, 0], ['12 px', 12, false, 0], ['30 px, from beside the buttons', 30, true, 0], ['30 px, and the page is busy after that', 30, true, 400]]) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 20) throw new Error(`${what}: the page was told of it in time each time: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';scrollTo(0,40)`); await sleep(1300); const b = await on359(p, '.jog.Ym', 620); await p.js(`ran.length=0;slow359.heavy=80;slow359.by='frames';${stall ? `addEventListener('pointerup',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<${stall});},0),{once:true});` : ''}0`); await sleep(300 + 13 * (tries % 4)); await p.js('slow359.seen=[];0');
+    await p.thumb([...(edge ? [['down', 8, 420, 200], ...[10, 20, 30].map((d) => ['move', 8, 420 - d, 8]), ['up', 8, 390, stall ? 250 : 120]] : [['down', ...b, 350], ...[1, 2, 3].map((k) => ['move', b[0], b[1] - by / 3 * k, 8]), ['up', b[0], b[1] - by, 120]]), ...tap359(b, 50, 1000)]);
+    const h = await heard359(p); if (h.taken || h.end < 48 || h.rested > 0) continue;
+    n++; eq(await ran(p, '/./'), [], `${what}, the page went to ${h.end}, ${n}`);
+  }
+});
+// (the page hears of the flick and of the next finger at once.  Then it slides, while that one is on the glass, and the browser makes a tap of it all the same)
+await test('359: ... nor one under which the page slides away before it lifts', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); let slid = 0;
+  for (const [what, sel, low] of [['Z minus, at its lower end', '.jog.Zm', true], ['Y minus', '.jog.Ym', false]]) for (let n = 1; n < 7; n++) {
+    await p.js('scrollTo(0,40)'); await sleep(1000); const r = await p.js(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2,r.bottom]})()`), b = [r[0], low ? r[2] - 6 : Math.min(r[1], 585)];
+    await p.js(`ran.length=0;addEventListener('pointerdown',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<${380 + n % 3 * 8});},40),{once:true});0`); await p.thumb([['down', 8, 420, 60], ...[1, 2, 3, 4, 5].map((k) => ['move', 8, 420 - 8 * k, 8]), ['up', 8, 380, 300], ...tap359(b, 60, 1000)]); slid += await p.js('scrollY') > 60; eq(await ran(p, '/./'), [], `${what}, ${n}`);
+  }
+  eq(slid > 8, true, `the page slid ${slid} times of 12`);
+});
+// (the page is busy when the 0.6 seconds are over, and hears only after that what the finger has done)
+await test('359: what is to be held goes by where the finger is, also on a busy page', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); const home = async (until, l) => { await p.js('scrollTo(0,40)'); await sleep(800); const [x, y] = await on359(p, '.homeb', 620); await p.js(`ran.length=0;addEventListener('pointerdown',(e)=>setTimeout(()=>{while(performance.now()-e.timeStamp<${until});},425),{once:true});0`); await p.thumb(l(x, y)); return (await ran(p, '/SCREEN_HOME/')).length; };
+  for (let n = 1; n < 11; n++) eq([await home(635, (x, y) => [['down', x, y, 440], ...Array.from({ length: 10 }, (_, k) => ['move', x, y - 2.4 * (k + 1), 10]), ['move', x, y - 24, 400], ['up', x, y - 24, 300]]), await p.js('scrollY') > 41], [0, true], `it scrolls, ${n}`);
+  for (const [ms, until] of [[700, 670], [760, 670], [700, 450]]) for (let n = 1; n < 4; n++) eq(await home(until, (x, y) => [['down', x, y, 200], ['move', x, y - 1, ms - 200], ['up', x, y - 1, 300]]), 1, `held still for ${ms} ms, busy until ${until}, ${n}`);
+});
+// (its finger goes further than one does that the browser makes a tap of everywhere, and not as far as this page takes for a scroll.  Here it makes one)
+await test('359: quick taps count each for itself, also when the finger slips', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js('scrollTo(0,120)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym');
+  for (const gap of [60, 90]) { await sleep(600); await p.js('ran.length=0;0'); await p.thumb(Array.from({ length: 6 }, () => [['down', x, y, 20], ['move', x, y - 4, 20], ['move', x, y - 7.6, 20], ['up', x, y - 7.6, gap]]).flat()); await sleep(900); eq((await ran(p, '/./')).length, 6, `six taps, ${gap} ms between them`); }
+  // (the page is busy for a moment, and hears of some of them at once)
+  for (let n = 1; n < 4; n++) { await sleep(600); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<300);},30);0`); await sleep(50); await p.thumb(Array.from({ length: 4 }, () => [['down', x, y, 20], ['move', x, y - 5, 20], ['move', x, y - 10, 20], ['up', x, y - 10, 80]]).flat(), 'desktop'); await sleep(1200); eq((await ran(p, '/./')).length, 4, `four taps, and the page is busy for a moment, ${n}`); }
+  // (or again and again, and hears of the next finger before the tap of the last one)
+  //   (counted only where no second one had lifted before the tap of the first: a computer that is slow itself can make the page busy for longer)
+  await slow359(p); await p.js(`slow359.heavy=120;slow359.by='tasks';window.ups=0;window.most=0;addEventListener('pointerup',()=>{most=Math.max(most,++ups)},true);addEventListener('click',()=>{ups=0},true);0`); for (let n = 1, tries = 0; n < 4; n++) { if (tries++ > 12) throw new Error('the page always heard of two at once'); await sleep(600); await p.js('ran.length=0;ups=most=0;0'); await p.thumb(Array.from({ length: 4 }, () => [['down', x, y, 20], ['move', x, y - 5, 20], ['move', x, y - 10, 20], ['up', x, y - 10, 80]]).flat(), 'desktop'); await sleep(1200); if (await p.js('most') > 1) { n--; continue; } eq((await ran(p, '/./')).length, 4, `four taps on a busy page, ${n}`); }
+});
+// (the browser doesn't scroll with it, so the page is at rest all the time)
+await test('359: ... and after a bar that was dragged sideways the next one counts at once, on a page that is busy as well', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js(`dockside.acts.ctab('air');0`); await sleep(900); const a = await on359(p, '[data-slide=chamber]'), b = await on359(p, '[data-slide=light]');
+  // (the browser makes up its mind at the first point that is far enough, and the finger can go up a little before or after that)
+  await p.size(390, 460, true); await sleep(600); { const [x, y] = await on359(p, '[data-slide=chamber]'); for (const [what, l] of [['up first', [[2, -3], [4, -6], [9, -7], [14, -7]]], ['up later', [[4, -2], [8, -4], [9, -9], [14, -10]]]]) for (let n = 1; n < 3; n++) { await sleep(500); await p.js('ran.length=0;0'); await p.thumb([['down', x, y, 20], ...[...l, ...Array.from({ length: 8 }, (_, k) => [l[3][0] + 10 * (k + 1), l[3][1]])].map(([dx, dy]) => ['move', x + dx, y + dy, 16]), ['up', x + 94, y + l[3][1], 900]]); eq((await ran(p, '/FAN_SPEED/')).length, 1, `a crooked line, ${what}, ${n}`); }
+    for (let n = 1; n < 3; n++) { await sleep(900); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<400);},40);0`); await sleep(60); await p.thumb([['down', x, y, 20], ...[[2, -3], [4, -6], [9, -7], [14, -7], ...Array.from({ length: 8 }, (_, k) => [24 + 10 * k, -7])].map(([dx, dy]) => ['move', x + dx, y + dy, 16]), ['up', x + 94, y - 7, 1200]]); eq((await ran(p, '/FAN_SPEED/')).length, 1, `a crooked line on a busy page, ${n}`); } }
+  await p.size(390, 700, true); await sleep(600);
+  const side = ([x, y], when, ms = 16) => [['down', x - 20, y, 20], ...Array.from({ length: 8 }, (_, k) => ['move', x - 10 + 10 * k, y, ms]), ['up', x + 60, y, when]];
+  for (const when of [150, 300]) { await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<600);},100);0`); await p.thumb([...side(a, when), ...tap359([b[0] + 60, b[1]], 50, 1300)]); eq([(await ran(p, '/FAN_SPEED/')).length, (await ran(p, '/LED/')).length], [1, 1], `${when} ms after it`); await sleep(600); }
+  // on a slow display, once what a finger has thrown has come to rest: a bar that is dragged as much as one that is tapped
+  await p.size(390, 460, true); await slow359(p); await p.js('scrollTo(0,1e4)'); await sleep(500); const c = await on359(p, '[data-slide=chamber]'), END = await p.js('scrollY');
+  for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`the page never was at rest, and not for long: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';0`); await p.js('scrollTo(0,0)'); await sleep(900); await p.js(`slow359.heavy=250;slow359.by='tasks';0`); await sleep(300); await p.js('ran.length=0;slow359.seen=[];0'); await p.thumb([...thumb359([8, 300], 100, 600 + 60 * (tries % 4)), ...side(c, 1200, 20)]);
+    const h = await heard359(p); if (h.rested < 120 || h.rested > 700 || Math.abs(h.end - END) > 1 || !/slider/.test(h.on)) continue;
+    n++; eq((await ran(p, '/FAN_SPEED/')).length, 1, `a bar that is dragged, at rest for ${Math.round(h.rested)} ms, ${n}`);
+  }
+});
+// (nothing was thrown, and the page is at rest.  But it was busy for all of that, and still believes that it is where it was.  It has no frame of its own under
+// way here, as it has in the tests above: then the first one after that still shows the old place, as if it were that of now)
+await test('359: ... nor one for what was under it before a drag that the page hasn’t heard of yet', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js(`window.work359=0;window.at359=[];addEventListener('pointercancel',()=>{const ms=work359,t=performance.now();work359=0;while(performance.now()-t<ms);});addEventListener('pointerdown',(e)=>at359=[scrollY,!!e.target.closest('.jog.Yp')],true);0`);
+  for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 12) throw new Error(`the page was never elsewhere under that finger: ${JSON.stringify(await p.js('at359'))}`);
+    await p.js('scrollTo(0,0)'); await sleep(1500); const b = await on359(p, '.jog.Yp', 690); await p.js('ran.length=0;work359=900;0'); await p.thumb([...thumb359([8, 500], 120, 0, 10, 20).slice(0, -1), ['move', 8, 380, 200], ['up', 8, 380, 200], ...tap359(b, 50, 900)]); const [y, on] = await p.js('at359'); if (!on || await p.js('scrollY') < y + 60) continue;
+    n++; eq(await ran(p, '/./'), [], `where the arrow was, ${n}`); await p.thumb(tap359(await on359(p, '.jog.Yp'), 50, 400)); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=10'], `where it is, ${n}`);
+  }
+});
+// (each frame takes a quarter of a second.  What they show is at rest for a tenth of one: then the finger counts, also when the page hears of that later)
+await test('359: on a slow display the page is at rest as soon as it is for the one who looks at it', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js('scrollTo(0,1e4)'); await slow359(p); const sent = (await sleep(300), { '.jog.Ym': ['SCREEN_MOVE Y=-10'], '[data-act=home][data-hold]': ['SCREEN_HOME'] }), to = { }, END = await p.js('scrollY'); for (const sel in sent) to[sel] = await on359(p, sel, 690);
+  for (const sel in sent) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`${sel}: the page never was at rest, and not for long: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';0`); await p.js('scrollTo(0,0)'); await sleep(900); await p.js(`slow359.heavy=250;slow359.by='tasks';0`); await sleep(300); await p.js('ran.length=0;slow359.seen=[];0'); await p.thumb([...thumb359([8, 420], 120, 600 + 60 * (tries % 4)), ...tap359(to[sel], sel === '.jog.Ym' ? 60 : 1500, 900)]);
+    const h = await heard359(p); if (h.rested < 120 || h.rested > 600 || Math.abs(h.end - END) > 1 || !(sel === '.jog.Ym' ? /Ym/ : /homeb/).test(h.on)) continue;   // (a flick that came late stops short of the end, and another button is there)
+    n++; eq((await ran(p, '/./')).filter((l) => !/CHECK/.test(l)).slice(0, 1), sent[sel], `${sel}, at rest for ${Math.round(h.rested)} ms, ${n}`);
+  }
+});
+await test('359: the same for a bar in a dialog that is longer than the phone', 'page&narrow&speed=1&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(568, 320, true); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(900); const B = `document.querySelector('.over .body')`, M = '/M22[01]/'; await slow359(p, B); const top = async (y) => { await p.js(`slow359.by='';0`); await sleep(300); await p.js(`${B}.scrollTop=${y};0`); await sleep(900); };
+  for (const taps of [1, 2]) for (let n = 0, tries = 0; n < 2; tries++) {
+    if (tries > 12) throw new Error(`the dialog never glided under the last finger: ${JSON.stringify(await heard359(p))}`);
+    await top(40); const b = await on359(p, '.over [data-slide=flow]'); await p.js('ran.length=0;slow359.seen=[];slow359.work=600;0'); await p.thumb([...thumb359([284, 200], 90, 150), ...Array(taps).fill(tap359(b, 50, 60)).flat(), ['move', ...b, 900]]);
+    const h = await heard359(p); if (h.end > h.from + 20) { n++; eq(await ran(p, M), [], `${taps === 1 ? 'one tap' : 'two quick taps'} on a bar while it glides, ${n}`); }
+  }
+  // on a slow display, at rest
+  for (let n = 0, tries = 0; n < 2; tries++) {
+    if (tries > 12) throw new Error(`the dialog never was at rest, and not for long: ${JSON.stringify(await heard359(p))}`);
+    await top(150); const b = await on359(p, '.over [data-slide=flow]'); await top(40); await p.js(`slow359.heavy=250;slow359.by='tasks';0`); await sleep(300); await p.js('ran.length=0;slow359.seen=[];0'); await p.thumb([...thumb359([284, 200], 30, 800 + 70 * (tries % 4), 6, 12), ...tap359(b, 60, 900)]);
+    const h = await heard359(p); if (h.rested < 120 || h.rested > 700 || h.end < 100) continue;
+    n++; eq((await ran(p, M)).length, 1, `a bar at rest for ${Math.round(h.rested)} ms, ${n}`);
+  }
+});
+// (what has been read out, and how often: a line that comes is one)
+const readOut = async (p) => { await p.js(`window.lines385||=(()=>{const l=[];for(const e of document.querySelectorAll('.ear'))new MutationObserver((m)=>m.forEach((x)=>x.addedNodes.forEach((n)=>l.push(n.textContent)))).observe(e,{childList:true});return l})();0`); return p.js('lines385.splice(0)'); };
+const HOLD385 = 'Press and hold this button, or hold Enter.';
+await test('385: a button that has to be held says so to a click without a finger, to the space bar and to a short Enter', 'speed=3&scene=print&port=asks', async (p) => {
+  await runsL(p); await p.tap('Pause'); await p.see('Paused'); await p.ready('Resume'); await sleep(600);
+  // (on a button of a page, and then on one that starts a print)
+  const each = async (sel, none) => { const click = () => p.js(`document.querySelector('${sel}').click();0`);
+    for (const [how, f] of [['click()', click], ['the space bar', () => p.key(' ')], ['the space bar, held', () => p.key(' ', { repeat: 3 })], ['a short Enter', () => p.key('Enter')]]) {
+      await p.js('dockside.set({toast:null});ran.length=0'); await p.focus(sel); await sleep(300); await readOut(p); await f(); await p.see(HOLD385, 2000); await sleep(900); eq([await none(), (await readOut(p)).filter((l) => l === HOLD385).length], [true, 1], `${sel}, ${how}`); }
+    // (a finger or a mouse that is too short: as before, the button shows it)
+    await p.js('dockside.set({toast:null})'); await sleep(300); const b = await placeOf(p, sel); await p.touch(b.x, b.y, 150); await p.mouse([b.x, b.y], [b.x, b.y]); await sleep(300); eq([await none(), (await p.text()).includes(HOLD385)], [true, false], 'a short touch');
+    await p.focus(sel); await p.key('Enter', { ms: 850 }); };
+  await each('[data-act=resume]', () => p.js(`sim.o.print_stats.state==='paused'&&!ran.some((l)=>/RESUME/.test(l))`)); await p.see('Printing'); eq((await ran(p, '/RESUME/')).length, 1, 'held with Enter');
+  // what is no hold does what it does
+  await p.js(`document.querySelector('[data-act=adjust]').click();0`); await p.see('Nozzle height'); eq((await p.text()).includes(HOLD385), false, 'Adjust'); await p.key('Escape'); await cancel(p); await p.ready('Plate is clear'); await p.tap('Plate is clear'); await p.tap('Close').catch(() => {}); await sleep(500);
+  await p.js(`dockside.acts.go('files');dockside.acts.file('cable_clip_4x.gcode');0`); await p.ready('Start print', 9000); await each('[data-act=start]', () => p.js(`!ran.some((l)=>/SDCARD_PRINT_FILE/.test(l))`)); await till(p, `sim.o.print_stats.state==='printing'`);
+});
+await test('385: every button that has to be held is described so', 'speed=5&port=asks', async (p) => {
+  const all = async (what, least) => { const n = await p.js(`document.querySelectorAll('#screen [data-hold]').length`), said = (await p.ax()).filter((x) => x.role === 'button' && x.about.includes(HOLD385)); if (n < least) throw new Error(`${what}: ${n} buttons to hold`); eq(said.length, n, what); return said.map((x) => x.name); };
+  await p.see('Ready'); await p.tap('Control'); await p.see('Not homed'); eq(await all('Control', 1), ['Home Hold'], 'its name'); await p.js('sim.hold(-1);sim.publish();0'); await p.tap('Extruder'); await p.ready('T0'); eq((await all('Extruder', 7))[0], 'T0 PLA', 'a tool to pick up');
+  await p.js('sim.hold(1);sim.publish();0'); await p.tap('Home'); await p.tap('2 PLA'); await p.see('Pick up tool'); await all('a tool', 1); await p.key('Escape'); await p.js(`sim.scenarios.print()`); await runsL(p); eq((await p.ax()).filter((x) => x.role === 'button' && x.about.includes(HOLD385)).length, 0, 'none that is tapped'); await p.tap('Pause'); await p.ready('Resume'); eq(await all('a pause', 1), ['Resume'], 'Resume');
+});
+// (several quick taps in one place, with that much time between a lift and the next finger.  And what is there now, where it is, and in which part of it)
+const quick = async (p, [x, y], n, gap = 200) => { for (let i = 0; i < n; i++) await p.hands([['Start', [[x, y]], 50], ['End', [], i < n - 1 ? gap : 60]]); }, part = async (p, label, fx = .5, fy = .5) => { const b = await p.ready(label, 9000); return [b.x + (fx - .5) * b.w, b.y + (fy - .5) * b.h]; };
+// (what is sent, STOP too)
+const stops356 = (p) => p.js(`(()=>{window.stops=0;const c=sim.call.bind(sim);sim.call=(m,a)=>m==='printer.emergency_stop'?(stops++,Promise.resolve('ok')):c(m,a)})();0`);
+for (const W of [0, 390]) await test(`356: taps that go on where Retry STOP was never reach the page below${W ? ', on a phone' : ''}`, `speed=4&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
+  await p.see('Ready'); if (W) await p.size(390, 844, true); await ear(p); const moves = () => ran(p, '/SCREEN_|FEED|MOVE/'), n = () => p.js('stops'), halt = async () => { await p.tap('STOP'); await p.tap('AGAIN'); await p.see('Emergency stop unconfirmed'); await sleep(300); };
+  await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('Bed down'); await sleep(300); await stops356(p); await p.js('ran.length=0;0');
+  // which part of it lies over an arrow
+  await halt(); const under = (at) => p.js(`(()=>{const o=document.querySelector('.over'),m=document.querySelector('main');o.style.display='none';m.inert=false;const e=document.elementFromPoint(${at})?.closest('[data-act]');o.style.display='';m.inert=true;return e?.dataset.act+(e?.dataset.arg||'')})()`);
+  const places = []; for (const f of [.05, .15, .2, .5, .8, .85, .95]) { const at = await part(p, 'Retry STOP', f); places.push([at, await under(at)]); } const over = places.filter(([, u]) => /^jog/.test(u)); if (over.length < 2) throw new Error(`no arrow below: ${JSON.stringify(places)}`);
+  const say = 'STOP sent. Waiting for the printer to confirm.';
+  for (const [at, u] of [over[0], over.at(-1)]) for (const [taps, gap] of [[2, 200], [2, 700], [7, 250]]) { const was = await n(); await quick(p, at, taps, gap); await sleep(150); eq([await moves(), await n()], [[], was + 1], `${taps} taps, ${gap} ms, over ${u}`); await p.see(say); await p.see('Emergency stop unconfirmed'); await sleep(200); }
+  // STOP itself is there all the time, and the bar and the page are, once somebody has closed this.  Two taps on Close are one
+  { const was = await n(); await quick(p, await part(p, 'Retry STOP'), 1); await p.see(say); const s = await p.find('STOP'); await quick(p, [s.x, s.y], 2, 100); await sleep(100); eq(await n(), was + 2, 'STOP in the bar'); await p.see('Emergency stop unconfirmed'); }
+  for (const f of [.1, .5, .9]) { await quick(p, await part(p, 'Close', f), 2, 200); await sleep(300); eq([await moves(), await p.js('!!dockside.ui.halt')], [[], false], `Close twice, at ${f}`); await halt(); }
+  await p.tap('Close'); await p.tap('Bed down'); await till(p, 'ran.length'); eq(await moves(), ['SCREEN_MOVE Z=10'], 'an arrow, afterwards'); await sleep(500); await p.ready('Bed down');
+  // the extruder: with a hot nozzle, on its page and in its dialog
+  await p.js(`sim.hold(1);sim.o.extruder.target=215;sim.o.extruder.temperature=215;sim.publish();0`); await p.tap('Extruder'); await p.ready('Extrude', 9000); await sleep(300); await p.js('ran.length=0;0'); await halt();
+  const feeds = []; for (const f of [.05, .15, .3, .5, .7, .85, .95]) { const at = await part(p, 'Retry STOP', f); if (/^feedgo/.test(await under(at))) feeds.push(at); } if (!feeds.length) throw new Error('neither Extrude nor Retract below');
+  for (const at of [feeds[0], feeds.at(-1)]) for (const [taps, gap] of [[2, 200], [6, 250]]) { await quick(p, at, taps, gap); await sleep(200); eq(await moves(), [], `${taps} taps over the extruder`); await p.see('Emergency stop unconfirmed'); await sleep(200); }
+  await p.tap('Close'); await p.js(`dockside.acts.feed(1);0`); await p.ready('Extrude', 9000); await p.tap('STOP'); await p.tap('AGAIN'); await p.see(say); await dead(p, 'Extrude'); await dead(p, 'Retract'); await p.see('Emergency stop unconfirmed'); await p.tap('Close'); await p.tap('Extrude'); await till(p, 'ran.length'); eq((await moves()).length, 1, 'fed, afterwards');
+});
+for (const W of [0, 390]) await test(`358: a question that has just come up takes no answer from a second tap${W ? ', on a phone' : ''}`, `speed=4&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
+  await p.see('Ready'); if (W) await p.size(390, 844, true); await spy(p); const sent = () => calls(p, '/delete_file|PRINT_AFTER/'), k = () => p.js(`dockside.ui.sheet?.k||''`);
+  const menu = async (f) => { await p.js(`dockside.set({sheet:null});dockside.acts.go('files');0`); await p.see(f); await p.press(f); await p.see('Start later'); await sleep(550); };
+  const cases = [['Delete', 'runout_test', 'permanently deletes', 'confirm', [.5, .8]], ['Start later', 'cable_clip_4x', 'Clear the plate before', 'later', [.3, .5, .7]]];
+  for (const [label, file, says, is, at] of cases) { for (const f of at) for (const [n, gap] of f === .5 ? [[2, 100], [2, 300], [5, 220]] : [[2, 200]]) { await menu(file); await quick(p, await part(p, label, .5, f), n, gap); await sleep(400); await p.see(says); eq([await sent(), await k()], [[], is], `${label}, ${n} taps, ${gap} ms, at ${f}`); } }
+  // a mouse
+  await p.js(`window.dbl=(x,y)=>{};0`); await menu('runout_test'); { const at = await part(p, 'Delete'); await p.mouse(at, at, 30); await p.mouse(at, at, 30); await sleep(300); await p.see('permanently deletes'); eq(await sent(), [], 'two clicks'); }
+  // after that half second as ever, in the same place too, and so are the ways back
+  await sleep(300); await p.touch(...await part(p, 'Keep file')); await p.gone('permanently deletes'); await menu('cable_clip_4x'); await quick(p, await part(p, 'Start later'), 1); await sleep(560); await p.touch(...await p.js(`(()=>{const r=[...document.querySelectorAll('.dlg .acts button')].find((b)=>b.innerText.trim()==='Back').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); eq([await k(), await sent()], ['', []], 'Back');
+  await menu('cable_clip_4x'); { const at = await part(p, 'Start later'); await quick(p, at, 1); await sleep(560); await p.touch(...at); await p.see('Scheduled to start'); eq((await sent()).length, 1, 'scheduled'); }
+  await menu('runout_test'); { const at = await part(p, 'Delete'); await quick(p, at, 1); await sleep(560); await p.touch(...at); await till(p, `!dockside.s.files.some((f)=>f.path==='runout_test.gcode')`); }
+});
+// (the fan has stopped again while its question was open: the same words, at once, and the same button in the same place)
+for (const W of [0, 390]) await test(`358: the question about the heat break fan that is asked once more takes no answer from a second tap${W ? ', on a phone' : ''}`, `scene=print&port=fan&speed=2${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await runsL(p); await p.js('sim.job.next=1e6;0'); const fan = () => p.js('sim.more.fan();sim.publish();0');
+  await fan(); await p.see('The heat break fan isn'); await p.tap('Close'); await p.see('Paused'); await p.ready('Resume'); await sleep(600); const sent = () => ran(p, '/RESUME/');
+  for (const gap of [150, 250, 'Enter']) {
+    await p.tap('Resume'); await p.see('Is the heat break fan fixed?'); await sleep(600); await fan(); await sleep(400); await fan(); await sleep(700); await p.js('ran.length=0;0');
+    // (with a key, too: the new question has the focus on its title)
+    if (gap === 'Enter') { await p.focus('.dlg [data-act=yes]'); await p.key('Enter'); await sleep(150); await p.key('Enter'); } else await quick(p, await part(p, 'It’s fixed, resume'), 2, gap); await sleep(300); await p.see('The heat break fan stopped again. Check it once more.'); await p.see('Is the heat break fan fixed?'); eq(await sent(), [], `twice, ${gap}`); if (gap !== 'Enter') { await p.tap('Not yet'); await p.gone('Is the heat break fan fixed?'); await p.ready('Resume'); await sleep(600); }
+  }
+  await sleep(600); await quick(p, await part(p, 'It’s fixed, resume'), 1); await till(p, `ran.some((l)=>/RESUME/.test(l))`);
+});
+await test('358: what is held or dragged on something that has just come up counts once that has been seen', 'speed=2&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); const at = (sel) => p.js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2,r.width]})()`), picks = () => ran(p, '/SCREEN_PICK/');
+  await p.js(`addEventListener('pointerdown',()=>{window.at0=performance.now();window.fills=null},true);new MutationObserver(()=>{window.fills??=document.querySelector('[data-held]')?performance.now()-at0:null}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-held']});0`);   // (how long after the finger it begins to fill)
+  // the window of a tool comes up with its button to pick it up under the finger that has tapped the tool
+  const T = await at('.k[data-arg="6"]'), press = (ms) => p.hands([['Start', [[T[0], T[1]]], ms], ['End', [], 100]]), open = async () => { await p.js('dockside.set({sheet:null});0'); await sleep(700); await quick(p, T, 1); await sleep(90); };
+  await open(); eq(await p.js(`document.elementFromPoint(${T[0]},${T[1]}).closest('[data-act]')?.dataset.act`), 'pickup', 'what is there now');
+  await open(); await press(650); eq([await picks(), await p.js('dockside.ui.sheet?.k')], [[], 'tool'], 'too short to have seen it');
+  await open(); await press(1700); await till(p, 'ran.length'); const f = await p.js('fills'); eq([await picks(), f > 200 && f < 900], [['SCREEN_PICK TOOL=6'], true], `held, and it filled after ${f} ms`);
+  // a bar that was away for a moment, where the last tap was
+  await p.js(`sim.hold(3);sim.o.fan.speed=.5;sim.publish();dockside.set({sheet:null});dockside.acts.go('control');dockside.acts.ctab('air');0`); await p.see('Part cooling'); await sleep(700); const B = await at('[data-slide=fan]'), fans = () => ran(p, '/M106/'), says = () => p.js(`document.querySelector('[data-slide=fan] output').textContent`);
+  const back = async () => { await p.js(`dockside.acts.ctab('move');0`); await sleep(200); await p.js(`sim.o.fan.speed=.5;sim.publish();dockside.acts.ctab('air');0`); await sleep(120); await p.js('ran.length=0;0'); }, x = (n) => B[0] + n * B[2], slide = (ms) => p.fingers([p.line([x(.2), B[1]], [x(.4), B[1]])], ms);
+  await quick(p, [x(.2), B[1]], 1); await sleep(900); eq((await fans()).length, 1, 'a tap on it');
+  await back(); await quick(p, [x(.2), B[1]], 1); await sleep(700); eq([await fans(), await says()], [[], '50%'], 'a tap on one that has just come up'); await back(); await slide(60); await sleep(500); eq([await fans(), await says()], [[], '50%'], 'a finger that slips');
+  await back(); await slide(700); await sleep(900); eq((await fans()).length, 1, 'dragged');
+});
+for (const W of [0, 390]) await test(`361: a second tap on the dark screen presses nothing of the page that comes up${W ? ', on a phone' : ''}`, `speed=4&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
+  await p.see('Ready'); if (W) await p.size(390, 844, true); await ear(p); const dark = async () => { await p.js('dockside.acts.dark()'); await till(p, `!!document.querySelector('.night')`); await sleep(1000); }, on = () => p.js('!dockside.ui.sleep');
+  const each = async (label, re, seen) => { const at = await part(p, label); await sleep(300); await p.js('ran.length=0;0');
+    for (const [n, gap] of [[1, 0], [2, 150], [2, 400], [2, 700], [5, 250]]) { await dark(); await quick(p, at, n, gap); await sleep(300); eq([await on(), await ran(p, re)], [true, []], `${label}, ${n} taps, ${gap} ms`); }
+    // (somewhere else on the page: that was not to be seen either)
+    await dark(); await quick(p, [at[0], at[1] > 300 ? 200 : 600], 1); await sleep(200); await quick(p, at, 1); await sleep(300); eq(await ran(p, re), [], `${label}, after a tap elsewhere`); await p.see(seen); await sleep(400); await p.touch(...at); await till(p, `ran.some((l)=>${re}.test(l))`); };
+  await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await each('Bed down', '/SCREEN_MOVE/', 'Homed'); await p.ready('Bed down');
+  // nor does it open another page, and STOP is pressed as quickly as ever
+  const files = await part(p, 'Files'), s = await part(p, 'STOP'); await dark(); await quick(p, files, 2, 200); await sleep(200); eq(await p.js('dockside.ui.view'), 'control', 'Files');
+  await dark(); await quick(p, s, 3, 100); await p.see('Emergency stop activated', 3000); await p.tap('Restart firmware'); await p.see('Not homed', 20000); await p.js(`dockside.acts.go('home');0`); await p.see('Ready', 20000);
+  await p.js(`sim.scenarios.print();0`); await runsL(p); await p.js(`sim.job.next=1e6;0`); await each('Pause', '/PAUSE/', 'Printing'); await p.see('Paused');
+});
+for (const W of [0, 390]) await test(`361: whoever goes on tapping where Pause is, from the dark, pauses the print once it was there to be seen${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  if (W) await p.size(390, 844, true); await runsL(p); await p.js('sim.job.next=1e6;0'); const at = await part(p, 'Pause'), sent = () => ran(p, '/PAUSE|RESUME/'); await sleep(300);
+  await p.js('dockside.acts.dark()'); await till(p, `!!document.querySelector('.night')`); await sleep(1000); await p.js('ran.length=0;0'); await quick(p, at, 5, 220); eq([await sent(), await p.js('!!dockside.ui.sleep')], [[], false], 'five taps'); await quick(p, at, 9, 250); await p.see('Paused', 3000); eq(await sent(), ['PAUSE JOB=1'], 'all of them');
+});
+await test('410: a question of the printer that comes back into sight takes no answer in its first half second', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await ear(p); const cap = () => p.js('sim.o.save_variables.variables.wastebin_capacity??null'), was = await cap(), sent = () => ran(p, '/WASTEBIN/');
+  const bin = `sim.prompt('The waste bin is full',["By the printer's count, the waste bin is full (3000 of 3000 pellets). Waste that cannot drop into a full bin ends up on the nozzle and on the print.",'Empty it, then press Emptied. Otherwise the next print pauses after its first purge.'],['Emptied|_WASTEBIN_EMPTIED|primary','Extended bin|_WASTEBIN_EXTENDED|secondary','Later|RESPOND TYPE=command MSG=action:prompt_end|secondary']);0`;
+  const both = async () => { await p.js(bin); await p.see('The waste bin is full'); await p.sim('lost'); await p.see('fell off'); await sleep(2500); };
+  // (the button below has to lie there: else this says nothing)
+  await both(); const at = await part(p, 'Later'); await quick(p, at, 1); await p.see('The waste bin is full'); eq(await p.js(`document.elementFromPoint(${at}).closest('[data-act=prompt]')?.innerText`), 'Extended bin', 'what comes up in that place'); eq(await sent(), [], 'one tap');
+  await p.js(`sim.end();sim.o.indx_toolchanger.notice=null;sim.hold(3);sim.publish();0`); await p.gone('The waste bin'); await sleep(600);
+  for (const [n, gap] of [[2, 150], [2, 400], [5, 250]]) { await both(); await quick(p, await part(p, 'Later'), n, gap); await sleep(300); await p.see('The waste bin is full'); eq([await sent(), await cap()], [[], was], `${n} taps, ${gap} ms`); await p.js(`sim.end();sim.o.indx_toolchanger.notice=null;sim.hold(3);sim.publish();0`); await p.gone('The waste bin'); await sleep(600); }
+  await both(); await quick(p, at, 1); await p.see('The waste bin is full'); await sleep(560); await p.touch(...at); await till(p, 'ran.some((l)=>/_WASTEBIN_EXTENDED/.test(l))');
+});
+await test('356 to 410: what is pressed again and again, typed or known by heart is as quick as ever', 'speed=3&port=asks&scene=print', async (p) => {
+  await runsL(p); const at = (sel) => p.js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`);
+  // a step on the height of the nozzle, whose tag is another one after each
+  await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(550); await quick(p, await at('[data-act=zstep][data-arg="0.01"]'), 5, 60); await p.see('+0.05 mm', 3000); await p.js('dockside.set({sheet:null});0'); await sleep(550);
+  // a switch, each way
+  const L = await at('[data-act=light]'), lamp = () => p.js(`document.querySelector('[data-act=light]').ariaPressed`), lit = await lamp(); for (const n of [1, 0, 1, 0]) { await quick(p, L, 1); await till(p, `(document.querySelector('[data-act=light]').ariaPressed==='${lit}')===${!n}`, 1500); }
+  await cancel(p); await p.js(`dockside.acts.go('settings');0`); await p.see('Brightness'); await sleep(300); const B = await at('[data-act=ph24][data-arg=false]'); await quick(p, B, 3, 40);
+  // an arrow
+  await p.js(`dockside.acts.go('home');dockside.acts.plateok();0`); await p.see('Ready'); await p.tap('Control'); if (!(await p.js(`sim.o.toolhead.homed_axes==='xyz'`))) { await p.tap('Home Hold'); await p.gone('Not homed'); } await p.ready('Bed down'); await sleep(600); await p.js('ran.length=0;0'); await quick(p, await at('.jog.Xm'), 3, 300); await till(p, `ran.filter((l)=>/SCREEN_MOVE/.test(l)).length===3`, 3000);
+  // the pages: from one to the next as fast as a finger goes, but where it has just been
+  await p.js(`dockside.acts.go('home');dockside.acts.plateok();0`); await p.see('Ready'); await quick(p, await at('nav [data-arg=control]'), 1); await sleep(40); await quick(p, await at('[data-act=ctab][data-arg=air]'), 1); eq(await p.js('dockside.ui.control'), 'air', 'a tab of a page that has just opened'); await quick(p, await at('nav [data-arg=files]'), 1); await sleep(60); await quick(p, await at('.files .f:nth-child(2)'), 1); await till(p, '!!dockside.ui.file', 1000, 'a file of a page that has just opened');
+  // the keys: a capital first, two of the same, a digit right after the other layer, and what is deleted
+  await p.js(`dockside.acts.file('');dockside.acts.go('settings');dockside.acts.fils('');0`); await p.tap('Add filament'); await p.tap('Name'); await p.see('Shift'); const key = (c) => at(`[data-act=key][data-arg="${c}"]`), abc = {}; for (const c of 'helo') abc[c] = await key(c); const layer = await at('[data-act=keylayer]'), del = await at('[data-act=keydel]');
+  for (const c of 'hello') await quick(p, abc[c], 1); await quick(p, layer, 1); await quick(p, await key('4'), 1); await quick(p, await key('2'), 2, 40); await quick(p, layer, 1); await quick(p, abc.l, 1); await quick(p, del, 2, 40); eq(await p.js('dockside.ui.keys.value'), 'Hello42', 'typed');
+  // a list that somebody has just scrolled.  (how far it glides is not the same in every browser: so it is a file that is all in sight then)
+  await p.js(`dockside.set({keys:null,fil:null,fils:null});sim.scenarios.library();dockside.acts.go('files');0`); await p.see('310 on printer'); await sleep(600); await p.fingers([p.line([700, 600], [700, 300])], 250); await till(p, `(()=>{const l=document.querySelector('.files'),n=l.scrollTop;return n>200&&n===window.was0||(window.was0=n,false)})()`); await sleep(60); await quick(p, await p.js(`(()=>{const l=document.querySelector('.files').getBoundingClientRect(),r=[...document.querySelectorAll('.files .f')].map((e)=>e.getBoundingClientRect()).find((r)=>r.top>=l.top&&r.bottom<=l.bottom);return[r.x+r.width/2,r.y+r.height/2]})()`), 1); await till(p, '!!dockside.ui.file', 1000, 'a file of a list that was just scrolled');
+});
+// (the first key lies where the button was that has brought them up, and on a phone each lies close to the one before)
+for (const W of [0, 390]) await test(`356 to 410: what is typed as soon as the keys are there arrives, all of it${W ? ', on a phone' : ''}`, `speed=2&port=asks${W ? '&page&narrow' : ''}`, async (p) => {
+  await p.see('Ready'); if (W) await p.size(390, 844, true); const at = (sel) => p.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), key = (c) => `[data-act=key][data-arg="${c}"]`, value = () => p.js('dockside.ui.keys?.value');
+  const type = async (first, places, each) => { for (const q of [first, ...places]) await p.hands([['Start', [q], 50], ['End', [], each - 50]]); await sleep(150); };
+  const heat = async () => { await p.js(`dockside.set({sheet:null,keys:null});dockside.acts.heat('nozzle');0`); await p.see('Enter temperature'); await sleep(600); return at('[data-act=hkeys]'); }, chip = await heat(); await quick(p, chip, 1); await till(p, '!!dockside.ui.keys'); await sleep(200); const pad = {}; for (const c of '0125') pad[c] = await at(key(c));
+  for (const each of [150, 220, 300]) for (const word of ['215', '20', '50']) { await heat(); await type(chip, [...word].map((c) => pad[c]), each); eq(await value(), word, `the temperature, ${each} ms a key`); }
+  await p.js(`dockside.set({sheet:null,keys:null});dockside.acts.go('settings');dockside.acts.fils('');0`); await p.tap('Add filament'); await p.tap('Name'); await p.see('Shift'); const layer = await at('[data-act=keylayer]'); await quick(p, layer, 1); await sleep(600); const num = {}; for (const c of '12345') num[c] = await at(key(c));
+  for (const each of [150, 200, 270]) { await quick(p, layer, 1); await p.js(`dockside.ui.keys.value='';dockside.set({});0`); await sleep(600); await type(layer, [...'12345'].map((c) => num[c]), each); eq(await value(), '12345', `the name, ${each} ms a key`); }
+});
+await test('356 to 410: the same question once more is a new one', 'speed=5&port=asks', async (p) => {
+  // (as when the printer finds the fan still broken after somebody has said that it is fixed: the same words, and the same button in the same place)
+  await p.see('Ready'); await p.js(`window.yes=0;window.askIt=()=>dockside.set({sheet:{k:'confirm',title:'Is it fixed?',text:'Look at it.',yes:'It is fixed',no:'Not yet',run:()=>{yes++;askIt()}}});askIt();0`);
+  const at = await part(p, 'It is fixed'); await sleep(600); await quick(p, at, 2, 250); await sleep(400); await p.see('Is it fixed?'); eq(await p.js('yes'), 1, 'two taps'); await sleep(500); await quick(p, at, 1); eq(await p.js('yes'), 2, 'half a second later');
+});
+await test('356 to 410: what a drawing has moved under the finger is new there too', 'page&narrow&speed=5&port=asks&scene=print', async (p) => {
+  // (the words for a tool change make the page of a print longer than it was: Pause goes down to where Adjust has been)
+  await p.size(390, 844, true); await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.gone('Changing tools').catch(() => {}); await sleep(600); await p.js('scrollTo(0,9999);ran.length=0;0'); await sleep(600);
+  const [x, y] = await p.js(`(()=>{const r=document.querySelector('[data-act=adjust]').getBoundingClientRect();return[r.x+r.width/2,r.y+18]})()`), there = () => p.js(`document.elementFromPoint(${x},${y})?.closest('[data-act]')?.dataset.act`), change = async (on) => { await p.js(`sim.o.indx_toolchanger.busy=${on};sim.publish();0`); await till(p, `/Changing tools/.test(document.getElementById('screen').innerText)===${on}`); };
+  for (const n of [1, 2]) { eq(await there(), 'adjust', 'before'); await change(true); eq(await there(), 'pause', 'after'); await quick(p, [x, y], n, 200); await sleep(300); eq([await ran(p, '/PAUSE/'), await p.js('dockside.ui.sheet')], [[], null], 'where it has just come to'); await change(false); await sleep(700); }
+  await change(true); await sleep(600); await quick(p, [x, y], 1); await till(p, 'ran.some((l)=>/PAUSE/.test(l))');
+});
+
+// (a bar: where it is, what it says and where its knob is)
+const barOf = (p, n) => p.js(`(()=>{const e=document.querySelector('[data-slide="${n}"]'),r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,left:r.x,says:[e.querySelector('output').textContent,e.ariaValueText,e.ariaValueNow,getComputedStyle(e).getPropertyValue('--v').trim()]}})()`);
+await test('363: on a phone a finger that swipes up from a bar scrolls, and sends nothing', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(844, 390); await p.js('dockside.acts.adjust();0'); await p.see('Nozzle height'); await sleep(600);
+  const sent = async () => { await sleep(500); const l = (await ran(p, '/M220|M221|M106|SET_FAN_SPEED|SET_LED/')).flatMap((x) => x.split('\n')).filter((x) => /^(M|SET)/.test(x)); await p.js('ran.length=0;0'); return l; }, body = `document.querySelector('.dlg .body')`, up = async (n, dx, dy = -120) => { const b = await barOf(p, n); await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + dy])], 300); return b.says; }; await sent();
+  // the dialog: straight up, and with a thumb that drifts
+  for (const n of ['speed', 'flow', 'fan']) for (const dx of [0, 30, -30]) { await p.js(`${body}.scrollTop=0;0`); await sleep(200); const was = await up(n, dx), far = await p.js(`${body}.scrollTop`); if (far < 100) throw new Error(`${n}, ${dx} px aside: scrolled by ${far} px`); eq([(await barOf(p, n)).says, await sent()], [was, []], `${n}, ${dx} px aside`); }
+  // (the bar has steps of 5, and that is not one of them)
+  await p.js(`${body}.scrollTop=0;sim.script('M220 S103');0`); await p.see('103%'); await sent(); await up('speed', 30); eq([(await barOf(p, 'speed')).says[0], await sent()], ['103%', []], '103%'); await p.js(`sim.script('M220 S100');${body}.scrollTop=0;0`); await p.see('100%'); await sleep(300); await sent();
+  // sideways it is a slide as ever, also with a drift, a touch is one step, and so is an arrow key
+  await p.slide('speed', .2); eq(await sent(), ['M220 S120'], 'a slide'); let b = await barOf(p, 'speed'); await p.fingers([p.line([b.x, b.y], [b.x + b.w * .1, b.y + 30])], 300); eq(await sent(), ['M220 S130'], 'a slide with a drift'); await p.touch(b.left + 20, b.y); eq(await sent(), ['M220 S125'], 'a touch'); await p.focus('[data-slide=speed]'); await p.key('ArrowRight'); await sleep(400); eq(await sent(), ['M220 S130'], 'a key');
+  // where all of it fits there is nothing to scroll, and it means no value all the same
+  await p.size(390, 844); await sleep(400); eq(await p.js(`${body}.scrollHeight-${body}.clientHeight<2`), true, 'all of it is there'); for (const dx of [0, 40]) { const was = await up('speed', dx, -150); eq([(await barOf(p, 'speed')).says, await sent()], [was, []], `nothing to scroll, ${dx} px aside`); }
+  // the page of the fans
+  await p.js(`dockside.set({sheet:null});dockside.acts.go('control');dockside.acts.ctab('air');0`); await p.see('Part cooling'); await p.size(844, 390); await sleep(500); await sent();
+  for (const [n, dx] of [['fan', 0], ['fan', 30], ['chamber', 30]]) { await p.js('scrollTo(0,0)'); await sleep(200); const was = await up(n, dx, -80), y = await p.js('scrollY'); if (y < 40) throw new Error(`${n}: the page moved by ${y} px`); eq([(await barOf(p, n)).says, await sent()], [was, []], `${n} on its page`); }
+  await p.js('scrollTo(0,0)'); await sleep(300); await p.slide('chamber', .3); eq((await sent()).map((x) => x.split(' ')[1]), ['FAN=chamber_fans'], 'slid there');
+});
+await test('363: on the display a finger that goes up or down on a bar sends nothing', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(300); const sent = async () => { await sleep(500); return (await ran(p, '/M220/')).map((x) => x.split('\n').at(-1)); }, b = await barOf(p, 'speed');
+  for (const dx of [0, 30]) await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + 100])], 300); eq([(await barOf(p, 'speed')).says, await sent()], [b.says, []], 'down'); await p.fingers([[...p.line([b.x, b.y], [b.x, b.y + 20], 4), ...p.line([b.x, b.y + 20], [b.x + b.w * .2, b.y + 20], 8)]], 400); eq(await sent(), ['M220 S120'], 'down a little, and then sideways');
+});
+await test('433: on a phone a finger that begins on the drawing of the bed scrolls the page', 'page&narrow&speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 664); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(500); const far = (sel, [dx, dy]) => (async () => { await p.js('scrollTo(0,0)'); await sleep(300); const b = await placeOf(p, sel); await p.fingers([p.line([b.x, b.y], [b.x + dx, b.y + dy])], 300); await sleep(400); return p.js('Math.round(scrollY)'); })();
+  const all = async (what, least) => { for (const sel of ['.map svg', '.map p']) for (const dx of [0, 25]) { const y = await far(sel, [dx, -200]); if (y < least) throw new Error(`${what}, ${sel}: the page moved by ${y} px`); } eq(await ran(p, '/MOVE/'), [], `${what}: nothing moves`); };
+  await all('not homed', 150); await p.js('scrollTo(0,0)'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.see('Touch and hold'); await all('homed', 150);
+  // and what a finger does there is as ever: a hold sends the head, a flick changes the tab
+  await p.js('scrollTo(0,0)'); await sleep(400); const m = await placeOf(p, '.bed .area'); await p.touch(m.x - 30, m.y - 20, 700); await till(p, 'ran.some((l)=>/SCREEN_MOVE/.test(l))'); eq((await ran(p, '/MOVE/')).length, 1, 'held'); await sleep(500); await p.fingers([p.line([m.x + 90, m.y], [m.x - 80, m.y])], 200); eq(await p.js('dockside.ui.control'), 'feed', 'a flick sideways');
+  await p.js(`dockside.acts.ctab('move');0`); await p.size(844, 390); await sleep(400); await p.js('ran.length=0;0'); await all('held sideways', 15);
+});
+
+await test('372: one step on a bar is one step, also from a value that the bar doesn’t have', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(600); const sent = async () => (await ran(p, '/M22[01]/')).map((x) => x.split('\n').at(-1)), says = () => p.js(`document.querySelector('.toast')?.textContent||''`);
+  const touch = async (n, f) => { const b = await barOf(p, n); await p.touch(b.left + b.w * f, b.y); }, press = async (n, how) => { if (typeof how === 'number') return touch(n, how); await p.focus(`[data-slide=${n}]`); await p.key(how); }, set = async (n, v) => { await p.js(`sim.script('${n === 'speed' ? 'M220' : 'M221'} S${v}');0`); await till(p, `document.querySelector('[data-slide="${n}"] output').textContent==='${v}%'`); await sleep(200); await p.js('ran.length=0;dockside.set({toast:null});0'); };
+  // no step from there leads onto the bar: on neither side, nor with the arrow keys
+  for (const [n, v, range] of [['speed', 30, '50 to 150%'], ['speed', 200, '50 to 150%'], ['flow', 70, '80 to 120%'], ['flow', 135, '80 to 120%']]) { await set(n, v); for (const how of [.05, .4, .6, .95, 'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp']) { await p.js('dockside.set({toast:null});0'); await press(n, how); await sleep(450); eq([await sent(), await says(), (await barOf(p, n)).says.slice(0, 2)], [[], `${n === 'speed' ? 'Speed' : 'Flow'} is ${v}%, outside the range of this bar (${range}). Slide the bar to change it.`, [`${v}%`, `${v}%`]], `${n} ${v} %, ${how}`); } }
+  // (nor does a finger that slips a little)
+  await set('speed', 30); { const b = await barOf(p, 'speed'); await p.fingers([p.line([b.left + 60, b.y], [b.left + 48, b.y])], 250); await sleep(300); eq([await sent(), /outside the range/.test(await says())], [[], true], 'a slip'); }
+  // the last step onto it, and none away from it.  One that begins between two steps is no longer than one either
+  for (const [n, v, how, to] of [['speed', 45, .95, 'M220 S50'], ['speed', 45, 'ArrowRight', 'M220 S50'], ['speed', 45, .05], ['speed', 155, 'ArrowLeft', 'M220 S150'], ['speed', 155, .95], ['speed', 152, .05, 'M220 S150'], ['flow', 79, .95, 'M221 S80'], ['flow', 121, 'ArrowLeft', 'M221 S120'], ['speed', 103, .95, 'M220 S105'], ['speed', 102, .05, 'M220 S100'], ['speed', 103, 'ArrowRight', 'M220 S105']]) { await set(n, v); await press(n, how); await sleep(500); eq([await sent(), /outside the range/.test(await says())], [to ? [to] : [], !to], `${n} ${v} %, ${how}`); await sleep(1100); }
+  // within it all is as it was
+  await set('speed', 90); await touch('speed', .05); await sleep(1700); await touch('speed', .95); await sleep(1700); eq(await sent(), ['M220 S85', 'M220 S90'], 'a step down, and one up'); await set('flow', 95); await touch('flow', .05); await sleep(300); eq(await sent(), ['M221 S94'], 'the flow'); await set('speed', 100); await sleep(1500); for (let i = 0; i < 3; i++) await touch('speed', .97); await sleep(500); eq((await sent()).at(-1), 'M220 S115', 'three quick ones'); await sleep(1500);
+  await set('speed', 30); await p.slide('speed', .3); await sleep(400); eq(await sent(), ['M220 S60'], 'slid from there'); for (const [v, key, to] of [[30, 'Home', 50], [200, 'End', 150], [100, 'Home', 50], [100, 'End', 150]]) { await sleep(1500); await set('speed', v); await press('speed', key); await sleep(500); eq(await sent(), [`M220 S${to}`], `${key} from ${v} %`); }
+  await set('speed', 200); { const b = await placeOf(p, '.dlg [data-act=slide-speed]:not([data-slide])'); await p.touch(b.x, b.y); } await sleep(400); eq(await sent(), ['M220 S100'], 'the button');
+});
+
+for (const W of [0, 390]) await test(`431: between the two taps on STOP, Pause, Resume and Cancel print can be pressed${W ? ', on a phone' : ''}`, `speed=2&port=asks&scene=print${W ? '&page&narrow' : ''}`, async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); if (W) await p.size(390, 844); await sleep(600);
+  // (not by p.tap, which moves the page of a phone: this is about what lies where.  STOP once, from the top of the page)
+  const at = (sel) => p.js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), once = async () => { await p.js('scrollTo(0,0);0'); await sleep(500); await p.touch(...await at('.stop')); await p.see('Tap again within 4 seconds'); }, armed = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]'), over = async () => { await till(p, '!dockside.ui.armed', 6000); await sleep(700); };
+  const clear = (acts) => p.js(`(()=>{const a=document.querySelector('.arm').getBoundingClientRect();return ${JSON.stringify(acts)}.map((x)=>[x,document.querySelector('main [data-act='+x+']').getBoundingClientRect()]).filter(([,r])=>r.x<a.right&&r.right>a.x&&r.y<a.bottom&&r.bottom>a.y).map(([x])=>x)})()`);
+  await once(); eq(await clear(['pause', 'm600', 'adjust', 'cancel']), [], 'none of them is covered'); await p.touch(...await at('[data-act=pause]')); await till(p, `sim.o.print_stats.state==='paused'`, 3000); eq(await armed(), [true, 'ready'], 'STOP still waits'); await over();
+  await once(); eq(await clear(['resume', 'cancel']), [], 'nor in the pause'); await p.touch(...await at('[data-act=resume]'), 760); await till(p, `sim.o.print_stats.state==='printing'`, 3000); await over();
+  await once(); await p.touch(...await at('[data-act=cancel]')); await p.see('Cancel this print?'); eq(await armed(), [true, 'ready'], 'asked, and STOP waits'); await over(); await p.tap('Keep printing'); await sleep(600);
+  // what it does cover, the lamp for one, is not pressed through it: a tap puts it away, a second quick one does nothing, and the next one is for the lamp
+  const lamp = () => p.js(`document.querySelector('[data-act=light]').ariaPressed`), lit = await lamp(); await once(); const L = await at('[data-act=light]'); eq(await p.js(`document.elementFromPoint(${L}).className`), 'arm', 'it lies over the lamp');
+  await quick(p, L, 2, 200); await sleep(200); eq([await lamp(), (await p.text()).includes('Tap again within'), await armed()], [lit, false, [true, 'ready']], 'put away'); await p.see('AGAIN'); await sleep(600); await p.touch(...L); await till(p, `document.querySelector('[data-act=light]').ariaPressed!=='${lit}'`, 3000); await over(); eq(await armed(), [false, 'ready'], 'and STOP waits no more');
+  // the next STOP says it again, and one that was put away stops with the second tap all the same
+  await once(); await p.touch(...L); await p.gone('Tap again within'); await p.touch(...await at('.stop')); await p.see('Emergency stop activated'); eq(await armed(), [false, 'shutdown'], 'two taps');
+});
+
+// (a page that is enlarged: where something is on the glass, [x, y, width, height], and what a finger does there.  The browser that is driven here
+// counts from the corner of the glass, in the pixels of the page, so that a finger 100 px aside is at 40 when the page is 2.5 times as large)
+const scaleOf = (p) => p.js('Math.round(visualViewport.scale*100)/100'), glassOf = (p, sel) => p.js(`(()=>{const v=visualViewport,r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[(r.x-v.offsetLeft)*v.scale,(r.y-v.offsetTop)*v.scale,r.width*v.scale,r.height*v.scale].map((n)=>Math.round(n)+0)})()`);
+const touch401 = async (p, sel, ms = 60) => { const [x, y, w, h] = await glassOf(p, sel), s = await p.js('visualViewport.scale'), b = [(x + w / 2) / s, (y + h / 2) / s]; await p.touch(...b, ms); }, move401 = async (p, a, b) => { const s = await p.js('visualViewport.scale'); await p.fingers([p.line(a.map((n) => n / s), b.map((n) => n / s))], 300); await sleep(1200); };
+const spread = async (p, [x, y], from, to) => { const s = await p.js('visualViewport.scale'); await p.pinch(x / s, y / s, from / s, to / s); await sleep(900); }, smaller = async (p, at) => { for (let i = 0; i < 8 && await scaleOf(p) > 1; i++) await spread(p, at, 300, 100); };
+const near401 = (a, b, what) => { if (a.some((n, i) => Math.abs(n - b[i]) > 2)) throw new Error(`${what}: ${a}, not ${b}`); }, into = async (p, sel) => { await p.js(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({block:'center',inline:'center'});0`); await sleep(700); };
+for (const [W, H] of [[390, 844], [844, 390]]) await test(`401: on a phone two fingers enlarge the page, and STOP stays where it is, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(W, H); await sleep(400); const mid = [W / 2 + (W > H ? 40 : 0), H / 2 - 40], stop = await glassOf(p, '.stop'), nav = await glassOf(p, 'nav');
+  for (const v of ['home', 'control', 'care', 'settings']) {
+    await p.js(`dockside.acts.go('${v}');0`); await sleep(500); await spread(p, mid, 80, 200); const n = await scaleOf(p); if (n < 1.8) throw new Error(`${v}: two fingers make the page ${n} times as large`); near401(await glassOf(p, '.stop'), stop, `STOP on ${v}`);
+    // one finger moves it, both ways.  The bar stays
+    const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop].map(Math.round)'), was = await at(); await move401(p, [W / 2 + 60, 200], [W / 2 - 60, 120]); await move401(p, [W / 2 - 60, 120], [W / 2 + 90, 200]); await move401(p, [W / 2 - 60, 120], [W / 2 + 90, 200]); const to = await at(); if (Math.abs(to[0] - was[0]) < 10 || to[1] > was[1]) throw new Error(`${v}: one finger moved the page from ${was} to ${to}`); near401(await glassOf(p, 'nav'), nav, `the bar on ${v}`);
+    await smaller(p, mid); eq([await scaleOf(p), await glassOf(p, '.stop')], [1, stop], `${v}: small again`);
+  }
+  // STOP takes its two taps there, what it says is in the window, and so is what has come of it
+  await p.js(`dockside.acts.go('control');0`); await sleep(400); await spread(p, mid, 80, 200); await move401(p, [W / 2 + 60, 250], [W / 2 - 60, 100]); const on = async (sel) => { const [x, y, w, h] = await glassOf(p, sel); return x >= 0 && y >= 0 && x + w <= W + 1 && y + h <= H + 1; };
+  await touch401(p, '.stop'); await p.see('AGAIN'); eq([await on('.arm'), await p.js('sim.o.webhooks.state')], [true, 'ready'], 'once'); await touch401(p, '.stop'); await p.see('Emergency stop activated'); await sleep(500); const h = await glassOf(p, '.prob h1'); eq([h[0] >= 0 && h[0] < W / 3, h[1] >= 0 && h[1] < H / 2, await p.js('sim.o.webhooks.state')], [true, true, 'shutdown'], `its page is in the window, at ${h}`);
+  // the other pages are reached by the bar, and begin with their title
+  await smaller(p, mid); await p.tap('Restart firmware'); await p.see('Not homed', 20000); await sleep(600); await spread(p, mid, 80, 200); await move401(p, [W / 2 + 60, 250], [W / 2 - 60, 100]); await touch401(p, 'nav [data-arg=care]'); await p.see('Waste bin'); await sleep(500); const c = await glassOf(p, 'main h1'); eq([c[0] >= (W > H ? nav[2] : 0) && c[0] < W / 3, c[1] >= 0 && c[1] < H / 3], [true, true], `Care begins at ${c}`);
+});
+await test('401: on a phone two fingers press and hold nothing, and none of them keeps STOP from being pressed', 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await ear(p); await p.tap('Control'); await p.see('Not homed'); await sleep(600); const all = () => ran(p, '/./'), HOME = '[data-act=home][data-hold]'; await p.js('ran.length=0;0'); let b = await placeOf(p, HOME); const s = await p.find('STOP'), armed = () => p.js('[!!dockside.ui.armed,sim.o.webhooks.state]');
+  // on a button to hold, on one that is tapped, and on both sides of one
+  for (const ms of [80, 900]) for (const d of [10, 60]) { await p.hands([['Start', [[b.x - d, b.y, 0]], 20], ['Start', [[b.x - d, b.y, 0], [b.x + d, b.y, 1]], ms], ['End', [], 300]]); eq([await all(), await scaleOf(p)], [[], 1], `Home, ${ms} ms, ${d} px`); }
+  await p.js(`dockside.acts.go('settings');0`); await p.see('Brightness'); await sleep(600); b = await placeOf(p, '[data-act=ph24]:not(.on)'); const was = await p.js('dockside.s.prefs.h24'); await p.hands([['Start', [[b.x - 15, b.y, 0]], 20], ['Start', [[b.x - 15, b.y, 0], [b.x + 15, b.y, 1]], 80], ['End', [], 400]]); eq(await p.js('dockside.s.prefs.h24'), was, 'a tap with two');
+  // a finger that rests on the page, and the heel of the hand that lies on STOP and beside it
+  await p.hands([['Start', [[195, 400, 0]]], ['Start', [[195, 400, 0], [s.x, s.y, 1]]], ['End', [], 200]]); eq([await armed(), await scaleOf(p)], [[true, 'ready'], 1], 'beside a finger'); await p.hands([['Start', [[s.x, s.y, 0]]], ['Start', [[s.x, s.y, 0], [s.x - 60, s.y - 90, 1]], 60], ['Move', [[s.x, s.y, 0], [s.x - 90, s.y - 130, 1]], 60], ['End', [], 200]]); await p.see('Emergency stop activated'); eq(await scaleOf(p), 1, 'the heel of the hand enlarges nothing');
+});
+await test('401: while the page is enlarged a finger on a bar or a picture moves it, and a tap and a hold are as ever', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); const mid = [195, 380], sent = async () => { await sleep(500); const l = (await ran(p, '/M220|PAUSE|RESUME/')).map((x) => x.split('\n').at(-1)); await p.js('ran.length=0;0'); return l; };
+  await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(500); await sent(); await spread(p, mid, 80, 170); if (await scaleOf(p) < 1.6) throw new Error('a dialog is not enlarged'); await into(p, '[data-slide=speed]'); const [, y] = await glassOf(p, '[data-slide=speed] output'), left = () => p.js('Math.round(visualViewport.pageLeft)'), was = await left();
+  await move401(p, [120, y], [300, y + 10]); await move401(p, [300, y], [90, y - 10]); await move401(p, [300, y], [90, y - 10]); eq([await sent(), (await barOf(p, 'speed')).says[0]], [[], '100%'], 'the bar'); if (await left() === was) throw new Error('a finger on the bar moves nothing');
+  await into(p, '[data-slide=speed] output'); await touch401(p, '[data-slide=speed] output'); eq(await sent(), ['M220 S105'], 'a tap on it'); await into(p, '.dlg .acts [data-act=sheet]'); await touch401(p, '.dlg .acts [data-act=sheet]'); await p.gone('Nozzle height'); await sleep(700);
+  await into(p, '[data-act=pause]'); await touch401(p, '[data-act=pause]'); await p.see('Paused'); await p.ready('Resume'); await into(p, '[data-act=resume]'); await touch401(p, '[data-act=resume]', 200); eq(await sent(), ['PAUSE JOB=1'], 'Pause, and a Resume that is too short'); await touch401(p, '[data-act=resume]', 800); await till(p, `sim.o.print_stats.state==='printing'`); await smaller(p, mid); eq(await scaleOf(p), 1, 'small');
+  // the picture, its bed and the files have two fingers for themselves, but on a page that is enlarged already
+  await p.js('scrollTo(0,0);dockside.acts.view();0'); await p.see('Preview'); await sleep(500); const pic = () => p.js(`(()=>{const r=document.querySelector('.stage').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), z = () => p.js('dockside.ui.zoom.k');
+  for (const tab of ['Preview', 'Bed']) { await p.tap(tab); await sleep(400); await spread(p, await pic(), 60, 200); eq([await scaleOf(p), await z() > 1.5], [1, true], tab); await spread(p, await pic(), 220, 60); }
+  await p.js(`dockside.acts.unview();dockside.acts.go('files');0`); await p.see('on printer'); await sleep(500); const cols = await p.js('dockside.ui.cols'); await spread(p, [195, 500], 60, 200); eq([await scaleOf(p), await p.js('dockside.ui.cols') < cols], [1, true], 'the files');
+  await p.js(`dockside.acts.go('home');dockside.acts.view();0`); await p.see('Preview'); await sleep(500); await spread(p, [195, 30], 60, 200); if (await scaleOf(p) < 1.6) throw new Error('not enlarged above the picture'); const k = await z(); await into(p, '.stage'); await smaller(p, mid); eq([await scaleOf(p), await z()], [1, k], 'made small on the picture');
+});
+// (over http, on a page that is busy just then, the finger looks as if it had dragged the bar.  A mouse does drag it there: the browser moves no page with one)
+await test('401: ... also a short pull while the page is busy, over http', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 660); await sleep(400); await http359(p); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(500); await spread(p, [195, 300], 80, 200); const s = await p.js('visualViewport.scale'), at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop].map(Math.round).join()'), BAR = '[data-slide=speed]'; if (s < 1.6) throw new Error('not enlarged');
+  const spot = async () => { await into(p, BAR); const [x, y, w, h] = await glassOf(p, BAR); return [(x + w / 2) / s, (y + h / 2) / s]; };
+  for (const by of [40, -40, 90, -90]) for (let n = 0, tries = 0; n < 2; tries++) {
+    if (tries > 12) throw new Error(`${by} px: the page never went with that finger`);
+    const [x, y] = await spot(), was = await at(); await p.js('ran.length=0;0'); await stall359(p, 30, 300); await p.thumb([['down', x, y, 50], ...[1, 2, 3, 4, 5, 6].map((k) => ['move', x + by * k / 6 / s, y + 4 * k / 6 / s, 20]), ['up', x + by / s, y + 4 / s, 1000]]);
+    if (await at() === was) continue; n++; eq([await ran(p, '/M220/'), (await barOf(p, 'speed')).says[0]], [[], '100%'], `${by} px, ${n}`);
+  }
+  await spot(); await p.js(`ran.length=0;{const el=document.querySelector('${BAR}'),r=el.getBoundingClientRect(),x=r.x+r.width/2,at=(n,by)=>el.dispatchEvent(new PointerEvent(n,{bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse',isPrimary:true,clientX:x+by,clientY:r.y+r.height/2}));at('pointerdown',0);for(let k=1;k<7;k++)at('pointermove',6*k);at('pointerup',36)}0`); await sleep(700); eq((await ran(p, '/M220/')).length, 1, 'a mouse drags it');
+});
+// (a page that comes up while the screen is dark is brought into the window once it is lit, as any other one)
+await test('401: a print that ends in the dark while the page is enlarged has its title in the window', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); await spread(p, [195, 380], 80, 240); if (await scaleOf(p) < 2) throw new Error('not enlarged'); for (let i = 0; i < 2; i++) await move401(p, [330, 500], [60, 200]);
+  const h = () => glassOf(p, 'main h1'), inside = ([x, y]) => x >= -2 && x < 130 && y >= -2 && y < 280; eq(inside(await h()), false, 'another part of the page is in the window'); await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(200);
+  await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await p.see('Finished'); await sleep(600); const at = await h(); eq([await p.js('dockside.ui.sleep'), await scaleOf(p) > 2, inside(at)], [false, true, true], `Finished is at ${at}`); eq(p.problems, [], 'no mistake');
+});
+await test('401: the display and the wide screen are not enlarged, and a phone that is turned to it keeps STOP in the window', 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); const none = async (what) => { for (const at of [[600, 60], [700, 400], [60, 200]]) { await spread(p, at, 60, 220); eq(await scaleOf(p), 1, what); } }; await p.size(1280, 800); await sleep(400); await none('the wide screen');
+  await p.size(744, 1133); await sleep(500); await spread(p, [300, 400], 80, 200); if (await scaleOf(p) < 1.8) throw new Error('not enlarged'); await p.size(1133, 744); await sleep(700); if (await scaleOf(p) < 1.8) throw new Error('it is small again by itself: this says nothing');
+  const s = await glassOf(p, '.stop'); await touch401(p, '.stop'); await p.see('AGAIN'); const a = await glassOf(p, '.arm'); await smaller(p, [566, 350]); eq(await scaleOf(p), 1, 'made small on the wide screen'); near401(s, await glassOf(p, '.stop'), 'STOP'); if (await p.js('!!dockside.ui.armed')) near401(a, await glassOf(p, '.arm'), 'what it says'); await none('and stays so');
+});
+await test('401: the printer’s own display is not enlarged', 'speed=4&port=asks', async (p) => { await p.see('Ready'); for (const v of ['home', 'control', 'settings']) { await p.js(`dockside.acts.go('${v}');0`); await sleep(300); await spread(p, [700, 400], 60, 220); await spread(p, [700, 40], 60, 220); eq([await scaleOf(p), await p.js('document.documentElement.className')], [1, ''], v); } });
 
 // --- The dark screen ---
 // (dark)
+const night = async (p) => { await p.js('dockside.acts.dark();0'); await till(p, `!!document.querySelector('.night')`); await sleep(150); }, state362 = (p) => p.js('[dockside.ui.sleep,!!dockside.ui.armed,sim.o.webhooks.state]');
+// What a hand does to the glass.  A browser makes a tap of the first one only.  (and the one that is driven here makes one of a long press
+// too, which that of a phone doesn't: so that one is told to the page)
+const HANDS362 = {
+  'a clean tap': (p, x, y) => p.touch(x, y),
+  'the heel of the hand': (p, x, y) => p.hands([['Start', [[x, y, 0]]], ['Start', [[x, y, 0], [x + 90, y + 30, 1]]], ['End', [], 250]]),
+  'a finger that slips': (p, x, y) => p.hands([['Start', [[x, y]]], ['Move', [[x + 20, y - 24]]], ['End', [], 250]]),
+  'a long press': (p, x, y) => p.js(`(async()=>{const on=(n,T=PointerEvent)=>document.elementFromPoint(${x},${y}).dispatchEvent(new T(n,{bubbles:true,cancelable:true,pointerId:70,isPrimary:true,clientX:${x},clientY:${y}})),wait=(ms)=>new Promise((f)=>setTimeout(f,ms));on('pointerdown');await wait(500);on('contextmenu',MouseEvent);await wait(500);on('pointerup');await wait(250)})()`),
+};
+for (const [what, press] of Object.entries(HANDS362)) await test(`362: ${what} wakes the dark screen and does nothing else, and two more stop the printer`, 'speed=2&scene=print', async (p) => {
+  await runsL(p); await spy(p); const stop = await p.find('STOP'), pause = await p.find('Pause');
+  await night(p); await press(p, pause.x, pause.y); eq([await state362(p), await calls(p, '/PAUSE/'), await p.js('sim.o.print_stats.state')], [[false, false, 'ready'], [], 'printing'], 'where Pause is');
+  await night(p); await press(p, stop.x, stop.y); eq(await state362(p), [false, false, 'ready'], 'the first one'); await p.see('Cancel print');
+  await press(p, stop.x, stop.y); eq(await state362(p), [false, true, 'ready'], 'the second one'); await press(p, stop.x, stop.y); await p.see('Emergency stop activated');
+});
+await test('362: a finger beside a hand that stays on the dark glass, and a slip that scrolls a phone', 'page&narrow&speed=2&scene=print', async (p) => {
+  await runsL(p); const { x, y } = await p.find('STOP'), second = () => p.js(`(async()=>{for(const n of ['pointerdown','pointerup']){document.elementFromPoint(${x},${y}).dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:77,isPrimary:false,clientX:${x},clientY:${y}}));await new Promise((f)=>setTimeout(f,80))}})()`);
+  await night(p); await p.hands([['Start', [[700, 330, 1]], 200]]); eq((await state362(p))[0], true, 'the hand lies there'); await second(); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger beside it'); await second(); await p.see('AGAIN'); await sleep(200); await second(); await p.see('Emergency stop activated'); await p.hands([['End', [], 200]]);
+  await p.tap('Restart firmware'); await p.see('Ready'); await sleep(1500); await p.size(390, 844);   // (that the print is over wakes it, too)
+  for (const [what, from, to] of [['up', [195, 600], [195, 300]], ['a little', [195, 600], [195, 630]], ['sideways', [60, 400], [330, 400]]]) { await night(p); await p.fingers([p.line(from, to)], 200); eq(await state362(p), [false, false, 'ready'], what); }
+  // (the page that comes up is longer than the window: on the lit screen the same finger scrolls it)
+  for (const v of ['settings', 'control', 'home']) { await p.js(`dockside.acts.go('${v}');0`); await sleep(300); const up = () => p.fingers([p.line([195, 600], [195, 200])], 300); await night(p); await up(); eq(await p.js('[dockside.ui.sleep,scrollY]'), [false, 0], `${v} is at its top`); await sleep(800); await up(); eq(await p.js('scrollY>20'), true, `${v}, on the lit screen`); }
+  // the phone itself takes the finger, as from the edge of its glass
+  await night(p); await p.js(`(async()=>{for(const n of ['pointerdown','pointercancel']){document.querySelector('.night').dispatchEvent(new PointerEvent(n,{bubbles:true,pointerId:78,isPrimary:true,clientX:5,clientY:400}));await new Promise((f)=>setTimeout(f,80))}})()`); await sleep(150); eq(await state362(p), [false, false, 'ready'], 'a finger that the phone takes');
+});
+await test('401: a finger that wakes the dark screen leaves the enlarged page where it is', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); await spread(p, [195, 380], 80, 240); if (await scaleOf(p) < 2) throw new Error('not enlarged'); const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), was = await at();
+  for (const [what, ...way] of [['up', [195, 650], [195, 300]], ['down', [195, 300], [195, 650]], ['sideways', [300, 400], [60, 400]]]) { await night(p); await move401(p, ...way); eq(await p.js('dockside.ui.sleep'), false, `${what}: it is lit`); near401(await at(), was, `${what}: the part of the page that is in the window`); }
+  await night(p); await spread(p, [195, 400], 80, 220); eq(await p.js('dockside.ui.sleep'), false, 'two fingers'); near401(await at(), was, 'two fingers'); await sleep(800); await move401(p, [195, 650], [195, 300]); if (Math.abs((await at())[1] - was[1]) < 20) throw new Error('on the lit screen the same finger moves nothing: this says nothing');
+});
+// (after a tap something has the focus: the title of the page that it opened, or what opened a dialog that is closed)
+await test('401: ... also what was opened with a tap, and what has the focus is somewhere else on it', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 844); await sleep(400); const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), corner = async (x, y) => { for (let i = 0; i < 3; i++) await move401(p, [195 - x * 130, 380 - y * 200], [195 + x * 130, 380 + y * 200]); };
+  const still = async (what, has) => { const was = await at(); if (was[2] < 200) throw new Error('not enlarged'); for (const [how, wake] of Object.entries({ 'a tap': () => touch401(p, '.night'), 'a swipe': () => move401(p, [195, 650], [195, 300]), 'the printer': () => p.js('dockside.set({sleep:false});0') })) { await night(p); await wake(); await sleep(500); eq([await p.js('dockside.ui.sleep'), await has388(p)], [false, has], `${what}: ${how}`); near401(await at(), was, `${what}: ${how}`); await sleep(500); } };
+  await p.tap('Care'); await p.see('Tool changer'); await p.tap('Print'); await p.see('Pause'); await title388(p, 'Printing', 'the page of the print').catch(() => {}); const title = await has388(p); eq(title.slice(0, 2), 'H1', 'its title'); await spread(p, [195, 380], 80, 240); await corner(-1, -1); await still('the print', title); await smaller(p, [195, 380]);
+  await p.js('scrollTo(0,0)'); await p.tap('Settings'); await p.see('Sleep now'); await spread(p, [195, 380], 80, 240); await corner(-1, -1); await still('Settings', 'H1 Settings'); await smaller(p, [195, 380]);
+  await p.js('scrollTo(0,0)'); await p.tap('Print'); await p.see('Pause'); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(700); await p.tap('Close'); await p.gone('Nozzle height'); await sleep(300); eq(await has388(p), 'BUTTON adjust', 'what opened the dialog'); await p.js('scrollTo(0,0)'); await spread(p, [195, 380], 80, 240); await corner(1, 1); await still('Adjust', 'BUTTON adjust');
+  // the control: a key brings it into the window
+  const was = await at(); await night(p); await p.key('ArrowLeft'); await sleep(600); const [x, y, w, h] = await glassOf(p, '[data-act=adjust]'); eq([await has388(p), JSON.stringify(await at()) !== JSON.stringify(was), x + w > 0 && x < 390 && y + h > 0 && y < 844], ['BUTTON adjust', true, true], 'a key');
+});
+// (the place of the window: that of the page, and that of the enlarged part in it.  Down, and then up again a bit: else the browser has the
+// one at its end, and what is put back is right by chance)
+const large401 = async (p, W, H) => { const at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop,visualViewport.scale*100].map(Math.round)'), x = W / 2 + 40; return { at, down: async (n) => { for (let i = 0; i < n; i++) await move401(p, [x, H > W ? H - 160 : H - 30], [x, H > W ? 90 : 30]); await move401(p, [x, 140], [x, 240]); const is = await at(); if (is[1] < 60 || is[2] < 200) throw new Error(`not enlarged and further down: ${is}`); return is; } }; };
+const first401 = (p) => p.js(`[...document.querySelectorAll('.files .f[data-act=file]')].find((e)=>e.getBoundingClientRect().bottom>visualViewport.offsetTop+20).dataset.arg`), files401 = async (p, W, H, n) => { await p.see('Ready'); await p.size(W, H); await p.tap('Files'); await p.see('on printer'); if (n > 10) await many398(p, n - 10); await sleep(300); await spread(p, [W / 2 + 20, 30], 60, 200); return large401(p, W, H); };
+for (const [W, H, n] of [[390, 844, 310], [390, 844, 10], [844, 390, 310]]) await test(`401: a list of ${n} files on an enlarged page is where it was after the dark, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, n);
+  for (const [how, wake] of [['a tap', () => touch401(p, '.night')], ['a swipe', () => move401(p, [195, 300], [195, 150])], ['the printer', () => p.js('dockside.set({sleep:false});0')]]) { const was = await down(1), first = await first401(p); await night(p); await wake(); await sleep(500); near401(await at(), was, how); eq(await first401(p), first, how); await sleep(500); }
+});
+const title401 = async (p, sel, what) => { const [x, y] = await glassOf(p, sel); if (x < -2 || x > 200 || y < -2 || y > 280) throw new Error(`${what}: its title is at ${x}, ${y}`); };
+for (const [W, H] of [[390, 844], [844, 390]]) await test(`401: ... and after a lost connection and a look at a file, ${W} x ${H}`, 'page&narrow&speed=4&port=asks', async (p) => {
+  const { at, down } = await files401(p, W, H, 310), same = async (what, go) => { const was = await at(), first = await first401(p); await go(); near401(await at(), was, what); eq(await first401(p), first, what); };
+  await down(1); await same('its page', async () => { await link388(p, false); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); }); await down(1); await same('the connection itself', async () => { await cutOff(p, 1200); await p.see('Printer connection lost'); await sleep(500); await title401(p, '.prob h1', 'the lost connection'); await again(p); await sleep(300); });
+  await down(1); const look = async () => { await p.js(`dockside.acts.file(${JSON.stringify(await first401(p))});0`); await p.see('Start later'); await sleep(600); await title401(p, 'main h1', 'the file'); await p.js(`dockside.acts.file('');0`); await p.see('on printer'); await sleep(600); }; await same('a look at a file', look);
+  // near the top, too: the title of what was there in between lay further down
+  await smaller(p, [W / 2, H / 2]); await p.js('scrollTo(0,0)'); await sleep(200); await spread(p, [W / 2 + 20, 30], 60, 200); await move401(p, [W / 2, 260], [W / 2, 170]); const top = await at(); eq(top[1] > 5 && top[1] < 100, true, `near the top, at ${top}`); await same('near the top', async () => { await link388(p, false); await link388(p, true); }); await same('near the top, a file', look);
+  // the control: another page begins with its title
+  await p.js(`dockside.acts.go('care');0`); await sleep(600); await title401(p, 'main h1', 'Care');
+});
+await test('401: an enlarged page is where it was after a lost connection, and what has the focus is in the window', 'page&narrow&speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Settings'); await p.see('Sleep now'); await sleep(300); await spread(p, [215, 30], 60, 200); const { at, down } = await large401(p, 390, 844), sees = () => p.js(`(()=>{const v=visualViewport,r=document.activeElement.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x>v.offsetLeft&&x<v.offsetLeft+v.width&&y>v.offsetTop&&y<v.offsetTop+v.height})()`);
+  // a button in the middle of the window, as after a tap on it
+  await into(p, '[data-act=ph24]'); await p.js(`document.querySelector('[data-act=ph24]').focus({preventScroll:true});0`); await sleep(300); const now = await at(); eq(await sees(), true, 'it is there'); for (let i = 0; i < 2; i++) { await link388(p, false); eq(await has388(p), 'nothing', 'its page is gone'); await title401(p, '.prob h1', 'the lost connection'); await link388(p, true); eq([await has388(p), await sees()], ['BUTTON ph24', true], 'and there again'); near401(await at(), now, 'its page'); }
+  // for whoever uses fingers alone the title has the focus, and it is somewhere else
+  await p.js(`document.querySelector('main h1').tabIndex=-1;document.querySelector('main h1').focus({preventScroll:true});0`); const was = await down(2); await link388(p, false); await link388(p, true); eq(await has388(p), 'H1 Settings', 'the title has it'); near401(await at(), was, 'the title has it');
+  // enlarged while the connection was away: what has the focus is brought there, and not the title
+  await smaller(p, [195, 400]); await p.js(`(()=>{const b=[...document.querySelectorAll('main button:not(:disabled)')].at(-1);b.scrollIntoView({block:'center'});b.focus()})()`); await sleep(300); const has = await has388(p); await link388(p, false); await spread(p, [195, 380], 60, 200); await link388(p, true); eq([await has388(p), await sees(), (await at())[2] > 200], [has, true, true], 'enlarged meanwhile');
+});
+// The page behind the dark is the one that was left
+await test('362: after a touch has woken the screen, the next tap without a finger counts', 'port=asks&scene=print', async (p) => {
+  await runsL(p); const click = (q) => p.js(`document.querySelector(${JSON.stringify(q)}).click();0`), view = () => p.js('dockside.ui.view');
+  for (const what of ['a clean tap', 'the heel of the hand', 'a finger that slips']) {
+    await p.js(`dockside.acts.go('home');0`); const nav = await p.js(`(()=>{const r=document.querySelector('nav [data-arg=files]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await night(p); await HANDS362[what](p, ...nav); await sleep(900); eq([await p.js('dockside.ui.sleep'), await view()], [false, 'home'], `${what} itself does nothing else`);
+    await click('nav [data-arg=control]'); await sleep(150); eq(await view(), 'control', `${what}, then a screen reader`); await night(p); await HANDS362[what](p, 640, 360); await night(p); await click('.night'); await sleep(150); eq(await p.js('dockside.ui.sleep'), false, `${what}, and dark again`);
+  }
+});
+await test('413: a swipe on the dark screen wakes it, and the page behind it is as it was', 'speed=4', async (p) => {
+  const right = () => p.fingers([p.line([500, 45], [900, 45])], 200), left = () => p.fingers([p.line([900, 45], [500, 45])], 200), at = () => p.js('[dockside.ui.sleep,dockside.ui.file,dockside.ui.control,!!dockside.ui.picker,[...dockside.ui.sel]]');
+  await p.tap('Files'); await p.tap('m600_test, 9 min'); await p.see('Start print'); const file = await p.js('dockside.ui.file');
+  await night(p); await right(); eq(await at(), [false, file, 'move', false, []], 'a file'); await p.see('Start print'); await night(p); await p.mouse([500, 300], [900, 300]); eq((await at()).slice(0, 2), [false, file], 'with a mouse');
+  // (the printer wakes it while the finger is on its way)
+  await night(p); await p.hands([['Start', [[500, 45]], 20]]); await p.js('dockside.set({sleep:false});0'); await p.hands([['Move', [[900, 45]], 20], ['End', [], 250]]); eq((await at()).slice(0, 2), [false, file], 'a finger that came down in the dark'); await sleep(800); await right(); eq((await at())[1], null, 'on the lit screen it goes back');
+  await p.tap('Control'); eq(await p.js('dockside.ui.view'), 'control', 'the tap on Control after that swipe'); await night(p); await left(); eq(await at(), [false, null, 'move', false, []], 'Control'); await sleep(800); await left(); eq((await at())[2], 'feed', 'on the lit screen it is the next tab');
+  await p.tap('Home'); await p.tap('1 PLA'); await p.tap('Change'); await p.see('Which filament should go in'); await night(p); await right(); eq((await at()).slice(0, 4), [false, null, 'feed', true], 'the choice of a filament'); await sleep(800); await right(); eq((await at())[3], false, 'which it leaves on the lit screen');
+  await p.press('1 PLA'); await p.tap('2 PLA'); await p.see('2 tools'); await night(p); await right(); eq(await at(), [false, null, 'feed', false, [1, 2]], 'two tools'); await p.see('2 tools');
+});
+await test('413: a flick over the editor of a filament, or its keyboard, leaves the page behind them alone', 'speed=4', async (p) => {
+  const right = () => p.fingers([p.line([500, 45], [900, 45])], 200), left = () => p.fingers([p.line([900, 45], [500, 45])], 200);
+  await p.tap('1 PLA'); await p.tap('Change'); await p.tap('+ Add filament'); await p.see('New filament'); await right(); eq(await p.js('[!!dockside.ui.fil,!!dockside.ui.picker]'), [true, true], 'the choice that it is for'); await p.tap('Name'); await right(); eq(await p.js('[!!dockside.ui.keys,!!dockside.ui.picker]'), [true, true], 'and from the keyboard'); await p.tap('Back'); await p.tap('Back'); await p.see('Which filament should go in'); await right(); await p.gone('Which filament should go in');
+  await p.tap('Care'); await p.js('dockside.acts.fils();0'); await p.see('Filaments'); await left(); await p.tap('Back'); await p.see('Tool changer'); eq(await p.js('dockside.ui.care'), 'up', 'Care'); await left(); eq(await p.js('dockside.ui.care'), 'cal', 'its own page');
+});
+await test('414: any key wakes the dark screen and does nothing else', 'speed=2&scene=print', async (p) => {
+  await runsL(p); await spy(p); await p.focus('.stop');
+  for (const k of ['Enter', ' ', 'Escape', 'ArrowDown', 'Tab', 'a']) for (const repeat of [0, 4]) { await night(p); eq(await p.at(), 'nothing', 'the page is gone'); await p.key(k, { repeat }); await sleep(100); eq([await state362(p), await p.at()], [[false, false, 'ready'], 'STOP'], `${JSON.stringify(k)}${repeat ? ', held down' : ''}`); }
+  eq(await calls(p, '/SCREEN|PAUSE|M112|emergency/'), [], 'nothing is sent'); await night(p); await p.key('Enter'); await p.key('Enter'); await p.see('AGAIN'); eq((await state362(p))[2], 'ready', 'one key wakes it, one is the first press'); await p.key('Enter'); await p.see('Emergency stop activated');
+});
+await test('414: a key that wakes the dark screen isn’t for what has the focus, until it lifts', 'speed=4', async (p) => {
+  await p.see('Ready'); await spy(p); await p.tap('Settings'); await p.focus('[data-slide=bright]'); await night(p); await p.key('ArrowLeft', { repeat: 5 }); await sleep(600); eq(await p.js('[dockside.s.prefs.bright,document.activeElement.dataset.slide]'), [100, 'bright'], 'a bar'); await sleep(300); await p.key('ArrowLeft'); await sleep(600); eq(await p.js('dockside.s.prefs.bright'), 90, 'the next time');
+  await p.tap('Control'); await p.focus('main [data-hold]'); const holds = await p.at(); await night(p); await p.key('Enter', { repeat: 6 }); await sleep(800); eq([await p.at(), await calls(p, '/HOME|G28/')], [holds, []], 'a button that is held'); await p.key('Enter', { ms: 900 }); await till(p, 'calls.some((c)=>/HOME|G28/.test(c))');
+  // letters that are typed on a keyboard that is there
+  await p.tap('Files'); await p.js('dockside.acts.find();0'); await p.see('Search files'); await p.key('b'); await night(p); await p.key('a', { repeat: 4 }); await sleep(200); eq(await p.js('[dockside.ui.sleep,dockside.ui.keys.value]'), [false, 'b'], 'a word'); await sleep(700); await p.key('a', { repeat: 1 }); eq(await p.js('dockside.ui.keys.value'), 'baa', 'the next letter'); await p.key('Escape');
+  // the key that makes it dark is still down
+  await p.tap('Settings'); await p.focus('[data-act=dark]'); for (const k of ['Enter', ' ']) { await p.key(k, { repeat: 4 }); await sleep(200); eq(await p.js('dockside.ui.sleep'), true, `Sleep now, with ${JSON.stringify(k)}`); await p.key(k); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'Sleep now'], 'and the next key'); await sleep(800); }
+});
+// (what had the focus has it again as soon as the page is there, and nobody has seen it yet.  lit: the printer has lit the screen, and no
+// key.  That a print has begun lights it too, up to a second later: that is waited for)
+const lit = async (p) => { await night(p); await p.js('dockside.set({sleep:false});0'); await sleep(50); }, focus414 = (p, sel) => p.js(`document.querySelector(${JSON.stringify(sel)}).focus();0`);
+await test('414: for 0.8 seconds after the dark no key presses what has the focus, whoever has lit the screen', 'speed=2&port=asks', async (p) => {
+  await p.see('Ready'); await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await ear(p); await sleep(1500);
+  const each = async (sel, re, all = true) => {
+    const has = async (what) => { await sleep(300); eq([await p.js('dockside.ui.sleep'), await ran(p, re), await p.js(`document.activeElement.matches(${JSON.stringify(sel)})`)], [false, [], true], `${sel}: ${what}`); };
+    for (const keys of [['Enter', 'Enter'], [' ', ' '], ['ArrowLeft', 'Enter'], ['Enter', 'Enter', 'Enter']].slice(0, all ? 4 : 1)) { await focus414(p, sel); await night(p); for (const k of keys) await p.key(k, { ms: 20 }); await has(JSON.stringify(keys)); }
+    for (const k of ['Enter', ' '].slice(0, all ? 2 : 1)) { await focus414(p, sel); await lit(p); await p.key(k); await has(`${JSON.stringify(k)}, and the printer has lit it`); }
+    // one that came down in that time and stays down does nothing later either
+    await focus414(p, sel); await night(p); await p.key('a', { ms: 20 }); await p.key('Enter', { repeat: 6 }); await has('held down'); await lit(p); await p.key(' ', { ms: 1200 }); await has('the space bar, held down');
+    // the control: it counts once the page has been there to be seen
+    await sleep(700); await p.key('Enter', { ms: sel.includes('hold') ? 900 : 60 }); await till(p, `ran.some((l)=>${re}.test(l))`); await sleep(1200); await p.js('ran.length=0;0');
+  };
+  await each('[data-act=jog][data-arg="X-1"]', '/SCREEN_MOVE/'); await each('[data-act=jog][data-arg="Z-1"]', '/SCREEN_MOVE/', false); await each('main [data-act=home][data-hold]', '/HOME|G28/', false);
+  await p.js(`dockside.acts.go('home');sim.scenarios.print();0`); await runsL(p); await p.js('sim.job.next=1e6;0'); await sleep(1200); await each('[data-act=pause]', '/PAUSE/'); await p.see('Paused');
+});
+await test('414: ... nor does it close a dialog or take the focus on, and STOP still takes three presses', 'speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js('sim.job.next=1e6;0'); await sleep(1200); await p.focus('[data-act=adjust]'); await p.key('Enter'); await p.see('Nozzle height'); await p.focus('.dlg .x'); const at = () => p.js('[dockside.ui.sheet?.k??null,document.activeElement.className]'), was = await at();
+  for (const k of ['Escape', 'Tab', 'Enter', 'ArrowDown']) { await night(p); await p.key('a', { ms: 20 }); await p.key(k); await sleep(200); eq(await at(), was, `${k} after a key`); await lit(p); await p.key(k); await sleep(200); eq(await at(), was, `${k} after the printer`); }
+  await sleep(700); await p.key('Escape'); await p.gone('Nozzle height'); eq(await p.at(), 'Adjust', 'the control: later it closes, and the focus goes back');
+  const again = async () => { await p.see('Emergency stop activated'); await p.tap('Restart firmware'); await p.see('Ready', 20000); await sleep(1500); await p.focus('.stop'); };
+  await p.focus('.stop'); for (const k of ['Tab', 'a', 'Escape', 'ArrowDown']) { await night(p); await p.key('a', { ms: 20 }); await p.key(k); await sleep(200); eq([await state362(p), await p.at()], [[false, false, 'ready'], 'STOP'], `STOP, and ${k}`); }
+  for (const k of ['Enter', ' ']) { await night(p); await p.key(k); eq(await state362(p), [false, false, 'ready'], `${JSON.stringify(k)} wakes it`); await p.key(k); eq(await state362(p), [false, true, 'ready'], 'the second one'); await sleep(60); await p.key(k); await again(); }
+  await lit(p); await p.key('Enter'); eq(await state362(p), [false, true, 'ready'], 'the printer has lit it'); await sleep(60); await p.key('Enter'); await again();
+  // a page that is busy is told of all three together
+  await night(p); void p.js('(()=>{for(const t=performance.now();performance.now()-t<700;);})()'); await sleep(20); await Promise.all([0, 150, 300].map((ms) => sleep(ms).then(() => p.key('Enter', { ms: 40 })))); await again();
+});
+await test('414: ... and what is typed after that counts, each letter of it', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await p.js('dockside.acts.find();0'); await p.see('Search files'); await p.key('b'); const value = () => p.js('dockside.ui.keys?.value??null');
+  await night(p); for (const k of ['a', 'c', 'Backspace', 'Enter', 'Escape', ' ']) await p.key(k, { ms: 10 }); eq(await value(), 'b', 'in that time'); await sleep(300); for (const k of ['c', 'd', 'e']) await p.key(k, { ms: 10 }); eq(await value(), 'bcde', 'after it');
+  // (two keys at once, as whoever types quickly has: the first one came down in that time)
+  await lit(p); const first = p.key('x', { ms: 1300 }); await sleep(950); await p.key('f', { ms: 10 }); await first; await p.key('x', { ms: 10 }); eq(await value(), 'bcdefx', 'with the one before still down');
+  // the keys on the glass wait for the same time, and no longer
+  const g = await p.js(`(()=>{const r=document.querySelector('.key[data-arg="g"]').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); await lit(p); await quick(p, g, 2, 150); await sleep(100); eq(await value(), 'bcdefx', 'a finger'); await sleep(700); await quick(p, g, 2, 100); await sleep(150); eq(await value(), 'bcdefxgg', 'a finger, later');
+});
+await test('414: what had the focus has it again after the dark, and the wake button shows it', 'speed=3', async (p) => {
+  await p.see('Ready'); await p.key('Tab'); const ring = () => p.js(`(()=>{const e=document.activeElement,c=getComputedStyle(e),r=e.getBoundingClientRect(),by=parseFloat(c.outlineOffset)+parseFloat(c.outlineWidth);return [e.dataset.act,e.matches(':focus-visible')&&c.outlineStyle!=='none',r.left-by>=0&&r.top-by>=0&&r.right+by<=innerWidth&&r.bottom+by<=innerHeight]})()`);
+  await p.tap('Files'); await p.see('on printer'); await p.key('Tab'); await p.js(`[...document.querySelectorAll('main .scroll [data-act]')].at(-1).focus();0`); await sleep(100); const file = await p.at(), sees = () => p.js(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`);
+  // (a screen reader puts it on the button, and taps without a finger)
+  await night(p); await p.focus('.night'); eq(await ring(), ['wake', true, true], 'the ring is on the screen'); await p.js(`document.querySelector('.night').click();0`); await sleep(200); eq([await p.js('dockside.ui.sleep'), await p.at(), await sees()], [false, file, true], 'a screen reader');
+  await night(p); await p.touch(640, 360); eq([await p.at(), await sees()], [file, true], 'a touch'); await night(p); await p.focus('.night'); await p.key('Enter'); eq(await p.at(), file, 'a key'); await sleep(800);
+  // a dialog, and what opened it
+  await p.tap('Home'); await p.focus('.k[data-arg="3"]'); await p.key('Enter'); const title = await p.at(); eq(title, 'Tool 3 In printhead', 'the title'); await night(p); await p.key('a'); eq(await p.at(), title, 'the title again'); await p.focus('.dlg [data-act=nzone]'); await night(p); await p.key('Escape'); eq(await p.js('[!!dockside.ui.sheet,document.activeElement.dataset.act]'), [true, 'nzone'], 'a button of it'); await sleep(800); await p.key('Escape'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg]'), [null, '3'], 'what opened it');
+  // the printer wakes it with a question: STOP keeps the focus.  And what isn't there any more has none
+  await p.focus('.stop'); await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.at(), 'STOP', 'a question of the printer'); await sleep(550); await p.tap('Not now'); await p.focus('.k[data-arg="3"]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'Files', 'another page: its title, see 388');
+});
+// (the veil of a dialog does what its × does, a tile what the way back from its nozzle does, and there are two ways to the files and to the times)
+const which414 = (p) => p.js(`(()=>{const e=document.activeElement;return e===document.body?'nothing':[...document.querySelectorAll('#screen *')].indexOf(e)+' '+(e.getAttribute('aria-label')||e.innerText).replace(/\\s+/g,' ').trim()})()`),
+  again414 = async (p, what) => { const was = await which414(p); eq(was.endsWith(` ${what}`), true, `${what} has it: ${was}`); await night(p); await p.key('a'); eq(await which414(p), was, what); await sleep(700); };
+await test('414: what does the same as something else has the focus again, and not the other one, in a print', 'port=asks&scene=print', async (p) => {
+  await runsL(p); const times = `[...document.querySelectorAll('main [data-act=sheet][data-arg=times]')]`; eq(await p.js(`${times}.length`), 2, 'two ways to the times'); await p.js(`${times}[1].focus();0`); const opener = await which414(p); await again414(p, 'Print details');
+  await p.key('Enter'); await p.see('Close'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.key('Enter'); eq([await p.js('dockside.ui.sheet'), await which414(p)], [null, opener], 'it closes, and what opened it has the focus');
+});
+await test('414: what does the same as something else has the focus again, and not the other one, on Home', 'port=asks', async (p) => {
+  await p.see('Ready'); await p.focus('.k[data-arg="3"]'); await p.key('Enter'); await p.see('Tool 3'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.focus('.dlg [data-act=nzone]'); await p.key('Enter'); await sleep(200); await p.focus('.dlg [data-act=tool]'); await again414(p, 'Back'); await p.focus('.dlg .x'); await again414(p, 'Close'); await p.key('Enter'); eq(await p.js('[dockside.ui.sheet,document.activeElement.dataset.arg]'), [null, '3'], 'it closes, and the tile has it');
+  await p.js(`[...document.querySelectorAll('[data-act=go][data-arg=files]')].at(-1).focus();0`); await again414(p, 'Print a file');
+  // a question that came in the dark has covered it
+  await night(p); await p.sim('push'); await p.see('Choose the material'); eq(await p.js(`document.activeElement.matches('.over .dlg h2')`), true, 'the title of the question'); await sleep(550); await p.tap('Not now'); await sleep(300); eq(await p.at(), 'Print a file', 'when it is answered');
+});
+// (the bar at the left can be reached with Tab while a dialog is open)
+await test('414: a button of the bar has the focus again while a dialog is open, and STOP whatever has happened in the dark', 'port=asks&scene=print', async (p) => {
+  await runsL(p); await p.focus('[data-act=adjust]'); await p.key('Enter'); await p.see('Adjust this print'); for (const v of ['home', 'files', 'care', 'settings']) { await p.focus(`nav [data-arg=${v}]`); await again414(p, { home: 'Print', files: 'Files', care: 'Care', settings: 'Settings' }[v]); } eq(await dlg$(p), 'Adjust this print', 'which is still open');
+  await p.focus('.stop'); await again414(p, 'STOP'); await p.key('Escape'); await p.gone('Adjust this print'); await sleep(200); eq(await p.at(), 'STOP', 'and Escape leaves it there');
+  // the print ends in the dark, and wakes the screen with another page
+  await night(p); await p.js(`sim.o.print_stats.state='complete';sim.publish();0`); await p.see('Finished'); await sleep(300); eq([await p.js('dockside.ui.sleep'), await p.at()], [false, 'STOP'], 'another page'); await p.focus('nav [data-arg=care]'); await night(p); await p.js(`dockside.ui.view='files';0`); await p.key('a'); await p.see('on printer'); eq(await p.at(), 'Files', 'the control: any other button of the bar leaves it to the title'); eq(await p.js(`document.activeElement.tagName`), 'H1', 'which it is');
+});
+// (of more than a hundred files only those near the window are there.  Of ten all are: the control)
+for (const [n, places] of [[10, [150]], [310, [4000, 9000]]]) for (const phone of [false, true]) await test(`414: a file has the focus again after the dark, where it was in a list of ${n}${phone ? ', on a phone' : ''}`, 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); if (phone) await p.size(390, 844); await p.tap('Files'); if (n > 10) await many398(p, n - 10); eq(await p.js('dockside.s.files.length'), n, 'files');
+  for (const y of places) {
+    await p.js(phone ? `scrollTo(0,${y})` : `document.querySelector('.files.scroll').scrollTop=${y}`); await sleep(300); const file = await tile388(p), [, at] = await on388(p); if (at < y * .6) throw new Error(`the list is at ${at}, not at ${y}`); eq((await on388(p))[0], file, 'it has it');
+    for (const [how, wake] of [['a key', () => p.key('ArrowLeft')], ['a finger', () => p.touch(195, 420)]]) { await night(p); await wake(); await sleep(400); const [is, now] = await on388(p); eq([await p.js('dockside.ui.sleep'), is, Math.abs(now - at) < 3], [false, file, true], `${how}, at ${at}: at ${now} now`); await sleep(700); }
+  }
+  // the list goes back to its top with another page, as ever
+  await night(p); await p.key('a'); await sleep(700); await p.tap('Care'); await p.tap('Files'); await p.see('on printer'); await sleep(200); eq((await on388(p))[1], 0, 'from another page it begins at its top');
+});
+// (a page that was opened with a tap has the focus at its title, which is out of sight further down in the list.  lit: as the printer wakes it)
+const WAKES414 = { 'a finger': (p) => p.touch(195, 420), 'a finger that slips': (p) => p.fingers([p.line([195, 600], [195, 250])], 200), 'a key': (p) => p.key('ArrowLeft'), 'the printer': (p) => p.js('dockside.set({sleep:false});0') };
+for (const [n, y] of [[10, 300], [70, 3000], [310, 5000]]) for (const phone of [false, true]) await test(`414: a list of ${n} files that was opened with a tap is where it was after the dark${phone ? ', on a phone' : ''}`, 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); if (phone) await p.size(390, 844); await p.tap('Files'); await p.see('on printer'); if (n > 10) await many398(p, n - 10); await p.js(phone ? `scrollTo(0,${y})` : `document.querySelector('.files.scroll').scrollTop=${y}`); await sleep(300); const was = await on388(p); eq([was[0], was[1] >= y * .5, await has388(p)], ['Files', true, 'H1 Files'], `at ${was[1]}`);
+  for (const [how, wake] of Object.entries(WAKES414)) { await night(p); await wake(p); await sleep(400); eq([await p.js('dockside.ui.sleep'), await on388(p)], [false, was], how); await sleep(700); }
+  await night(p); await link388(p, false); await link388(p, true); eq([await p.js('dockside.ui.sleep'), (await on388(p))[1]], [false, was[1]], 'the connection, lost in the dark');
+});
+// (what somebody has scrolled away from stays out of sight.  But who takes a key is about to press it with the next one)
+await test('414: a finger that wakes the screen leaves a page where it is that was moved away from what has the focus, and a key brings that back', 'speed=4&page&narrow', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await p.tap('Files'); await p.see('on printer'); const file = await tile388(p), sees = () => p.js(`(()=>{const r=document.activeElement.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()`), far = () => p.js(`(async()=>{scrollTo(0,1e6);await new Promise((f)=>setTimeout(f,200));return Math.round(scrollY)})()`), at = await far(); eq([at > 300, await sees()], [true, false], `at ${at}`);
+  for (const [how, wake] of Object.entries(WAKES414)) { await far(); await night(p); await wake(p); await sleep(400); eq([(await on388(p))[0], await sees(), (await on388(p))[1] === at], [file, how === 'a key', how !== 'a key'], how); await sleep(700); }
+  // on another page, which begins at its top: what was in sight is in sight again, whoever wakes it
+  await p.tap('Settings'); await p.see('Sleep now'); for (const [how, wake] of Object.entries(WAKES414)) { await p.focus('[data-act=power]'); eq(await sees(), true, 'far down'); await night(p); await wake(p); await sleep(400); eq([await has388(p), await sees()], ['BUTTON power', true], `Settings: ${how}`); await sleep(700); }
+});
+// What is wrong with a print that goes on.  woke: how often the screen came up by itself since it was dark.  lit: what kiosk.py is told
+const warns384 = async (p) => { await p.js(`window.lit=[];window.fetch=async(u,o)=>{lit.push(JSON.parse(o.body).level);return{ok:true,json:async()=>({light:true})}};window.woke=0;(()=>{let was=false;setInterval(()=>{const is=!!document.querySelector('.night');if(was&&!is)woke++;was=is},40)})()`); },
+  dark384 = async (p) => { await night(p); await p.js('window.woke=0'); }, dims384 = async (p, l) => { await till(p, `lit.at(-1)===${l}`, 4000).catch(() => { throw new Error(`the light isn't at ${l}`); }); },
+  says384 = (p) => p.js(`(()=>{const n=document.querySelector('.night');return n&&[n.innerText.replace(/\\s+/g,' ').trim(),n.getAttribute('aria-label')]})()`), fans384 = (p, ...l) => p.js(`sim.o.indx_fan_watch={...sim.o.indx_fan_watch,stopped:${JSON.stringify(l)}};sim.publish();0`),
+  // (the chamber goes on getting warmer and colder by some degrees, as a real one does)
+  warm384 = (p, state = 'overheating') => p.js(`sim.o.chamber_protection={state:'${state}',get temperature(){return ${state === 'ok' ? 40 : '61+Math.floor(performance.now()/600)%4'}},set temperature(v){}};sim.publish();0`);
+for (const [what, on, off, text, mode] of [['a print fan that stops', (p) => fans384(p, 'print'), (p) => fans384(p), 'The print fan isn’t turning', 'Screen off'], ['a print fan that stops', (p) => fans384(p, 'print'), (p) => fans384(p), 'The print fan isn’t turning', 'Show progress'],
+  ['a chamber that is too warm', (p) => warm384(p), (p) => warm384(p, 'ok'), 'Chamber at 6\\d °C: fans at full speed', 'Screen off'], ['a chamber that is too warm', (p) => warm384(p), (p) => warm384(p, 'ok'), 'Chamber at 6\\d °C: fans at full speed', 'Show progress']]) await test(`384: ${what} wakes the dark screen once, and then stands on it (${mode})`, 'port=asks&scene=print&light=1', async (p) => {
+  await runsL(p); await warns384(p); await p.tap('Settings'); await p.tap(mode); await p.tap('Print'); const off384 = mode === 'Screen off', plain = off384 ? /^\d\d:\d\d$/ : /^\d+% \d+ min left$/, name = off384 ? /^Wake the screen$/ : /^Wake the screen\. \d+%\. \d+ min left$/, is = async (re, nm, why) => { const [t, n] = await says384(p); eq([re.test(t), nm.test(n)], [true, true], `${why}: ${t} / ${n}`); };
+  // nothing is wrong: it stays dark
+  await dark384(p); await sleep(2300); eq(await p.js('woke'), 0, 'nothing is wrong'); await is(plain, name, 'nothing is wrong'); await dims384(p, off384 ? 0 : 20);
+  await on(p); await till(p, 'woke===1', 4000); await till(p, `new RegExp(${JSON.stringify(text)}).test(document.querySelector('#screen').innerText)`); eq(await p.js(`dockside.ui.view+' '+dockside.ui.sleep`), 'home false', 'the page of the print'); await dims384(p, 100);
+  // dark again after the time that is set, and it stays so while the chamber gets warmer
+  await p.js('dockside.s.prefs.sleep=.04'); await till(p, 'dockside.ui.sleep', 6000); await sleep(5000); eq(await p.js('[woke,dockside.ui.sleep]'), [1, true], 'once');
+  await is(new RegExp(`${plain.source.slice(0, -1)} ${text}$`), new RegExp(`${name.source.slice(0, -1)}\\. ${text}$`), 'it stands on it'); await dims384(p, 20); await p.look(`dark-warning-${off384 ? 'off' : 'show'}`); await p.js('dockside.s.prefs.sleep=10');
+  // over: as before
+  await off(p); await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [1, true], 'over'); await is(plain, name, 'over'); await dims384(p, off384 ? 0 : 20); await p.js(`dockside.acts.wake();dockside.set({view:'settings'})`); await p.see('Prompts, errors and new warnings also wake it.');
+});
+await test('384: each thing that is wrong wakes it once, one that is over or comes back soon doesn’t, and a print that goes on begins anew', 'port=asks&scene=print', async (p) => {
+  await runsL(p); await warns384(p); await p.js(`dockside.s.prefs.print='dark'`); const stays = async (why) => { await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [0, true], why); }, wakes = async (why) => { await sleep(2300); eq(await p.js('[woke,dockside.ui.sleep]'), [1, false], why); };
+  const later = (min) => p.js(`(()=>{window.perf0||=performance.now.bind(performance);window.by=(window.by||0)+${min}*60000;performance.now=()=>perf0()+by})()`);
+  await warm384(p); await sleep(1200); await dark384(p); await stays('known before the dark'); await fans384(p, 'print'); await wakes('a fan beside the chamber'); await dark384(p); eq(/Chamber at/.test((await says384(p))[0]), true, 'the most urgent of them');
+  await fans384(p, 'print', 'dock'); await wakes('one more fan'); await dark384(p); await fans384(p, 'dock'); await stays('one fan less'); await fans384(p, 'dock', 'print'); await stays('back again'); await warm384(p, 'ok'); await stays('the chamber is all right'); eq((await says384(p))[1], 'Wake the screen. 2 fans aren’t turning: dock, print', 'the fans are left');
+  // a while later it is another time that it stops
+  await fans384(p, 'dock'); await sleep(1500); await later(11); await fans384(p, 'dock', 'print'); await wakes('eleven minutes later');
+  // "Sleep now" in the moment that it comes: it is dark, and says it
+  await p.js(`sim.o.indx_fan_watch={...sim.o.indx_fan_watch,stopped:['filter']};sim.publish()`); await till(p, `dockside.s.p.indx_fan_watch.stopped[0]==='filter'`); await dark384(p); await stays('sleep now'); eq((await says384(p))[1], 'Wake the screen. The filter fan isn’t turning', 'and says it');
+  // the printer forgets its warnings when the print goes on, and looks again
+  await p.js(`(async()=>{await sim.script('PAUSE');await sim.script('RESUME')})();0`); await p.see('Pause'); await fans384(p); await till(p, `dockside.s.p.print_stats.state==='printing'&&!dockside.s.p.indx_fan_watch.stopped.length`, 20000); await sleep(1500); await dark384(p); await stays('it prints'); await fans384(p, 'filter'); await wakes('still not fixed');
+});
+await test('384: the same in a print from a computer, and with nothing printing', 'port=asks&light=1', async (p) => {
+  await p.see('Ready'); await warns384(p); await p.js(`dockside.s.prefs.print='dark';0`); await sleep(1200); await dark384(p); await sleep(1500); eq([(await says384(p))[1], await p.js('woke')], ['Wake the screen', 0], 'at rest'); await dims384(p, 0);
+  await warm384(p); await till(p, 'woke===1', 4000); await p.see('fans at full speed'); await dark384(p); await sleep(2300); eq([await p.js('woke'), /^Wake the screen\. Chamber at 6\d °C: fans at full speed$/.test((await says384(p))[1])], [0, true], 'too warm at rest'); await dims384(p, 20); await warm384(p, 'ok'); await dims384(p, 0);
+  await p.js(BEGINS.host[0]); await knows(p); await sleep(1500); await dark384(p); await sleep(1500); eq((await says384(p))[1], 'Wake the screen', 'a computer prints'); await fans384(p, 'print'); await till(p, 'woke===1', 4000); await p.see('The print fan isn’t turning'); await dark384(p); await sleep(2300); eq([await p.js('woke'), (await says384(p))[1]], [0, 'Wake the screen. The print fan isn’t turning'], 'its fan');
+});
+// by: how many minutes pass without a touch.  sets: the clock of the computer is another one by so many hours, and no time has passed
+const passes420 = (p, min) => p.js(`(()=>{window.perf0||=performance.now.bind(performance);window.by=(window.by||0)+${min}*60000;performance.now=()=>perf0()+by})()`), sets420 = (p, h) => p.js(`(()=>{window.clock0||=Date.now.bind(Date);Date.now=()=>clock0()+${h}*3600000})()`);
+for (const [what, Q] of [['with nothing printing', 'port=asks'], ['in a print', 'port=asks&scene=print']]) await test(`420: a clock that is put forward or back leaves the screen as it is, and time without a touch makes it dark (${what})`, Q, async (p) => {
+  if (Q.includes('scene')) await runsL(p); else await p.see('Ready'); await sleep(1200); const asleep = () => p.js('dockside.ui.sleep'); eq(await p.js('dockside.s.prefs.sleep'), 10, 'as delivered');
+  await sets420(p, 8); await sleep(2500); eq(await asleep(), false, 'eight hours forward'); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'nine minutes'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'eleven minutes');
+  await p.touch(640, 360); await sleep(800); eq(await asleep(), false, 'a touch'); await sets420(p, -20); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'set back, nine minutes'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'set back, eleven minutes');
+  // a print that begins or ends is a touch
+  await p.js(Q.includes('scene') ? BEGINS.file[1] : BEGINS.file[0]); await sleep(2000); eq(await asleep(), false, 'a print ends or begins'); await passes420(p, 9); await sleep(1500); eq(await asleep(), false, 'nine minutes after it'); await passes420(p, 2); await sleep(1500); eq(await asleep(), true, 'eleven minutes after it');
+});
+await test('432: the screen stays on while pressure advance asks for a temperature, for each tool', 'port=asks&speed=8', async (p) => {
+  await p.see('Ready'); await spy(p); await p.js(`sim.o.filaments.loaded[1]='PEI-1010';sim.o.filaments.loaded[2]='WOOD';sim.publish()`); await sleep(400); const asleep = () => p.js('dockside.ui.sleep'), short = () => p.js('dockside.s.prefs.sleep=.05'), long = () => p.js('dockside.s.prefs.sleep=10');
+  // before the start nothing waits: it goes dark after three seconds
+  await cal(p, '9 Pressure advance'); await short(); await till(p, 'dockside.ui.sleep', 6000); await long(); await p.touch(640, 360); await p.see('Measure'); await sleep(800); await p.js(`dockside.set({cal:null});0`);
+  await onlyPa(p, [1, 2]); for (const n of [1, 2]) { await p.see(`Set the nozzle temperature for T${n}`, 30000); await short(); for (let i = 0; i < 12; i++) { await sleep(500); eq(await asleep(), false, `T${n}, after ${(i + 1) / 2} s`); } await long(); await p.see(`Set the nozzle temperature for T${n}`); await p.tap(`Skip T${n}`); }
+  // the result may go dark
+  await p.see('Skipped', 30000); await till(p, `dockside.ui.cal.state==='result'`, 30000); await short(); await till(p, 'dockside.ui.sleep', 8000); await long(); await p.touch(640, 360); await sleep(800); await p.js(`dockside.set({cal:null});0`);
+  // a print that begins ends the question, and the screen isn't on for the whole of it
+  await onlyPa(p, 1); await p.see('Set the nozzle temperature for T1', 30000); await p.sim('print'); await p.see('A print started, so the calibration stopped', 20000); await sleep(1500); await short(); await till(p, 'dockside.ui.sleep', 9000); eq(await calls(p, '/INDX_PA/'), [], 'nothing was measured');
+});
+for (const kind of ['nopark', 'nopick']) await test(`432: a tool change that failed keeps the screen on too, also when its question is lost (${kind})`, 'port=asks&speed=4&scene=print', async (p) => {
+  await runsL(p); await p.js(`dockside.s.prefs.sleep=.05;sim.more['${kind}'].call(sim);0`); const title = kind === 'nopark' ? 'wasn’t parked' : 'wasn’t picked up'; await p.see(title, 20000); await sleep(4500); eq(await p.js('[dockside.ui.sleep,!!dockside.s.prompt]'), [false, true], 'asked');
+  // Moonraker starts anew, and has none of the lines that were said before
+  await p.js(`sim.store.length=0;sim.up=false;sim.emit('close')`); await p.see('Printer connection lost'); await p.js('sim.start()'); await till(p, 'dockside.s.synced&&!dockside.s.prompt'); await sleep(5500); eq(await p.js('[dockside.ui.sleep,!!dockside.s.prompt]'), [false, false], 'its question is lost'); await p.see(title);
+});
 
 // --- Small windows, contrast and focus ---
 // (layout)
+// (the phones of SIZES, and the widest of those that are held upright)
+const PHONES = [...SIZES, [414, 896]];
+// What of these words is not there to read: their box is narrower than they are, or something cuts them off at the window
+const cut348 = (p, sel) => p.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e)=>{const g=document.createRange();g.selectNodeContents(e);const r=g.getBoundingClientRect(),b=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>Math.min(b.right,innerWidth)+1||r.bottom>b.bottom+3}).map((e)=>e.innerText.replace(/\\s+/g,' ').trim())`);
+// The buttons of a row: too small, or not under the finger that taps their middle.  (Each is brought into the window first, as somebody would)
+const lost348 = (p, sel) => p.js(`(()=>{const out=[],W=document.documentElement.scrollWidth;if(W>innerWidth+1)out.push('the page has '+W);const box=document.querySelector('.dlg .body');if(box&&box.scrollWidth>box.clientWidth+1)out.push('the dialog has '+box.scrollWidth+' for '+box.clientWidth);
+  for(const b of document.querySelectorAll(${JSON.stringify(sel)})){b.scrollIntoView({block:'center'});scrollTo(0,scrollY);const r=b.getBoundingClientRect(),say=b.innerText.replace(/\\s+/g,' ').trim();if(r.width<43.5||r.height<43.5)out.push(say+' '+Math.round(r.width)+'x'+Math.round(r.height));if(r.left<-1||r.right>innerWidth+1||!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))out.push(say+' at '+Math.round(r.left)+' to '+Math.round(r.right))}scrollTo(0,0);return out})()`);
+const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7];
+await test('400: each of two to eight tools of a row can be seen and tapped on every phone', EACH + '&page&narrow', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); const bad = [];
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) { await picksE(p, 'load', ...EIGHT.slice(0, n)); for (const z of PHONES) { await sizeOf(p, z); const [there, no] = [await p.js(`document.querySelectorAll('.eacht button').length`), await lost348(p, '.eacht button')]; eq(there, n + 1, 'the row'); if (no.length) bad.push(`${n} tools at ${z[0]}: ${no.join(', ')}`); } await p.js('dockside.set({picker:null})'); }
+  eq(bad, [], 'not to be tapped');
+});
+await test('400: the choice for eight tools at once works on the smallest phones', EACH + '&page&narrow', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); await ear(p);
+  for (const z of [[320, 568], [360, 640], [390, 844], [568, 320]]) { await sizeOf(p, z); await picksE(p, 'load', ...EIGHT); await sized(p, `narrow-each-eight-${z[0]}`); await tapE(p, 'T7'); await p.see('go in tool 7?'); await tapE(p, 'T3'); await p.see('go in tool 3?'); await tapE(p, 'All 8 tools'); await p.see('tools 0, 1, 2, 3, 4, 5, 6, 7?');
+    await tapE(p, 'Azure Blue'); await p.see('Load 8 tools'); await sized(p, `narrow-each-eight-review-${z[0]}`); await p.js('dockside.set({picker:null})'); }
+  eq(await rowE(p), [], 'nothing was started');
+});
+await test('400: on the display the tools stay in one row', EACH, async (p) => {
+  await emptyE(p, ...EIGHT); for (const n of [2, 4, 8]) { await picksE(p, 'load', ...EIGHT.slice(0, n)); eq([await p.js(`new Set([...document.querySelectorAll('.eacht button')].map((b)=>Math.round(b.getBoundingClientRect().top))).size`), await lost348(p, '.eacht button')], [1, []], `${n} tools`); await p.js('dockside.set({picker:null})'); }
+});
+// How a thing looks: the line around it (of an object on the bed its edge), and what kind of line that is, however wide.  A ring that a shadow draws is one, too.
+// (under: how far a ring of the same color goes under that line.  Dashes on it can't be seen, whatever the browser says their style is)
+const LOOK415 = `window.look=(e)=>{const o=e.querySelector('polygon'),c=getComputedStyle(o||e),ring=[...c.boxShadow.matchAll(/(rgb\\([^)]*\\)) 0px 0px 0px (\\d+)px(?! inset)/g)].at(-1);return o?{line:[c.stroke,c.strokeDasharray,c.strokeWidth].join(' '),kinds:[c.stroke+' '+c.strokeDasharray],wide:parseFloat(c.strokeWidth),under:0}:{line:c.outlineStyle==='none'?'':[c.outlineStyle,c.outlineColor,c.outlineWidth].join(' '),kinds:[c.outlineStyle==='none'?'':c.outlineStyle+' '+c.outlineColor,ring?'solid '+ring[1]:''].filter(Boolean),wide:parseFloat(c.outlineWidth),under:ring&&ring[1]===c.outlineColor?Math.max(0,ring[2]-parseFloat(c.outlineOffset)):0}},window.can=()=>[...document.querySelectorAll('#screen button:not(:disabled),#screen .slider,#screen .obj')].filter((e)=>e.getBoundingClientRect().width);0`;
+// With Tab through all of a page: each looks different with the focus, and as nothing looks without it.  (marks: what has to be among them)
+const tabs415 = async (p, what, ...marks) => {
+  await p.js(LOOK415); await stills(p); await p.js(`document.activeElement?.blur?.();window.was=new Map(can().map((e)=>[e,look(e)]));window.had=new Set();0`); await sleep(200); const seen = [], bad = [], n = await p.js('was.size'), without = await p.js(`[...was.values()].flatMap((l)=>l.kinds)`);
+  for (let i = 0; i < n * 2 + 8; i++) { await p.key('Tab'); const at = await p.js(`(()=>{const e=document.activeElement,b=was.get(e);if(!b)return null;return {name:e.innerText?.replace(/\\s+/g,' ').trim()||e.getAttribute('aria-label')||e.className.baseVal||e.className,marks:${JSON.stringify(marks)}.filter((m)=>e.matches(m)),before:b,after:look(e),again:had.has(e)||!had.add(e)}})()`); if (!at) continue; if (at.again) break;
+    seen.push(...at.marks); if (at.after.line === at.before.line) bad.push(`${at.name}: as without it, ${at.after.line || 'nothing'}`); else if (at.after.wide < 3 || without.includes(at.after.kinds[0])) bad.push(`${at.name}: as a mark, ${at.after.line}`); else if (at.after.under) bad.push(`${at.name}: ${at.after.under} px of the line are on a ring of its color`); }
+  eq(bad, [], `${what}: the focus is not to be seen on`); eq(marks.filter((m) => !seen.includes(m)), [], `${what}: never had the focus`);
+};
+// (the ring of a mark, with whatever it is drawn: its color and how wide it is)
+const mark415 = (p, sel) => p.js(`(()=>{const c=getComputedStyle(document.querySelector(${JSON.stringify(sel)}));const s=[...c.boxShadow.matchAll(/(rgb\\([^)]*\\)) 0px 0px 0px (\\d+)px/g)].at(-1);return s?[s[1],+s[2]]:[c.outlineColor,parseFloat(c.outlineWidth)]})()`);
+const ACC = 'rgb(111, 208, 224)', INK = 'rgb(230, 240, 242)';
+await test('415: the focus can be seen on every card of Home and of Select tools, whatever mark it has', 'speed=4', async (p) => {
+  await p.see('Ready'); await sleep(400); eq(await mark415(p, '.k.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Home', '.k.head', '.k:not(.head)');
+  await p.tap('Select tools'); await p.tap('1 PLA'); await p.tap('5 '); await sleep(200); eq([await mark415(p, '.k.on'), await p.js(`document.querySelectorAll('.k.on').length`), await p.js(`document.querySelectorAll('button:focus-visible').length`)], [[INK, 5], 2, 0], 'tapped: the mark of what is selected, and no focus'); await tabs415(p, 'Select tools', '.k.on', '.k.head', '.k:not(.on):not(.head)');
+  await p.js(`dockside.set({sel:new Set([dockside.s.p.indx_toolchanger.tool])})`); await sleep(200); await tabs415(p, 'the one in the printhead selected', '.k.head.on');
+});
+// (a browser drops a rule that it can't read, and says so nowhere: two rules that a merge had put into one took the focus from what is chosen)
+await test('415: the browser takes every rule of the style sheet', 'speed=4', async (p) => {
+  const [n, lost, taken] = await p.js(`(async()=>{const text=(await (await fetch(document.querySelector('link[rel=stylesheet]').href)).text()).replace(/\\/\\*[^]*?\\*\\//g,''),open=(t)=>t.split('{').length-1,all=(l)=>[...l].reduce((n,r)=>n+1+all(r.cssRules||[]),0),lost=[];let part='',deep=0;
+    for(const c of text){part+=c;if(c==='{')deep++;if(c!=='}'||--deep)continue;const one=new CSSStyleSheet();one.replaceSync(part);if(all(one.cssRules)!==open(part))lost.push(part.trim());part=''}if(part.trim())lost.push(part.trim());return [open(text),lost,all(document.querySelector('link[rel=stylesheet]').sheet.cssRules)]})()`);
+  eq(lost, [], 'it can’t read'); eq(taken, n, 'the rules that count'); eq(n > 300, true, 'the whole sheet');
+});
+await test('415: ... on the strip of a print', 'speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await sleep(400); eq(await mark415(p, '.cell.head'), [ACC, 4], 'in the printhead'); await tabs415(p, 'Print', '.cell.head', '.cell:not(.head)');
+});
+await test('415: ... on the objects of its bed', 'speed=1&scene=print', async (p) => {
+  await p.see('Printing'); await p.js('dockside.acts.viewbed();0'); await sleep(300); await p.tap('2'); await p.see('Object 2'); await sleep(300); await tabs415(p, 'the bed', '.obj.on', '.obj:not(.on)');
+});
+await test('415: ... on the docks when nobody knows which nozzle is in the printhead', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('unknown'); await p.see('Which nozzle', 20000); await sleep(1500); await p.js(`document.querySelectorAll('.docks button')[1].click();0`); await sleep(300); eq(await mark415(p, '.docks .on'), [INK, 5], 'the dock that was chosen'); await tabs415(p, 'the docks', '.docks .on', '.docks button:not(.on)');
+});
+await test('415: ... on the colors of a filament', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.js('dockside.acts.fils();0'); await sleep(200); await p.js('dockside.acts.filnew();0'); await sleep(300); await p.tap('Color'); await sleep(400); await p.js(`document.querySelectorAll('.swatches button')[2].click();0`); await sleep(400); eq((await mark415(p, '.swatches .on'))[0], INK, 'the color that was chosen'); await tabs415(p, 'the colors', '.swatches .on', '.swatches button:not(.on)');
+});
+await test('415: ... on the spools for a filament change', 'speed=4&scene=print', async (p) => {
+  await p.see('Printing'); await p.tap('Change filament on T'); await p.tap('Change filament'); await p.see('55 mm back', 30000); await p.tap('Which spool are you loading?'); await p.see('Which spool are you loading into tool'); await p.js(`document.querySelectorAll('.spin button')[1].click();0`); await sleep(400); await p.tap('New spool'); await sleep(400); eq(await mark415(p, '.spin .on'), [ACC, 3], 'the spool that was chosen'); await tabs415(p, 'the spools', '.spin .on', '.spin button:not(.on)');
+});
+// The contrast of the words in these, with every opacity over them: what is painted is mixed as the browser does it, from the page up
+const RATIO416 = `window.ratio=(e)=>{const rgba=(s)=>{const m=s.match(/[\\d.]+/g).map(Number);return m.length>3?m:[...m,1]},over=(c,b)=>[0,1,2].map((i)=>c[i]*c[3]+b[i]*(1-c[3])),mix=(b,x,o)=>x.map((v,i)=>v*o+b[i]*(1-o)),up=[];for(let a=e;a;a=a.parentElement)up.unshift(getComputedStyle(a));
+  const paint=(i,b,words)=>{const c=up[i],g=over(rgba(c.backgroundColor),b);return mix(b,i<up.length-1?paint(i+1,g,words):words?over(rgba(c.color),g):g,+c.opacity)},lum=(c)=>{const [r,g,b]=c.map((v)=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b},[x,y]=[lum(paint(0,[255,255,255],1)),lum(paint(0,[255,255,255],0))];return +((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(2)}`;
+const ratios = (p, sel, words) => p.js(`${RATIO416};[...document.querySelectorAll(${JSON.stringify(sel)})].flatMap((b)=>[b,...b.querySelectorAll('*')]).filter((e)=>[...e.childNodes].some((n)=>n.nodeType===3&&n.data.includes(${JSON.stringify(words)}))).map(ratio)`);
+// (n: how many of them there are, and each has at least, or at most, that contrast)
+const legible = async (p, words, n = 1, sel = 'button:disabled') => { const r = await ratios(p, sel, words); if (r.length !== n || r.some((x) => x < 4.5)) throw new Error(`"${words}" has a contrast of ${r}, for ${n} of at least 4.5`); };
+const faint = async (p, words, n = 1) => { const r = await ratios(p, 'button:disabled', words); if (r.length !== n || r.some((x) => x > 3.5)) throw new Error(`"${words}" has a contrast of ${r}: it has to look off`); };
+for (const [Q, on] of [['speed=1&scene=print', ''], ['page&narrow&speed=1&scene=print', ', on a phone']]) await test(`416: why a button is off can be read, and the button looks off${on}`, Q, async (p) => {
+  await p.see('Printing'); if (on) await p.size(390, 844); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Print in progress'); await sleep(300); await legible(p, 'Print in progress', 2); await faint(p, 'Start print'); await faint(p, 'Start later'); await p.shot(on ? 'narrow-off-file' : 'off-file');
+  await p.tap('Back'); await p.tap('runout_test'); await p.see('Print anyway'); await sleep(300); await legible(p, 'Print in progress', 2); await faint(p, 'Print anyway');
+});
+await test('416: ... and one that can be pressed is as clear as before', 'speed=4', async (p) => {
+  await p.see('Ready'); await p.tap('Files'); await p.tap('cable_clip_4x'); await p.see('Start print'); await sleep(500); for (const words of ['Start print', 'Hold to start']) await legible(p, words, 1, 'button:not(:disabled)');
+});
+await test('416: ... also for a length, an empty tool and a calibration that this printer has not', 'speed=4&port=asks', async (p) => {
+  await p.see('Ready'); await p.tap('Control'); await p.tap('Extruder'); await p.js('dockside.acts.feedmm(30);0'); await p.see('Up to 10 mm'); await sleep(200); await legible(p, 'Up to 10 mm'); await faint(p, 'Extrude');
+  // how to hold it is no reason: that doesn't get clearer on a button that is off.  (with an empty printhead: else "Park T3" is in its place, #354)
+  await p.js(`sim.hold(-1);sim.publish();dockside.acts.go('care');dockside.set({care:'cal'});dockside.acts.cal('docks');0`); await p.see('Hold to start'); await sleep(200); await faint(p, 'Hold to start');
+  await p.js(`dockside.acts.cal('pa');0`); await p.see('Empty'); await sleep(200); await legible(p, 'Empty');
+  await p.js(`dockside.acts.uncal();0`); await p.js(`dockside.s.have.delete('indx_nozzle_cleaner');dockside.set({});0`); await p.see('Unavailable on this printer'); const n = await p.js(`document.querySelectorAll('.cal.off').length`); await legible(p, 'Unavailable on this printer', n); eq(n > 0, true, 'some of them'); await faint(p, 'Bin position');
+});
+await test('428: which tool a filament is chosen for can be read on every phone, for one and for eight', EACH + '&page&narrow&reader=1', async (p) => {
+  await p.see('Ready'); await emptyE(p, ...EIGHT); const bad = [], all = async (what) => { for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, 'header h1'); if (no.length) bad.push(`${what} at ${z[0]}`); } };
+  await p.js(`dockside.set({sel:new Set([5])});dockside.acts.pick('load')`); await p.see('go in tool 5?'); await all('one'); for (const z of [[320, 568], [568, 320]]) { await sizeOf(p, z); await sized(p, `narrow-pick-one-${z[0]}`); } await p.js('dockside.set({picker:null})');
+  await picksE(p, 'load', ...EIGHT); await p.see('go in tools 0, 1, 2, 3, 4, 5, 6, 7?'); await all('eight'); await tapE(p, 'T6'); await p.see('go in tool 6?'); await all('one of eight'); eq(bad, [], 'cut');
+});
+await test('428: ... and on the display, beside the line about the reader', EACH + '&reader=1', async (p) => {
+  await emptyE(p, ...EIGHT); await p.js(`dockside.set({sel:new Set([5])});dockside.acts.pick('load')`); await p.see('go in tool 5?'); await p.see('Or hold the spool to the reader'); const lines = () => p.js(`Math.round(document.querySelector('header h1').getBoundingClientRect().height/36)`); eq([await cut348(p, 'header h1,header .sub'), await lines()], [[], 1], 'one'); await p.js('dockside.set({picker:null})');
+  await picksE(p, 'load', ...EIGHT); await sleep(200); eq([await cut348(p, 'header h1,header .sub'), await lines()], [[], 2], 'eight'); await fits(p, 'pick-eight-reader');
+});
+await test('428: the lengths of the extruder are in the window on every phone, on its page and in Manual feed', FED60 + '&page&narrow', async (p) => {
+  await p.see('Ready'); await p.size(390, 844); await openFeed(p); await p.see('Retract'); const bad = []; eq(await p.js(`document.querySelectorAll('.feedp h2 small').length`), 1, 'the name of its filament'); for (const where of ['page', 'dialog']) { if (where === 'dialog') { await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); }
+    for (const z of PHONES) { await sizeOf(p, z); const in_ = where === 'dialog' ? '.dlg ' : '', no = [...await lost348(p, `${in_}[data-act="feedmm"],${in_}[data-act="feedgo"]`), ...await cut348(p, `${in_}[data-act="feedmm"]${where === 'page' ? ',.feedp h2 small' : ''}`)]; if (no.length) bad.push(`${where} at ${z[0]}: ${no.join(', ')}`); } }
+  eq(bad, [], 'the lengths'); for (const z of [[320, 568], [568, 320]]) { await sizeOf(p, z); await sized(p, `narrow-ext-dialog-${z[0]}`); await p.js('dockside.set({sheet:null})'); await sized(p, `narrow-ext-${z[0]}`); await p.js('dockside.acts.feed(3)'); await p.see('Manual feed'); } await p.js('dockside.set({sheet:null})');
+  // and they work there
+  await sizeOf(p, [320, 568]); await p.tap('60 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '60', '60 mm'); await p.tap('2 mm'); eq(await p.js(`document.querySelector('[data-act="feedmm"].on').dataset.arg`), '2', '2 mm');
+});
+for (const n of [1, 2, 3, 4, 5]) await test(`428: the filaments on Home have their whole names on every phone, with ${n} tool${n > 1 ? 's' : ''}`, `page&narrow&speed=4&tools=${n}&port=asks`, async (p) => {
+  await p.see('Ready'); await sleep(300); const bad = []; eq(await p.js(`document.querySelectorAll('.k').length`), n, 'the tools'); if (n > 2) await p.see('Check offsets');
+  for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.k strong,.k .b span'); if (no.length) bad.push(`${z[0]}: ${no.join(', ')}`); } eq(bad, [], 'cut'); await sizeOf(p, [360, 640]); await sized(p, `narrow-home-${n}`);
+});
+await test('428: ... and so have the spools, also with the long name of a maker, and their color stays', 'page&narrow&speed=4&port=asks&fdb=on', async (p) => {
+  await p.see('Ready'); await p.js(`sim.fdb.items.find((x)=>x.id==='fdb-petg-1').name='Examplevendor PCTG-CF Anthracite Gray';sim.notify('notify_agent_event',{agent:'filament_db',event:'inventory',data:{filaments:4}});0`); await emptyE(p, 5); const bad = [];
+  for (const [where, go] of [['Filaments', 'dockside.acts.fils();0'], ['the choice', `dockside.acts.filsback();dockside.set({sel:new Set([5])});dockside.acts.pick('load');0`]]) {
+    await p.size(390, 844); await p.js(go); if (where !== 'Filaments') { await p.see('go in tool 5?'); await p.tap('PETG'); } await p.see('PCTG-CF Anthracite Gray');
+    for (const z of PHONES) { await sizeOf(p, z); const no = await cut348(p, '.sp strong'), thin = await p.js(`[...document.querySelectorAll('.sp')].filter((e)=>e.querySelector('i').offsetHeight<44||e.scrollHeight>e.clientHeight+1).map((e)=>e.innerText.replace(/\\s+/g,' ').trim()+': '+e.querySelector('i').offsetHeight+' px of color')`); if (no.length || thin.length) bad.push(`${where} at ${z[0]}: ${[...no, ...thin].join(', ')}`); }
+    await sizeOf(p, [390, 844]); await sized(p, `narrow-spools-long-${where === 'Filaments' ? 'list' : 'choice'}`);
+  }
+  eq(bad, [], 'cut, or without its color');
+});
+await test('428: ... and on the display up to four tools keep their large tiles', 'speed=4&tools=4', async (p) => {
+  await p.see('Ready'); const size = (sel) => p.js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).fontSize`); eq([await size('.k .sw b'), await size('.k strong'), await cut348(p, '.k strong,.k .b span')], ['68px', '40px', []], 'four'); await p.look('home-four');
+});
 
 // --- The simulated printer and the tests themselves ---
 // (tests)

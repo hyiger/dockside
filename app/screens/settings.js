@@ -1,10 +1,11 @@
 // Settings: this screen, the network, and switching off.  One page, no
 // levels below it.
-import { s, rpc, gcode, turnOff, setPref, chooseAuto, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST, steady } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow } from '../ui.js';
+import { s, rpc, gcode, turnOff, setPref, chooseAuto, prefsUnsaved, retryPrefs, job, jobNow, addError, since, LOST } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, deg, hm, occupied, hostJob, held, tool, head, macro, clock, timeLeft, leftText, titled, toast, radio, radios, fdbNow, failedChange } from '../ui.js';
 import { fdbOn, fromDb } from './fdb.js';
 import { lateToo } from './plate.js';
-import { troubled } from './home.js';
+import { troubled, troubles } from './home.js';
+import { blind } from '../gestures.js';
 
 const seg = (label, act, now, list) => `<div class="seg" ${radios(label)}>${list.map(([v, l]) => `<button class="${String(now) === String(v) ? 'on' : ''}" ${radio(String(now) === String(v))} data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
 export const addresses = () => Object.entries(s.sys?.network || {}).flatMap(([k, v]) => (v.ip_addresses || []).filter((a) => a.family === 'ipv4' && !a.is_link_local).map((a) => [/^e/.test(k) ? 'Ethernet' : 'Wi-Fi', a.address]));
@@ -16,7 +17,7 @@ export function settings() {
     <div class="srow"><span>Sleep after (min)</span>${seg('Minutes before the screen sleeps', 'psleep', p.sleep, [[2, '2'], [10, '10'], [30, '30'], [0, 'Never']])}</div>
     <div class="srow"><span>During a print</span>${seg('During a print', 'pprint', p.print, [['show', 'Show progress'], ['dark', 'Screen off'], ['on', 'Stay on']])}</div>
     <div class="srow"><span>Clock</span>${seg('Clock', 'ph24', p.h24, [[true, '14:30'], [false, '2:30 PM']])}</div>
-    <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts and errors also wake it.</p>
+    <p>The sleep timer starts after your last touch. Tap to wake the screen. Prompts, errors and new warnings also wake it.</p>
     ${beep === undefined ? '' : `<button class="trow tog" data-act="pbeep" data-arg="${beep ? 0 : 1}" role="switch" aria-checked="${!!beep}"><span>Beep when the printer needs you</span><i class="sw2 ${beep ? 'on' : ''}"></i></button>`}</div>
    <div class="col"><div class="card"><button class="trow tog" data-act="pauto" data-arg="${auto ? 0 : 1}" role="switch" aria-checked="${!!auto}" ${auto === undefined ? 'disabled' : ''}><span>Offer to load new filament</span><i class="sw2 ${auto ? 'on' : ''}"></i></button>
      <button class="trow" data-act="fils"><span>Filaments</span><b>${fdbOn() ? `${fromDb().length} spools ${fdbNow() ? 'in Filament DB' : 'last read'}` : s.own.list.length ? `${s.own.list.length} saved` : 'Add filament'}</b>${icon('right', 30)}</button>
@@ -61,20 +62,34 @@ acts.power = (k) => { const [title, text, yes, method] = POWER[k]; set({ sheet: 
 } } }); };
 
 // --- the dark screen ---------------------------------------------------
-let touched = steady(), was = null;
-export const touch = () => { touched = steady(); };
-acts.dark = () => set({ sleep: true });
+// (not by the clock: a Raspberry Pi gets the time from the network, and that can put its clock forward by hours while somebody stands here)
+let touched = performance.now(), was = null;
+export const touch = () => { touched = performance.now(); };
+// What is wrong with a print that goes on asks for nobody.  So it wakes the screen once, when it is new, and the sleep timer starts
+// anew.  What was there in the last ten minutes is not new: a fan that sticks comes and goes.  But it is once the print has been
+// paused, has gone on or is another one: somebody may have seen to it.  (told: when each of them was there last)
+const told = new Map(), SAME = 600000;
+const fresh = () => { const t = performance.now(), all = troubles().map(([k]) => k), is = all.some((k) => !(t - told.get(k) < SAME)); for (const k of all) told.set(k, t); return is; };
+// (what is wrong by then stands on the dark screen, and doesn't wake it again a moment later)
+acts.dark = () => { fresh(); set({ sleep: true }); };
 acts.wake = () => { touch(); set({ sleep: false }); };
+// Any key wakes it as well, and does nothing else.  Nor do those that come right after it: see blind in gestures.js
+// (A repeat wakes nothing: Enter on "Sleep now" can still be down.  True: this one has woken it)
+export function wakeKey(e) {
+  if (!blind(e)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (ui.sleep && e.type === 'keydown' && !e.repeat) { acts.wake(); return true; }
+}
 // Whatever asks for somebody keeps it awake, or wakes it
-const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['head', 'screws'].includes(ui.sheet?.k) || ['run', 'hand', 'next', 'aside'].includes(ui.cal?.state) || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
+const calls = () => !!(s.prompt || s.errors.length || s.klippy !== 'ready' || s.link !== 'up' || !s.synced || ui.halt || ui.off || ui.flow || ['head', 'screws'].includes(ui.sheet?.k) || ['run', 'hand', 'next', 'aside', 'temp'].includes(ui.cal?.state) || failedChange() || s.p.indx_toolchanger?.notice || s.p.indx_toolchanger?.state === 'unknown_nozzle');
 export function nap() {
   // (a print of a host leaves print_stats at standby: job() tells of its begin and its end)
   // (nor of its pause)
   const st = `${s.p.print_stats?.state || ''} ${job()}${hostJob() && s.p.pause_resume?.is_paused ? ' paused' : ''}`;
   if (was === null) was = st;
-  if (calls() || st !== was) { was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
+  if (calls() || st !== was || fresh()) { if (st !== was) told.clear(); was = st; touch(); if (ui.sleep) set({ sleep: false }); return; }
   const min = s.prefs.sleep, on = occupied() && s.prefs.print === 'on';
-  if (!ui.sleep && min && !on && steady() - touched > min * 60000) set({ sleep: true });
+  if (!ui.sleep && min && !on && performance.now() - touched > min * 60000) set({ sleep: true });
 }
 const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
 // On the Raspberry Pi the display's own light is set, by pi/kiosk.py (?light=1).
@@ -83,7 +98,7 @@ const bright = () => ui.slide?.name === 'bright' ? ui.slide.v : s.prefs.bright;
 const lamp = new URLSearchParams(location.search).get('light') === '1';
 let lit = null, sending = false;
 const shows = () => occupied() && s.prefs.print === 'show';
-const level = () => !ui.sleep ? bright() : shows() ? Math.min(20, bright()) : 0;
+const level = () => !ui.sleep ? bright() : shows() || troubled() ? Math.min(20, bright()) : 0;
 async function light(again) {
   if (!lamp || sending || (!again && lit === level())) return;
   const l = level(); sending = true;
@@ -105,5 +120,5 @@ export function asleep() {
     return `<button class="night host" ${wake(is, what)}><b>${is}</b><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${what}</span>${warn}</button>`; }
   const how = st.state === 'paused' ? 'Paused' : left ? `${leftText(left)} left` : '';
   return shows() ? `<button class="night" ${wake(`${Math.floor(p * 100)}%`, how)}><b>${Math.floor(p * 100)}<small>%</small></b><i><u style="width:${p * 100}%"></u></i><span>${n >= 0 ? `<em style="background:${esc(tool(n).color || '#3a5a66')}"></em>` : ''}${how || titled(st.filename)}</span>${warn}</button>`
-    : `<button class="night off" data-act="wake" aria-label="Wake the screen"><span>${clock()}</span></button>`;
+    : `<button class="night off" ${wake()}><span>${clock()}</span>${warn}</button>`;
 }

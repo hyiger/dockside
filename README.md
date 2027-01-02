@@ -129,13 +129,23 @@ Placeholder:
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
   The long press on the map counts as that. The move arrows and the answers to a prompt are
   plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
-  are held too. A prompt takes no answer
-  in its first half second, so that a tap meant for the page below does not answer it.
+  are held too. A plain button acts
+  when the finger lifts from it, however long it was down.
+- **What has only just come under a finger takes no tap** for its first half second: a dialog or a prompt, what
+  was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
+  question that nobody has read. After the dark screen it is 0.8 seconds, and somebody who goes on tapping in one
+  place presses what has come up there after 1.5 seconds. A button that is held there begins to fill when that half
+  second is over. The same button again, the keys, the steps and the arrows wait only after the dark screen, and *STOP* never
+  waits for this.
 - **STOP** is always at the left. It takes two taps in the same place within 4 seconds: a stray
-  touch does nothing, hammering on it works. It is Klipper's emergency stop. If the printer refuses it,
-  or does not say within 2.5 seconds that it stopped, the screen says so over everything else. A
+  touch does nothing, hammering on it works. What it says between the two is at the top, clear of *Pause*,
+  *Resume* and *Cancel print*, and a tap puts it away. It is Klipper's emergency stop. If the printer refuses it,
+  or does not say within 2.5 seconds that it stopped, the screen says so over everything else. Until then
+  nothing on the page can be pressed. A
   screen that only looks has no STOP, and shows that in its place. A second finger or the heel of the hand on
-  the glass doesn't keep it from working, nor does a finger that slips a little.
+  the glass doesn't keep it from working, also when it scrolls the page, nor does a finger that slips a little or comes
+  down just beside it.
+  While the page is busy, taps count by when they were made.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
   and the plain buttons such as the light, pause and cancel. The question which spool is loaded doesn't come
@@ -172,21 +182,34 @@ Placeholder:
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in
-  the window. Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
+  the window. A finger that stops a page while it glides presses and holds nothing. One that goes up or down
+  scrolls, also from a bar or from the drawing of the bed. A bar follows only a finger that goes sideways.
+  Two fingers enlarge the page, up to what the browser allows, and make it small again. Meanwhile one finger moves it,
+  also from a bar or a picture, and what opens is brought into the window. After the dark screen or a
+  lost connection the same part of the page is in it, and so is that of the list of files after a look at one. **STOP and the bar of the pages stay where
+  they are on the glass, and as large**, and so does what STOP says.
+  Nothing to tap is smaller than 44 px on the glass, except the keys of the keyboard,
   which are as narrow as a phone's own (ten in a row) but as tall. During a load or a change, what
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
-  Down to 320 px wide the words stay in their boxes, however long a print takes.
+  Down to 320 px wide the words stay in their boxes, however long a print takes, and each of eight
+  tools can be tapped.
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
-  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+  arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
+  space bar on a button that has to be held starts nothing, and the page says how to press it.
   When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
   Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
-  which has it again after a lost connection.
+  which has it again after a lost connection. Any key wakes the dark screen, does nothing else until it
+  lifts, and leaves the focus where it was. For 0.8 seconds after the dark no key does anything, whoever has lit the
+  screen, but Enter and the space bar on *STOP*. A dashed line is around the button, the bar or the object on the bed
+  that the next key goes to. A title that has the focus has none. The line around a tool in the
+  printhead, and around what is selected or chosen, is solid.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
   such as a warning, a short message, the next step of a load, or a calibration that asks, fails or is
-  done, is read out once. The tests ask the browser's accessibility tree for it. Not tried with a screen reader itself.
+  done, is read out once. Every button that has to be
+  held says so in its description, and says it again when a screen reader or a voice taps it. The tests ask the browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
   When the printer offers to load filament that was pushed into an empty tool, a tap on a material
@@ -316,7 +339,7 @@ Placeholder:
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
   last and says "Details pending". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file or a lost connection the list is where it was. Of a long list only the tiles near the window are
+  all again, and after a look at a file, a lost connection or the dark screen the list is where it was. Of a long list only the tiles near the window are
   built, so that thousands of files keep neither the page nor **STOP** waiting. The simulated printer has "Add
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
@@ -463,7 +486,9 @@ Placeholder:
   network, and restarting or switching off the Raspberry Pi. Klipper forgets autoload when it starts,
   so the choice is sent once more after a start. `AUTOLOAD` in Mainsail holds until then: no screen that
   connects undoes it. In a print the dark screen shows how
-  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
+  far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. What is wrong with
+  a print that goes on, such as a fan that stopped, wakes it once and then stands on it, also with **Screen off**. Any touch
+  wakes it when it lifts, also the heel of the hand, a swipe, or a finger that slips or stays, and so does any key. What wakes it does nothing else, nor does a second quick one: **from the dark, STOP takes three taps**, or three presses of a key where it has the focus.
 - **Gestures** are the quick way, never the only one:
 
   | Gesture | Where | Also |
@@ -474,7 +499,8 @@ Placeholder:
   | Pinch, drag, double tap | the picture of a print, and its bed: zoom | − and + |
   | Tap an object | the bed of a print: skip it, the rest goes on | |
   | Pinch | files: 2 to 6 in a row | "Tile size" |
-  | Slide | fans, light, temperatures, speed, flow | a tap is one step |
+  | Pinch | anywhere else on a phone: the page larger | the browser's own zoom |
+  | Slide | fans, light, temperatures, speed, flow | a tap is one step. A value from another screen or a console can be outside the bar: then a tap counts only if one step leads onto the bar. Otherwise it sends nothing and says so |
   | Drag down | a sheet: away | the cross |
   | Flick right | back, also out of a folder | the arrow |
   | Flick sideways | Control: the next tab | the tabs |

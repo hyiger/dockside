@@ -51,7 +51,7 @@ What is not named stays as it was. After an update of the files: `sudo systemctl
 - The display shows no mouse arrow, also when something at the Raspberry Pi counts as a mouse (the HDMI
   port's input for a remote control does). A mouse that is moved has one, until the next touch.
 - **The light of the display** follows the brightness in Settings, and is off when the screen is dark. In
-  a print the dark screen shows the progress at a fifth of the light.
+  a print the dark screen shows the progress at a fifth of the light. A warning is shown like that too, also with **Screen off**.
 - **If the browser ends, or the page is silent for 90 seconds,** the light goes on and everything starts
   again. After 8 starts within half an hour it gives up; then `sudo systemctl reset-failed dockside` and
   `sudo systemctl start dockside`, or a restart of the Raspberry Pi. Without a display the service does not
