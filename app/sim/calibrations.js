@@ -142,7 +142,7 @@ Object.assign(SimPrinter.prototype, {
     p.running = true; this.msg(`Into the waste bin, T${t}`);
     try { await this.heat(+a.TEMP); this.msg(`Measuring T${t}`); let k = 0; for (const s of [0, .9, 1.06, 1]) { k = near(PA[t] * s, .0008); await this.wait(1.3); } this.bin(8.6); o.extruder.target = 0;
       if (o.filaments.loaded[t] === 'TPU') { p.results = p.results.map((x, i) => (i === t ? null : x)); p.failures = p.failures.map((x, i) => (i === t ? 'no_force' : x)); return this.respond(say(`Pressure advance of tool ${t} was not calibrated: force does not follow the flow`)); }
-      const v = +(PA[t] + (Math.random() - .5) * .0016).toFixed(4); p.failures = p.failures.map((x, i) => (i === t ? null : x)); p.results = p.results.map((x, i) => (i === t ? v : x)); this.respond(say(`Pressure advance T${t}: ${v.toFixed(4)}`)); } finally { p.running = false; this.msg(); }
+      const v = PA[t] + (Math.random() - .5) * .0016; p.failures = p.failures.map((x, i) => (i === t ? null : x)); p.results = p.results.map((x, i) => (i === t ? v : x)); this.respond(say(`Pressure advance T${t}: ${v.toFixed(4)}`)); } finally { p.running = false; this.msg(); }
   },
 });
 SimPrinter.prototype.more = {

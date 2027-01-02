@@ -7892,6 +7892,8 @@ const slow359 = (p, of = 'document.scrollingElement') => p.js(`window.slow359={w
   addEventListener('pointercancel',()=>{const ms=o.work;o.work=0;spend(ms)});for(const n of ['pointerdown','pointercancel'])addEventListener(n,(e)=>o.seen.push([n,e.timeStamp,y(),e.target.closest?.('[data-act],[data-slide]')?.className||'']),true)}0`);
 const heard359 = async (p) => { const l = await p.js('slow359.seen'), down = l.findLast(([n]) => n === 'pointerdown'), frames = l.filter(([n]) => n === 'frame'), end = l.at(-1)[2], t = down[1]; return { on: down[3], from: down[2], end, taken: l.some(([n]) => n === 'pointercancel'), before: frames.findLast(([, x]) => x <= t)?.[2], rested: t - frames.find(([, x, y], i) => frames.slice(i).every((f) => f[2] === y))[1] }; };
 const thumb359 = ([x, y], by, when, n = 6, ms = 10) => [['down', x, y, ms], ...Array.from({ length: n }, (_, k) => ['move', x, y - by / n * (k + 1), ms]), ['up', x, y - by, when]], on359 = async (p, sel, most = 570) => { const b = await p.js(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`); return [b[0], Math.min(most, b[1])]; };
+// (the page is busy once, for so long, and so long after the next finger has come down.  Chrome keeps timers back while a finger rests: so it is a frame that begins it)
+const stall359 = (p, after, ms) => p.js(`addEventListener('pointerdown',(e)=>{const f=()=>{if(performance.now()-e.timeStamp<${after})return requestAnimationFrame(f);const t=performance.now();while(performance.now()-t<${ms});};requestAnimationFrame(f)},{once:true});0`);
 const tap359 = (b, ms, then) => [['down', ...b, ms], ['up', ...b, then]];
 await test('359: ... nor does the second of two quick taps, or one right after a touch on something else', 'page&narrow&speed=5&port=asks', async (p) => {
   await homed359(p, 600); await slow359(p);
@@ -7927,8 +7929,46 @@ await test('359: one tap on STOP is never two, whatever is touched right before 
 for (const http of [false, true]) await test(`359: a firm press goes out when the finger lifts${http ? ', over http' : ''}`, 'page&narrow&speed=5&port=asks', async (p) => {
   await homed359(p, 844); if (http) await http359(p); await p.js(`dockside.acts.step('1');0`); await p.js('scrollTo(0,1e4)'); await sleep(900); const b = await on359(p, '.jog.Ym', 800), c = await p.js(`(()=>{const r=[...document.querySelectorAll('[data-act=step]')].find(e=>e.innerText.trim()==='50').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`);
   for (const when of [40, 70]) for (let n = 1; n < 3; n++) { await p.js(`dockside.acts.step('1');ran.length=0;0`); await sleep(900); await p.thumb([...tap359(b, 400, when), ...tap359(c, 50, 600)]); eq([await ran(p, '/./'), await p.js('dockside.ui.step')], [['SCREEN_MOVE Y=-1'], 50], `the next finger comes ${when} ms later, ${n}`); }
-  // (one that rolls aside over its button, on a slow page too)
-  await slow359(p); for (const heavy of [0, 50]) for (let n = 1; n < 4; n++) { await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 300], ...[3, 6, 9, 11].map((d) => ['move', b[0] + d, b[1] - d / 4, 25]), ['up', b[0] + 11, b[1] - 3, 700]]); eq((await ran(p, '/./')).length, 1, `a finger that rolls, frames of ${heavy} ms, ${n}`); }
+  // (one that trembles, and one that rolls aside over its button, on a slow page too.  Over http the second one counts only where the page has missed less than 80 ms
+  // of it: so a try in which this computer was slower than that says nothing)
+  await slow359(p); for (const heavy of [0, 100]) for (let n = 1; n < 4; n++) { await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 30], ...Array.from({ length: 29 }, (_, k) => ['move', b[0] + k % 2, b[1], 30]), ['up', ...b, 900]]); eq((await ran(p, '/./')).length, 1, `a finger that trembles, frames of ${heavy} ms, ${n}`); }
+  for (const heavy of [0, 50]) for (let n = 1, tries = 0; n < 4 && tries < 15; tries++) {
+    await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;slow359.seen=[];0`); await sleep(700); await p.thumb([['down', ...b, 300], ...[3, 6, 9, 11].map((d) => ['move', b[0] + d, b[1] - d / 4, 25]), ['up', b[0] + 11, b[1] - 3, 700]]);
+    const l = await p.js('slow359.seen'), t = l.findLast(([k]) => k === 'pointerdown')[1], f = l.filter(([k, x]) => k === 'frame' && x > t - 100 && x < t + 500).map(([, x]) => x); if (http && f.some((x, i) => i && x - f[i - 1] > 70)) continue;
+    eq((await ran(p, '/./')).length, 1, `a finger that rolls, frames of ${heavy} ms, ${n++}`);
+  }
+});
+// (a page that is busy for all of two fingers hears of the lift of the second one before it hears of the tap of the first.  What the first one has chosen, or what was
+// chosen when it pressed, is what the move is for: 1 mm here, and never 50)
+await test('359: ... but not before the tap of the finger that came first', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 844); await p.js('scrollTo(0,1e4)'); await sleep(900); const b = await on359(p, '.jog.Ym', 800), at = (mm) => p.js(`(()=>{const r=[...document.querySelectorAll('[data-act=step]')].find(e=>e.innerText.trim()==='${mm}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), one = await at(1), fifty = await at(50);
+  for (const [what, from, first, then, end] of [['a move, and then a longer step', 1, b, fifty, 50], ['a shorter step, and then a move', 50, one, b, 1]]) for (const [long, busy] of [[330, 480], [550, 700], [760, 980]]) for (let n = 1; n < 3; n++) {
+    await p.js(`document.activeElement?.blur();dockside.acts.step('${from}');ran.length=0;0`); await sleep(900); await stall359(p, 0, busy); await p.thumb([['down', ...first, 30], ['move', first[0] + 1, first[1] + 2, 30], ['up', first[0] + 1, first[1] + 2, 60], ['down', ...then, long], ['up', ...then, 900]]); const sent = await ran(p, '/./'), step = await p.js('dockside.ui.step');
+    // (the browser makes no tap of one that was so long: it has to be made again, and that is said)
+    if (long > 700) { eq(sent.some((x) => /50/.test(x)), false, `${what}, ${long} ms, ${n}: ${sent}`); continue; }
+    eq([sent, step], [['SCREEN_MOVE Y=-1'], end], `${what}, ${long} ms, ${n}`);
+  }
+});
+// (over http the page isn't told where that finger has been, and it can lift beside where it came down)
+await test('359: over http a finger that scrolls there and back presses nothing, and changes no bar', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await http359(p); await slow359(p);
+  const back = async (sel, top, [x, y], aside, rest, what) => { for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 15) throw new Error(`${what}: the page never went with that finger`);
+    await p.js(`scrollTo(0,${top});0`); await sleep(900); await p.js('ran.length=0;slow359.seen=[];0'); await stall359(p, rest - 20, 300); await p.thumb([['down', x, y, rest], ...[10, 20, 30, 20, 10, 2].map((d, k) => ['move', x + aside * (k + 1) / 6, y - d, 20]), ['up', x + aside, y - 2, 1100]]);
+    if (!(await p.js(`slow359.seen.some(([k,,y])=>k==='frame'&&Math.abs(y-${top})>5)`))) continue;
+    n++; eq(await ran(p, '/./'), [], `${what}, ${n}`);
+  } };
+  await p.js('scrollTo(0,120);0'); await sleep(600); const b = await on359(p, '.jog.Ym', 590); for (const aside of [2, 10, 20]) await back('.jog.Ym', 120, b, aside, 350, `an arrow, ${aside} px aside`);
+  await p.js(`dockside.acts.ctab('air');0`); await p.size(390, 400, true); await sleep(900); await p.js('scrollTo(0,60);0'); await sleep(600); const c = await p.js(`(()=>{const r=document.querySelector('[data-slide=fan]').getBoundingClientRect();return[r.x+r.width*.75,r.y+r.height/2]})()`), fan = (l) => l.filter((x) => /M10[67]/.test(x)).length;
+  await back('[data-slide=fan]', 60, c, 2, 60, 'a bar');
+  // (and what is meant counts: a tap on the bar, once the browser says that it was one, and two of them)
+  for (const [what, by, heavy, many] of [['a tap', '', 250, 1], ['a tap, slow frames', 'frames', 100, 1], ['two taps', 'frames', 100, 2]]) for (let n = 1; n < 3; n++) {
+    await p.js(`slow359.by='';scrollTo(0,60);sim.o.fan.speed=.2;sim.publish();0`); await sleep(900); const v = await p.js(`+document.querySelector('[data-slide=fan]').dataset.value`); await p.js(`ran.length=0;slow359.heavy=${heavy};slow359.by='${by}';0`); await sleep(300); if (!by) await stall359(p, 15, heavy);
+    await p.thumb(Array.from({ length: many }, () => [['down', ...c, 30], ['move', c[0] + 1, c[1], 30], ['move', c[0] + 1, c[1] + 1, 30], ['up', c[0] + 1, c[1] + 1, 250]]).flat()); await sleep(900); const l = await ran(p, '/./'); eq([fan(l), v], [many, 20], `${what}, ${n}: ${l}`);
+  }
+  // (one that was dragged aside has thrown nothing: the next one counts at once)
+  await p.size(390, 700, true); await p.js(`slow359.by='';scrollTo(0,0);0`); await sleep(900); const d = await on359(p, '[data-slide=chamber]'), e = await on359(p, '[data-slide=light]');
+  for (let n = 1; n < 4; n++) { await p.js(`slow359.by='';ran.length=0;slow359.heavy=100;slow359.by='frames';0`); await sleep(500); await p.thumb([['down', d[0] - 40, d[1], 40], ...Array.from({ length: 10 }, (_, k) => ['move', d[0] - 33 + 7 * k, d[1] - k % 3, 20]), ['up', d[0] + 30, d[1] - 1, 120], ...tap359([e[0] + 60, e[1]], 60, 1200)]); eq([(await ran(p, '/FAN_SPEED/')).length, (await ran(p, '/LED/')).length], [1, 1], `a bar that was dragged, and another one right after it, ${n}`); await p.js(`slow359.by='';0`); await sleep(500); }
 });
 // (then it hears of the finger that it came down and went up further on, and nothing of that the browser has taken it)
 await test('359: ... nor one on a page that was busy for all of the flick', 'page&narrow&speed=5&port=asks', async (p) => {
