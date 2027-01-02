@@ -286,7 +286,9 @@ once the frames show that the page had been at rest for a tenth of a second when
 finger, also for the second of two quick taps, and a tap that comes before such a frame waits for it. A finger that has rested
 before it lifted has thrown nothing, and the next one counts at once. Nor does a page that is busy hear that the browser has begun to
 scroll with a finger. So it looks at how far that finger has been, in which direction, and whether the browser may scroll there
-(`strays` and `pans` in `app/gestures.js`): one that has scrolled presses nothing when it lifts, and may have thrown the page. A question
+(`strays` and `pans` in `app/gestures.js`): one that has scrolled presses nothing when it lifts, and may have thrown the page. That goes for
+each finger on the glass, also for one that lifts while another rests there. It is a guess only for a finger that the page heard of late,
+or that was gone at once. When the browser makes a tap of that finger after all, the guess is taken back. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
 by one of the same size and time (#339). Without it nothing is started, and Dockside says so. For a scheduled print it is noted when
