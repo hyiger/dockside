@@ -295,7 +295,11 @@ pressed: that is so for a long press that slips at its end (in the last tenth of
 firm press whose finger rolls by 18 px or so, first aside and then up. In a list
 on the display, which moves nothing, a finger that slips by less than 15 px still presses. A page that came over http, as from most
 printers, is told only the last of the places where a finger has been since the last frame. So a finger that has moved while such a page
-was busy for 80 ms or longer can have been anywhere, and counts as one that isn't clear, unless it is well aside by then. What is to be
+was busy for 80 ms or longer can have been anywhere, and counts as one that isn't clear, also when it lifts beside where it came down.
+Chrome says whether it has gone further than for a tap: one that has only trembled is clear. So over http, on a page that is so busy, a
+firm press whose finger rolls by more than about 8 px can do nothing, and has to be made again. A touch on a bar that isn't clear changes it
+once the browser makes a tap of it, and a finger that is far aside on a bar has dragged it. When such a page hears of two fingers at once,
+the tap of the first one comes first, as it can choose how far the second one moves the head. What is to be
 held for 0.6 seconds, in a page that can scroll and was busy until then, waits for the next frame, which tells where the finger has gone
 meanwhile. And a tap under which the page slides away before it lifts presses nothing, though a browser can make a tap of it. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
