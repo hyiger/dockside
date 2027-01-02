@@ -192,7 +192,7 @@ export function blind(e) {
   return idle.has(key);
 }
 // (for the tests, that are faster than a hand: what is there now has been looked at)
-export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; swept = false; };   // (nor is what a test brings into sight itself the last finger's glide)
+export const seen = () => { shots = []; shoot(); shots[0].t = -Infinity; swept = false; glide.n = 0; };   // (nor is what a test brings into sight itself a glide, however often it does)
 // After every drawing: lets go of what is not there any more, and marks a
 // dialog whose text is longer than the screen
 export function settle() {
