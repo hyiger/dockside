@@ -275,7 +275,8 @@ await test('192: a screen that has just been opened sees that the tools of the f
   const meta = await s.sim.call('server.files.metadata', { filename: CLIP });   // (the files are the same ones for all tests here)
   try {
     await inHour(p); await sleep(700); s.sim.edit(CLIP, { referenced_tools: [7], filament_type: 'ASA' }, false); await sleep(400); eq(timer(s).file, CLIP, 'nobody has said it');
-    await two(p, s, async (q) => { await q.see('was canceled', 9000); eq([timer(s).file, s.sim.db.plate.due ?? null], ['', null], 'canceled'); await p.gone('is scheduled'); });
+    await two(p, s, async (q) => { await q.see('was canceled', 9000); for (const end = Date.now() + 3000; s.sim.db.plate.due && Date.now() < end; ) await sleep(50); eq([timer(s).file, s.sim.db.plate.due ?? null], ['', null], 'canceled');   // (the note of it goes right after that)
+    await p.gone('is scheduled'); });
   } finally { s.sim.edit(CLIP, meta, false); }
 });
 await test('157: a note that comes late, or can not be read at first, is still learned at the other screen', 'control=1', async (p, { s }) => {

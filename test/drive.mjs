@@ -142,8 +142,9 @@ async function start(own, close, query, base, ms, silent, first) {
       for (let i = 1; i < n; i++) { await sleep(ms / n); await touch('Move', at(i), i); }
       await touch('End', [], n - 1); await sleep(after);
     },
-    // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, []
-    async hands(steps) { for (const [what, on, ms = 60] of steps) { await send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await sleep(ms); } },
+    // hands: one thing after the other, [what, the fingers that are on the glass with it, ms until the next].  They can only lift all together: End, [].
+    // (late: a page that is busy answers late, and the fingers don't wait for that)
+    async hands(steps, late) { for (const [what, on, ms = 60] of steps) { const said = send('Input.dispatchTouchEvent', { type: 'touch' + what, touchPoints: on.map(([x, y, id = 0]) => ({ x, y, id })) }); await (late ? said.catch(() => {}) && 0 : said); await sleep(ms); } },
     // thumb: a finger that the browser itself takes apart into taps, long presses and glides (its own touches of above have none
     // of that): [down, move or up, x, y, ms until the next].  Every touch of this page is one from then on.  (It gives no answer to them.)
     // Each says when it was meant, and a step that comes late makes the next short one shorter: else a busy computer makes a slow finger of a
