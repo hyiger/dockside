@@ -74,7 +74,6 @@ let laid = false;              // the last one has rested before it lifted: so i
 let open = false, owed = false;   // the browser wasn't done with the last glide when this finger came down; so it says that once more than it is meant for this one
 let frame = 0, frames = 0;     // up to when all was in its place, by the last frame; and the next one, for as long as it isn't known that all is at rest
 let late = [];                 // what waits for a frame: each says whether it still does (see waits)
-let stirred = 0;               // how often something has scrolled
 const slides = (el) => glide.of.some((of) => of.contains(el) && !(of === document && el.closest(large() ? 'nav' : 'html.narrow :is(nav,.over)')));
 const rests = (t) => Math.min(t, frame) - glide.t >= REST, still = (el, t) => rests(t) || !slides(el), glides = (el, t) => (swept || glide.n > 3) && !still(el, t);
 const lies = (el) => { const r = el.getBoundingClientRect(); return { x: r.x - (vv?.offsetLeft || 0), y: r.y - (vv?.offsetTop || 0) }; };   // (on the glass)
@@ -109,8 +108,15 @@ function sweeps(of, t) {
 // had gone, it isn't clear: then it counts as one that has thrown something, and presses nothing by itself.  A tap that the browser makes of it after
 // all says that it has not scrolled with it, and presses: see doubt
 const SLIP = 7, FAR = 15, LATE = 50, TOLD = 100;
-const went = new Map();        // the fingers on the glass: { x, y: where each came down; far: how far it has been from there; up, side: in which direction when the browser made up its mind (both, where that isn't clear); over: when the page heard of the last move with which it can have done so; late: how late the page has heard of it at most }
+const went = new Map();        // the fingers on the glass: { x, y, t: where each came down, and when; far: how far it has been from there; up, side: in which direction when the browser made up its mind (both, where that isn't clear); over: when the page heard of the last move with which it can have done so; late: how late the page has heard of it at most }
+//   And all the places where it was the browser tells only to a page that came over https, which one of a printer seldom does.  Else it is the last one, and a finger
+// that went up and came back, or along a bow, while the page was busy, looks as if it had hardly moved.  So one that has moved in a moment that the page has missed
+// (by its frames: beat) can have done anything, if that was long enough for it (BACK).  But one that is well aside by then has only rolled
+const BACK = 80;
+let beat = 0, beats = 0;
+function counts() { beats ||= requestAnimationFrame((t) => { beats = 0; beat = t; if (went.size) counts(); }); }   // (t: when the frame began, as it can take long itself)
 function strays(e, f = went.get(e.pointerId)) {
+  if (f && !e.getCoalescedEvents && e.type === 'pointermove' && performance.now() - Math.max(beat, f.t) > BACK && !(Math.abs(e.clientX - f.x) > Math.max(SLIP, 2 * Math.abs(e.clientY - f.y)))) { f.up = f.side = true; f.over = performance.now(); }
   if (f) for (const c of [...(e.getCoalescedEvents?.() || []), e]) {
     const x = Math.abs(c.clientX - f.x), y = Math.abs(c.clientY - f.y), far = Math.hypot(x, y) * (vv?.scale || 1);
     if (far > SLIP && f.far < 2 * FAR) { if (f.far <= FAR) f[y >= x ? 'up' : 'side'] = true; if (far > f.far) f.over = performance.now(); }   // (on from exactly FAR it has not begun yet, and in a browser that somebody has made smaller it begins later)
@@ -144,7 +150,6 @@ function throws(t) {
 let thrown = 0;                // when a finger has lifted that had gone further than a tap does (FAR), and the browser didn't say that it scrolls with it
 const soft = (el, t) => (thrown && t - thrown < THROWN) || (!glide.over && t - glide.t < THROWN && !slides(el));
 const moved = (of) => {
-  stirred++;
   const on = glide.of.includes(of), rest = rests(frame); if (rest && !takes) swept = false;
   glide = { of: on || !swept ? [of] : [...glide.of, of], at: on && !glide.of[1] ? glide.at : '', n: on && !rest ? glide.n + 1 : 1, t: glide.t, over: !ENDS };   // (what else moves while something glides doesn't end that)
   watch();
@@ -257,7 +262,7 @@ function hold(el, more) {
   const was = id(el); el.dataset.held = '1';
   const mine = g = { kind: 'hold', el, id: was, act: el.dataset.act, ...more, timer: 0 }, due = performance.now() + 600, go = () => { upToDate(); if (g !== mine) return; drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); };
   // (a page that was busy until now hears only with its next frame where the finger has gone meanwhile, and after that that the browser scrolls with it)
-  mine.timer = setTimeout(() => { if (performance.now() - due < 5) return go(); requestAnimationFrame(() => { if (g !== mine) return; if ([...went.values()].some((f) => performance.now() - f.over < TOLD)) mine.timer = setTimeout(go, TOLD); else go(); }); }, 600);
+  mine.timer = setTimeout(() => { if (performance.now() - due < 5 || !scrolled(el).length) return go(); requestAnimationFrame(() => { if (g !== mine) return; if ([...went.values()].some((f) => performance.now() - f.over < TOLD)) mine.timer = setTimeout(go, TOLD); else go(); }); }, 600);
 }
 // (a tap that sends something: the same.  STOP is none of them, nothing comes before it, and it goes by when it was pressed)
 function tap(el, t) {
@@ -349,7 +354,7 @@ let echo = [];                 // when each has lifted that came down on it: the
 const onStop = (el, at, t) => ({ el, by: gap(el, at), act: el.dataset.act, t });
 function pressStop(key, at, t) {
   const was = stops.get(key); if (!was || !stops.delete(key)) return;
-  took.add(key); down = null; if (typeof key === 'number') echo.push(performance.now());
+  took.add(key); down = null; if (!echo.some((q) => Math.abs(q.of - was.t) < 30)) echo.push({ of: was.t, t: performance.now() });   // (its pointer and its touch are one)
   const el = hit(was, at, NEAR);
   if (!isStop(el) || el.dataset.act !== was.act || was.t <= pressed) return;
   pressed = t; run(el, was.act, { t });
@@ -370,7 +375,7 @@ export function listen(root, fresh) {
     if (e.button && !ui.sleep) return;
     // (the first finger on the glass: whatever was down before is not, also when nobody said that it lifted)
     if (e.isPrimary) { at.clear(); stops.clear(); }
-    const lost = soft(e.target, e.timeStamp), stills = e.pointerType !== 'mouse' && glides(e.target, e.timeStamp), unsure = stills && (e.timeStamp - glide.t >= REST || doubt?.now === glide); open = !glide.over; takes = false; thrown = 0; if (e.isPrimary) went.clear(); went.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, up: false, side: false, over: 0, late: performance.now() - e.timeStamp });
+    const lost = soft(e.target, e.timeStamp), stills = e.pointerType !== 'mouse' && glides(e.target, e.timeStamp), unsure = stills && (e.timeStamp - glide.t >= REST || doubt?.now === glide); open = !glide.over; takes = false; thrown = 0; if (e.isPrimary) went.clear(); went.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, far: 0, up: false, side: false, over: 0, late: performance.now() - e.timeStamp }); if (!e.getCoalescedEvents) counts();
     took.delete(e.pointerId); up = null; told = firm = woke = false; const stop = usable(e);
     for (const [n, d] of before) if (d.till < performance.now()) before.delete(n);
     const d = down?.till ? down : paid; paid = null;
@@ -484,7 +489,7 @@ export function listen(root, fresh) {
   const press = (el, d, t) => { if (waits(d, () => { const is = hit(d, { clientX: d.x, clientY: d.y }); d.till = Infinity; if (is === el) press(el, d, t); else if (is) toast(JUST); })) return; const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el?.dataset.hold) return void (d || toast(HOLD)); if (el) tap(el, t); };
   root.addEventListener('click', (e) => {
     // (a finger on STOP has pressed it already, see pressStop.  Where the tap has no number it isn't known whose it is, and it is no second one)
-    echo = echo.filter((t) => performance.now() - t < 700); if (e.detail && e.pointerId === undefined && isStop(usable(e)) && echo.shift()) return;
+    echo = echo.filter((q) => performance.now() - q.t < 700); if (e.detail && e.pointerId === undefined && isStop(usable(e)) && echo.shift()) return;
     // (Safari has no number for it: then it is the first one that has come down there and still waits for its tap, as they come one after the other.  One
     // waits only where the page is busy, and heard of the next finger before that tap: else that has come, or there is none)
     const n = e.pointerId ?? [...before].find(([, d]) => d.waits && !d.far && d.till > performance.now() && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 2 * FAR)?.[0] ?? last, old = before.get(n);
@@ -502,15 +507,11 @@ export function listen(root, fresh) {
   // that the finger was only near.  One that rolls while it stays is still on its button, and one that slides is not)
   //   (a phone lets a page start a video at the end of a touch, and not when a pointer lifts: so it is that, where there is a touch.
   // What the finger came down on is told of it, also when it is on the page no more by then)
-  //   (what sends something waits a moment on a page that can scroll, and only goes out if that page has stayed where it was.  A browser tells all the places where a finger
-  // has been only to a page that came over https, which one of a printer seldom does.  So one that went up and came back, or along a bow, can look as if it had hardly moved.
-  // All else is pressed at once: an iPhone starts a video only at the touch itself)
   const lift = () => {
     const e = up, d = down; up = null; if (!e || !d || spent || (e.timeStamp - d.t < 300 && !d.soft)) return;
     const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15; if (d.unclear && (!still || narrow() || large())) return;
-    const on = () => hit(d, still ? { clientX: d.x, clientY: d.y } : e), el = on(); if (!el || !(still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) return;
-    took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; if (!commands(el) || (!narrow() && !large())) return press(el, d);
-    const n = stirred, t = performance.now(), q = { ...d, till: Infinity }; late.push(() => { if (n !== stirred && slides(el)) return false; if (performance.now() - t < TOLD) return true; setTimeout(() => press(on(), q)); return false; }); watch();
+    const el = hit(d, still ? { clientX: d.x, clientY: d.y } : e);
+    if (el && (still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) { took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; press(el, d); }
   };
   root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
