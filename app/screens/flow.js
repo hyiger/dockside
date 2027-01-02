@@ -713,9 +713,11 @@ const laterBin = () => `To empty the waste bin, tap Later and pause the print${t
 const moving = (says = 'The printer is still moving.') => `<p class="w err${worksOn() ? '' : ' mute'}">${icon('warn', 30)}<span>${KEEP}${says}</span></p>`;
 // (nor is anybody sent in while the head moves or something heats, whoever began it: the printer asks some of it only after it has fetched the tool.
 // In a pause it can move as well, for a filament change from another screen.  The print itself has to be paused before a hand goes in.
-// begun: another print than when it asked.  To the bin that is nothing: it is as full for that one)
+// begun: another print than when it asked.  To the bin that is nothing: it is as full for that one.  And what the printer does only at rest waits for the
+// end of each print, also where this page has heard of the question after that began: a pause is no use to it, and what lies on the bed is the print)
+const atRestOnly = has(/^(_ST_HEAT_RUN|_SETUP_START|_RELEASE_NOZZLE_RUN)$/i);
 function words(p, first) {
-  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), begun = before && !isBin(p) && occupied() && p.turned?.(), print = begun || (before && fansRun()), moves = before && atWork(!!p.sent && p.rests), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
+  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), begun = before && !isBin(p) && occupied() && (p.turned?.() || atRestOnly(p)), print = begun || (before && fansRun()), moves = before && atWork(!!p.sent && p.rests), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
   const rest = p.texts.filter((t) => !asks.test(t));   // (none of them asks for it: the printer has other words by now, and all of them go)
   return `${due ? first(due, before) : print ? `<p class="w err">${icon('warn', 30)}<span>${KEEP}Print in progress.</span></p>` : moving(buttons(p).some((b) => behind(b.gcode)) ? WAIT : undefined)}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : print && !begun ? `<p>${isBin(p) ? laterBin() : `Pause the print${there()} before you ${before}.`}</p>` : ''}`;
 }

@@ -63,7 +63,7 @@ function word({ n, t, e, own, as, want, cold, ok, much, heats, waits }) {
   if (waits) return w(WAIT);
   if (cold) return w(`The nozzle is too cold to feed filament. ${heats ? `It’s heating to ${deg(e.target)}.` : much ? much : own ? `Heat the nozzle to the ${what} preset of ${want} °C.` : `${t.empty ? `T${n} is recorded as empty.` : `No preset for ${esc(t.type)}.`} ${want ? `Heat it for ${esc(as)}, or select another material.` : known(as).length ? 'Select the material that’s in it, or set the temperature.' : 'Set the temperature for what’s in it.'}`}`);
   const h = hand(n), fed = h.fed ? `${Math.abs(h.fed)} mm ${h.fed > 0 ? 'extruded' : 'retracted'} so far.` : '';
-  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting${startsSoon() || atWork() ? '' : ', or pull it out by hand'}.</p>`;
+  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting.${startsSoon() ? '' : `<span${atWork() ? ' style="visibility:hidden"' : ''}> Or pull it out by hand.</span>`}</p>`;   // (not while the head moves.  It keeps its place, or the buttons below would move with each pull)
   if (deep(n, length(n)) && !t.empty) return `<p>${fed} Retracting this far can unload the filament. The printer then records the tool as empty.</p>`;
   return `<p>${fed || 'Watch the nozzle while feeding filament.'} The printhead stays in place.</p>`;
 }
