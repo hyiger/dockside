@@ -441,7 +441,7 @@ export function listen(root, fresh) {
     if (!at.delete(e.pointerId) || !g) return;
     const q = g, p = point(e), dx = p.x - q.p?.x, dy = p.y - q.p?.y;
     if (q.kind === 'pinch') { if (!at.size) g = null; return; }
-    const sends = !cancelled && q.kind === 'slide' && (q.tap || q.side) && !(q.fresh && (q.tap || !looked(q.el, q.fresh, e.timeStamp))); if (sends) ui.slide = null;   // (it goes on showing what goes out)
+    const sends = !cancelled && q.kind === 'slide' && (q.tap || (q.side && !(large() && e.pointerType !== 'mouse'))) && !(q.fresh && (q.tap || !looked(q.el, q.fresh, e.timeStamp))); if (sends) ui.slide = null;   // (it goes on showing what goes out.  Where the page is enlarged a finger has moved that, and not the bar)
     drop();
     if (cancelled) return;
     if (q.kind === 'slide') {
@@ -472,7 +472,7 @@ export function listen(root, fresh) {
     if (f && e.pointerType !== 'mouse') {
       strays(e, f); if (f.far >= FAR) { thrown = e.timeStamp; mine.far = true; }
       const up = (f.up || f.hid) && pans(e.target, true), side = (f.side || f.hid) && pans(e.target, false);
-      if ((up || side) && e.timeStamp - f.over < TOLD) { of = scrolled(e.target); mine.unclear = true; taken = f.late > LATE && f.far >= FAR && !f.hid && up === f.up && side === f.side && of.some((el) => el !== document || root$.scrollHeight > root$.clientHeight + 1); }
+      if ((up || side) && e.timeStamp - f.over < TOLD) { of = scrolled(e.target); mine.unclear = true; taken = f.late > LATE && f.far >= FAR && (f.hid ? up && side : up === f.up && side === f.side) && of.some((el) => el !== document || large() || root$.scrollHeight > root$.clientHeight + 1); }
     }
     if (wakes(e)) return;
     pressStop(last, e, e.timeStamp); const here = at.has(last); end(e, taken && 'taken', !!of?.length);
@@ -505,24 +505,26 @@ export function listen(root, fresh) {
     // (what the last finger did is nothing to a key or a screen reader)
     const d = e.detail ? down : null, was = spent && !!e.detail; down = null; spent = false; if (!was) press(usable(e), d, e.timeStamp);
   });
-  // A browser makes no tap of a touch that takes longer than its own long press (0.7 s in Chrome, less on some phones), and
+  // A browser makes no tap of a touch that takes longer than its own long press (0.7 s in Chrome on a phone, 0.65 s elsewhere, less on some phones), and
   // nobody is told: a Pause that was pressed firmly did nothing.  So a finger that stays longer than for a tap presses when it
   // lifts.  Up to its long press the browser makes a tap of it all the same: that comes down on what the page has there by then,
   // and presses nothing (took), nor does it take the focus from a dialog that has just opened (mousedown).  The same for a short one that
   // the browser may take for something else (soft).  But not one that the browser may have scrolled with (unclear): if it hasn't, its tap says so, and presses.
   // On the display only lists scroll, of files and of what can be chosen, and none of that moves anything: there one that slips a little still counts
   //   (the page was busy, and the tap of a finger before this one is still to come: that comes first, as it may be for what this one depends on, such as the
-  // step of a move.  This one's own tap comes right after it, and where it was too long for one, it has to be made again)
+  // step of a move.  So this one is looked at again until that has come, unless its own tap is there first.  Where the first one gets none, nobody knows what it
+  // was for: then this one has to be made again, and that is said)
   //   (a finger that has hardly moved is where it came down: a browser takes that place for all of a tap, and moves it onto a button
   // that the finger was only near.  One that rolls while it stays is still on its button, and one that slides is not)
   //   (a phone lets a page start a video at the end of a touch, and not when a pointer lifts: so it is that, where there is a touch.
   // What the finger came down on is told of it, also when it is on the page no more by then)
-  const lift = () => {
+  const lift = (after) => {
     const e = up, d = down; up = null; if (!e || !d || spent || (e.timeStamp - d.t < 300 && !d.soft)) return;
-    if ([...before.values()].some((b) => b.waits && !b.spent && !b.far && b.el && b.till > performance.now())) return void (e.timeStamp - d.t < 700 || toast(JUST));
+    const b = [...before.values()].find((b) => b.waits && !b.spent && !b.far && b.el && b.till > performance.now());
+    if (b) return void setTimeout(() => { if (down !== d || up) return; if (before.get(b.finger) === b && b.till <= performance.now()) return void toast(JUST); up = e; lift(true); }, 30);
     const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15; if (d.unclear && (!still || narrow() || large())) return;
     const el = hit(d, still ? { clientX: d.x, clientY: d.y } : e);
-    if (el && (still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) { took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; press(el, d); }
+    if (el && (still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) { took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; press(el, after ? { ...d, till: Math.max(d.till, performance.now() + 50) } : d); }   // (after: what it came down on still has to be the same)
   };
   root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });

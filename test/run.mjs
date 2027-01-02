@@ -7950,9 +7950,11 @@ for (const http of [false, true]) await test(`359: a firm press goes out when th
   // (one that trembles, and one that rolls aside over its button, on a slow page too.  Over http the second one counts only where the page has missed less than 80 ms
   // of it: so a try in which this computer was slower than that says nothing)
   await slow359(p); for (const heavy of [0, 100]) for (let n = 1; n < 4; n++) { await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 30], ...Array.from({ length: 29 }, (_, k) => ['move', b[0] + k % 2, b[1], 30]), ['up', ...b, 900]]); eq((await ran(p, '/./')).length, 1, `a finger that trembles, frames of ${heavy} ms, ${n}`); }
-  for (const heavy of [0, 50]) for (let n = 1, tries = 0; n < 4 && tries < 15; tries++) {
-    await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;slow359.seen=[];0`); await sleep(700); await p.thumb([['down', ...b, 300], ...[3, 6, 9, 11].map((d) => ['move', b[0] + d, b[1] - d / 4, 25]), ['up', b[0] + 11, b[1] - 3, 700]]);
-    const l = await p.js('slow359.seen'), t = l.findLast(([k]) => k === 'pointerdown')[1], f = l.filter(([k, x]) => k === 'frame' && x > t - 100 && x < t + 500).map(([, x]) => x); if (http && f.some((x, i) => i && x - f[i - 1] > 70)) continue;
+  await p.js(`window.gaps359=[];{let last=0;const f=(t)=>{last=t;requestAnimationFrame(f)};requestAnimationFrame(f);addEventListener('pointermove',()=>gaps359.push(performance.now()-last),true)}0`);
+  for (const heavy of [0, 50]) for (let n = 1, tries = 0; n < 4; tries++) {
+    if (tries > 14) { console.log(`       (a finger that rolls, frames of ${heavy} ms: this computer was too slow for it, ${n - 1} of 3)`); break; }
+    await p.js(`slow359.heavy=${heavy};slow359.by=${heavy} ? 'frames' : '';ran.length=0;gaps359.length=0;0`); await sleep(700); await p.thumb([['down', ...b, 300], ...[3, 6, 9, 11].map((d) => ['move', b[0] + d, b[1] - d / 4, 25]), ['up', b[0] + 11, b[1] - 3, 700]]);
+    if (http && (await p.js('gaps359')).some((ms) => ms > 70)) continue;
     eq((await ran(p, '/./')).length, 1, `a finger that rolls, frames of ${heavy} ms, ${n++}`);
   }
 });
@@ -7962,10 +7964,10 @@ await test('359: ... but not before the tap of the finger that came first', 'pag
   await homed359(p, 844); await p.js('scrollTo(0,1e4)'); await sleep(900); const b = await on359(p, '.jog.Ym', 800), at = (mm) => p.js(`(()=>{const r=[...document.querySelectorAll('[data-act=step]')].find(e=>e.innerText.trim()==='${mm}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`), one = await at(1), fifty = await at(50);
   for (const [what, from, first, then, end] of [['a move, and then a longer step', 1, b, fifty, 50], ['a shorter step, and then a move', 50, one, b, 1]]) for (const [long, busy] of [[330, 480], [550, 700], [760, 980]]) for (let n = 1; n < 3; n++) {
     await p.js(`document.activeElement?.blur();dockside.acts.step('${from}');ran.length=0;0`); await sleep(900); await stall359(p, 0, busy); await p.thumb([['down', ...first, 30], ['move', first[0] + 1, first[1] + 2, 30], ['up', first[0] + 1, first[1] + 2, 60], ['down', ...then, long], ['up', ...then, 900]]); const sent = await ran(p, '/./'), step = await p.js('dockside.ui.step');
-    // (the browser makes no tap of one that was so long: it has to be made again, and that is said)
-    if (long > 700) { eq(sent.some((x) => /50/.test(x)), false, `${what}, ${long} ms, ${n}: ${sent}`); continue; }
-    eq([sent, step], [['SCREEN_MOVE Y=-1'], end], `${what}, ${long} ms, ${n}`);
+    eq([sent, step], [['SCREEN_MOVE Y=-1'], end], `${what}, ${long} ms, ${n}`);   // (also where the browser makes no tap of the second one, as that was too long)
   }
+  // (the first one has slipped, and the browser makes no tap of it: then nobody knows what the second one was for)
+  await p.js(`dockside.acts.step('50');ran.length=0;0`); await sleep(900); await stall359(p, 0, 980); await p.thumb([['down', ...one, 30], ['move', one[0] + 12, one[1], 30], ['up', one[0] + 12, one[1], 60], ['down', ...b, 760], ['up', ...b, 300]]); await p.see('This has just changed'); await sleep(900); eq(await ran(p, '/./'), [], 'after one that the browser makes no tap of');
 });
 // (over http the page isn't told where that finger has been, and it can lift beside where it came down)
 await test('359: over http a finger that scrolls there and back presses nothing, and changes no bar', 'page&narrow&speed=5&port=asks', async (p) => {
@@ -8371,6 +8373,17 @@ await test('401: while the page is enlarged a finger on a bar or a picture moves
   for (const tab of ['Preview', 'Bed']) { await p.tap(tab); await sleep(400); await spread(p, await pic(), 60, 200); eq([await scaleOf(p), await z() > 1.5], [1, true], tab); await spread(p, await pic(), 220, 60); }
   await p.js(`dockside.acts.unview();dockside.acts.go('files');0`); await p.see('on printer'); await sleep(500); const cols = await p.js('dockside.ui.cols'); await spread(p, [195, 500], 60, 200); eq([await scaleOf(p), await p.js('dockside.ui.cols') < cols], [1, true], 'the files');
   await p.js(`dockside.acts.go('home');dockside.acts.view();0`); await p.see('Preview'); await sleep(500); await spread(p, [195, 30], 60, 200); if (await scaleOf(p) < 1.6) throw new Error('not enlarged above the picture'); const k = await z(); await into(p, '.stage'); await smaller(p, mid); eq([await scaleOf(p), await z()], [1, k], 'made small on the picture');
+});
+// (over http, on a page that is busy just then, the finger looks as if it had dragged the bar.  A mouse does drag it there: the browser moves no page with one)
+await test('401: ... also a short pull while the page is busy, over http', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
+  await runsL(p); await p.js(`sim.job.next=1e6;0`); await p.size(390, 660); await sleep(400); await http359(p); await p.tap('Adjust'); await p.see('Nozzle height'); await sleep(500); await spread(p, [195, 300], 80, 200); const s = await p.js('visualViewport.scale'), at = () => p.js('[visualViewport.pageLeft,visualViewport.pageTop].map(Math.round).join()'), BAR = '[data-slide=speed]'; if (s < 1.6) throw new Error('not enlarged');
+  const spot = async () => { await into(p, BAR); const [x, y, w, h] = await glassOf(p, BAR); return [(x + w / 2) / s, (y + h / 2) / s]; };
+  for (const by of [40, -40, 90, -90]) for (let n = 0, tries = 0; n < 2; tries++) {
+    if (tries > 12) throw new Error(`${by} px: the page never went with that finger`);
+    const [x, y] = await spot(), was = await at(); await p.js('ran.length=0;0'); await stall359(p, 30, 300); await p.thumb([['down', x, y, 50], ...[1, 2, 3, 4, 5, 6].map((k) => ['move', x + by * k / 6 / s, y + 4 * k / 6 / s, 20]), ['up', x + by / s, y + 4 / s, 1000]]);
+    if (await at() === was) continue; n++; eq([await ran(p, '/M220/'), (await barOf(p, 'speed')).says[0]], [[], '100%'], `${by} px, ${n}`);
+  }
+  await spot(); await p.js(`ran.length=0;{const el=document.querySelector('${BAR}'),r=el.getBoundingClientRect(),x=r.x+r.width/2,at=(n,by)=>el.dispatchEvent(new PointerEvent(n,{bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse',isPrimary:true,clientX:x+by,clientY:r.y+r.height/2}));at('pointerdown',0);for(let k=1;k<7;k++)at('pointermove',6*k);at('pointerup',36)}0`); await sleep(700); eq((await ran(p, '/M220/')).length, 1, 'a mouse drags it');
 });
 // (a page that comes up while the screen is dark is brought into the window once it is lit, as any other one)
 await test('401: a print that ends in the dark while the page is enlarged has its title in the window', 'page&narrow&speed=2&port=asks&scene=print', async (p) => {
