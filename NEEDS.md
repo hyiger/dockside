@@ -3,19 +3,26 @@
 The screen does not change the printer's macros or [the port](https://github.com/hyiger/coreone-indx-klipper).
 This is what it wants from them, in the order of how much it matters.
 
-**Where it stands on 2026-12-18.** Items 1, 7, 25, 26 and 27 are installed on the printer since
-2026-12-16 (`coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). Of them, `SCREEN_HOME`,
-`SCREEN_MOVE` and `SCREEN_PICK` have run on the real printer, sent by this screen in a browser on
-2026-12-17: a home, two moves and six tool changes, without an error. **Everything else is tested in the
-simulated machine only.** The screen has not been on the display yet.
+**What has run on a real printer** is in [README.md](README.md#tell-me-what-you-think), with the dates. Here an item
+says only what is still to be tried, and *to be tried* or *not tried* means that nobody has noted it since.
 
-**On 2026-12-27.** Items 39 to 43 are in the port, and installed on the printer together with this version of Dockside.
-The printer has reported their fields to the screen. None of their commands has been tried on it yet.
+**On 2026-12-18.** Items 1, 7, 25, 26 and 27 are installed on the printer since
+2026-12-16 (`coreone/macros/screen.cfg`, `print_delay.cfg` and `filament.cfg`). Of them, `SCREEN_HOME`,
+`SCREEN_MOVE` and `SCREEN_PICK` ran there first, sent by this screen in a browser on
+2026-12-17: a home, two moves and six tool changes, without an error.
+
+**On 2026-12-27.** Items 39 to 43 are in the port, and installed on the printer together with the Dockside of that day.
+The printer has reported their fields to the screen. None of their commands had been tried on it then.
+
+**On 2026-12-31.** Read in the port as it is on that day (hyiger/coreone-indx-klipper `03464385`), and not run: items 44 to
+54 are in it as well. An item or a part of one that the port has says so, with the pull request of the port that brought it.
+What the port doesn't have yet is marked **Open**, or says so in its own words. A number alone, such as #414, is a pull
+request of the port. An issue of Dockside has `hyiger/dockside` in front of it.
 
 ## What acting on the printer rests on
 
 Whether the screen may act is the choice of whoever installs it: `pi/install.sh --control` on the
-display, `&control=1` in a browser, and the SD card image of the port is to come with it switched on.
+display, `&control=1` in a browser, and the SD card image and the installer of the port, which switch it on.
 None of that waits for this list. So what is not tried here should be tried for the first time with
 somebody at the printer.
 
@@ -31,7 +38,7 @@ somebody at the printer.
    - `SCREEN_PARK`: the same way out, then the tool into its dock
    - `SCREEN_MOVE X= Y= Z=`: a move by so many mm, also X and Y together (a long press on the map of
      the bed). Refused in a dock, in the bin, and while an axis is not homed. The limits are those of
-     the screen: X 5 to 240, Y 10 to 200, Z 2 to 265, and from outside of them only towards them. They
+     the screen: X 5 to 240, Y 10 to 200, Z 2 to 265, and from outside of them only toward them. They
      are a guess and have to be checked at the printer.
 
    All are refused in a print, in a pause (except `SCREEN_PICK` with no tool in the head), and while a
@@ -44,10 +51,10 @@ somebody at the printer.
    changes, purges and the wipe tower stay right when an object is left out.
 4. **The calibrations** are the port's own commands. All that move begin with one of the macros
    above (`SCREEN_HOME`, `SCREEN_PICK`), which the printer has now. To try with somebody at the
-   printer: each of the nine once from this screen, the docks and the bin first.
-5. **The heater test** needs `[indx_heater_selftest]`, which the printer did not have on 2026-12-15.
-   Until then the screen says "Not set up on this printer".
-6. **Cleaning the nozzle** (Care, Upkeep) sends `SCREEN_PICK TOOL=<n>`,
+   printer: each of the nine once from this screen, the docks and the bin first. The tool offsets have been measured from it.
+5. **The heater test** needs `[indx_heater_selftest]`. *In the port's configuration since 2026-12-17
+   (hyiger/coreone-indx-klipper#149).* For a printer without it the screen says "Unavailable on this printer".
+6. **Cleaning the nozzle** (Care, Maintenance) sends `SCREEN_PICK TOOL=<n>`,
    `INDX_CLEAN_NOZZLE FOR_PROBING=1`, `M104 S0`, `SCREEN_PARK`: the purge and the wipes of a print's
    start and of the bed mesh, out of the bin, and the tool into its dock. (Until 2026-12-22 it was
    `PURGE_FILAMENT`, which brushes twice with the nozzle hot and left plastic on it.) If it fails on
@@ -63,7 +70,7 @@ somebody at the printer.
 
 ## To make it complete
 
-9. **Colour, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
+9. **Color, name and vendor per tool.** Kept by the screen in Moonraker's database (`dockside`,
    `spools`), so that no macro has to change. The list to choose from is one's own, made on the
    screen and kept in the same database: each one as a field of its own, `filaments.<id>` =
    `{ type, name, vendor, color, at }`, so that two screens never write over each other's filaments, and
@@ -78,15 +85,16 @@ somebody at the printer.
    `moonraker_logs_requests` (Moonraker runs with `-v` and writes every request into its log, before
    the bridge sees it), the screen sends no connection string and says to give it over SSH.
    **The printer keeps it too**, where it has `SET_FILAMENT_SPOOL` (`[filaments]` of the Klipper port,
-   `printer.filaments.slots`): the screen tells it the vendor, name and colour of the spool that went
+   `printer.filaments.slots`): the screen tells it the vendor, name and color of the spool that went
    into a tool, and which filament and spool of Filament DB it is, for what else reads the printer
-   (a slicer). Later the screen can read it from there instead of its own key. Not tried on the
-   printer. Once `fil_spool<n>` in `printer.save_variables.variables` is the spool that it was told, the
-   screen notes that in its own record: if the printer has none later, also after a restart, somebody has
+   (a slicer). Later the screen can read it from there instead of its own key. A spool of Filament DB has
+   been chosen at the printer (2026-12-25). What the printer kept of it then, nobody has noted. Once
+   `fil_spool<n>` in `printer.save_variables.variables` is the spool that it was told, the screen notes that in its own record: if the printer has none later, also after a restart, somebody has
    said so there, and the record doesn't count any more. A spool that the printer could not save is not
    noted, as a restart loses it.
-10. **Several tools, several materials.** `LOAD_ALL` and `CHANGE_ALL` take one `FILAMENT` for all of
-   them. A list (`FILAMENTS=PLA,PETG,...`) would let the screen choose for each tool.
+10. *Done with hyiger/coreone-indx-klipper#462, see 41.* **Several tools, several materials.** `LOAD_ALL` and
+   `CHANGE_ALL` take a list (`FILAMENTS=PLA,PETG,...`), so the screen lets somebody choose for each tool. In a port
+   from before 2026-12-27 they take one `FILAMENT` for all of them.
 11. **Pictures of the prints.** The files on the printer have none. `checker8_clean.gcode` and
    `benchy4_224.gcode` name thumbnails in their settings, but no picture is in the file. They
    need a PNG that the slicer writes, as it does when it slices in its window.
@@ -99,7 +107,7 @@ somebody at the printer.
    no way out of its own that keeps the print: its prompts have only the way on. *The printer takes `CANCEL_PRINT` at both of
    them and closes the prompt with it, so the screen has **Cancel print** there.*
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
-   another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
+   another one. Which spool went in (color, name, vendor) is asked on the screen during the change and
    kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one
    screen at the printer: each one that sees the old filament come out (step `unloaded`) takes the old
    spool off the list, and at the end only the screen where the new one was named writes it. A page that
@@ -110,56 +118,53 @@ somebody at the printer.
    filament that the printer keeps would be better.
 16. **How far a calibration is.** Most commands say little on the way. A message (`M117`) with the
    step, as the filament macros have it, would tell more than "Getting ready".
-17. **Tool mapping.** The choice of tools on the page of a file needs `[indx_tool_mapping]`, which the
-   printer did not have on 2026-12-15; without it the screen shows the tools and lets nobody swap
-   them. The mapping stays after a print until somebody resets it. The screen does that (`M863 R`,
-   `M864 R`) before each start and when a print ends, but **a print that is started from Mainsail
-   after a screen that was switched off would use the old one**. The end g-code and `CANCEL_PRINT`
-   should reset it.
+17. **Tool mapping.** The choice of tools on the page of a file needs `[indx_tool_mapping]`. *In the port's
+   configuration since 2026-12-27 (hyiger/coreone-indx-klipper#465).* Without it the screen shows the tools and
+   lets nobody swap them.
+   *Done with #414: the mapping and the joins end with their print,* also with no screen connected. The screen sends its
+   own before each start (`M863 R`, `M864 R`, then what was chosen), and nothing after the print.
+   In a port from before 2026-12-24 they stay until somebody resets them. The screen does that when a print ends, but
+   **a print that is started from Mainsail after a screen that was switched off uses the old ones**.
 18. **`PRINT_AFTER` with a mapping.** *In the port since 2026-12-18 (`58bc46ca`), and on the
    printer.* A delayed print starts as sliced, so the screen offers "Start later" only then. The screen puts
-   the mapping back when it sends the delayed print, again right before its time, and when "Clear,
-   start" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
+   the mapping back when it sends the delayed print, again right before its time, and when "Plate
+   is clear" is pressed on it. With the screen off, a mapping that somebody set in between was used for the
    delayed print, and it printed with the wrong tools. Now `PRINT_AFTER` notes the mapping and the
    joins when it is sent (`INDX_TOOL_MAPPING KEEP=1`) and `_PRINT_AFTER_START` puts them back right
    before `SDCARD_PRINT_FILE` (`RESTORE=1`); `printer.indx_tool_mapping.kept` says that something is
    noted. For such a printer the screen sends `INDX_TOOL_MAPPING KEEP=1` once more after its own
    `M863 R` and `M864 R`: `PRINT_AFTER` has noted what was there before them, which can be the mapping
    of somebody else. Right before the start it leaves the tools alone then. *Since then the
-   screen uses this for the tools that somebody chose for a delayed print, too.* What would make it safer:
-   - `kept` says only that something is noted. With what is noted (the mapping and the joins) and the
-     `ID` of the delayed print that it belongs to, a screen could show it and compare it. Now it
-     believes its own record, takes the print back when `kept` is false, and looks at the mapping when
-     the print has begun.
-   - `PRINT_AFTER` with the tools in the same command (`MAP=1,0,2 JOIN=1:3`): now they are lines of their
+   screen uses this for the tools that somebody chose for a delayed print, too.* What makes it safer:
+   - *Done with #414: the printer says what it keeps,* the mapping and the joins (`kept_tools`, `kept_joins`) and the
+     `ID` of the delayed print that they belong to (`kept_id`). The screen compares the tools and the joins with what was
+     chosen. In a port from before, `kept` says only that something is noted. The screen believes its own record then,
+     takes the print back when `kept` is false, and looks at the mapping when the print has begun.
+   - *Done with #491.* The screen sends its `KEEP=1` without an `ID`, as it can't know the new number inside the same
+     script. That emptied `kept_id` before. Now it leaves the number that `PRINT_AFTER` has just given, and the print starts
+     with the tools of its own number or not at all.
+   - *Done with #435 and #451: a delayed start that is refused.* A print that ended with an error and that nobody has
+     closed (`print_stats.state` is `error`) is closed right before the delayed one starts (#435). And
+     `INDX_TOOL_MAPPING RESTORE=1 FILENAME=<name>` starts the file itself, and takes the tools back if it can't be
+     started (#451), so they don't stay set for whatever prints next. In a port from before 2026-12-26 they do. Because of
+     that one the screen sends `SDCARD_RESET_FILE` behind `PRINT_AFTER` after a print with an error, and puts the tools back
+     when the delayed one did not begin. With the screen off nobody does that there.
+   - **Open:** `PRINT_AFTER` with the tools in the same command (`MAP=1,0,2 JOIN=1:3`): now they are lines of their
      own, and when the connection breaks between them nobody knows which of them were done.
-   - *A delayed start that is refused.* `_PRINT_AFTER_START` puts the tools back (`RESTORE=1`) and only
-     then sends `SDCARD_PRINT_FILE`. If that is refused, the tools stay set for whatever prints next.
-     It is always refused after a print that ended with an error and that nobody has closed
-     (`print_stats.state` is `error`): `virtual_sdcard` wants `SDCARD_RESET_FILE` first, and neither
-     `PRINT_AFTER` nor `_PRINT_AFTER_CLEAR` looks at that state. The screen sends `SDCARD_RESET_FILE`
-     behind `PRINT_AFTER` in that case, and puts the tools back when the print did not begin. With the
-     screen off, or for a print set at a console, only the port can. *(Not in #414 either: a start that is
-     refused by the file or by that state leaves the tools set.)*
-   - *With #414* the printer says what it keeps (`kept_tools`, `kept_joins`), and the screen compares
-     that. It sends its `KEEP=1` without an `ID`, as it can't know the new number inside the same script,
-     and that emptied `kept_id`. *(Done in #488 to #491: a `KEEP=1` without one leaves the number that
-     `PRINT_AFTER` has just given, and the print starts with the tools of its own number or not at all.)*
-30. **A tool that goes on when another is empty.** `[indx_tool_mapping]` is not enough for it. If
-   `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join, and
-   `coreone/config/machine.cfg` has `M600` there. The screen reads this setting. As long as it does not
+30. **A tool that goes on when another is empty.** *In the port's configuration since 2026-12-27
+   (hyiger/coreone-indx-klipper#465).* `[indx_tool_mapping]` is not enough for it. If
+   `[indx_filament_sensors]` has a `runout_gcode`, that runs and not the join. The port's configuration has
+   both there now (`coreone/config/machine-common.cfg`). Before #465 it had only `M600`, and so has a printer whose own
+   `printer.cfg` says that. The screen reads this setting. Where it does not
    name `INDX_SPOOL_JOIN`, the screen offers no other tool to go on, says that the print will ask for
-   new filament, and keeps the warning about too little of it. To have both:
+   new filament, and keeps the warning about too little of it. To have both, as the port does it:
 
        runout_gcode:
-           {% if 'indx_tool_mapping' in printer and
-                 printer.indx_tool_mapping.joins|selectattr(0, 'equalto', tool)|list %}
+           {% if tool in printer.indx_tool_mapping.joins|map("first")|list %}
            INDX_SPOOL_JOIN
            {% else %}
            M600
            {% endif %}
-
-   Written from the code of the port, not tried on a printer.
 31. **A bed level that fails leaves its heat on.** The script of the screen ends at the error, and the
    lines that turn the heaters off come after it. The screen turns them off then, if no print has
    begun since. With the screen off or its connection lost in that moment, the heat stays until the
@@ -187,16 +192,17 @@ of a material (`TPU` for `FLEX`), which the screen has to know by itself now. No
 (`indx_nozzles.nozzles[n].hardened`). The screen names only what was changed; the printer keeps the
 rest, and takes the offsets as not measured, as for any other nozzle. Not tried on the printer.
 
-25. **Feeding by hand: `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** *Installed, to be tried.* Pushes (or
-   pulls, below 0) at most 10 mm. *Longer pulls: hyiger/coreone-indx-klipper#453, merged, not installed.* How far it goes is
+25. **Feeding by hand: `SCREEN_FEED TOOL=<n> LENGTH=<mm>`.** *Installed, to be tried.* Pushes at most
+   10 mm (or pulls, below 0, at most 60 mm). *The longer pulls are in the port since 2026-12-26, with
+   hyiger/coreone-indx-klipper#453.* How far it goes is
    read from `gcode_macro SCREEN_FEED` (`max_push`, `max_pull`, in mm); a printer that doesn't have both
    is taken for 10 mm each way. Filament that is 55 mm back is recorded as unloaded by the printer, so a
    tool can turn empty while its dialog is open, and it can still be pulled further. How far it is back
    already is read from `indx_auto_retract` (`back_at_least`, per tool, in mm): the screen keeps no count
    of its own, so a restart of the display or a pull from another screen loses nothing. Refused for a tool
    that is not in the head, and below the nozzle temperature of its filament less 30 degrees, 170 at
-   least. The screen greys its buttons out by the same rule; for a tool without a temperature of its own
-   it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has grey buttons and is told why.
+   least. The screen grays its buttons out by the same rule; for a tool without a temperature of its own
+   it goes by the target, or by the material that was chosen, less the same 30. A printer without the macro has gray buttons and is told why.
 26. **Releasing a stuck nozzle: `INDX_RELEASE_NOZZLE`.** *Installed, to be tried.* It asks and then puts
    the nozzle into its dock slowly (`INDX_PARK_NOZZLE`, Prusa's `M1984`). If the printer does not know
    the nozzle it offers each calibrated dock. The screen shows these questions; the answer that moves
@@ -205,38 +211,46 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    it does not start but asks "Is the plate clear?", also with the screen off. With the screen on, the
    screen takes the delayed print back as soon as the other one ends (`CANCEL=1`, which ends the
    question too) and sets it again after "Plate is clear".
-   *To wish for:* a new `PRINT_AFTER` takes the place of one that waits without a word. The screen looks
-   right before it sends one, but two screens can still send in the same moment, and the later one
-   wins. A parameter that says which number was seen last (`PRINT_AFTER FILE=... AFTER=<id>`, refused
-   when `id` is another one by now or when one waits) would close that. The numbers of the printer's
-   questions are not in a row for one kind of them, as the delayed prints, the autoload offers and the
-   setup share one counter: so the screen takes the number that `gcode_macro PRINT_AFTER` has after it
-   was sent, and none that it worked out.
-   *To wish for as well:* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits for the hand. It has
-   no number now, so the screen asks which dock waits right before it sends it.
-   *And:* `M84`, `TURN_OFF_HEATERS`, `SDCARD_RESET_FILE`, `M140`, `M863` and `M864` are taken in a print from
-   whoever sends them. The screen puts `_SCREEN_CHECK` in front of them, or asks first, so its own do no
-   harm; another client's still do. A refusal in the port, as `CLEAR_PAUSE` has one, would close that.
-   *And:* that the head was put into a dock by hand and the motors are off, in the status until X and Y are
-   homed again, also over a restart. Now only the screens note it, if one was open then, and a home from
-   inside of a dock is refused by nobody.
-   And `SCREEN_MOVE` with a place to go to (`TO_X= TO_Y=`) for the map: the screen sends how far it is
-   from where the head was last seen, and only while nothing moves.
+   What else the printer could look at itself. Most of it is in the port since 2026-12-24:
+   - *Done with hyiger/coreone-indx-klipper#414: a delayed print takes no other one's place.* `PRINT_AFTER FILE=... AFTER=<id>`
+     says which number was seen last, and is refused when one waits, or when `id` is another one by now. In a port from before
+     a new `PRINT_AFTER` takes the place of one that waits without a word. The screen looks right before it sends one, but two
+     screens can still send in the same moment there, and the later one wins. The numbers of the printer's
+     questions are not in a row for one kind of them, as the delayed prints, the autoload offers and the
+     setup share one counter: so the screen takes the number that `gcode_macro PRINT_AFTER` has after it
+     was sent, and none that it worked out.
+   - *Done with #415: `INDX_DOCK_ACCEPT DOCK=<n>`,* refused when another dock waits for the hand. For a port from before,
+     which doesn't read the number, the screen asks which dock waits right before it sends it.
+   - *Done with #414: `M84`, `SDCARD_RESET_FILE` and `M863`* are refused in a print, and in its pause, from everybody but the
+     print itself, whichever client sends them. `M863` alone still lists the mapping, and `M84 E` turns off the motor of the
+     extruder only.
+   - **Open:** `TURN_OFF_HEATERS`, `M140` and `M864` are taken in a print from whoever sends them. The screen puts
+     `_SCREEN_CHECK` in front of them, or asks first, so its own do no harm; another client's still do. The port takes them on
+     purpose (`coreone/docs/INDX.md`, "Which command may run now"): it never refuses a heater, so that heat can be turned off
+     in any state, and a spool can be joined in a print.
+   - *Done with #415: the head that was put into a dock by hand,* with the motors off, is in the status
+     (`indx_toolchanger.head_in_dock`), also over a restart, until that dock is measured or somebody says that the head is out
+     (`INDX_DOCK_ASIDE`). Until then homing, tool changes and starts are refused. In a port from
+     before only the screens note it, if one was open then, and a home from inside of a dock is refused by nobody.
+   - **Open:** `SCREEN_MOVE` with a place to go to (`TO_X= TO_Y=`) for the map: the screen sends how far it is
+     from where the head was last seen, and only while nothing moves.
 28. **The door.** Nothing reports it. The screen reads `[gcode_button door]`: pressed is closed. That
    is a section in `printer.cfg` with the pin of the switch, no macro.
 29. **What is left on a spool.** The screen compares it with what a file needs. It reads `left`, in
-   grams without the spool, next to colour and name (item 9). For a spool of Filament DB it is what
+   grams without the spool, next to color and name (item 9). For a spool of Filament DB it is what
    the bridge's inventory has now (`left_g`), so it goes down with each print that the printer
    records: the bridge's `record` (on, off), in `status` as `record` with the last print and what
    became of it, and the event `recorded` (the Klipper port's `filament_db_bridge.py`, which counts
    what each tool fed with `printer.indx_toolchanger.extruded`). With the record off the screen says
    the grams are as weighed. Not tried on the printer.
 32. **Where the setup stands.** The screen works it out from `gcode_macro CALIBRATE_PRINTER` (`step`,
-   `running`, `only`, `order`, `names`) and the saved variables `calibrate_next`, `calibrate_resume`,
-   `calibrate_aside` and `calibrate_screws`, and takes a printer without a single dock for a new one.
+   `running`, `only`, `order`, `names`), the saved variables `calibrate_next`, `calibrate_resume`
+   and `calibrate_screws`, and `indx_toolchanger.head_in_dock` (in a port from before #415 `calibrate_aside`, one more
+   saved variable), and takes a printer without a single dock for a new one.
    That follows the macros as they are written now. One status field of the port that says it (new,
-   asks, works, stopped before which step, done) would not break when a macro is reworded. The same
-   for the self-test: its last result is only in the question it shows.
+   asks, works, stopped before which step, done) would not break when a macro is reworded. The self-test
+   has that: `indx_selftest` says what each check found (`results`, `messages`, `failed`). The screen doesn't read
+   it yet, and shows the printer's question only.
 33. **A camera.** Nothing in the port: Moonraker lists cameras by itself (`server.webcams.list`, set up
    in Mainsail or in `moonraker.conf`). The screen takes `snapshot_url` for a picture every two
    seconds and `stream_url` for the moving one, of the kinds that are a row of pictures (MJPEG). An
@@ -252,18 +266,21 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    of another computer must be reachable from the browser as it is.
    To be looked at on the Pi: what the moving picture costs beside the kiosk.
 34. **A dock that was given up, and a hand at the printer.** *In the port since 2026-12-24: the prints and
-   their tools with hyiger/coreone-indx-klipper#414, the docks with #415. Dockside uses each where it is there:
-   see "What the port closes by itself" in `docs/SAFETY.md`. Two of these are still open: the tight screws, and
-   the heaters.* What the screen can only check before it sends, and the printer could check as it acts:
+   their tools with hyiger/coreone-indx-klipper#414, the docks with #415. Since 2026-12-26 also the tight screws for a
+   scheduled print, with #474. Dockside uses each where it is there:
+   see "What the port closes by itself" in `docs/SAFETY.md`. What is still open says so.* What the screen can only check
+   before it sends, and the printer could check as it acts:
    - *Done with #415 (`head_in_dock`, `INDX_DOCK_ASIDE`).* After `INDX_DOCK_ABORT`, or a dock that was not
      found, the head can still stand in the dock with the motors off, and before #415 nothing says so any
      more. The screens keep that among themselves then, and take a print that waits for its time back. With
      no screen connected nobody does.
-   - **Open:** `_PRINT_AFTER_START` doesn't look at the screws that the guided setup has left tight
-     (`calibrate_screws`), and fetches a tool from a dock that can't give way. `_SCREEN_CHECK` and the start of
-     a file let that through as well. (The head in a dock, `calibrate_aside` before: done with #415.)
+   - *Done with #474, for a scheduled print:* with the screws that the guided setup has left tight (`calibrate_screws`)
+     `PRINT_AFTER` is refused, and `_PRINT_AFTER_START` doesn't start one that was set before, as a tool would be fetched
+     from a dock that can't give way.
+   - **Open:** `_SCREEN_CHECK` and the start of a file don't look at the tight screws and let that through.
      Docks that are calibrated from Care or a console leave the screws tight, too, and the printer notes nothing then:
-     only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself.
+     only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself, and a scheduled print
+     would be refused for them as well.
    - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
      Y is on. Without a number it measures whichever dock waits by then.
    - **Open:** whose hand it is. The screens settle that among themselves (`whoseHand`), but a command that was sent before another
@@ -289,7 +306,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     has a buzzer, and hyiger/coreone-indx-klipper#422 lets the printer beep when it needs somebody:
     `[indx_beeper]`, `BEEPER ENABLE=<0|1>` and `TEST=1`. The printer decides when, so it also beeps with the screen
     off, and it keeps the switch itself. Dockside only shows `indx_beeper.enabled` as a switch in Settings, if the
-    printer has that object. Written from the code, tried in the simulator (`?beeper=1`). Nobody has heard it yet.
+    printer has that object. The beeps were heard on the printer on 2026-12-25 ("Beeper" in the port's `coreone/docs/INDX.md`). The
+    switch is tried in the simulator only (`?beeper=1`).
 
 ## The tag of a spool
 
@@ -300,8 +318,8 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
     `filament_stock.reader`. A tag gets its number when it is read, and its scan can come seconds later
     (`scan.last`, #451). So a page takes only a scan that is numbered after the last tag that was read when it opened,
     and the page for the printer's own question goes by the number that `AUTOLOAD` has noted for that question. A
-    printer from before #451 counts a scan when it comes. Written from the code, tried in the simulator (`?port=next&fdb=on&reader=1`). Nobody has
-    held a real spool to it with Dockside yet.
+    printer from before #451 counts a scan when it comes. By the port's README a spool was scanned at the printer for a load from
+    Dockside on 2026-12-25. Everything else is tried in the simulator only (`?port=next&fdb=on&reader=1`).
 
 ## What the printer notes in a pause
 
@@ -331,7 +349,7 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
      in the bin.
    - `printer["gcode_macro _SCREEN_CHECK"].covers`, a list of what the printer looks for: `job`, `change`, `last_object`.
      Dockside sends the numbers only to one that says so. A printer that doesn't know them would ignore them, and a print
-     that is canceled by mistake can't be brought back. (Five more words are asked for: 44 to 48.) For the rest Dockside still looks for `print_active` and
+     that is canceled by mistake can't be brought back. (The words that came after these three are in 44 to 54.) For the rest Dockside still looks for `print_active` and
      `calibrating` in the text of the macro (`docs/SAFETY.md`, "Versions of the port").
    - A scheduled print is refused while the dock screws are tight, when it is set and again when it is due:
      hyiger/coreone-indx-klipper#474.
@@ -358,20 +376,21 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    in the port since 2026-12-27. What Dockside uses of it: `dock`, `kind` (`park` or `pick`), `number` (which question
    it is, 0 while the printer still moves out of the way) and `motors_off` (a hand has to push the printhead). As long
    as it is there, Dockside shows its own page in place of the printer's question, and offers no resume, no other tool
-   and no filament change. **This version of Dockside has to be on the Pi before that one of the port**: an older
-   Dockside asks for the nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key
+   and no filament change. **A Dockside that has this page has to be on the Pi before that version of the port**: an older
+   one asks for the nozzle by hand and offers *Resume*, and the printer refuses both. A printer without the key
    gets the page of before.
 
 ## The full waste bin and the fans, in a print
 
 43. *Done.* **`indx_waste_bin.asking`** and **`WASTEBIN PAUSE=0|1`** (hyiger/coreone-indx-klipper#469), and
-   **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27. Without
-   them Dockside shows the printer's question as it comes, no switch, and no word of those fans. An empty `stopped`
-   isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
+   **`indx_fan_watch.stopped`** (#467, `print`, `dock`, `chamber` and `filter`), in the port since 2026-12-27, the fans
+   since 2026-12-26. Without them Dockside shows the printer's question as it comes, no switch, and no word of those
+   fans. An empty `stopped` isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
    empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
    warning went while the same print ran on.
    And why it has paused a print whose filament doesn't come, since 2026-12-25: **`indx_stuck_filament.stuck_tool`**,
-   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. The page of the print
+   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. It looks for that only when
+   somebody has switched it on (`enable: True` in `[indx_stuck_filament]`), and then the page of the print
    says it for that long, also when the printer's message is closed. Without them that message is all there is.
 
 ## A backup that doesn't fit any more, in a print
@@ -556,7 +575,7 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     missing isn't looked at, nor is a time of the file that is still to come, by a clock that was set back. Dockside asks
     for the time before it reads the file (`machine.proc_stats`), and sends no start and no schedule without it: a file that is
     replaced by one of the same size and time would not be found (hyiger/dockside#339). That time is kept with a scheduled print. When
-    it is set again, as the plate is clear, it goes with the time of the first look, and not with the one of that tap (#369).
+    it is set again, as the plate is clear, it goes with the time of the first look, and not with the one of that tap (hyiger/dockside#369).
 
     The tools of a refused start are taken back by Dockside, as for any other start that is refused, and the page of the file
     is there again with what is in it now.
@@ -570,7 +589,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     line for each tool, in front of `SDCARD_PRINT_FILE` and `PRINT_AFTER` with `SENSOR`, and without it in front of a load, an unload, a
     filament change at rest, `_AUTOLOAD_LOAD`, `COLD_PULL`, cleaning, preheating and `SET_FILAMENT_SPOOL`. `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
-    whatever is recorded for a tool, also the same material once more, and a filament that leaves the sensor. (A printer from before doesn't count a
+    whatever is recorded for a tool, also the same material once more, and that the tool is forgotten because its filament has left the
+    sensor. In a print nothing is forgotten: there it counts when filament is back at the sensor (since #590 of 2026-12-31. A port from
+    before that counts it when it leaves). (A printer from before #511 doesn't count a
     material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
 
     | What is another one | Text |
@@ -589,8 +610,8 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
 
 ## What only the printer can check, the fourth part
 
-*Asked for on 2026-12-28 (hyiger/dockside#340 and #344). The simulator has both at `?port=fan`. They're in
-hyiger/coreone-indx-klipper#523, which isn't merged yet.*
+*Done. Asked for on 2026-12-28 (hyiger/dockside#340 and #344), and in the port since 2026-12-29, with
+hyiger/coreone-indx-klipper#523 (both). The simulator has them at `?port=fan`.*
 
 53. **`RESUME JOB=<n> PAUSE=<m> FAN=0`** (`resume_fan`). Refused while `indx_heatbreak_fan` says that the fan is stalled at the moment in
     which it runs, as `_PRINT_CHECK … FAN=0` (45) is in front of `M24`. `RESUME` stays a script of its own (39), so it can't have that line
@@ -620,13 +641,13 @@ hyiger/coreone-indx-klipper#523, which isn't merged yet.*
     Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
     connected nobody does.
 
-## For the Pi, when the display is there
+## For the Pi's display
 
-*Built (`pi/`), tried in a container with a pretend touch panel. To be tried on the display.*
+*In use on the display of the real printer (`pi/`). What is still to be looked at says so.*
 
 20. **Chromium as a kiosk**, in landscape, with the touch turned too and its own pinch zoom off.
-    `pi/install.sh`; `--turn 270` if the picture is upside down. To look at: that a tap lands where the
-    finger is, and that two fingers zoom.
+    `pi/install.sh`; `--turn 270` if the picture is upside down, as on the first printer. A tap lands where the
+    finger is there. To look at: that two fingers zoom.
 21. **The page served from the Pi**, on `http://127.0.0.1:8127`. It only looks until
     `pi/install.sh --control`.
 22. **Moonraker** accepts the page from `127.0.0.1` as it is set up now (asked on the printer on

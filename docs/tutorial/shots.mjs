@@ -3,7 +3,7 @@
 //   node --experimental-websocket docs/tutorial/shots.mjs [name ...]
 // Each picture is made by pressing the screen as a finger does, so a picture that no longer fits the
 // app ends the run with the words it did not find.  With names, only the scenes whose name has one.
-import { renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { open, sleep } from '../../test/drive.mjs';
@@ -11,13 +11,13 @@ import { open, sleep } from '../../test/drive.mjs';
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '..', '..');
 const only = process.argv.slice(2);
 let bad = 0;
-// The printer as it is now, with everything that a picture could show; and always the same time of day, so
-// that a picture that is made again is the same one
-const NOW = 'port=next&beeper=1';
+// The printer of the demo that the tutorial links to, so that a picture shows what its reader finds there (what a scene says of the
+// printer itself comes first, and counts); and always the same time of day, so that a picture that is made again is the same one
+const NOW = /\/dockside\/app\/\?([^)\s]+)\)/.exec(readFileSync(join(here, '..', 'TUTORIAL.md'), 'utf8'))[1];
 const CLOCK = `(()=>{const D=Date,off=new D(2026,11,28,10,24,5).getTime()-D.now();window.Date=class extends D{constructor(...a){super(...(a.length?a:[D.now()+off]))}static now(){return D.now()+off}};dockside.set({})})()`;
 async function scene(name, query, fn) {
   if (only.length && !only.some((o) => name.includes(o))) return;
-  const p = await open(`${NOW}&${query}`);
+  const p = await open(`${query}&${NOW}`);
   await p.js(CLOCK);
   p.take = async (file) => { await sleep(350); await p.shot(`tutorial-${file}`); renameSync(join(root, 'shots', `tutorial-${file}.png`), join(here, `${file}.png`)); };
   try { await fn(p); console.log('ok    ', name); } catch (e) { bad++; console.log('FAILED', name, '\n', e.message); }
@@ -35,7 +35,7 @@ await scene('unload', 'speed=2', async (p) => {
   await p.tap('Unload tool 1'); await p.see('Filament still detected'); await p.take('unload-pull');
 });
 // (the spools of Filament DB, and one that is held to the reader; all of them made up)
-await scene('load with a scan', 'speed=2&fdb=on&reader=1', async (p) => {
+await scene('load with a scan', 'speed=2&fdb=on', async (p) => {
   await p.tap('6 Empty'); await p.see('Pick up tool'); await p.take('tool-none'); await p.tap('Load'); await p.see('Which filament should go in tool 6?'); await p.see('Jungle Green'); await p.take('load-choose');
   await p.js(`sim.holdSpool({ id: 'sp-3' })`); await p.see('Hold to start'); await p.see('Jungle Green'); await p.take('load-scanned'); await p.tap('Back'); await p.tap('Back');
   await p.sim('push'); await p.see('Hold the spool to the reader'); await sleep(500); await p.js(`sim.holdSpool({ id: 'sp-3' })`); await p.see('PLA in tool 6'); await sleep(500); await p.take('ask-scanned');
@@ -78,9 +78,11 @@ await scene('plate', 'speed=3', async (p) => {
   await p.see('Remove the print from the plate'); await p.see(/Bed temperature is \d+°/); await p.take('plate');
 });
 await scene('questions', 'speed=3', async (p) => {
-  await p.sim('push'); await p.see('Choose the material'); await sleep(500); await p.take('ask-load');
+  await p.sim('push'); await p.see('choose the material'); await sleep(500); await p.take('ask-load');
   await p.tap('PC'); await p.tap('Any PC'); await p.tap('Load tool 6'); await p.see('Load PC into tool 6'); await p.see('Filament detected'); await p.tap('Continue'); await p.see('Did filament'); await sleep(500); await p.tap('Yes'); await p.see('Tool 6 is loaded'); await p.tap('Done');
-  await p.sim('binfull'); await p.see('The waste bin is full'); await sleep(500); await p.take('ask-bin'); await p.tap('Emptied');
+});
+await scene('full bin', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('binfull'); await p.see('Go on anyway'); await sleep(600); await p.take('ask-bin'); await p.tap('Later'); await p.tap('Resume'); await p.see('Go on anyway'); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000);
 });
 await scene('pauses', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('tangled'); await p.see('filament is stuck'); await sleep(500); await p.take('pause-stuck'); await p.tap('Close'); await p.tap('Resume'); await p.see('Printing');
@@ -94,6 +96,9 @@ await scene('cold pull', 'speed=6', async (p) => {
 });
 await scene('problem', 'speed=3&scene=print', async (p) => {
   await p.see('Printing'); await p.sim('lost'); await p.see('fell off the head'); await p.ready('Pick up T'); await p.take('problem');
+});
+await scene('failed change', 'speed=3&scene=print', async (p) => {
+  await p.see('Printing'); await p.sim('nopark'); await p.ready('Turn off nozzle heater', 9000); await p.take('change-failed'); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await p.tap('Later'); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
 });
 await scene('stop', 'speed=1', async (p) => {
   await p.tap('STOP'); await p.see('AGAIN'); await p.take('stop');

@@ -12,13 +12,21 @@ something.
 - **In a browser**, on a computer, a tablet or a phone in the same network, at
   `http://printer.local/dockside/`. Use the name you gave the printer when you made its SD card,
   in place of `printer`. A phone shows the main pages as one column.
-- **To practice without a printer:** [the Dockside demo](https://hyiger.github.io/dockside/app/).
-  The printer behind it is simulated, so nothing can break. Everything on this page can be tried
-  there.
+
+  Both are the printer's own copy. It is the version that the printer's Klipper software names, so it can be older
+  than this page. An update of that software puts Dockside (`~/dockside` on the Raspberry Pi) back to the version it
+  names, also when you have put a newer one there. With `--no-dockside` the update leaves Dockside as it is. **Settings**,
+  **About and messages** says which version you have.
+- **To practice without a printer:**
+  [the Dockside demo](https://hyiger.github.io/dockside/app/?port=fan&beeper=1&reader=1).
+  The printer behind it is simulated, so nothing can break. It has the newest printer software, a beeper and
+  an NFC reader. The buttons under **Simulate an event**, below the screen, cause what you would have to wait for:
+  a full waste bin, a tangled spool, or a nozzle that falls off. Nearly everything on this page can be tried
+  there. What can't: a second screen beside it, Mainsail, and a few errors that have no button.
 
 The pictures on this page are of that simulated printer. Your printer has other filaments, and maybe
-fewer tools. Dockside is still a prototype; the [README](../README.md) says what has been tried on
-a real printer.
+fewer tools, no NFC reader, or older software. Dockside is still a prototype; the
+[README](../README.md) says what has been tried on a real printer.
 
 ## Contents
 
@@ -49,7 +57,8 @@ a real printer.
 - **Tap** a button to open something or to choose.
 - **Hold** a button that says *Hold* or *Hold to start*. Keep your finger on it for a moment, until
   it starts. These buttons make the printer move or heat, so a brush of the finger does nothing.
-  With a mouse, hold the button down. On a keyboard, hold Enter.
+  With a mouse, hold the button down. On a keyboard, hold Enter. **Resume**, after a pause, has to be held
+  too, although it doesn't say so.
 - **Close** a window with the **×** at its top right, or by pulling it down. The **<** at the top
   left goes back one page.
 - **STOP** is always at the bottom left. See [STOP](#stop).
@@ -132,7 +141,8 @@ On **Home**, tap the striped card, then **Load**.
 ![Which filament should go in tool 6? The materials, and the spools of PLA](tutorial/load-choose.png)
 
 If you keep your spools in [Filament DB](https://github.com/hyiger/filament-db), these are your
-spools from there, each with what is left on it.
+spools from there, each with what is left on it. In the demo, switch it on first: **Settings**, **Filaments**,
+**Filament DB**, then **Filament DB spools**.
 
 **Or hold the spool to the reader.** This works if your printer has an NFC reader and the spool has an
 OpenPrintTag. Hold it there for about two seconds. Dockside fills in the material, the vendor and the
@@ -208,7 +218,8 @@ other, and asks you at each one, as above. Tap **×** to choose nothing again.
 **A different filament for each tool:** with newer printer software the tools are at the top of the page
 where you choose the filament. What you tap under **All 3 tools** is for all of them. Tap a tool there,
 **T0** for example, to choose for that one; Dockside goes on to the next tool by itself. The overview shows
-what goes where. Tap a tool there to give it another filament, then **hold** **Load 3 tools**.
+what goes where. Tap a tool there to give it another filament, then **hold** **Load 3 tools**. In the demo only
+tool 6 is empty at first: unload two more tools to try this.
 
 ## Heat up before you print
 
@@ -242,8 +253,8 @@ print* means that everything fits. **Hold** **Start print**.
 
 **Start later** is [below](#start-a-print-later).
 
-After a print, both buttons are off until you tap **Plate is clear**. Wait until the printer has
-stopped moving: the button only works then.
+After a print, and the first time you use Dockside with a printer, both buttons are off until you tap **Plate is
+clear**. Look at the plate first. Wait until the printer has stopped moving: the button only works then.
 
 When a tool does not have what the file asks for, Dockside says so:
 
@@ -309,7 +320,7 @@ tomorrow's; the dialog says which day it is.
 
 - The big number is how far it is. Next to it are the time left, when it will be done (with the day, if that
   isn't today), and the layer. Tap them to see how long the print has run and how the time left is estimated.
-- **Pause** stops the print for a while; **Resume** goes on. If another tool is in the head by then, **hold**
+- **Pause** stops the print for a while; **hold** **Resume** to go on. If another tool is in the head by then, **hold**
   **Pick up T1** first: a print goes on only with the tool that it was paused with. You can tap the nozzle and set
   another temperature in the pause. The page that opens says whether **Resume** keeps it. After about ten minutes the
   printer turns the nozzle off, and **Resume** then goes back to the temperature from before the pause: set the new one
@@ -318,7 +329,7 @@ tomorrow's; the dialog says which day it is.
   print. The steps are those of a [filament change](#change-the-filament-of-a-tool).
 - **Adjust** changes the speed, the flow and the part cooling of this print:
 
-  ![Adjust this print: speed, flow and cooling](tutorial/print-adjust.png)
+  ![Adjust this print: speed, flow, cooling and nozzle height](tutorial/print-adjust.png)
 
   With newer printer software there is **Nozzle height**, too, for a first layer that sticks badly or is
   pressed too flat. **Lower** brings the nozzle closer to the plate, **Higher** farther away, in steps of
@@ -336,15 +347,17 @@ tomorrow's; the dialog says which day it is.
 
   ![Cancel this print? Keep printing or Cancel print](tutorial/print-cancel.png)
 
-**While the printer heats up**, it finishes that first and takes a **Pause** or **Cancel print** after it. Dockside
-says so at the top. Only [STOP](#stop) works at once.
+**While the printer heats up**, **Cancel print** ends that within about a second. A **Pause** may have to wait until
+it is hot, and a movement is always finished first. With printer software from before December 27, 2026, both wait
+for the heating, too. As long as one waits, Dockside says so at the top. Only [STOP](#stop) works at once.
 
 ## When filament stops coming
 
 **The spool is empty.** If you chose a [backup](#print-a-file) for that tool, the backup goes on by
 itself. While it waits, its card says **Backup** and the tool that it is for. Tap the card to see whether
 it can take over. The card of the tool that is printing lists all that go on after it. **Check T2** there means
-that the printer would switch to that tool, but it holds another material or nothing, so put that right in time.
+that the printer would switch to that tool, but it holds another material or nothing. **T2 can't take over** means that
+the print would pause instead. Put that right before the filament runs out.
 The top of the page says it, too: **Check backup T2** if the printer may still switch to it, or **Backup T2
 can't take over** if the print would pause instead. Tap it to see the whole order.
 
@@ -362,12 +375,13 @@ A screen that was opened after the old filament came out can't tell the new one 
 
 No spool to go on with? **Cancel print** ends the print. It asks first, as on the page of the print.
 
-**The spool is tangled.** The printer feels that the extruder pulls and nothing follows. It pauses before
-the filament breaks:
+**The spool is tangled.** The check for this one and the check for the next one are off until
+[you switch them on](#switch-on-the-checks-for-the-filament). With them on, the printer feels that the extruder pulls and
+nothing follows. It pauses before the filament breaks:
 
 ![Tool 1's filament is stuck. The print is paused](tutorial/pause-stuck.png)
 
-Free the filament, and check that the spool turns easily. Then tap **Close**, and **Resume**. Until then the page of
+Free the filament, and check that the spool turns easily. Then tap **Close**, and **hold** **Resume**. Until then the page of
 the print says why it waits, on every screen.
 
 **A tool feeds nothing.** Its extruder turned, but there was no filament to pull: it broke, was worn away
@@ -385,13 +399,28 @@ stopped. If the nozzle came off the head, put it back into its dock first, then 
 
 Your printer needs a version of its software from December 25, 2026, or later for the last three.
 
+### Switch on the checks for the filament
+
+After the installation of the printer's software, the checks for a tangled spool and for a tool that feeds nothing are
+**both off**, as they have only been used with a few filaments. Until you switch them on, the printer doesn't pause for
+either: it goes on printing in the air. The demo has both on.
+
+Open `printer.cfg` in Mainsail (**Machine**), and add this below the lines that begin with `[include`:
+
+    [indx_stuck_filament]
+    enable: True
+
+Then save it and restart Klipper, while nothing prints. The
+[page on filaments](https://github.com/hyiger/coreone-indx-klipper/blob/main/coreone/docs/FILAMENTS.md#switch-these-two-checks-on)
+of the printer's software says more.
+
 ## When the fan on the printhead stops
 
 ![The heat break fan isn't turning. Close](tutorial/pause-fan.png)
 
 This fan keeps the filament above the nozzle hard. Without it the filament goes soft there and clogs the
 nozzle, so the printer pauses the print and switches the nozzle heater off. Look for something caught in the fan,
-then check its cable. The nozzle can still be hot. When it's fixed, tap **Close**, then **Resume**. Dockside asks
+then check its cable. The nozzle can still be hot. When it's fixed, tap **Close**, then **hold** **Resume**. Dockside asks
 whether the fan is fixed: tap **It's fixed, resume**, and the nozzle heats up first. Until the fan has
 turned again, the print isn't paused for it a second time, so be sure that it turns. Dockside asks the same before **Load again** and before it picks up a tool
 in the pause. A filament change heats the nozzle as well, so fix the fan before that too.
@@ -416,9 +445,21 @@ like. If somebody closes it in Mainsail without an answer, Dockside asks again a
 
 The waste bin is full:
 
-![The waste bin is full. Later or Emptied](tutorial/ask-bin.png)
+![The waste bin is full. The print is paused: Later, Go on anyway, Extended bin or Emptied](tutorial/ask-bin.png)
 
-Empty the waste bin, then tap **Emptied**. A print that is running goes on.
+A print pauses for it, and the nozzle heater goes off. Empty the bin and put it back. The nozzle and the bed can
+still be hot. Take your hands out, then **hold** **Emptied**: the nozzle heats up, the printhead moves, and the print
+goes on.
+
+- **Go on anyway**, held too, goes on without emptying it. This print won't pause for the full bin again.
+- **Extended bin**, held too, is for a printer with the larger bin. The printer remembers it, and goes on. The button
+  is only there until the printer knows which bin it has.
+- **Later** closes the question. The print stays paused, and **Resume** brings the question back.
+
+Your printer needs a version of its software from December 27, 2026, or later for this pause. You can switch it off
+in [Care](#care-cleaning-and-calibration). With it off, or with an older version, the print goes on while the bin is
+full, and the printhead with it: pause the print before you reach in. A tap on **Emptied** is enough
+there, and also when nothing prints.
 
 You pushed filament into an empty tool:
 
@@ -446,6 +487,30 @@ Here a tool fell off the printhead in a print. The print is paused and the heate
 the window says, then tap the button on the right. **Later** closes the window: the button at the
 bottom left of Home (here *Recover nozzle*) brings it back. **Readings** shows the printer's
 temperatures and sensors.
+
+**A tool change failed.** The printer could not put a nozzle in its dock or pick one up, and trying again by itself
+didn't help. The print is paused:
+
+![Tool 1 wasn't parked, and its heater is on: Cancel print, Later, Turn off nozzle heater or Try again](tutorial/change-failed.png)
+
+1. Keep your hands out of the printer until the window says what to do. The printhead may still move before that.
+2. Don't touch the nozzle or the printhead while the nozzle heater is on. Tap **Turn off nozzle heater**. The nozzle
+   is still hot for a while after that.
+3. Look at the dock that the window names. **Tool 1 wasn't parked**: dock 1 has to be empty and clean. If the nozzle
+   is loose or fell off, put it in dock 1. **Tool 1 wasn't picked up**: the nozzle has to sit straight in dock 1, all
+   the way down, with nothing in its way.
+4. Take your hands out, then **hold** **Try again**. The printer homes X and Y, repeats the tool change and goes on
+   with the print. It heats the nozzle again for that. If the change fails again, the window comes back.
+
+If the printer doesn't know where the printhead is, it switches the X and Y motors off. The window then asks you to
+pull the printhead straight out of the dock and to push it to the middle of the bed. Do that only when the window
+says so, with the nozzle heater off. The button is called **Printhead is out** then. **Hold** it, with your hands out.
+
+**Later** closes the window. The print stays paused, and **Finish tool change**, in place of **Resume**, brings the
+window back.
+
+Your printer needs a version of its software from December 27, 2026, or later for this. An older one cancels the
+print when a tool change fails.
 
 **No connection to the printer?** Dockside says so, and goes on by itself when it is back. A load that you were in the
 middle of goes on where it was, with the spool you chose. When Klipper has not started after a minute, there are
@@ -490,8 +555,8 @@ the first time you use Dockside with it, it always asks. Then:
 ![Extruder: the nozzle's temperature, the lengths, Retract and Extrude](tutorial/control-feed.png)
 
 1. **Hold** **Heat to**. Until the nozzle is hot enough, the page says why it can't feed yet.
-2. Choose a length, then tap **Retract** or **Extrude**. Lengths over 10 mm only pull back, and you hold
-   **Retract** for them.
+2. Choose a length, then tap **Retract** or **Extrude**. With newer printer software there are lengths over 10 mm,
+   too. They only pull back, and you hold **Retract** for them.
 
 To get a leftover piece out of a tool that is recorded as empty, choose the material that is in it first, then
 heat, and retract 60 mm. If the head has no tool, the page offers to pick one up.
@@ -510,8 +575,9 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 - **Clean the nozzle:** pushes some filament through, lets the nozzle cool until the filament is
   soft, and wipes it along the brush. **Purge** on a tool's page only brushes it briefly.
 - **Stuck nozzle:** when a nozzle does not let go of the printhead.
-- **Waste bin:** how full it is. Tap it after you have emptied the bin, so that it counts from zero
-  again.
+- **Waste bin:** how full it is. Tap it after you have emptied the bin, then **Bin emptied**, so that it counts from
+  zero again. The switch **Pause a print when the bin is full** is there, too. With it off, the printer only says that
+  the bin is full, and goes on printing. The switch needs printer software from December 27, 2026, or later.
 - **Tool changer:** how many tool changes there were, and how often a nozzle fell off. If Home says **The
   printhead stopped on a heat fault**, a tap on it opens this, too: it names the fault and says what to do.
 - **Readings:** all sensors, fans and temperatures, live. **Temperatures** at the top shows how the
@@ -524,6 +590,13 @@ Tap **Care** in the bar on the left. **Maintenance** has the things to keep the 
 Each card says what was measured, or what is missing. Tap one to measure it again. After a
 measurement Dockside asks you to save it. Saving restarts the printer's software, which takes a few
 seconds.
+
+**Docks** are measured with the silver screw on each dock tight. When the last one is measured and nothing moves, loosen
+each of these screws exactly one turn, then tap **All loosened**. A tight dock can't give way when a tool comes or goes, so
+until then Dockside picks up no tool, parks none and starts no print. For that long Home says **The dock screws are still
+tight**, and **Check dock screws** there leads to **All loosened**, too. The printer itself doesn't know of screws that were
+tightened for this, so don't start a print in Mainsail either.
+
 **Self-test** checks the printer without moving anything. **Repeat setup** runs everything again,
 as on a new printer.
 
@@ -607,7 +680,8 @@ says what each step does and how long it takes.
 ### Making these pictures again
 
 The pictures are made from the simulated printer by `docs/tutorial/shots.mjs`, which presses the
-screen as the tests do. After a change to a page, start the server (`node serve.mjs`), then:
+screen as the tests do. It is the printer of the demo above: the script reads its address from this
+page. After a change to a page, start the server (`node serve.mjs`), then:
 
     node --experimental-websocket docs/tutorial/shots.mjs
 

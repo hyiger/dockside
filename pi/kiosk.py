@@ -58,9 +58,15 @@ def settings(path=CONFIG):
     turn = c.get('dockside', 'turn', fallback='90')
     if turn not in ('0', '90', '180', '270'):
         no_use('%s: turn is 0, 90, 180 or 270, not %s' % (path, turn))
-    return {'printer': c.get('dockside', 'printer',
-                             fallback='127.0.0.1:7125'),
-            'control': control, 'turn': turn}
+    printer = c.get('dockside', 'printer', fallback='127.0.0.1:7125')
+    # With an empty one the page runs its simulated printer, whose STOP says that
+    # the heaters are off.  (And a note behind the address would be part of it)
+    words = printer.split()
+    if len(words) != 1:
+        no_use('%s: printer is one address of Moonraker, such as '
+               '127.0.0.1:7125, not "%s"' % (path, printer))
+    # (the word alone: it may be on the line below, and install.sh reads one)
+    return {'printer': words[0], 'control': control, 'turn': turn}
 
 
 class Light:
@@ -273,14 +279,19 @@ def main():
     p.add_argument('--inside', action='store_true',
                    help='for this program itself: runs in the compositor')
     p.add_argument('--display', action='store_true',
-                   help='for the service: is a display connected?')
+                   help='for the service: is a display "connected", or "none"?')
     p.add_argument('--show', action='store_true',
                    help='for install.sh: printer, control and turn, as read')
     args = p.parse_args()
     if args.display:
+        # The service goes by the word (install.sh).  The code says the same for
+        # one that was installed before that, and Python gives it for a file
+        # that is damaged, too
         if os.environ.get('WLR_BACKENDS') or has_display():
+            log('connected')
             return 0
-        log('No display is connected. Nothing to do.')
+        log('none')
+        print('No display is connected. Nothing to do.', file=sys.stderr)
         return 1
     conf = settings(args.config)
     if args.show:

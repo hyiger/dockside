@@ -29,13 +29,29 @@ When picture and touch are right:
 | | |
 |---|---|
 | `--control`, `--look-only` | may the screen act on the printer |
-| `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it |
-| `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then. A print that a host sends counts as a print, also paused |
+| `--turn 270` | the picture is upside down (0, 90, 180 or 270; 90 without it). Turns the touch with it. 0 and 180 are for a display that is mounted upright: Dockside then has its layout for a phone, one column that is scrolled |
+| `--unchecked` | installs also when Moonraker does not say whether a print runs. Without it the installer stops then. A print that a host sends counts as a print, also paused. So does a pause without a print, with or without this: `CANCEL_PRINT` or `CLEAR_PAUSE` in the console ends that |
 | `--remove` | takes it off again. The installed programs stay, and the user stays in the groups `video` and `render` |
-| `--user <name>` | for another user than the one that calls it |
+| `--user <name>` | for another user than the one that calls it. Once is enough: the next runs keep that user, whoever calls them. The installer stops when the user can't read Dockside's files |
 | `--image` | in the build of an SD card image: installs and switches the service on, starts nothing and asks no printer |
 
-What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`.
+What is not named stays as it was. After an update of the files: `sudo systemctl restart dockside`. When
+`pi/install.sh` is among them, run it again: the service is as the last run has written it.
+
+**With the Klipper port on the printer** this copy is the version that the port names. The port's installer
+(`coreone/install.sh`) puts `~/dockside` back to that version at every update, also when you have pulled a newer one. It
+then restarts the display, and runs `pi/install.sh` again where `pi/` differs. When a display is connected and this
+isn't installed yet, it installs it with `--control`. With `--no-dockside` it leaves all of that alone: `~/dockside`, the
+lines of the web server, and the display. **About and messages** in Settings says which version the display has.
+
+**Moonraker at another address** than `127.0.0.1:7125`: write it into `/etc/dockside.conf`, then
+`sudo systemctl restart dockside`. The installer keeps it. Before the first install, make the file yourself:
+
+    [dockside]
+    printer: 127.0.0.1:7126
+
+Without the line it is `127.0.0.1:7125`. With nothing behind `printer:` Dockside does not start, and the
+journal says why (see "When something is wrong").
 
 ## What it does
 
@@ -55,7 +71,8 @@ What is not named stays as it was. After an update of the files: `sudo systemctl
 - **If the browser ends, or the page is silent for 90 seconds,** the light goes on and everything starts
   again. After 8 starts within half an hour it gives up; then `sudo systemctl reset-failed dockside` and
   `sudo systemctl start dockside`, or a restart of the Raspberry Pi. Without a display the service does not
-  start and leaves no error.
+  start and leaves no error. When Dockside's files are damaged, gone or not readable, it tries as
+  often, and then `systemctl --failed` shows it.
 - **Klipper goes first:** the browser may use only two of the four cores. The login that the display
   needs puts it beside your own logins (`user.slice`), not beside the services, so `user.slice` as a whole
   gets a fifth of the weight that Klipper's side has. That counts only when the processor is busy, and

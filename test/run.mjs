@@ -1,4 +1,7 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { stamped } from '../stamp.mjs';
 import { open, sleep, BESIDE, PORT, PRINTERS, chosen } from './drive.mjs';
 import { relay } from './fake-go2rtc.mjs';
 import { JUDGE, MOVES } from './order.mjs';
@@ -239,10 +242,10 @@ const calDocks = async (p) => { await p.js('sim.hold(-1);sim.publish()'); await 
 await test('calibration: list, offsets, save', 'speed=6', async (p) => {
   await p.tap('Care'); await p.look('care'); await p.fingers([p.line([900, 45], [600, 45])], 200); await p.see('Pressure advance'); await p.look('cal-list');
   await p.tap('6 Tool offsets'); await p.look('cal-offsets'); await p.tap('Measure T4'); await p.see('Measuring T0'); await p.look('cal-offsets-run'); await p.see('Tool offsets measured', 40000); await p.look('cal-offsets-done');
-  await p.tap('Done'); await p.see('Unsaved changes — Tool offsets'); await p.look('cal-unsaved'); await p.tap('Save'); await p.tap('Save'); await p.see('is starting'); await p.see('Pressure advance'); await p.gone('Unsaved changes'); await p.see('All measured');
+  await p.tap('Done'); await p.see('Unsaved changes: Tool offsets'); await p.look('cal-unsaved'); await p.tap('Save'); await p.tap('Save'); await p.see('is starting'); await p.see('Pressure advance'); await p.gone('Unsaved changes'); await p.see('All measured');
 });
 await test('calibration: a result that is not saved is lost', 'speed=8&tools=4', async (p) => {
-  await calDocks(p); await p.tap('2'); await p.look('cal-docks-4'); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2'); await p.look('cal-dock-hand'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('oosen each silver dock screw'); await p.tap('Done'); await p.see('Unsaved changes — Docks');
+  await calDocks(p); await p.tap('2'); await p.look('cal-docks-4'); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2'); await p.look('cal-dock-hand'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('oosen each silver dock screw'); await p.tap('Done'); await p.see('Unsaved changes: Docks');
   await p.tap('STOP'); await p.tap('AGAIN'); await p.tap('Restart firmware'); await p.see('Vibrations', 20000); await p.gone('Unsaved changes');
 });
 await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=fresh', async (p) => {
@@ -253,7 +256,7 @@ await test('calibration: docks, refused, again, next, give up', 'speed=6&scene=f
 await test('calibration: sensors, homing, bin', 'speed=6', async (p) => {
   await cal(p, '1 Filament sensors'); await p.look('cal-sensors'); await p.tap('All tools loaded'); await p.see('Filament sensors calibrated'); await p.tap('Done');
   await p.tap('2 Homing'); await p.look('cal-homing'); await p.tap('Start'); await p.see('Homing calibrated', 20000); await p.look('cal-homing-done'); await p.tap('Done');
-  await p.tap('5 Bin position'); await p.look('cal-bin'); await p.tap('Start'); await p.see('Waste bin located', 20000); await p.look('cal-bin-done'); await p.tap('Done'); await p.see('Unsaved changes — Filament sensors, Homing, Bin position');
+  await p.tap('5 Bin position'); await p.look('cal-bin'); await p.tap('Start'); await p.see('Waste bin located', 20000); await p.look('cal-bin-done'); await p.tap('Done'); await p.see('Unsaved changes: Filament sensors, Homing, Bin position');
 });
 await test('calibration: heaters', 'speed=3', async (p) => { await cal(p, '4 Heater test'); await p.look('cal-heaters'); await p.tap('Start'); await sleep(3500); await p.look('cal-heaters-run'); await p.see('Both heaters passed', 60000); await p.look('cal-heaters-done'); });
 await test('calibration: bed', 'speed=6', async (p) => { await cal(p, '7 Bed mesh'); await p.look('cal-bed-60'); await p.tap('Cold'); await p.ready('Start', 30000); await p.look('cal-bed'); await p.tap('Start'); await p.see(/Probe point 2\d of 49/, 40000); await p.look('cal-bed-run'); await p.see('height difference', 30000); await p.look('cal-bed-done'); await p.tap('Done'); await p.see('mm height difference'); });
@@ -826,14 +829,14 @@ await test('catalogue: a filament of your own from OpenPrintTag', 'speed=6&catal
   // a material chosen, and a search that finds only another one: the materials are still there, and the one chosen can be put away
   await p.js(`dockside.acts.cattype('PETG')`); await p.tap('Search'); await keys('sunflower'); await p.key('Enter'); await p.see('No PETG filaments match “sunflower.”');
   eq(await catTiles(p, '.types .chip'), ['All', 'PLA', 'PETG'], 'the materials of the brand'); await p.tap('All'); await p.see('Sunflower'); eq(await catTiles(p, '.spools .sp'), ['Sunflower PLA'], 'found'); await p.tap('“sunflower” ×'); await p.see('Night Blue');
-  await p.tap('Night Blue'); await p.see('New filament'); await p.see('Source — OpenPrintTag catalog, which lists nozzle 230–250°, bed up to 90°.'); await p.see('For PETG, the printer sets the nozzle to 230 °C'); await p.look('cat-filled');
+  await p.tap('Night Blue'); await p.see('New filament'); await p.see('Source: OpenPrintTag catalog, which lists nozzle 230–250°, bed up to 90°.'); await p.see('For PETG, the printer sets the nozzle to 230 °C'); await p.look('cat-filled');
   eq(await p.js('[dockside.ui.fil.type,dockside.ui.fil.name,dockside.ui.fil.vendor,dockside.ui.fil.color]'), ['PETG', 'Night Blue', 'Example Works', '#1c2f6b'], 'filled in');
   await p.tap('Add'); await p.see('1 saved'); await sleep(300);
   const opt = { uuid: '00000000-0000-5000-8000-0000000000a1', slug: 'example-works-petg-night-blue', brand: 'example-works', nozzle: [230, 250], bed: [null, 90] };
   const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.color, x.opt], ['PETG', 'Night Blue', 'Example Works', '#1c2f6b', opt], 'kept, with where it is from');
   eq(await p.js(`[sim.db.catalogue.brands.list.length,sim.db.catalogue.brand['example-works'].list.length,Date.now()-sim.db.catalogue.brand['example-works'].at<60000]`), [2, 3, true], 'the catalogue kept at the printer');
   // changed: it is still from there, and the catalogue is for new ones only
-  await p.tap('Custom Night Blue'); await p.see('Edit filament'); await p.see('Source — OpenPrintTag catalog'); await dead(p, 'From catalog'); await p.tap('Save'); await sleep(300);
+  await p.tap('Custom Night Blue'); await p.see('Edit filament'); await p.see('Source: OpenPrintTag catalog'); await dead(p, 'From catalog'); await p.tap('Save'); await sleep(300);
   eq(await p.js('Object.values(sim.db.filaments)[0].opt'), opt, 'after an edit');
 });
 await test('catalogue: from the load screen, the printer\'s copy without the net, a material not given', 'speed=6&catalogue=/test/opt', async (p) => {
@@ -842,7 +845,7 @@ await test('catalogue: from the load screen, the printer\'s copy without the net
   await p.js(`sim.db.catalogue={brands:{at:Date.now()-${week},list:[{slug:'example-works',name:'Example Works',n:4}]},brand:{'example-works':{at:Date.now()-${week},list:[{type:'',name:'Mystery Grey',color:'#7d8288',uuid:'u-3',slug:'example-works-mystery-grey',nozzle:null,bed:null}]}}}`);
   await cat('http://127.0.0.1:9');
   await p.tap('6 Empty'); await p.tap('Load'); await p.tap('ASA'); await p.tap('Add filament'); await p.tap('From catalog'); await p.see('OpenPrintTag · 1 brand. Cached on'); await p.tap('Example Works'); await p.see('1 filament. Cached on');
-  await p.tap('Mystery Grey'); await p.see('The catalog doesn’t specify a material. Select one.'); await p.see('Source — OpenPrintTag catalog.'); await dead(p, 'Add');
+  await p.tap('Mystery Grey'); await p.see('The catalog doesn’t specify a material. Select one.'); await p.see('Source: OpenPrintTag catalog.'); await dead(p, 'Add');
   await p.tap('Material'); await p.tap('PLA'); await p.see('For PLA, the printer sets the nozzle to'); await p.tap('Add'); await p.see('Load tool 6'); await sleep(300);
   const x = await p.js('Object.values(sim.db.filaments)[0]'); eq([x.type, x.name, x.vendor, x.opt.uuid], ['PLA', 'Mystery Grey', 'Example Works', 'u-3'], 'kept, from the printer\'s copy');
   eq(await p.js(`sim.db.catalogue.brands.at<Date.now()-${week - 60000}`), true, 'the old copy stays, as nothing newer came');
@@ -2264,7 +2267,7 @@ await test('74: a new printer says so, and its own setup leads from the self-tes
   // what was measured is saved, Klipper starts anew, and the next question comes by itself
   await p.see('is starting', 30000); await p.see('2 of 9: Docks', 30000); eq(await p.js('sim.o.corexy_home_refine.calibrated&&!sim.o.configfile.save_config_pending'), true, 'homing is kept'); await p.look('setup-step-2');
   // stopped: Home says where it stands, and goes on from there
-  await p.tap('Stop'); await p.see('Setup stopped before Docks'); await p.look('setup-care-stopped'); await p.tap('Home'); await p.see('Setup stopped'); await p.see('Next step — Docks'); await p.look('setup-home-stopped'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), false, 'steps that are left are no alarm'); eq(await guide(p), ['none', 'docks'], 'stopped at the docks');
+  await p.tap('Stop'); await p.see('Setup stopped before Docks'); await p.look('setup-care-stopped'); await p.tap('Home'); await p.see('Setup stopped'); await p.see('Next step: Docks'); await p.look('setup-home-stopped'); eq(await p.js(`document.querySelector('[data-act=setup]').classList.contains('alarm')`), false, 'steps that are left are no alarm'); eq(await guide(p), ['none', 'docks'], 'stopped at the docks');
   await p.tap('Resume setup'); await p.see('Calibration, next: Docks'); await p.tap('Continue'); await p.see('2 of 9: Docks'); await p.tap('Stop'); await p.see('Setup stopped');
 });
 await test('74: the docks of the setup are answered to the printer, and it goes to its end', 'speed=8&scene=fresh', async (p) => {
@@ -2610,7 +2613,7 @@ await test('sizes: a backup is in its tile, and the camera and the objects are b
   const inks = `[...document.querySelectorAll('.cell')].filter((c)=>{const g=document.createRange();g.selectNodeContents(c.querySelector('span'));const r=g.getBoundingClientRect(),s=c.querySelector('.sw').getBoundingClientRect(),q=c.getBoundingClientRect();return r.top<s.bottom-1||r.bottom>q.bottom+1||s.height<24}).map((c)=>c.innerText)`;
   for (const z of SIZES) { await sizeOf(p, z); await sized(p, `narrow-backups-${z[0]}`); eq(await p.js(over), [], `${z[0]}: over the picture`); eq(await p.js(inks), [], `${z[0]}: on the color of the tile`); }
 });
-await test('66: the display itself is never narrow', 'speed=4', async (p) => {
+await test('66: ?kiosk is never narrow', 'speed=4', async (p) => {
   await p.size(390, 844, true, 'wide'); await sleep(600); eq([await p.js('document.documentElement.className'), await p.js(`document.getElementById('screen').getBoundingClientRect().width`)], ['', 1280], 'the kiosk is 1280 wide whatever the window');
 });
 // --- the things to try below the screen of the prototype ------------------------------
@@ -7067,7 +7070,7 @@ for (const q of ['port=next', '']) await test(`378: after a dock was measured fr
   await openFile(p, 'cable_clip_4x.gcode', 'Dock screws are tight'); await dead(p, 'Start print'); await dead(p, 'Print anyway'); await dead(p, 'Start later'); eq((await p.text()).includes('Resume setup'), false, 'that is another way out'); await p.look('378-file'); await p.js(`dockside.acts.start('cable_clip_4x.gcode');dockside.acts.later('cable_clip_4x.gcode');0`); await none('no print, now or later'); await p.js('dockside.set({sheet:null});0'); await p.tap('Check'); await p.see(LOOSE378); await p.tap('Back');
   // homing with a tool in the head fetches none, and more docks can be measured
   await p.js(`dockside.acts.home();0`); await sleep(500); eq(await ran(p, '/SCREEN_HOME/'), ['SCREEN_HOME'], 'homed'); await p.js('sim.hold(-1);sim.publish()'); await sleep(1500); await p.js(`dockside.acts.home();0`); await p.see(LOOSE378); eq((await ran(p, '/SCREEN_HOME/')).length, 1, 'not with an empty head'); await p.tap('Back');
-  await p.js(`sim.o.indx_toolchanger.docks=sim.o.indx_toolchanger.docks.map((d,i)=>i===5?null:d);sim.publish()`); await sleep(400); await calDocks(p); await p.js(`dockside.acts.calpick(5);dockside.acts.calpick(2);0`); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2', 20000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('Docks left to measure — 5'); await dead(p, 'All loosened'); eq(await p.js('sim.kept?.plate?.screws??dockside.s.plate.screws'), true, 'a dock is left: they stay tight'); await p.tap('Done');
+  await p.js(`sim.o.indx_toolchanger.docks=sim.o.indx_toolchanger.docks.map((d,i)=>i===5?null:d);sim.publish()`); await sleep(400); await calDocks(p); await p.js(`dockside.acts.calpick(5);dockside.acts.calpick(2);0`); await p.tap('Measure dock 2'); await p.see('Push the printhead into dock 2', 20000); await p.ready('Measure dock'); await p.tap('Measure dock'); await p.see('1 dock measured', 20000); await p.see('Docks left to measure: 5'); await dead(p, 'All loosened'); eq(await p.js('sim.kept?.plate?.screws??dockside.s.plate.screws'), true, 'a dock is left: they stay tight'); await p.tap('Done');
   // Klipper started anew
   await p.js(`sim.script('FIRMWARE_RESTART').catch(()=>{});0`); await sleep(1500); await till(p, 'dockside.s.synced&&dockside.s.klippy==="ready"', 20000); await sleep(800); await p.js('ran.length=0;0'); await asked('pickup(1)', 'after a restart of Klipper'); await p.js(`dockside.acts.pickup(1);0`); await p.see(LOOSE378); await p.see('Docks left to measure: 5');
   // and with the answer, all of it
@@ -8852,6 +8855,67 @@ for (const port of ['next', '415']) await test(`407: what the calibration refuse
   await simNo(p, 'CALIBRATE_PRINTER'); await p.see('Calibrate the printer'); const [all, n] = await asks(); eq(all, true, 'the first question'); await simNo(p, `_CAL_LIST ASK=${n}`); await p.see('Which step?'); eq(await asks(), [true, n + 1], 'the list'); await no(`_CAL_CLOSE ASK=${n}`, ...EARLIER); await no(`_CAL_GO STEP=home ASK=${n}`, ...EARLIER);
   eq(await simNo(p, `_CAL_GO STEP=sensors ASK=${n + 1}`), null, 'the one that is up'); await p.see('Filament sensors'); eq(await asks(), [true, n + 2], 'a step'); await no(`_CAL_BIN_RUN ASK=${n + 2}`, "This isn't the current calibration step. Start with CALIBRATE_PRINTER.", 'Calibration: this step is not due. Start with CALIBRATE_PRINTER'); for (const x of ['_CAL_SKIP', '_CAL_STOP', '_CAL_SENSORS_RUN FILAMENT=0']) await no(`${x} ASK=${n + 1}`, ...EARLIER);
   eq(await p.js(`[sim.o['gcode_macro CALIBRATE_PRINTER'].step,sim.o.save_variables.variables.calibrate_asked]`), ['sensors', n + 2], 'as it was'); eq(await p.js(`sim.store.filter((x)=>x.message.startsWith('!! Error')).slice(-2).map((x)=>x.message.replace(/: gcode.*/,''))`), Array(2).fill("!! Error evaluating 'gcode_macro _CAL_ASKED:gcode'"), 'a macro in a macro says it twice'); await p.ready('Stop'); await p.tap('Stop'); await p.gone('teaches the sensors'); await no('_CAL_STOP', ...NONE);
+});
+
+// --- The tutorial and its demo ---
+// (docs)
+// (the page under its list of things to try, at the address that the tutorial has: a printer with all that it describes)
+const TUTORIAL = readFileSync(new URL('../docs/TUTORIAL.md', import.meta.url), 'utf8'), DEMO = /\(https:\/\/hyiger\.github\.io\/dockside\/app\/\??([^)\s]*)\)/.exec(TUTORIAL)?.[1] ?? 'no-link';
+const causes = (p) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].filter((b)=>b.getClientRects().length).map((b)=>b.innerText)`), cause = (p, words) => p.js(`[...document.querySelectorAll('#bench [data-sim]')].find((b)=>b.getClientRects().length&&b.innerText===${JSON.stringify(words)}).click()`);
+const going = async (p, words) => { await p.js(`window.old=1;[...document.querySelectorAll('#bench a')].find((a)=>a.innerText===${JSON.stringify(words)}).click()`); for (let i = 0; i < 200 && await p.js(`!!window.old||!document.querySelector('#screen .k')`).catch(() => true); i++) await sleep(50); };
+await test('392: the demo that the tutorial links to has what the tutorial describes', `page&speed=6&${DEMO}`, async (p) => {
+  await p.see('T3 in printhead'); const there = await causes(p); for (const x of ['Filament is tangled', 'Tool pulls no filament', 'Heat break fan stops', 'Tool isn’t parked', 'Hold a spool to the reader', 'Waste bin full', 'Nozzle falls off']) eq(there.includes(x), true, x);
+  await p.tap('Settings'); await p.see('Beep when the printer needs you'); await p.tap('Filaments'); await p.see('Add filament'); await p.tap('Filament DB'); await p.tap('Filament DB spools'); await p.see('Filament DB is on'); await p.tap('Back'); await p.see('5 spools from Filament DB'); await p.tap('Back');
+  await p.tap('Control'); await p.tap('Extruder'); await p.see('60 mm');
+  // a spool at the reader, and a filament for each tool
+  await p.tap('Home'); await p.tap('6 Empty'); await p.tap('Load'); await p.see('Or hold the spool to the reader'); await cause(p, 'Hold a spool to the reader'); await p.see('Load tool 6'); await p.see('Jungle Green'); await p.tap('Back'); await p.tap('Back');
+  await p.js(`for(const t of [1,5])sim.CLEAR_FILAMENT({TOOL:String(t)});0`); await till(p, `[...document.querySelectorAll('#screen .k')].filter((k)=>/Empty/.test(k.innerText)).length===3`); await p.tap('Select tools'); await p.tap('All empty tools'); await p.tap('Load'); await p.see('All 3 tools'); await p.tap('Back'); await p.tap('Done selecting');
+  // a print: its height, and the two pauses of 2026-12-27
+  await cause(p, 'Print at 42%'); await p.see('Printing'); await p.tap('Adjust'); await p.see('Nozzle height'); await p.tap('Done');
+  await cause(p, 'Waste bin full'); await p.see('The waste bin is full'); await p.see('Go on anyway'); await p.see('Extended bin'); await sleep(600); await p.brush('Emptied'); await sleep(500); await p.see('Paused'); await p.tap('Emptied'); await p.see('Printing', 20000);
+  await cause(p, 'Tool isn’t parked'); await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await p.tap('Later'); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+});
+await test('392: the links to 8 and 4 tools keep the printer that the address names', `page&speed=6&${DEMO}`, async (p) => {
+  const at = () => p.js(`[...new URLSearchParams(location.search)].filter(([k])=>k!=='tools').map(([k,v])=>k+'='+v).sort().join()+' '+new URLSearchParams(location.search).getAll('tools')+' '+document.querySelectorAll('#screen .k').length`), before = (await at()).split(' ')[0], there = await causes(p);
+  for (const n of [4, 8]) { await going(p, `${n} tools`); await p.see('in printhead'); eq([await at(), await causes(p)], [`${before} ${n} ${n}`, there], `${n} tools`); }
+});
+
+// (each word that the tutorial has in bold is one of the pages, as it is written there; 'hold' is what a finger does)
+const text393 = (x) => x.replace(/’/g, "'").replace(/\s+/g, ' '), quoted393 = (from, to) => { const a = TUTORIAL.indexOf(from), b = TUTORIAL.indexOf(to, a); if (a < 0 || b < 0) throw new Error(`Not in the tutorial: ${a < 0 ? from : to}`); return [...new Set([...TUTORIAL.slice(a, b).matchAll(/\*\*([^*]+)\*\*/g)].map((x) => text393(x[1])).filter((x) => !/^(hold|A tool change failed\.)$/i.test(x)))]; };
+// (the number of a tool is that of the print)
+const pages393 = (p) => { let all = ''; const any = (x) => x.replace(/Tool \d/g, 'Tool'); return { look: async () => { all += ` ${any(text393(await p.text()))}`; }, lacks: (l) => l.filter((x) => !all.includes(any(x))) }; };
+await test('393: a full bin in a print is as the tutorial says: held, put off and brought back, and switched off in Care', `speed=6&scene=print&${DEMO}`, async (p) => {
+  const page = pages393(p), state = () => p.js('sim.o.print_stats.state'), fill = () => p.js('sim.o.save_variables.variables.wastebin_fill'), full = async () => { await p.sim('binfull'); await p.see('Go on anyway'); await sleep(600); };
+  await p.see('Printing'); await full(); await page.look(); eq([await state(), await p.js('sim.o.extruder.target')], ['paused', 0], 'paused, and the nozzle heater is off'); await p.see('Take your hands out before you press a button');
+  for (const x of ['Go on anyway', 'Extended bin', 'Emptied']) { await p.brush(x); await sleep(400); await p.see('Go on anyway'); eq(await state(), 'paused', `${x}, only tapped`); }
+  await p.tap('Later'); await p.gone('Go on anyway'); await page.look(); eq(await state(), 'paused', 'later'); await p.tap('Resume'); await p.see('Go on anyway'); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000); eq(await fill() < 100, true, 'counts from zero');
+  await p.tap('Care'); await p.tap('Waste bin'); await page.look(); eq(['Emptied', 'Go on anyway', 'Extended bin', 'Later', 'Resume'].filter((x) => !quoted393('The waste bin is full:', 'You pushed filament').includes(x)), [], 'not in the tutorial'); eq(page.lacks([...quoted393('The waste bin is full:', 'You pushed filament'), ...quoted393('- **Waste bin:**', '- **Tool changer:**').filter((x) => x !== 'Waste bin:')]), [], 'not on the pages');
+  await p.tap('Pause a print when the bin is full'); await sleep(400); await p.tap('Back'); await p.sim('binfull'); await p.see('A running print will continue'); eq(await state(), 'printing', 'with the pause off'); await sleep(600); await p.brush('Emptied'); await p.gone('A running print will continue');
+});
+await test('393: a tool change that failed is as the tutorial says, step by step', `speed=6&scene=print&${DEMO}`, async (p) => {
+  const page = pages393(p), state = () => p.js('sim.o.print_stats.state'), off = async () => { await p.ready('Turn off nozzle heater', 9000); await page.look(); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await sleep(500); await page.look(); eq(await p.js('sim.o.extruder.target'), 0, 'the heater'); };
+  await p.see('Printing'); await p.sim('nopark'); await p.see(/Don.t touch the nozzle or the printhead/); await off(); await p.see('empty and clean'); await p.brush('Try again'); await sleep(400); eq([await state(), await p.js('!!sim.o.indx_toolchanger.change_due')], ['paused', true], 'only tapped');
+  await p.tap('Later'); await p.see('Finish tool change'); eq(await p.js(`[...document.querySelectorAll('#screen button')].filter((b)=>b.innerText.trim()==='Resume').length`), 0, 'in place of Resume'); await page.look(); await p.tap('Finish tool change'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+  await p.sim('nopick'); await p.see(/wasn.t picked up/); await off(); await p.see('sits straight in dock'); await p.ready('Try again', 9000); await p.tap('Try again'); await p.see('Printing', 20000);
+  await p.sim('stuck'); await p.see('Turn the heater off before you move the printhead'); await off(); await p.see('push it to the middle of the bed'); await p.brush('Printhead is out'); await sleep(400); eq(await state(), 'paused', 'only tapped'); await p.tap('Printhead is out'); await p.see('Printing', 20000);
+  // (and that's what the button is called without this)
+  await sleep(300); await p.tap('Pause'); await p.ready('Resume', 9000); await page.look(); eq(['Turn off nozzle heater', 'Try again', 'Printhead is out', 'Later', 'Finish tool change'].filter((x) => !quoted393('**A tool change failed.**', '**No connection').includes(x)), [], 'not in the tutorial'); eq(page.lacks(quoted393('**A tool change failed.**', '**No connection')), [], 'not on the pages');
+});
+
+// (a run is written down by these numbers: one that stands for two cases says of neither whether it was tried)
+await test('423: a number of the test plan or of NEEDS.md stands for one thing, and what names one finds it', '', async () => {
+  const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), all = (t, re) => [...t.matchAll(re)].map((m) => m[1]), twice = (l) => l.filter((x, i) => l.indexOf(x) !== i);
+  const files = ['README.md', 'NEEDS.md', 'docs/SAFETY.md', 'docs/TEST_PLAN.md', 'docs/TUTORIAL.md', 'pi/README.md'].map((f) => [f, text(f)]), plan = text('docs/TEST_PLAN.md'), cases = all(plan, /^\| ([A-Z]+-\d+) /gm), items = all(text('NEEDS.md'), /^(\d+)\. /gm);
+  eq([cases.length > 200, twice(cases), items.length > 50, twice(items)], [true, [], true, []], 'a number of its own');
+  const kinds = [...new Set(cases.map((x) => x.split('-')[0]))].join('|');
+  for (const [f, t] of files) eq([all(t, new RegExp(`\\b((?:${kinds})-\\d+)\\b`, 'g')).filter((x) => !cases.includes(x)), [...t.matchAll(/NEEDS\.md`?,? (?:items? )?(\d+)(?: (?:to|and) (\d+))?/g)].flatMap((m) => m.slice(1)).filter((x) => x && !items.includes(x))], [[], []], `${f} names`);
+  eq(JSON.parse(text('package.json')).scripts['test:newest'], `PRINTER=${PRINTERS.at(-1)} node test/all.mjs run`, 'the script for the newest printer');
+});
+
+await test('367: About says which files these are: the stamp of the page is behind the number', '', async (p) => {
+  const { v } = stamped(fileURLToPath(new URL('../app', import.meta.url))), page = await p.js(`document.querySelector('script[type=module]').getAttribute('src').split('?v=')[1]`);
+  await p.tap('Settings'); await p.tap('About and messages'); await p.see('Safety check');
+  eq([page, await p.js(`document.querySelector('.ver dd').innerText`)], [v, `0.2 (${v})`], 'the version'); await p.look('about-version');
 });
 
 if (only.unknown('test/run.mjs', '. Those of the connection are in test/socket.mjs')) bad++;

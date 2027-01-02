@@ -76,8 +76,8 @@ export function lastRecord() {
   if (l.result === 'recorded') return `${file}${when2 ? `, ${when2}` : ''}: ${l.tools.map((t) => `${t.grams} g used by T${t.tool} (${t.label})`).join(', ')}.${l.skipped?.length ? ` Skipped ${l.skipped.join(', ')}.` : ''}`;
   if (l.result === 'waiting') return `${file} is waiting to sync with Filament DB.`;
   // (its answer was lost, and Filament DB's print history does not tell whether it took it)
-  if (l.result === 'unsure') return `${file}${when2 ? `, ${when2}` : ''} — recording unconfirmed. ${l.message || ''}`.trim();
-  return `${file}${when2 ? `, ${when2}` : ''} — usage wasn’t recorded. ${l.message || ''}`.trim();
+  if (l.result === 'unsure') return `${file}${when2 ? `, ${when2}` : ''}: recording unconfirmed. ${l.message || ''}`.trim();
+  return `${file}${when2 ? `, ${when2}` : ''}: usage wasn’t recorded. ${l.message || ''}`.trim();
 }
 
 export function fdbPage() {

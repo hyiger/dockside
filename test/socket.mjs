@@ -2341,15 +2341,6 @@ for (const [what, other, names] of [['named at the other screen', true, true], [
   } finally { await q?.close(); }
 }, o);
 
-// --- Fingers: STOP, second taps, long presses and bars ---
-// (touch)
-
-// --- The dark screen ---
-// (dark)
-
-// --- Small windows, contrast and focus ---
-// (layout)
-
 // --- The simulated printer and the tests themselves ---
 // (tests)
 const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');
@@ -2377,5 +2368,17 @@ await test('407: Skip pressed on two pages at the same question of the calibrati
   onWay311(s, /^_CAL_SKIP/, async () => { await p.tap('Skip'); await p.see('waste bin and nozzle cleaner must be installed', 20000); }); await q.tap('Skip'); await q.see('This button belongs to an earlier calibration prompt', 20000); await sleep(600); eq([cal(), await errs407(p)], ['bin', []], 'the bin was not skipped, and only that page is told');
   await q.js('dockside.s.errors.length=0;dockside.set({});0'); await q.ready('Skip', 9000); await q.tap('Skip'); await p.see('Bed heater', 20000); eq(cal(), 'bed', 'the question that is up can be');
 }), NEWEST407);
+
+// --- What the documents say ---
+// (the address that pi/kiosk.py opens, which pi/test_kiosk.py has.  A display that is mounted upright, or is smaller, is a small window)
+await test('422: the page on the display of the Raspberry Pi is wide at 1280 x 720, and has the phone layout where it is upright or small', 'light=1&control=1&page', async (p, { s }) => {
+  const wide = async () => { const b = await box66(p); return [b.l, b.t, b.r, b.b, b.live, b.kiosk, await p.js('document.documentElement.classList.contains("narrow")')]; };
+  eq(await wide(), [0, 0, 1280, 720, true, false, false], 'as it is installed');
+  for (const [w, h] of [[720, 1280], [800, 480]]) {
+    await p.size(w, h); await sleep(400); eq(await p.js(`[document.documentElement.classList.contains('narrow'),document.documentElement.scrollWidth<=innerWidth]`), [true, true], `${w} x ${h}: the phone layout, as wide as the window`); await p.shot(`display-${w}`);
+    const stop = await p.find('STOP'); eq([stop.x < w, stop.y < h], [true, true], `${w} x ${h}: STOP is in the window`); await p.tap('Control'); await p.see('Motors off'); await p.tap('Files'); await p.see('cable_clip'); await p.tap('Home'); await p.see('Ready');
+  }
+  await p.size(1280, 720); await sleep(400); eq(await wide(), [0, 0, 1280, 720, true, false, false], 'and back'); await p.tap('STOP'); await p.see('Tap again within 4 seconds'); eq(s.sim.o.webhooks.state, 'ready', 'one tap');
+});
 
 process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);

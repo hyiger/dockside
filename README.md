@@ -4,8 +4,8 @@ A touchscreen for a Prusa Core One with the INDX tool changer on
 [Klipper](https://github.com/hyiger/coreone-indx-klipper). Made for the Raspberry Pi Touch
 Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 
-**[Try it in the browser](https://hyiger.github.io/dockside/app/)**, best on a tablet. The printer
-behind it is simulated, so nothing can break.
+**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=fan)**, best on a tablet. The printer
+behind it is simulated, so nothing can break. It has the newest printer software.
 
 **New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
 answer the printer.
@@ -22,11 +22,15 @@ This is a **prototype**, and advice is what it is here for:
 **[give feedback](https://github.com/hyiger/dockside/issues/new?template=feedback.yml)**. What did you
 look for and not find? What is in the way? Is it right for a printer with 4 tools, or 5?
 
-It is in use on one real printer, on the display and in a browser, with 8 tools and PLA. From it, that
-printer has homed, moved the head, changed tools, loaded filament, cleaned a nozzle, measured its tool
-offsets and printed: with tools mapped to other docks, with a spool that took over from another, and
-with a print that started later (2026-12-17 to 23). Much of the rest has only run against the simulated
-printer, so be at the printer when you try something for the first time.
+**What has run on a real printer.** It is in use on one, on the display and in a browser, with 8 tools and
+PLA. From it, that printer has homed, moved the head, changed tools, loaded filament, cleaned a nozzle,
+measured its tool offsets and printed: with tools mapped to other docks, with a spool that took over from
+another, and with a print that started later (2026-12-17 to 23). By the record of the Klipper port, a spool
+of Filament DB and one at the NFC reader have been chosen in it, too (2026-12-25). All of that was Dockside
+0.2 as it was on those days: since 2026-12-21 the commit `ccab0dc`, also by the record of the port. Which one
+it was before that, and whether it was a newer one by 2026-12-25, wasn't noted. So nothing that came after
+`ccab0dc` counts as tried there. Much of the rest has only run against the simulated printer, so be at the
+printer when you try something for the first time.
 
 "Dockside" is a working name. This is a private project, not connected with Prusa Research or Bondtech.
 
@@ -50,7 +54,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 
 | Address | What |
 |---|---|
-| `/app/` | 8 tools |
+| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=fan` |
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
@@ -58,17 +62,22 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 | `/app/?port=old` | the macros from before 2026-12-20: their safety check knows only prints of a file |
 | `/app/?port=414` | the port since hyiger/coreone-indx-klipper#414: it knows whose tool assignments it has (`docs/SAFETY.md`) |
 | `/app/?port=415` | the port since #415: it also knows in which dock the head was left |
-| `/app/?port=next` | the port before that one, up to #474: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
+| `/app/?port=next` | the port of 2026-12-27, up to #491: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
-| `/app/?port=fan` | that port with what Dockside has asked for since (`NEEDS.md`, 53): it also refuses a *Resume* while the fan of the heat break is known to stand still |
-| `/app/?port=next&fdb=on&reader=1` | the same with an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
-| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`. With anything else it is Home |
+| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
+| `/app/?port=next&fdb=on&reader=1` | as `next`, with Filament DB switched on and an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
+| `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
 | `/app/?keep=0` | a printer from before 2026-12-18, which does not note the tools of a delayed print |
+| `/app/?slots=0` | a printer from before the port kept a spool for each tool (`SET_FILAMENT_SPOOL`). Made for the tests |
 | `/app/?printer=<host>:7125` | a real Moonraker, **looking only**: nothing that changes something is sent, and the buttons that would are shown as not there. In a browser the screen is fitted to the window, and on a phone the main pages are one column (see "On a phone" below) |
-| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (`NEEDS.md`): be at the printer |
+| `/app/?printer=<host>:7125&control=1` | a real Moonraker, allowed to act. Not all of that is tried on a printer (see above): be at the printer |
 | `/directions/` | the three first drafts of the home screen |
+
+`light=1` is no option for an address of your own. `pi/kiosk.py` adds it for the display of the Raspberry Pi: the page then
+sends the brightness to that program, and shows no mouse arrow until a mouse moves. With any other server the brightness
+in Settings does nothing then.
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
 hosted page talk to a printer in your network, and that page says so. An address that can't be one,
@@ -77,6 +86,15 @@ number: Moonraker trusts that address, and refuses a page that was opened as `ht
 (the page gets no connection then). The server answers the computer it runs on only. For another
 device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/`, from
 the card image or the installer of the port. That copy may act on the printer; `/dockside/look` only shows it.
+
+**The printer's own copy is the version that the Klipper port names**, and can be older than what is here. The port's
+installer (`coreone/install.sh`, for the first time and for every update) and its SD card image put `~/dockside` on that
+version. An update of the port does that also when a newer one is there, and doesn't say that it goes backwards. It stops
+when files in `~/dockside` were changed by hand, or when there are commits that are nowhere else. With `--no-dockside` it
+leaves Dockside as it is: the files, the lines of the web server and the display. The port's check
+(`coreone/install.sh --check`) then reports that Dockside is another version than the port's. **Settings**, **About and
+messages** says which one a page is: the number, and in brackets the stamp of its files, which is another one after any
+change. `app/index.html` has the same stamp behind each `?v=`.
 
 Tests (they press the screen in a headless Chrome): start the server, then `npm test`. Pictures of
 every page go to `shots/`. GitHub runs the same for each pull request. What keeps hands, tools and prints
@@ -103,10 +121,10 @@ On the display of a Raspberry Pi: see [`pi/`](pi/README.md).
 Real:
 - The pages, and all the steps and prompts. The wording of the prompts is that of the port's
   `coreone/macros/*.cfg`.
-- The commands it sends and the status objects it reads, as the port has them on 2026-12-25
-  (hyiger/coreone-indx-klipper `42638f51`).
-- The client for Moonraker (`app/api/moonraker.js`): tried against a websocket on this computer,
-  with the simulated printer behind it. It connects again by itself.
+- The commands it sends and the status objects it reads, as the port has them on 2026-12-31
+  (hyiger/coreone-indx-klipper `03464385`). An older one has fewer of them, and the page goes by those that are there.
+- The client for Moonraker (`app/api/moonraker.js`), in use with a real one. The tests have a websocket on
+  this computer in its place, with the simulated printer behind it. It connects again by itself.
 
 Placeholder:
 - The printer (`app/sim/`). Times and temperatures are shortened. A "hand" pulls filament out and
@@ -127,9 +145,10 @@ Placeholder:
 - **The number of tools** is what the printer reports: 2 x 2 large cards up to 4 tools, 3 x 2 up
   to 6, 4 x 2 up to 8.
 - **What moves, heats or prints** from a page starts with a button that is held for 0.6 seconds.
-  The long press on the map counts as that. The move arrows and the answers to a prompt are
-  plain taps, except the answers that start a delayed print or send a stuck nozzle into a dock: those
-  are held too. A plain button acts
+  The long press on the map counts as that. The move arrows, short steps of *Extrude* and *Retract*, and the
+  answers to a prompt are plain taps. Some answers are held too: those that start a delayed print, send a stuck
+  nozzle into a dock, or go on with a print that waits for a full bin, *Load* for a spool that was held to the
+  reader or chosen from the printer's list, and *Load again* for a tool that isn't feeding. A plain button acts
   when the finger lifts from it, however long it was down.
 - **What has only just come under a finger takes no tap** for its first half second: a dialog or a prompt, what
   was below one that has closed, and what the page has moved there. So a second quick tap does not answer a
@@ -160,8 +179,10 @@ Placeholder:
   sent yet. Otherwise it could be carried out much later, when nobody expects it. What was sent and never confirmed
   is said, such as "Print not canceled". For what moves or heats that is said at once, with "Printer connection
   lost", since the printer may still do it.
-- **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
-  that it is at has ended. The page says that they wait. STOP is the only way to end it sooner.
+- **Pause and Cancel print while something heats** are sent at once. Since hyiger/coreone-indx-klipper#468 and #470
+  (2026-12-27) a cancel ends a wait for a temperature within about a second, and a pause ends one for the bed or the
+  chamber that is a line of the file by itself. Otherwise, and on an older printer, they have their turn when the step
+  that the printer is at has ended. The page says that they wait. Only STOP ends any step at once.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
   the print takes another one meanwhile, the question is void and has to be asked again. A hold
   ends without doing anything if its button became another one, if a question covers it, or if the
@@ -193,7 +214,9 @@ Placeholder:
   to do now comes first. Held sideways the pages stay at the left and more stands side by side.
   Down to 320 px wide the words stay in their boxes, however long a print takes, and each of eight
   tools can be tapped.
-  The display itself (`?kiosk`) is never narrow.
+  The page on the Raspberry Pi's display goes by the same rule. It is wide because that display is 1280 x 720. Mounted
+  upright, or on a smaller display, it has the phone layout. Only `?kiosk` ignores the window: it stays 1280 x 720, and
+  what doesn't fit is outside.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP. A short Enter or the
   space bar on a button that has to be held starts nothing, and the page says how to press it.
@@ -286,8 +309,8 @@ Placeholder:
   no screen begin anything. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
-  anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
-  when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
+  anything can home. Which dock that is, the printer keeps since #415, also over a restart. With an older one the screens
+  note it next to the plate, as that one forgets it (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
   dock screws are tight, no tool is fetched here and no print can be started or scheduled, until somebody says *All loosened*:
   after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
   or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
@@ -545,11 +568,11 @@ service that starts again by itself, on two of the four cores and with a low pri
     pi/                 the display of the Raspberry Pi: service, light, installer
     stamp.mjs           the version number of the files, for the cache of the browser
 
-## Licence
+## License
 
 Dockside is free software under the [GNU General Public License, version 3](LICENSE), as Klipper is.
 
-The fonts have their own licences: Archivo, the typeface of the screen, is under the SIL Open Font
+The fonts have their own licenses: Archivo, the typeface of the screen, is under the SIL Open Font
 License (`app/fonts/Archivo-OFL.txt`). Those of the first drafts are in `directions/fonts/`.
 
 The filaments of the catalog are from the OpenPrintTag database, under the MIT license; the screen
