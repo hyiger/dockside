@@ -148,23 +148,53 @@ the printer says meanwhile. A dock that is being calibrated is no reason, as the
 record that can't be read isn't one either: *Is the printhead clear of the docks?* or *Are the dock screws loosened?* is asked in
 time instead, and an answer that all is well keeps the print.
 
-The same goes for **every page that would send a hand into the printer** (`startsSoon` in `plate.js`): the questions about the
-head, the dock screws and the plate, a head that was left in a dock, what a calibration needs before it and leaves to do after it,
-and what is left to do after an unload, a cleaning or a fan that stopped. While a scheduled print can start by itself in the next ten
-minutes, or at a time that this screen can't know, these pages don't name what to do by hand. They say *Keep your hands out of
-the printer*, with *Cancel scheduled print*, and go on after the cancel. A calibration can still be started then, as that print can be
-hours away at a time that nobody knows. So its page lists what has to be so already, and asks nobody to see to it. More than ten
-minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan stopped* stays until
-somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time, and names the page
-that does. The printer knows of nothing that only the screens note, so with a print scheduled no page says that none starts.
+The same goes for **every page that would send a hand into the printer** (`startsSoon` in `plate.js`): the questions about the head,
+the dock screws and the plate, a head that was left in a dock, what a calibration needs before it and leaves to do after it, and what
+is left to do after an unload, a cleaning or a fan that stopped, or to look at after an operation that failed. While a scheduled print
+can start by itself in the next ten minutes, or at a time that this screen can't know, these pages don't name what to do by hand. They
+say *Keep your hands out of the printer*, with *Cancel scheduled print*, and go on after the cancel. A calibration can still be started
+then, as that print can be hours away at a time that nobody knows. So its page lists what has to be so already, and asks nobody to see
+to it. More than ten minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan
+stopped* stays until somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time,
+and names the page that does. The plug of the chamber sensor is only named while no print runs or can start by itself and nothing
+moves for longer than a second, and always with the switching off before it (`plugNow` in `store.js`, one place for all pages). Only the message *Chamber
+temperature lost* has it in any case, as it stays until somebody reads it: *Switch the printer off, then check*. The printer knows of
+nothing that only the screens note, so with a print scheduled no page says that none starts.
 
-Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament
-change, a cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull
-(inspect the tip, reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), the start of the
-printer's guided setup, and a calibration that was stopped with the head at a dock. They get the same warning and the same
-cancel in place of the printer's sentence about the hand, which comes back after the cancel. The rest of its text stays, and
-so do its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away
-too. Where Dockside doesn't find it, as in other words of the printer, none of its text is shown for that long.
+**Nor does a page send a hand in while the head moves for something else** (`atWork` in `ui.js`). A question of the printer, the plate
+question, what a calibration needs, or the last page of an unload, of a cleaning, of the sensors or of something that failed, is still
+there when somebody begins a load, a homing or a heater test at another screen or in Mainsail, as a load asks only once it has fetched
+its tool. Such a page says *The printer is still moving* in place of what is to be done by hand, and names that again when the printer
+stands still. That goes for a print that is paused, too: its head moves for a filament change that somebody begins at another screen,
+and the question about the full bin is still open at this one. While a print runs, a question about the full bin says to pause it first,
+and so does one that came up in that print. One whose answers wait for the end of the print (the heater test, the start of the guided
+setup, a stuck nozzle, the plate of a scheduled print), or that was open before the print began, says only that a print is in progress.
+The first kind says so in the pause as well, and on a page that is opened by then. A page knows
+of all that with the next status of the printer, so for a part of a second the old words are still there. The words change at once, and
+a screen reader says *The printer is still moving* only when it takes longer than a second. An answer that was just given on this very
+page doesn't count, if nothing moves after it.
+
+The printer keeps **why a heater test skipped a heater** until the next test, and that can end with what to do at a dock. While a print runs
+or is paused, or a scheduled one can start by itself as above, the page of that test shows what it knows to be a mere fact
+(`FACT` in `calibrate.js`), such as *Couldn't pick up tool 0*, and nothing of words that it doesn't know. The same goes for the error
+of a test that was started there: when nothing of its reason is left, the page says that there is one and when it is shown, and not
+why an earlier test skipped a heater, as that would pass for the reason. All of it is there again once no print can start.
+
+Most **questions of the printer** keep a scheduled print from starting for as long as they wait: those of a load, a filament change, a
+cold pull and a calibration. Some that ask for a hand don't (`BYHAND` in `flow.js`): the last one of a cold pull (inspect the tip,
+reattach the tube), a full waste bin while nothing prints, the heater test (clear the bed), a stuck nozzle (its dock must be empty),
+the start of the printer's guided setup, and a calibration that was stopped with the head at a dock. They get the same warning and the
+same cancel in place of the printer's sentence about the hand, which comes back after the cancel. The rest of its text stays, and so do
+its answers, for what is done already. When the print has begun while such a question was open, that sentence stays away too. (The
+question whether the other print is off the plate, and the one about a heat break fan that stopped in a print, are in that list only
+for a head that moves: the scheduled print waits for the first, and none starts in the print of the second.) Where Dockside doesn't
+find it, as in other words of the printer, none of its text is shown for that long.
+
+The printer can ask something else over *Cold pull complete*, such as whether to load what was pushed into an empty tool. Somebody can
+answer that at another screen or in Mainsail, and the head moves at once. The screens hear a moment later that a load has begun. So
+that page goes when the other question comes, and not with its answer (`putOff` in `flow.js`). It is back when nothing is asked any
+more, no load has begun since, and the printer, asked anew, stands still. When the other question was only closed with the X in
+Mainsail, it is still open at the printer, which then doesn't tell the screens of *Finish*: in this one case each screen has its own.
 
 STOP and every *Cancel* stay available in all of these states.
 
@@ -356,7 +386,7 @@ moment between the last look and the deletion is deleted. A file that can't be r
 can be read again by the time of the answer, it is compared with what was read before. Without that, somebody has to look at it first.
 
 The numbers that go with a command (`JOB=`, `CHANGE=`) came with hyiger/coreone-indx-klipper#468, #470 and #472. They are in the port since 2026-12-27, as are #463, #469 and
-#473 of the table above. #474 is in it since 2026-12-26. The simulator has them at `?port=next`, those of 2026-12-28 at `?port=needs` and `?port=asks`, and those of 2026-12-29 at `?port=fan`. On those days none of them had been tried on a
+#473 of the table above. #474 is in it since 2026-12-26. The simulator has them at `?port=next`, those of 2026-12-28 at `?port=needs` and `?port=asks`, those of 2026-12-29 at `?port=fan`, and those of 2026-12-31 at `?port=back`. On those days none of them had been tried on a
 real printer.
 
 **What the port closes by itself**, where a page can't: the prints and their tools
@@ -383,12 +413,12 @@ names a field it doesn't have with `null`, and that would look like "no dock".)
 | #414 | `PRINT_AFTER ... AFTER=<id>` | a scheduled print that somebody has set since | sends the number it has seen last, and says so when it is refused |
 
 The simulator has the printer with the macros from before 2026-12-20 at `?port=old`, with #414 at `?port=414`, with both at `?port=415`, and with all of them at
-`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, and at `?port=fan`, the newest, the two of 2026-12-29: a *Resume* while the heat break fan stands still, and another nozzle in a tool (`NEEDS.md`, 53 and 54). A test that is about one version names it in its own
+`?port=next` (`app/sim/next.js`). At `?port=needs` it also has the five checks of 2026-12-28, at `?port=asks` the four that came after them, at `?port=fan` the two of 2026-12-29: a *Resume* while the heat break fan stands still, and another nozzle in a tool (`NEEDS.md`, 53 and 54). `?port=back` is the newest, the port since hyiger/coreone-indx-klipper#585 to #590 of 2026-12-31: what it does differently is at the top of `app/sim/next.js`. A test that is about one version names it in its own
 address (`port=` or `keep=`) and always runs with that one, and those of `test/socket.mjs` make their printer themselves. All others run with
-the version before both, or with the one that is named (`PRINTER=414`, `415`, `next`, `needs`, `asks` or `fan`; any other one is refused, `old` too: only the tests that name it are about that one):
+the version before both, or with the one that is named (`PRINTER=414`, `415`, `next`, `needs`, `asks`, `fan` or `back`; any other one is refused, `old` too: only the tests that name it are about that one):
 
 ```bash
-PRINTER=fan node --experimental-websocket test/run.mjs
+PRINTER=back node --experimental-websocket test/run.mjs
 ```
 
 A check that is added to the printer can also close a way out that Dockside had. So when the port changes, all of them
@@ -400,8 +430,8 @@ run with the new version before it goes on a printer.
   before #415 not at a dock that was given up from a console. A printer with both refuses that print by itself, and says why.
 - Dock screws that are tight from docks calibrated in Care or at a console: the printer doesn't know of them, and starts a
   scheduled print (`NEEDS.md`, 34).
-- A nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled print: it homes and
-  fetches a tool while somebody may be putting the nozzle back (asked for: `NEEDS.md`, 55).
+- Before #611 (2026-12-31), a nozzle that came off, or that nobody knows, is no reason for the printer not to start a scheduled
+  print: it homes and fetches a tool while somebody may be putting the nozzle back (`NEEDS.md`, 55).
 - Which filament is in the tools of a scheduled print is looked at by the screens only. With none connected it starts with
   what is in them then.
 
@@ -640,6 +670,30 @@ of the port) have none.
 | 431 what STOP says after its first tap covers *Pause*, *Resume* and *Cancel print* | `431:` | fails |
 | 432 the display goes dark while pressure advance asks for a temperature, or while a tool change that failed waits and its question is lost | `432:` | fails |
 | 433 on a phone a finger that begins on the drawing of the bed doesn't scroll the page | `433:` | fails |
+| 439 a chamber sensor that says 0 is shown as 0 °C, and heaters and prints are offered while the printer keeps the heaters off and cancels each print | `439:` in both files; in `test/rules.mjs`: `439:` | fails, *Cool down* and a chamber that is only warm pass |
+| 440 the bars of the fans that the printer holds at full speed can be moved, and nothing happens | `440:` | fails |
+| 442 Home has two temperatures of the chamber, and the one on its tile isn't the one that the printer goes by | `442:` | fails, a printer without `[chamber_protection]` passes |
+| 443 the simulated printer counts filament as it leaves its sensor in a print, and has the tool of a filament change as out only at its question. The printer counts it when it's back, and notes the change before it pulls the filament | `443:`, `asks: the printer counts whatever` | fails, the printers from before pass |
+| 438 *Preheat* heats PCTG as PC, PETGCF as PETG, PPS as PP and PAHT as PA, and *Extruder* an empty tool that had one of them last | `438:` | fails |
+| 441 after a heater test that the printer refused, its card says *No full test since startup*, also where it said *Failed* before, and its page doesn't say why | `441:` in both files | fails, control passes |
+| 441 the page of the heater test asks somebody to look into a dock while a print runs, or while a scheduled one can start by itself | `441: while a print`, `348: no page asks` | fails |
+| 441 a test that was started there fails for words that the page keeps back: it shows no error, and why an earlier test skipped a heater looks like the reason | `441: a start that never` | fails |
+| 441 *Both heaters passed the test* stays on its page after somebody else's test has failed | `441: the page of a test that passed` | fails |
+| 437 an offer to load that comes over *Cold pull complete*, or over the question of a filament change whose print was canceled, loads after one tap on a material, and *Another material* does nothing | `437:` | fails |
+| 437 such an offer is answered at another screen or in Mainsail, and the other screens ask for a hand at the PTFE tube while the head fetches the tool | in `test/socket.mjs`: `437:` | fails |
+| 437 *Finish* is pressed at another screen, and one that was away or had another page open asks for a hand at the PTFE tube again, for a cold pull that is long over | in `test/socket.mjs`: `437: after Finish`, `437: ... nor at one` | fails |
+| 437 the head moves for something that was begun elsewhere, and *Cold pull complete*, a full waste bin, the last page of an unload, a cleaning or the sensors, or a heater test that failed still sends a hand to it | `437: no page sends`, `437: “Cold pull complete” sends` | fails |
+| 439 a page that says to keep the hands out, or that stays while a print runs, asks somebody to look at the plug of the chamber sensor | `439: nobody is sent`, `439: ... nor in a print` | fails |
+| 437 the head moves, and a hand is still sent in: to the full bin of a paused print while another screen changes the filament, to the plate, to a stuck nozzle's dock, to the heat break fan, to what a calibration needs, to a setup that has stopped or to look after an operation that failed | `437: no page sends`, `437: what a calibration needs`, `437: nor does a question`, `437: a setup that`; in `test/socket.mjs`: `437: nobody is sent` | fails |
+| 348 a load, an unload or a cleaning that failed, and a stuck nozzle, ask for a hand while a scheduled print can start by itself | `348: no page asks`, `348: ... nor does a question`, `348: a load that failed` | fails |
+| 439 *Preheat*, the cold pull and an unload name the plug of the chamber sensor while a scheduled print can start, and every page while the head moves | `439: nobody is sent` | fails |
+| 437 an answer of this page, or a fan that is switched elsewhere, is read aloud as *The printer is still moving* | `437: that the printer still moves` | fails |
+| 437 the head moves for something else, and *Start later* asks for a clear plate, or the message of a stuck filament to look at the spool; the full bin of a print that runs asks for a pause and doesn't say how to get there | `437: no page sends`, `437: nor does a question` | fails |
+| 437 a full bin that asked before the print began doesn't say how to get there, or not what to do once that print is paused; for a print that a computer sends it asks for a *Pause* that Dockside doesn't have | `437: a full bin that asked` | fails |
+| 437 the head begins to move for something else, and *Manual feed* still says to pull the filament out by hand | `extruder: the dialog outlives` | fails |
+| 437 *Retract* and *Done* of *Manual feed* move with each pull on a narrow phone, as those words come and go, and a tap on their edge is lost | `extruder: no button of the dialog` | fails |
+| 437 a phone that is opened during a print reads the question about the heater test, and is asked to pause the print and then to clear the bed of it | `437: a question that waits` | fails |
+| 437 a computer pauses its print by itself (`HOST_PRINT STATE=pause`), and the page of the full bin goes on asking for that pause | none: it is known, and on the safe side. *Later*, *Care*, *Waste bin* and *Bin emptied* work meanwhile | open |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
@@ -651,7 +705,7 @@ that a print that is over is still on the plate until somebody has looked, and i
 a dock. Three sequences have a page that is made wrong, and have to fail: one without its way on, one that takes the plate for clear, and one for which an
 answer of the printer never grows old. A page that is loaded anew and a second page are left to `test/socket.mjs`. What it has found is kept in `test/order.mjs` as the fewest events that show it: 232
 (three ways), 233, 234 and 242 in `01f58f9`, in `df8e348` motors at a dock that couldn't be turned off with #415, and in
-`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--415` and
+`c8ed5e6` a load and a filament change that waited without their question (#332). `--next`, `--needs`, `--asks`, `--fan`, `--back`, `--415` and
 `--414` choose the printer, as `PRINTER=` does.
 
 ```bash

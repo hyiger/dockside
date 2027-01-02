@@ -68,7 +68,7 @@ const says = (args, env = {}) => new Promise((r) => { let out = ''; const c = sp
     await is(`${file} with one more`, 1, /^\s*No test of test\/\w+\.mjs has "no such test" in its name[^\n]*\s*$/, [file, one[file], 'no such test'], other);
     await is(`${file}: the control`, 0, /^$/, [file, one[file]], { ...other, PRINTER: 'fan' });
   }
-  await is('a printer that is not there', 1, /^There is no PRINTER=fam\. +There are: 414, 415, next, needs, asks, fan, /, [run, one[run]], { ...other, PRINTER: 'fam' });
+  await is('a printer that is not there', 1, /^There is no PRINTER=fam\. +There are: 414, 415, next, needs, asks, fan, back, /, [run, one[run]], { ...other, PRINTER: 'fam' });
   // (?port=old is for the tests that name it: the others go by numbers that it doesn't have)
   await is('the one that only some tests are about', 1, /^There is no PRINTER=old\. /, [run, one[run]], { ...other, PRINTER: 'old' });
   await is('... for the order of events', 1, /^There is no --fam\./, ['test/order.mjs', '1'], { PRINTER: 'fam' }); await is('a word for it that is no seed', 1, /^There is no a push\./, ['test/order.mjs', 'a push']);

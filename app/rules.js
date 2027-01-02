@@ -217,8 +217,9 @@ export const rollIs = ({ read, others }) => (read !== true ? 'unknown' : others.
 // told by a screen that sent none.  One that only the printer has is)
 const SPOOL_NAMES = ['vendor', 'name', 'color'], SPOOL_IDS = ['filament_id', 'spool_id'];
 export const spoolKey = (x) => (x && [...SPOOL_NAMES, ...SPOOL_IDS].some((k) => x[k]) ? JSON.stringify([...SPOOL_NAMES, ...SPOOL_IDS].map((k) => x[k] || null)) : '');
-// (the printer counts how often a tool's spool was set or forgotten, and that filament has left its sensor, from 0 when
-// Klipper starts: another number, and not 0, is something that was said since.  A newer one counts every material as well,
+// (the printer counts how often a tool's spool was set or forgotten, from 0 when Klipper starts: another number, and not 0, is
+// something that was said since.  So is filament that is back at a sensor that it had left in a print or a load: it may be
+// another one.  (Before hyiger/coreone-indx-klipper#590 that was counted as it left.)  A newer one counts every material as well,
 // also the same once more.  An older printer does not count, and there the record counts.
 // took: the printer has taken the spool of the record and saved it.  It keeps that over a restart, so if it has none now, or the one of
 // before once more, it was told so since then, whatever its count is)

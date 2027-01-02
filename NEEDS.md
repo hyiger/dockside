@@ -54,6 +54,8 @@ somebody at the printer.
    printer: each of the nine once from this screen, the docks and the bin first. The tool offsets have been measured from it.
 5. **The heater test** needs `[indx_heater_selftest]`. *In the port's configuration since 2026-12-17
    (hyiger/coreone-indx-klipper#149).* For a printer without it the screen says "Unavailable on this printer".
+   Since 2026-12-31 (hyiger/coreone-indx-klipper#586) the printer also keeps a test that it refuses as it begins, as
+   `skipped` and with the reason, which the card and its page show (#441). One from before keeps nothing of it.
 6. **Cleaning the nozzle** (Care, Maintenance) sends `SCREEN_PICK TOOL=<n>`,
    `INDX_CLEAN_NOZZLE FOR_PROBING=1`, `M104 S0`, `SCREEN_PARK`: the purge and the wipes of a print's
    start and of the bed mesh, out of the bin, and the tool into its dock. (Until 2026-12-22 it was
@@ -186,7 +188,8 @@ opened and reads the lines "PETG   nozzle 230  bed  85  probe 150  (custom)" fro
 a text made for people: if its wording changes, preheat says that the temperatures could not be read,
 and heats nothing. *Better from the printer:* all of them in the status, for example
 `filaments.materials = {"PETG": {"nozzle": 230, "bed": 85, "custom": false}}`, with the other names
-of a material (`TPU` for `FLEX`), which the screen has to know by itself now. Not tried on the printer.
+of a material (`TPU` for `FLEX`) and the rule for a variant (`PETG-CF` is a `PETG`, but `PCTG` is no `PC`),
+which the screen has to know by itself now. Not tried on the printer.
 
 **A hardened nozzle** is told with `SET_NOZZLE TOOL=<n> HARDENED=<0|1>`, which is there
 (`indx_nozzles.nozzles[n].hardened`). The screen names only what was changed; the printer keeps the
@@ -590,8 +593,9 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     filament change at rest, `_AUTOLOAD_LOAD`, `COLD_PULL`, cleaning, preheating and `SET_FILAMENT_SPOOL`. `TYPE` is `filaments.loaded` of the tool, `CHANGES` is `filaments.slots[<n>].changes`, and
     `SENSOR` is what its filament sensor sees (`indx_filament_sensors.filament_detected`). `changes` counts
     whatever is recorded for a tool, also the same material once more, and that the tool is forgotten because its filament has left the
-    sensor. In a print nothing is forgotten: there it counts when filament is back at the sensor (since #590 of 2026-12-31. A port from
-    before that counts it when it leaves). (A printer from before #511 doesn't count a
+    sensor. In a print and in a load nothing is forgotten: filament that leaves there counts when it is back at the sensor, and if it
+    stays out, once, when the printer forgets it after that (since #590 of 2026-12-31. A port from before that counts it as it
+    leaves, and once more when it forgets it). While it is out, only `SENSOR` tells. (A printer from before #511 doesn't count a
     material that is set where no spool was named. It doesn't list the word, and gets neither.) Refused with:
 
     | What is another one | Text |
@@ -599,7 +603,7 @@ before, except `RESUME`: one without `PAUSE` is for the pause that there is when
     | `TYPE` or `CHANGES` | `What is recorded for tool 1 has changed since (it's PETG now), so nothing was done` |
     | `SENSOR` | `The sensor of tool 1 sees filament, so nothing was done`, or `The sensor of tool 1 doesn't see filament any more, so nothing was done` |
     | a load of that tool waits, or its result is looked at | `Tool 1 is being loaded, so nothing was done` |
-    | `M600` has pulled its filament out | `The filament of tool 1 is being changed, so nothing was done` |
+    | `M600` is changing its filament: from right before it pulls the old one back (before #590: once it has) until it feeds the new one | `The filament of tool 1 is being changed, so nothing was done` |
 
     `SENSOR=1` passes while the sensor still sees filament: somebody has read that on the page, and says that it is empty all
     the same. Dockside leaves `SENSOR` out where the sensor says nothing: it is off, or doesn't answer. `_SCREEN_CHECK` isn't used
@@ -628,18 +632,22 @@ hyiger/coreone-indx-klipper#523 (both). The simulator has them at `?port=fan`.*
 
 ## What only the printer can check, the fifth part
 
-*Asked for on 2026-12-31 (hyiger/dockside#348). Not in the port, and not in the simulator.*
+*Done. Asked for on 2026-12-31 (hyiger/dockside#348), and in the port since later that day, with hyiger/coreone-indx-klipper#611. The
+simulator doesn't have it.*
 
-55. **No print starts while a nozzle is off the head or unknown.** `_check_can_start` of `virtual_sdcard.py` and
-    `_PRINT_AFTER_START` of `print_delay.cfg` ask `get_unfinished()` what waits for a hand. A nozzle that came off (`notice`) and
-    one that nobody knows (`state: unknown_nozzle`) aren't part of it. So a scheduled print starts at its time, homes and fetches a
-    tool while a screen asks somebody to put the nozzle back into its dock. With an unknown nozzle it fails at the first tool
-    change. Wanted: the refusal that a dock gets, `The delayed print of ... wasn't started because the head lost the nozzle of T3`,
-    and the same for `SDCARD_PRINT_FILE` and `M24`, except to go on with a paused print. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and
-    `INDX_SET_TOOL` end both states already, and must stay possible.
+55. **No print starts while a nozzle is off the head or unknown.** The start of a print asks `get_start_problem()` of
+    `indx_toolchanger.py` what it has to wait for: what waits for a hand, as before, and now a nozzle that came off (`notice`) and one that
+    nobody knows (`state: unknown_nozzle`) too. `SDCARD_PRINT_FILE`, `M24` of a file that waits for its start, `PRINT_AFTER` when it is set
+    and when its time has come, and the print of a host are refused, with what to do about it: `Cannot start an SD print: the head lost the
+    nozzle of T3. Put it back in its dock. Then pick it up with INDX_PICK_TOOL TOOL=<n>, or run INDX_SET_TOOL TOOL=-1 if the head should
+    stay empty.` A paused print goes on as before. `INDX_PICK_TOOL`, `INDX_PARK_NOZZLE` and `INDX_SET_TOOL` stay possible, and a pick that
+    fails doesn't end it.
 
-    Dockside starts and schedules nothing in that state, and cancels what is scheduled as soon as it sees it. With no screen
-    connected nobody does.
+    A printer from before that starts a scheduled print at its time, homes and fetches a tool while a screen asks somebody to put the
+    nozzle back into its dock. With an unknown nozzle it fails at the first tool change.
+
+    Dockside starts and schedules nothing in that state, on any printer, and cancels what is scheduled as soon as it sees it. With no
+    screen connected, or for a print that is started in Mainsail, only the printer can.
 
 ## For the Pi's display
 

@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt, alike } from './store.js';
+import { s, changed, noHeat, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, noteRead, noteLoose, tightNoted, docksDue, syncPlate, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, readHand, keepHand, steady, inDoubt, alike } from './store.js';
 import { byHandFirst, headEmpty, motors, handStep, whoseHand, waitsBehind, TAIL, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
@@ -71,6 +71,11 @@ export const seen = (...what) => JSON.stringify(what);
 // (sub: the line below it.  When the button is off it says why, and stays readable: style.css.  "how" is one that says how to hold it)
 export const btn = (label, act, { arg = '', cls = '', ico = '', hold = false, off = false, sub = '', on, tag, name = '' } = {}) =>
   `<button class="btn ${cls} ${on ? 'on' : ''} ${hold ? 'hold' : ''}" data-act="${act}" data-arg="${esc(arg)}" ${on === undefined ? '' : radio(on)} ${hold ? 'data-hold="1" aria-describedby="hold-how"' : ''} ${tag === undefined ? '' : `data-tag="${esc(tag)}"`} ${name ? `aria-label="${esc(name)}"` : ''} ${off ? 'disabled' : ''}>${ico ? icon(ico, 32) : ''}<span>${esc(label)}${sub ? `<small ${/^Hold\b/.test(sub) ? 'class="how"' : ''}>${esc(sub)}</small>` : ''}</span></button>`;
+// One that heats, or starts a print or goes on with one: off while nothing may heat, and its second line says why (noHeat in store.js).
+// (as: what it sends, where that heats only in a print)
+export const heatBtn = (label, act, o = {}, as) => { const no = noHeat(as); return btn(label, act, no ? { ...o, off: true, sub: no.label } : o); };
+// ... and why, where there is room for a sentence
+export const coldSays = () => (noHeat() ? `<p class="w">${noHeat().text}</p>` : '');
 
 const rgb = (hex) => { const n = parseInt((hex || '#15262d').slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const lum = (hex) => { const [r, g, b] = rgb(hex).map((v) => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
@@ -104,22 +109,24 @@ export function materials(more = []) {
 // Nozzle and bed for a material, from what the printer listed (store:
 // readProfiles), found as the printer finds them: its own entry, else the
 // material it is another name for, else the longest of the printer's
-// built-in materials that it begins with (PETG-CF: PETG).  Only those: a
+// built-in materials that it is a variant of (PETG-CF: PETG.  But PCTG is
+// no PC: a letter behind it makes it another material, which has no
+// temperatures, hyiger/coreone-indx-klipper#585).  Only the built-in ones: a
 // material that a configuration adds is not taken for names that begin with
 // it (PETG-CF2 is PETG, though there is a PETG-CF), and one that the
 // printer builds in later is not known here, so nothing is heated for it
 // by a guess.  "from" is the entry they come from.  null: not known.
-// (another name for one of them counts too, for a variant of it only: TPU-95A is FLEX)
+// (another name for one of them counts too: TPU-95A is FLEX)
 const BUILT_IN = ['PLA', 'PETG', 'ASA', 'PC', 'PVB', 'ABS', 'HIPS', 'PP', 'FLEX', 'PA'];
 const variant = (name, of) => name.startsWith(of) && name !== of && !/\p{L}/u.test(name[of.length]);
 export function profileOf(name) {
   const l = s.profiles?.list; if (!l || !name) return null;
-  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : [...BUILT_IN.filter((k) => name.startsWith(k)).map((k) => [k, k]), ...Object.entries(SAME).filter(([k]) => variant(name, k))].filter(([, k]) => l[k]).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+  const from = l[name] ? name : l[SAME[name]] ? SAME[name] : [...BUILT_IN.map((k) => [k, k]), ...Object.entries(SAME)].filter(([k, of]) => variant(name, k) && l[of]).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
   return from ? { ...l[from], from } : null;
 }
 // Does the printer load a tool with a material of this name?  One of its list, or a variant of one of its
-// own: no letter follows then (PETG-CF, PA6; but PCTG is no PC).  It refuses all others, also where it would
-// find temperatures.  (Without its list: not known, and the printer says it)
+// own: no letter follows then (PETG-CF, PA6; but PCTG is no PC).  It refuses all others, also where a printer
+// from before #585 has temperatures for them.  (Without its list: not known, and the printer says it)
 export const loadable = (name) => { const n = String(name || '').toUpperCase(), a = s.p.filaments?.available; return !Array.isArray(a) || a.includes(n) || [...BUILT_IN, ...Object.keys(SAME)].some((k) => variant(n, k)); };
 export const deg = (v) => (v == null ? '--' : Math.round(v) + '°');
 export const hm = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min` : 'Less than 1 min'; };
@@ -282,11 +289,13 @@ export const objectsLeft = () => { const ex = s.p.exclude_object || {}; return [
 export const allSkipped = () => printing() && !!s.p.exclude_object?.objects?.length && !objectsLeft().length;
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
-// and until the last move of them is over)
-export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
-// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
+// and until the last move of them is over.  sent: asked for a command of this screen that is under way itself and moves nothing)
+export const atWork = (sent = false) => s.running > (sent ? 1 : 0) || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
+// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody.  (Asked at every drawing, see view
+// in app.js: two short moments with a rest between them that nobody has asked in would be a long one.  An answer to the printer that is on
+// its way, and after which nothing moves, is none of it: rests, see flow.js)
 let works = null;
-export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = steady(); setTimeout(() => set({}), 1020); } return !!works && steady() - works > 1000; };
+export const worksOn = () => { if (!atWork(!!s.prompt?.sent && s.prompt.rests)) works = null; else if (!works) { works = steady(); setTimeout(() => set({}), 1020); } return !!works && steady() - works > 1000; };
 // What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
 // through it was loaded anew, or had lost the printer
 export const KEEP_OUT = 'Keep your hands out of the printer';
@@ -294,12 +303,14 @@ export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.
 // Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
 // feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
 let last = null, steps = 0;
-export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = steady(); setTimeout(() => set({}), TAIL + 20); } };
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = steady(); set({}); setTimeout(() => set({}), TAIL + 20); } };
 // (sent: asked for a command that is under way itself, right before it goes out)
 export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? steady() - last : null }); };
 export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
 // (why they are off, where it isn't one of those steps itself)
 export const heldBack = () => !steps && waitsNow(true) && worksOn();
+// (and what such a step does, once it takes longer than a moment: 50 mm of the bed, a long pull.  Said where nothing moves for it, as the next step is tapped in the same place)
+export const stepSays = () => (steps && worksOn() ? esc(s.p.display_status?.message || 'Working') : '');
 // (true: said, and nothing is sent)
 export const stillMoves = (again) => { if (!waitsNow(again)) return false; toast(WAIT); return true; };
 // ... and once more right before one goes out that a silent connection has held back ("still" of gcode in store.js): somebody else can
@@ -341,9 +352,9 @@ export function homeDone() {
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
-// (what is to be done by hand isn't said here with a print scheduled: the questions and the pages that know whether there is time for it say it,
+// (what is to be done by hand isn't said here while anything works, nor with a print scheduled: the questions and the pages that know whether there is time for it say it,
 // see startsSoon)
-const byHands = (x) => (macro('PRINT_AFTER').file ? '' : ` ${x}`);
+const byHands = (x) => (macro('PRINT_AFTER').file || atWork() ? '' : ` ${x}`);
 // (a label and a text can hold what the printer says itself, as of a lost nozzle: a page writes them with esc())
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],
@@ -548,7 +559,7 @@ export function changeLeft() {
   return { tool: m.tool, step: m.step, change: m.change, lost: n < 0, waits: !last || s.p.indx_nozzle_cleaner?.in_cleaner !== false, script: `${n < 0 && !fetches ? `SCREEN_PICK TOOL=${m.tool}\n` : ''}${same}M600 TOOL=${m.tool}` };
 }
 // (not while the printer is at work: that can be the change itself, and the print may go on before this command has its turn)
-export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => btn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
+export const goOnBtn = (left, label = 'Continue change', cls = 'primary') => heatBtn(label, 'changeon', { cls, ico: 'filament', hold: true, tag: seen(job(), left.tool, left.step, left.change), off: atWork(), sub: 'Hold' });
 export const cols = (n) => (n <= 4 ? 2 : n <= 6 ? 3 : 4);
 export const swatch = (t, idle) => { const c = idle ? faded(t.color) : t.color; return t.empty ? 'class="sw none"' : `class="sw" style="background:${esc(c)};color:${ink(c)}"`; };
 

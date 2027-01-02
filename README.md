@@ -4,7 +4,7 @@ A touchscreen for a Prusa Core One with the INDX tool changer on
 [Klipper](https://github.com/hyiger/coreone-indx-klipper). Made for the Raspberry Pi Touch
 Display 2 (7 inch) in landscape, 1280 x 720. It talks to Moonraker.
 
-**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=fan)**, best on a tablet. The printer
+**[Try it in the browser](https://hyiger.github.io/dockside/app/?port=back)**, best on a tablet. The printer
 behind it is simulated, so nothing can break. It has the newest printer software.
 
 **New to it? [A tour with pictures](docs/TUTORIAL.md)** shows how to load filament, print a file and
@@ -54,7 +54,7 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 
 | Address | What |
 |---|---|
-| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=fan` |
+| `/app/` | 8 tools, and the port from before #414 (2026-12-24). The newest one is `?port=back` |
 | `/app/?tools=4` | 4 tools |
 | `/app/?speed=3` | everything three times as fast |
 | `/app/?kiosk` | the bare 1280 x 720 screen, whatever the window (with `printer=` too) |
@@ -65,7 +65,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 | `/app/?port=next` | the port of 2026-12-27, up to #491: a load that is aborted before it feeds leaves the tool as it was, the printer's own screen asks for the spool, a pause notes its tool, the fan of the heat break is watched, and speed and flow go back to 100 % for each print |
 | `/app/?port=needs` | the port of 2026-12-28 (#493 to #495, `NEEDS.md`, 44 to 48): as `next`, and it looks once more itself whether a speed, a height or a pull is still for this print and this filament, and what is in the tool that takes over |
 | `/app/?port=asks` | the port of later that day (#509 to #511, `NEEDS.md`, 49 to 52): as `needs`, and it looks whether a start is still for that plate and that version of the file, a *Resume* for that pause, and *Mark as empty*, *Save* and *Unload* for that filament |
-| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54), the newest: as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
+| `/app/?port=fan` | the port since 2026-12-29 (#523, `NEEDS.md`, 53 and 54): as `asks`, and it refuses a *Resume* while the fan of the heat break is known to stand still, and what is for a tool that has another nozzle by then |
+| `/app/?port=back` | the port since 2026-12-31 (#585 to #590), the newest: as `fan`, and an offer to load that was covered comes back, PCTG isn't taken for PC, a heater test that was refused is kept with its reason, a chamber sensor that says 0 has no reading, the chamber counts as warmer under a hot bed, and filament that leaves its sensor in a print counts when it comes back |
 | `/app/?port=next&fdb=on&reader=1` | as `next`, with Filament DB switched on and an NFC reader for the tags of spools (`NEEDS.md`, 37), which numbers a tag when it is read (#451). **Hold a spool to the reader** beside the screen does that |
 | `/app/?view=files` | begins with that page: `home`, `files`, `control`, `care` or `settings`, with a real printer too. With anything else it is Home |
 | `/app/?beeper=1` | a printer whose own beeper calls for you (`NEEDS.md`, 36) |
@@ -200,6 +201,10 @@ Placeholder:
 - **A print that paused because the waste bin is full** asks to empty it, and each answer goes on with the print:
   they are held. *Later* puts the question away and *Resume* brings it back. *Care*, *Waste bin* has a switch for
   that pause. **Other fans** that stand still in a print (print, dock, chamber and filter fan) are named at the top.
+- **In a chamber that is too hot, or whose temperature the printer hasn't read for five minutes,** the printer turns every heater off
+  again and cancels each print. Until that is over, whatever heats or starts a print is off here, with the reason. Turning off, *Cool
+  down*, *Cancel* and STOP stay. The fans that the printer holds at full speed then can't be set. A sensor that says 0 isn't plugged in, or
+  is broken: the temperature is "--", and the message says to check the plug.
 - **On a phone**, or in any window of a real printer's page that is narrower than 900 px or lower
   than 500 px (`/app/?narrow` shows the simulated printer that way), every page has a layout of
   its own: one column that is scrolled as a page, with the pages at the bottom and STOP always in
@@ -263,7 +268,7 @@ Placeholder:
   | 1 Filament sensors | `INDX_FILAMENT_SENSOR_CALIBRATE` | what each sensor says now |
   | 2 Homing | `COREXY_HOME_CALIBRATE` | |
   | 3 Docks | `INDX_DOCK_CALIBRATE`, `_ACCEPT`, `_ABORT`, and `_ASIDE` where the printer has it | one dock after another, the hand in between |
-  | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time |
+  | 4 Heater test | `INDX_HEATER_SELFTEST` | both temperatures over time, and why the last test skipped one |
   | 5 Bin position | `INDX_CLEANER_CALIBRATE` | how far the bin is off |
   | 6 Tool offsets | `INDX_TOOL_OFFSET_CALIBRATE` | every nozzle in X and Y, and a table |
   | 7 Bed level | `BED_MESH_CALIBRATE` | the bed as it is being touched |
@@ -328,7 +333,9 @@ Placeholder:
 - **Preheat** on Home heats the bed alone, or the bed and one tool, for a material. A tool that is in
   its dock is picked up first; if that fails, nothing heats. "Cool down" turns all heaters off. The
   temperatures are the printer's own for that material, with what its configuration changes, and the
-  sheet says which entry they are from. If the printer does not say them, nothing is taken in their place.
+  sheet says which entry they are from: PETG-CF and PLA+ take those of PETG and PLA. A name that goes on with
+  a letter is another material (PCTG isn't PC), and has none unless it was added at the printer. If the
+  printer does not say them, nothing is taken in their place.
 - **Materials** are those that the printer reports, the usual ones first; a material that it knows under
   several names (TPU, its FLEX) has one button. Every one can be loaded without a spool from the list.
 - **Your own filaments.** Settings, "Filaments": a list of material, name, vendor and color that you
@@ -416,7 +423,8 @@ Placeholder:
   printer", "No current reading" and "not live" are three different things. "Temperatures" there has the
   nozzle, the bed and the chamber over the last ten minutes, with their targets and whether each one
   is heating, cooling or steady. The page notes them itself while it is open, and a lost connection
-  is a gap in the line.
+  is a gap in the line. The chamber's is the temperature that the printer goes by, on Home as well: under a hot bed about 3° more
+  than its sensor reads.
 - **Switching off, restarting and saving** ask the printer first whether a print runs, and do
   nothing if it does not answer. Switching off also needs the heaters to go off. All of them are for a
   printer at rest: while it works, also for another screen or Mainsail, or waits for an answer, the

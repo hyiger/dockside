@@ -1,8 +1,8 @@
 // Filament by hand, forth or back, with the tool that is in the head: the page Extruder of Control, and the
 // dialog of a tool (Home, the tool, Manual feed).  What is too cold, how far at a time and what it means for the
 // tool are the rules of the printer's SCREEN_FEED.  Nothing here moves the head
-import { s, gcode, looksFor, unread, can, live, notHot, readProfiles, onChange, steady } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, heldBack, waitsNow, stillMoves, stepped, WAIT, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
+import { s, gcode, looksFor, unread, can, live, notHot, noHeat, readProfiles, onChange, steady } from '../store.js';
+import { ui, set, acts, icon, btn, heatBtn, esc, deg, held, tool, tools, occupied, heldBack, stepSays, waitsNow, stillMoves, stepped, WAIT, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, atWork, coolDown } from '../ui.js';
 import { outdated } from './sheets.js';
 import { startsSoon } from './plate.js';
 
@@ -42,7 +42,7 @@ function facts(n) {
   const as = own ? null : hand(n).as ?? (t.empty ? last[n]?.type ?? null : null), want = Math.round(own ? fil.nozzle : profileOf(as)?.nozzle || 0) || null;
   // (without one the printer takes 170 and up.  Here it waits for the heat that was asked for, less the same 30)
   const need = Math.max(170, (own ? fil.nozzle : e.target > 0 ? e.target : want || 0) - 30), cold = !e.can_extrude || e.temperature < need, ok = can('SCREEN_FEED'), busy = occupied() || s.running > 0 || !!s.p.indx_toolchanger?.busy;
-  return { n, t, e, own, as, want, need, cold, ok, busy, waits: heldBack(), much: want ? notHot('nozzle', want, 'preset') : '', heats: e.target > 0 && (!cold || e.target >= need) };
+  return { n, t, e, own, as, want, need, cold, ok, busy, waits: heldBack(), much: want ? notHot('nozzle', want, 'preset') : noHeat()?.text || '', heats: e.target > 0 && (!cold || e.target >= need) };
 }
 const dial = ({ e }) => `<div class="ft ${e.target > 0 ? 'hot' : ''}"><b>${deg(e.temperature)}</b><span>${e.target > 0 ? `target ${deg(e.target)}` : 'heater off'}</span></div>`;
 function lever({ n, t, cold, ok, busy }) {
@@ -62,13 +62,15 @@ function word({ n, t, e, own, as, want, cold, ok, much, heats, waits }) {
   if (occupied()) return w('Manual feed is unavailable during a print, also while it’s paused.');
   if (waits) return w(WAIT);
   if (cold) return w(`The nozzle is too cold to feed filament. ${heats ? `It’s heating to ${deg(e.target)}.` : much ? much : own ? `Heat the nozzle to the ${what} preset of ${want} °C.` : `${t.empty ? `T${n} is recorded as empty.` : `No preset for ${esc(t.type)}.`} ${want ? `Heat it for ${esc(as)}, or select another material.` : known(as).length ? 'Select the material that’s in it, or set the temperature.' : 'Set the temperature for what’s in it.'}`}`);
-  const h = hand(n), fed = h.fed ? `${Math.abs(h.fed)} mm ${h.fed > 0 ? 'extruded' : 'retracted'} so far.` : '';
-  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting${startsSoon() ? '' : ', or pull it out by hand'}.</p>`;
-  if (deep(n, length(n)) && !t.empty) return `<p>${fed} Retracting this far can unload the filament. The printer then records the tool as empty.</p>`;
-  return `<p>${fed || 'Watch the nozzle while feeding filament.'} The printhead stays in place.</p>`;
+  const h = hand(n), fed = h.fed ? `${Math.abs(h.fed)} mm ${h.fed > 0 ? 'extruded' : 'retracted'} so far.` : '', doing = stepSays() && `${stepSays()}.`;
+  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting.${startsSoon() ? '' : `<span${atWork() ? ' style="visibility:hidden"' : ''}> Or pull it out by hand.</span>`}</p>`;   // (not while the head moves.  It keeps its place, or the buttons below would move with each pull)
+  // (what it does is said in the place of the rest, which keeps its height: the buttons stay where they are)
+  const both = (first, rest) => (doing ? `<p class="inplace"><span>${first} ${rest}</span><span>${first} ${doing}</span></p>` : `<p>${first} ${rest}</p>`);
+  if (deep(n, length(n)) && !t.empty) return both(fed, 'Retracting this far can unload the filament. The printer then records the tool as empty.');
+  return both(fed || 'Watch the nozzle while feeding filament.', 'The printhead stays in place.');
 }
 const heater = (f, main) => (f.heats ? btn('Turn off heater', 'feedheat', { arg: `0,${f.n}`, off: f.busy })
-  : f.want && !(f.much && s.limits) ? btn(`Heat to ${f.want} °C`, 'feedheat', { arg: `${f.want},${f.n}`, hold: true, tag: seen(f.n, f.t.type, f.as, f.want), cls: main, off: !!f.much || f.busy, sub: 'Hold' })
+  : f.want && (noHeat() || !(f.much && s.limits)) ? heatBtn(`Heat to ${f.want} °C`, 'feedheat', { arg: `${f.want},${f.n}`, hold: true, tag: seen(f.n, f.t.type, f.as, f.want), cls: main, off: !!f.much || f.busy, sub: 'Hold' })
     : btn('Set temperature', 'heat', { arg: 'nozzle', cls: main, off: f.busy }));
 
 // The dialog

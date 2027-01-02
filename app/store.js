@@ -185,7 +185,33 @@ function readConfig(cfg) {
 export const most = (what) => (what === 'bed' ? s.limits?.bed ?? 120 : s.limits?.nozzle ?? 290);
 // Why a heater can not be set to this now, or ''.  Off always can.  Everything here that names a
 // temperature asks this, before anything moves or heats.
-export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
+export const notHot = (what, v, noun = 'temperature') => (!(v > 0) ? '' : noHeat() ? noHeat().text : !s.limits ? (s.limitsLate ? 'The printer hasn’t reported its temperature limits yet. Dockside keeps asking.' : 'Reading the printer’s temperature limits…') : v > most(what) ? `The ${what} ${noun} is ${v} °C, and this printer allows ${most(what)} °C at most.` : '');
+
+// How warm the chamber is, or null without a reading.  A printer with [chamber_protection] goes by the temperature of that one: what the
+// thermistor reads, and some degrees more under a hot bed, as it hangs low in the chamber (chamber_cooling.py of the port).  So every page
+// shows that one, and no second number beside it.  A sensor that says 0 has no reading, on every printer: its thermistor isn't plugged in, or
+// is broken (stock_extension.py)
+const CHAMBER = 'temperature_sensor chamber', unplugged = () => s.p[CHAMBER]?.temperature === 0;
+export const chamber = () => { const c = s.p[CHAMBER], { temperature: t = c?.temperature } = s.p.chamber_protection || {}; return !c || unplugged() ? null : t ?? null; };
+// Has the protection lost it?  '' no, 'plug': the sensor says 0, so somebody can look at its plug.  'board': it still says what it said last, so
+// the board that reads it doesn't answer, and the plug is not to blame
+export const chamberLost = () => (unplugged() ? 'plug' : s.p.chamber_protection?.temperature == null ? 'board' : '');
+// (with the printer switched off, as it is inside: so this can be said at any time, also where it stays until somebody has read it)
+export const PLUG = 'Switch the printer off, then check that the chamber sensor is plugged in.';
+// May a page that is drawn anew all the time name that plug now?  Decided here for all of them.  Only while no print is there or can start by itself
+// and nothing moves for longer than a moment: plate.js knows that and this file can't ask it, as that one reads this one.  So it says here how to find out, and until then it's no
+let free = () => false; export const plugWhile = (f) => { free = f; };
+export const plugNow = () => chamberLost() === 'plug' && free();
+// Until when the printer holds its chamber fans at full speed, and keeps the heaters off
+export const chamberTill = () => { const t = s.p.chamber_protection?.recovery_temp; return chamberLost() ? 'the chamber temperature can be read again' : t > 0 ? `the chamber is below ${Math.round(t)} °C` : 'the chamber has cooled'; };
+// Why nothing may heat now, and no print start or go on: null, or { label, text } as handFirst in ui.js has them.  While the chamber is critical
+// the printer turns off every heater that somebody turns on, and cancels every print that is started (chamber_protection.py).  So all that
+// heats asks this before, and once more right before it goes out (refusal, asSeen).  What turns off, cools, pauses, stops or cancels doesn't.
+// (script: for that one alone, and null where it heats nothing)
+export const noHeat = (script) => (s.p.chamber_protection?.state !== 'critical' || (script !== undefined && !heats(script)) ? null
+  : chamberLost() ? cold('No chamber reading', `The printer can’t read the chamber temperature, so it keeps the heaters off.${plugNow() ? ` ${PLUG}` : ''}`)
+    : cold('Chamber too hot', `The chamber is too hot. The printer keeps the heaters off until ${chamberTill()}.`));
+const cold = (label, text) => ({ label, text });
 
 // What time it is at the printer: Moonraker says so every second.  (Never later than it is there: what is on its way takes a
 // moment, and a clock that stood still while the screen slept says too early.)  null: not told since the connection
@@ -287,6 +313,14 @@ const MOVES = [[/^SCREEN_HOME\b/, 'Home'], [/^SCREEN_MOVE\b/, 'Move'], [/^(?:SCR
   [/^SET_INDX_TOOL_TEMPERATURE TOOL=(\d+) TARGET=([1-9]\d*)/, 'Heat T$1 to $2 °C'], [/^M1[49]0 S([1-9]\d*)/, 'Heat bed to $1 °C'], [/^INDX_DOCK_ACCEPT DOCK=(\d+)/, 'Measure dock $1'], [/^(?!INDX_FILAMENT_SENSOR_)\w*(?:CALIBRATE|SELFTEST)(?!_PRINTER)/, 'Calibration']];
 const GO_ON = [[/^(?:RESUME|M24)\b|^printer\.print\.resume$/, 'Resume'], [/^INDX_RETRY_CHANGE (?!.*ASK=1)/, 'Finish tool change'], [/^(?:_AUTOLOAD_)?LOAD_/, 'Load'], [/^UNLOAD_/, 'Unload'], [/^(?:CHANGE_|M600\b)/, 'Change filament'], [/^PURGE_/, 'Purge'], [/^COLD_PULL\b/, 'Cold pull'],
   [/^(?:SETUP|CALIBRATE|SELFTEST)_PRINTER\b/, 'Printer setup'], [/^_(?!(?:PRINT|SCREEN)_CHECK|\w*_(?:CLOSE|DISMISS|ABORT|CANCEL|LATER|NEVER|SPOOL)\b)/, 'Answer to a question']];
+// What heats, or starts a print or goes on with one, line by line: for noHeat.  The answers to the questions of the port's macros are in here as well.  Not
+// what only fetches a tool, moves or measures cold, nor what turns off, and no way out.  (A cold pull with all its steps: each leads to heat)
+const HEATS = new RegExp(['^SET_INDX_TOOL_TEMPERATURE\\b.*\\bTARGET=0*[1-9]', '^M1(?:04|09|40|90)\\b.*\\bS0*[1-9]', '^(?:SDCARD_PRINT_FILE|RESUME|M24)\\b', '^printer\\.print\\.(?:start|resume)$', '^PRINT_AFTER\\b.*\\bFILE=', '^_PRINT_AFTER_CLEAR\\b',
+  '^(?:(?:UN)?LOAD|CHANGE|PURGE)_(?:FILAMENT|ALL)\\b', '^M600\\b', '^COLD_PULL\\b', '^_COLD_PULL_(?!ABORT|FINISH)', '^_AUTOLOAD_(?:LOAD|SPOOL)\\b', '^_LOAD_FILAMENT_(?:RUN|AGAIN)\\b', '^_CHANGE_(?:FILAMENT|ALL)_LOAD\\b', '^_PRINT_CHANGE_(?:LOAD|PURGE|RESUME)\\b',
+  '^INDX_RETRY_CHANGE (?!.*ASK=1)', '^INDX_(?:CLEAN_NOZZLE|TOOL_OFFSET_CALIBRATE|PA_CALIBRATE|HEATER_SELFTEST)\\b', '^_ST_HEAT_RUN\\b', '^_CAL_(?:BED|OFFSETS)_RUN\\b'].join('|'), 'i');
+// (only in a print: a tool that is picked up gets its temperature back, and an answer about the full bin lets the print go on)
+const IN_PRINT = /^(?:INDX_PICK_TOOL|SCREEN_PICK|_WASTEBIN_(?:EMPTIED|GO_ON|EXTENDED))\b/i;
+export const heats = (script) => script.split('\n').map((l) => l.trim()).some((l) => HEATS.test(l) || (IN_PRINT.test(l) && runs(s.p)));
 export const doubtful = (what, there) => [...new Set(what.split('\n').map((l) => { for (const [is, name] of there ? MOVES : [...MOVES, ...GO_ON]) { const m = is.exec(l); if (m) return name.replace(/\$(\d)/g, (_, i) => m[i]); } }).filter(Boolean))];
 export const inDoubt = () => s.errors.find((e) => e.names);
 function nowInDoubt(what, there) {
@@ -403,6 +437,7 @@ export function promptLine(text) {
 // now, or than its end.  A question that began or ended since is as this screen has heard it.  Only a
 // part of one, and the rest is in the answer: that first, and then what the answer does not have yet.
 let heard = null, before = 0;   // before: the time at the printer of the last line that a Klipper of before has said
+export const consoleRead = () => heard === null;   // (until then nobody knows whether something was asked before this connection)
 let began = 0;   // the time at the printer of the last line that says how Klipper stands: a newer one is that of another start
 function replay(store, now) {
   const start = store.findLast((l) => l.type === 'response' && /^\/\/ Klipper state: /m.test(l.message))?.time || 0;
@@ -422,7 +457,7 @@ function replay(store, now) {
 // A name in a command.  In quotes, as Klipper reads them: with a space in
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
-const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
+export const UNSENT = 'No command was sent.'; const UNKNOWN = `Waiting for printer status. ${UNSENT}`;
 // (is that why it failed?  Then nothing of it has moved or heated anything, and what is on is somebody else's)
 export const notSent = (why) => !!why && why.includes(UNSENT);
 // The commands of this screen that the printer has not answered yet.  out: it has gone out.  Until then it is with this screen: the
@@ -437,7 +472,8 @@ const goesOut = (x, ...call) => { const p = api.call(...call), out = () => { x.o
 // (still: see asSeen.  ask: the printer is asked right before, also when nothing holds the command back)
 export async function refusal(script, still, { ask = false } = {}) {
   if (!s.synced) return UNKNOWN;
-  const seen = asSeen(still), own = ownLook(script), x = begun(script);
+  const cold = noHeat(script); if (cold) return `${cold.text} ${UNSENT}`;
+  const seen = asSeen(still, script), own = ownLook(script), x = begun(script);
   try { const no = (ask ? await seen() : null) || await own?.(); if (no) return no; await goesOut(x, 'printer.gcode.script', { script }, seen); return null; }
   catch (e) { cutOff(e, script); return e.message; }
   finally { over(x); }
@@ -473,8 +509,9 @@ export function afterCut(still, text, title) {
 }
 export async function rpc(method, params, still) {
   if (!s.synced && method.startsWith('printer.print.')) return null;
+  const cold = noHeat(method); if (cold) { addError(`${cold.text} ${UNSENT}`); return null; }
   const x = begun(method);
-  try { return await goesOut(x, method, params, asSeen(still)) ?? true; }
+  try { return await goesOut(x, method, params, asSeen(still, method)) ?? true; }
   catch (e) { cutOff(e, method); if (live() && !ended(e.message)) addError(e.message); return null; }
   finally { over(x); }
 }
@@ -500,14 +537,15 @@ export const since = () => { const e = s.era; return () => endedBy(e); };
 //   still: is what it is about still so?  true, false, or a sentence that says why not.  It can ask the printer something of
 // its own first, and it gets the answer that there is (see unread).  With one, only that and the print are compared, and
 // not all of facts(): so what only turns heat off goes out whatever else has changed.
+//   script: what goes out.  One that heats is not for a chamber that has become critical meanwhile (noHeat).
 // Resolves to null, or why nothing may be sent.  Between this and the printer's own turn for the command there
 // is still a moment, and only the printer can look then: see NEEDS.md
-const SEEN = ['print_stats', 'virtual_sdcard', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan'];
+const SEEN = ['print_stats', 'virtual_sdcard', 'indx_toolchanger', 'pause_resume', 'gcode_macro M600', 'filaments', 'exclude_object', 'toolhead', 'gcode_move', 'extruder', 'indx_auto_retract', 'indx_heatbreak_fan', 'chamber_protection', CHAMBER];
 const facts = () => { const p = s.p, tc = p.indx_toolchanger || {}, m = p['gcode_macro M600'] || {}, pr = p.pause_resume || {};
   return JSON.stringify([p.print_stats?.state, pr.is_paused, pr.pause_count, m.step, m.change, tc.tool, tc.calibrating, tc.head_in_dock, p.filaments?.loaded, p.exclude_object?.excluded_objects, p.toolhead?.homed_axes, p.indx_heatbreak_fan?.stalled, s.prompt?.at]); };
 // Is all of that as it is now?  (for a sender that has something of its own to look at as well)
 export const alike = () => { const was = facts(); return () => facts() === was; };
-export function asSeen(still) {
+export function asSeen(still, script = '') {
   const of = job(), was = facts(), gone = since(), ready = s.klippy === 'ready', halted = () => `${gone()}${UNSENT}${gone() === LOST ? ' Try again.' : ''}`;
   return async () => {
     if (gone()) return halted();
@@ -515,6 +553,7 @@ export function asSeen(still) {
     const st = await renew(SEEN, true); if (gone()) return halted();
     if (!whole(st, ['print_stats']) || !jobKnown(st)) return `Couldn’t check whether ${of ? 'the print has changed' : 'a print has started'}. ${UNSENT} Try again.`;
     if (job() !== of) return `${job() ? of ? 'A different print is running now' : 'A print has started meanwhile' : 'The print has ended meanwhile'}. ${UNSENT}`;
+    const cold = noHeat(script); if (cold) return `${cold.text} ${UNSENT}`;
     const so = await (still ? still(st) : facts() === was); if (gone()) return halted();
     return so && typeof so !== 'string' ? null : so ? `${so} ${UNSENT}` : `The printer’s status changed meanwhile. ${UNSENT} Check it, then try again.`;
   };
@@ -644,7 +683,7 @@ export const samePlate = (jobs) => (jobs !== null && looksFor('jobs') && looksFo
 export const sameVersion = (f, at) => (f && looksFor('file') ? ` SIZE=${f.size} MODIFIED=${f.modified}${at ? ` SEEN=${at.toFixed(3)}` : ''}` : '');
 const LOOKS = /^(_PRINT_CHECK .*\n)*(_SCREEN_CHECK|SCREEN_\w+)\b/;
 const bare = new Set();   // (what goes to a printer at rest that has no such macro)
-const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock); };
+const ownLook = (script) => { if (!(LOOKS.test(script) || bare.delete(script)) || (covers('host') && covers('hands')) || s.klippy !== 'ready') return null; const dock = s.p.indx_toolchanger?.calibrating ?? null; return asSeen(() => (s.p.indx_toolchanger?.calibrating ?? null) === dock, script); };
 export const atRest = (script) => { if (can('_SCREEN_CHECK')) return `_SCREEN_CHECK\n${script}`; bare.add(script); return script; };
 // The motors go off so that somebody can move the head.  A printer that keeps the dock that the head is in
 // (toldIn) lets nothing through that check until the head is out, and so not them either.  But it looks for a

@@ -2341,6 +2341,50 @@ for (const [what, other, names] of [['named at the other screen', true, true], [
   } finally { await q?.close(); }
 }, o);
 
+// --- 437: an offer to load over "Cold pull complete", and somebody takes it elsewhere ---
+// (said: all that a page has said since, also behind the question.  The printer's status comes a moment after its words)
+const TUBE437 = 'reattach the PTFE tube', says437 = (w) => w.js(`(()=>{const e=document.getElementById('screen'),f=()=>said.push(e.innerText);window.said=[];new MutationObserver(f).observe(e,{childList:true,subtree:true,characterData:true});f()})()`), tube437 = (w) => w.js(`said.filter((x)=>/PTFE/.test(x)).map((x)=>x.slice(-200))`);
+const done437 = async ({ sim }, ...ws) => { for (const w of ws) await w.see('Ready'); sim.o.filaments.loaded[1] = '---'; sim.o.indx_filament_sensors.filament_detected[1] = false; sim.hold(1); sim.cp(1, 'dock'); sim.script('_COLD_PULL_DOCK').catch(() => {}); for (const w of ws) await w.see(TUBE437, 30000); await sleep(600); };
+const offer437 = async ({ sim }, ...ws) => { sim.o.indx_filament_sensors.filament_detected[1] = true; sim.offers(1); for (const w of ws) await w.see('Filament in tool 1'); await sleep(600); }, LOAD437 = (sim) => sim.script(`_AUTOLOAD_LOAD TOOL=1 FILAMENT=PLA OFFER=${sim.offer}`).catch(() => {});
+const BACK437 = (sim) => { next(sim, true, true, true, true, true, true); asKlipper(sim); };
+for (const [where, control] of [['at another screen', 'control=1'], ['in Mainsail', '']]) for (const [which, before] of [['the newest printer', BACK437], ['one from before #414', asKlipper]]) await test(`437: an offer over “Cold pull complete” is taken ${where}: no screen sends a hand to the tube while the head fetches the tool (${which})`, control, async (p, { s }) => two(p, s, async (q) => {
+  await done437(s, p, q);
+  // put off at one of them it is back at both, and covered anew
+  await offer437(s, p, q); await q.tap('Not now'); await p.see(TUBE437, 5000); await q.see(TUBE437, 5000); await sleep(600); await offer437(s, p, q); await says437(p); await says437(q);
+  if (control) { await q.tap('PLA'); await q.tap('Any PLA'); await q.tap('Load tool 1'); } else LOAD437(s.sim);
+  for (const w of [p, q]) await w.see('Push the filament', 20000); await s.sim.script('_LOAD_FILAMENT_ABORT'); for (const w of [p, q]) await w.gone('Push the filament', 20000); await sleep(1500); eq([await tube437(p), await tube437(q)], [[], []], 'from the offer on, and after an Abort');
+}), { speed: 2, before });
+// (Finish at another screen: the printer keeps which cold pull it was, so only its words tell that the page is done with)
+const NOT437 = (sim) => sim.script(`_AUTOLOAD_DISMISS TOOL=1 OFFER=${sim.offer}`), FINISH437 = (sim) => sim.script(`_COLD_PULL_FINISH PULL=${sim.o['gcode_macro COLD_PULL'].pull}`);
+await test('437: after Finish at another screen “Cold pull complete” is not back at one that was away, and after Not now alone it is not either', 'control=1', async (p, { s }) => {
+  for (const [what, then] of [['Not now and Finish', async () => { await NOT437(s.sim); await FINISH437(s.sim); }], ['Not now', () => NOT437(s.sim)]]) {
+    await done437(s, p); await offer437(s, p); await says437(p); s.cut(); await then(); await p.see('Printer connection lost'); await p.see('Ready', 20000); await sleep(2500); eq([await tube437(p), await p.js('dockside.s.prompt')], [[], null], what);
+  }
+}, { speed: 5, before: BACK437 });
+await test('437: ... nor at one that has another page of the offer open meanwhile', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  await done437(s, p, q); await offer437(s, p, q); const load = s.sim._AUTOLOAD_LOAD; s.sim._AUTOLOAD_LOAD = async () => { throw new Error('You can\'t load tool 1 yet'); };
+  await p.tap('PLA'); await p.tap('Any PLA'); await p.tap('Load tool 1'); await p.see('You can\'t load tool 1 yet'); s.sim._AUTOLOAD_LOAD = load; await says437(p); await sleep(600);
+  await q.tap('Not now'); await q.see(TUBE437, 5000); await sleep(600); await q.tap('Finish'); await q.gone(TUBE437, 5000); await sleep(600);
+  await p.tap(await p.js(`[...document.querySelectorAll('button')].some((b)=>b.innerText.trim()==='Close')?'Close':'OK'`)); await sleep(2500); eq([await tube437(p), await p.js('dockside.s.prompt')], [[], null], 'after Finish at the other one');
+}), { speed: 5, before: BACK437 });
+await test('437: “Finish” leaves the page also when the offer over it was only closed in Mainsail, and the printer says nothing', 'control=1', async (p, { s }) => {
+  await done437(s, p); await offer437(s, p); s.sim.respond('// action:prompt_end'); await p.see(TUBE437, 5000); await p.ready('Finish'); await sleep(600); const n = s.sim.store.length;
+  await p.tap('Finish'); await p.gone(TUBE437, 6000); eq(s.sim.store.slice(n).filter((x) => /prompt_end/.test(x.message)).length, 0, 'said by the printer'); await sleep(2500); eq(await p.js('dockside.s.prompt'), null, 'and it stays away');
+}, { speed: 5, before: BACK437 });
+await test('437: ... nor does a screen that loses its connection meanwhile', 'control=1', async (p, { s }) => {
+  const cut = async (then = () => {}) => { s.cut(); then(); await p.see('Printer connection lost'); };
+  await done437(s, p); await offer437(s, p); await says437(p); await cut(); await p.see('Filament in tool 1', 20000); await sleep(600); eq(await tube437(p), [], 'while the offer is up');
+  await p.tap('Not now'); await p.see(TUBE437, 5000); await sleep(600); await offer437(s, p); await says437(p);
+  s.sim.speed = .5; await cut(() => LOAD437(s.sim)); await p.see('Push the filament', 30000); eq(await tube437(p), [], 'while the tool is fetched');
+}, { before: BACK437 });
+
+// (a print waits for somebody to empty the bin, and the head goes over that bin for a filament change from another screen)
+await test('437: nobody is sent to the full waste bin while another screen changes the filament in that pause', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const BIN = 'Empty the bin and put it back', other = async (label) => { await q.ready(label); await q.tap(label); }; s.sim.scenarios.print(); for (const w of [p, q]) await w.see('Printing'); await s.sim.scenarios.binfull(); for (const w of [p, q]) await w.see(BIN); await sleep(900);
+  await other('Later'); await q.see('Paused'); await other(`Change filament on T${s.sim.o.indx_toolchanger.tool}`); await other('Change filament'); await p.see('Keep your hands out of the printer. The printer is still moving.', 5000); await says437(p);
+  await p.see('55 mm back', 30000); eq(await p.js(`said.filter((x)=>x.includes('${BIN}')).length`), 0, 'from then on');
+}), { speed: 2, before: BACK437 });
+
 // --- The simulated printer and the tests themselves ---
 // (tests)
 const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');
@@ -2380,5 +2424,25 @@ await test('422: the page on the display of the Raspberry Pi is wide at 1280 x 7
   }
   await p.size(1280, 720); await sleep(400); eq(await wide(), [0, 0, 1280, 720, true, false, false], 'and back'); await p.tap('STOP'); await p.see('Tap again within 4 seconds'); eq(s.sim.o.webhooks.state, 'ready', 'one tap');
 });
+
+// --- 439: what heats, and a chamber that has become critical while it waited for the connection: [what, the line, the press, and what comes before it]
+const LATE439 = [['Heat', /M140 S60/, `dockside.acts.hgo()`, `dockside.acts.heat('bed');dockside.acts.hset(60)`], ['Unload', /UNLOAD_FILAMENT/, `dockside.acts.run()`, `dockside.acts.tfil('unload,1')`], ['Clean', /CLEAN/, `dockside.acts.cleanrun()`, `dockside.acts.sheet('clean')`],
+  ['a cold pull', /COLD_PULL/, `dockside.acts.coldrun(0)`], ['the heater test', /SELFTEST/, `dockside.acts.calrun()`, `dockside.acts.cal('heaters')`]];
+for (const [what, script, press, first] of LATE439) await test(`439: ${what}, held back by a silent connection, is not sent into a chamber that has become critical meanwhile`, 'control=1', async (p, { s }) => {
+  const { sim } = s, air = (state, t) => { sim.guardAir = () => {}; Object.assign(sim.o.chamber_protection, { state, temperature: t }); sim.o['temperature_sensor chamber'].temperature = t; sim.publish(); }, late = async () => { s.quiet(); await sleep(3300); await p.js(`${press};0`); await sleep(300); };
+  await p.see('Ready'); if (first) await p.js(`${first};0`); await sleep(1200); const got = sentTo(s); await late(); air('critical', 70); s.back(); await p.see('The chamber is too hot. The printer keeps the heaters off until', 6000); await p.see('No command was sent'); eq(got(script), [], 'not sent'); air('ok', 40); await sleep(500);
+  await p.js(`dockside.s.errors=[];dockside.set({flow:null,cal:null,sheet:null});${first || ''};0`); await sleep(1200); await late(); s.back(); for (let i = 0; i < 30 && !got(script).length; i++) await sleep(100); eq(got(script).length > 0, true, 'into one that is not, it goes out');
+});
+await test('439: ... and what only cools goes out all the same', 'control=1', async (p, { s }) => {
+  const { sim } = s; sim.o.heater_bed.target = 60; sim.publish(); await p.see('Ready'); await p.ready('Cool down'); const got = sentTo(s); s.quiet(); await sleep(3300); await p.js('dockside.acts.cooldown();0'); await sleep(300); sim.guardAir = () => {}; Object.assign(sim.o.chamber_protection, { state: 'critical', temperature: 70 }); sim.publish(); s.back();
+  for (let i = 0; i < 30 && !got(/TURN_OFF_HEATERS/).length; i++) await sleep(100); eq([got(/TURN_OFF_HEATERS/).length > 0, sim.o.heater_bed.target], [true, 0], 'sent');
+});
+
+// (the error says why, once, on each screen that is there then)
+await test('441: why the heaters weren’t tested is there on the other screens, and after a reload', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const WHY = 'The INDX head has faults. Clear them with INDX_HEAD_CLEAR_FAULTS', opens = async (w) => { await w.js(`dockside.acts.go('care');dockside.set({care:'cal',cal:null});0`); await w.see('Heaters not tested', 9000); await w.tap('4 Heater test'); await w.see(WHY); await w.see("The test didn't start"); };
+  Object.assign(s.sim.o.indx_heater_selftest, { nozzle: 'failed', nozzle_message: 'it heats too slowly', bed: 'passed' }); s.sim.o.indx_head.latched_faults = ['nozzle_max_temp']; s.sim.publish(); await p.js(`dockside.acts.go('care');dockside.acts.cal('heaters');0`); await p.ready('Start', 9000); await p.tap('Start'); await p.see('No result', 20000); await p.see(WHY);
+  await q.see(WHY); await q.tap('OK'); await opens(q); await q.shot('heaters-refused-other'); await p.tap('Back to calibration'); await opens(p); await p.reload(); await p.see('Ready', 20000); await opens(p);
+}), { before: (sim) => next(sim, true, true, true, true, true, true) });
 
 process.exit(only.unknown('test/socket.mjs') || bad ? 1 : 0);

@@ -18,7 +18,7 @@ something.
   names, also when you have put a newer one there. With `--no-dockside` the update leaves Dockside as it is. **Settings**,
   **About and messages** says which version you have.
 - **To practice without a printer:**
-  [the Dockside demo](https://hyiger.github.io/dockside/app/?port=fan&beeper=1&reader=1).
+  [the Dockside demo](https://hyiger.github.io/dockside/app/?port=back&beeper=1&reader=1).
   The printer behind it is simulated, so nothing can break. It has the newest printer software, a beeper and
   an NFC reader. The buttons under **Simulate an event**, below the screen, cause what you would have to wait for:
   a full waste bin, a tangled spool, or a nozzle that falls off. Nearly everything on this page can be tried
@@ -512,6 +512,11 @@ window back.
 Your printer needs a version of its software from December 27, 2026, or later for this. An older one cancels the
 print when a tool change fails.
 
+**Chamber too hot**, or **Chamber temperature lost.** The printer has turned the heaters off and canceled the print. Until the
+chamber has cooled down, or its temperature can be read again, it turns every heater off at once. So **Preheat**, **Start print**
+and everything else that heats is gray, and says why. Let the chamber cool down. If the message says to check that the chamber
+sensor is plugged in, the chamber shows "--": look at its plug with the printer switched off.
+
 **No connection to the printer?** Dockside says so, and goes on by itself when it is back. A load that you were in the
 middle of goes on where it was, with the spool you chose. When Klipper has not started after a minute, there are
 buttons to restart it or the Raspberry Pi. **Hold** one of them.
@@ -564,6 +569,9 @@ heat, and retract 60 mm. If the head has no tool, the page offers to pick one up
 **Fans and light** at the top has the fans, the air filter and the chamber light:
 
 ![Fans and light: part cooling, chamber fans, air filter, chamber light](tutorial/control-air.png)
+
+When the chamber is too hot, the printer holds the chamber fans and the air filter at full speed. Their bars are gray then, and
+the page says until when. Afterwards they have the speed from before.
 
 ## Care: cleaning and calibration
 

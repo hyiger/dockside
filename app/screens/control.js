@@ -1,6 +1,6 @@
 // Control: move, the extruder (feed.js), fans and light
-import { s, gcode, forPrint, unread, motorsOff, readProfiles } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
+import { s, gcode, chamberTill, forPrint, unread, motorsOff, readProfiles } from '../store.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, stepSays, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 import { plateFirst } from './plate.js';
@@ -24,7 +24,7 @@ const placed = (...i) => i.every((n) => typeof pos(n) === 'number');
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
-  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : waitsNow(true) ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move());
+  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : heldBack() ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move());
 }
 acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ control: k, ...(feed ? { hand: null } : {}) }); if (feed) readProfiles(); };
 // (a flick sideways: the tab beside it)
@@ -38,7 +38,7 @@ function move() {
   // mean nothing, so none is shown.
   const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i))?.toFixed(1) ?? '--' : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
   return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move">
-   <div class="map ${xy && !step ? '' : 'still'}" ${xy && !step ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !step, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : heldBack() ? `<span class="w">${WAIT}</span>` : xy ? 'Touch and hold to move the printhead here' : homed('x') && homed('y') ? 'Printhead position unknown' : 'Home the printer first'}</p></div>
+   <div class="map ${xy && !step ? '' : 'still'}" ${xy && !step ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !step, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : heldBack() ? `<span class="w">${WAIT}</span>` : stepSays() || (xy ? 'Touch and hold to move the printhead here' : homed('x') && homed('y') ? 'Printhead position unknown' : 'Home the printer first')}</p></div>
    <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
    <div class="side"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, tag: seen(held(), fault()), off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
@@ -67,9 +67,12 @@ acts.park = () => (occupied() ? toast('Print in progress') : heldUp() || stillMo
 acts.pickup = (n) => { set({ sheet: null }); if (occupied()) return toast('Print in progress'); if (heldUp() || stillMoves()) return; gcode(`SCREEN_PICK TOOL=${n}`, onlyAlone()); };
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) * 100;
+const CHAMBER_FANS = 'fan_generic chamber_fans', FILTER = 'fan_generic filtration_fan';
 function air() {
   const v = (key) => Math.round((s.p[key]?.speed || 0) * 100), want = s.p.chamber_cooling?.target, auto = want != null;   // (with a target the printer sets them itself, once a second)
-  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v('fan_generic chamber_fans'), { zero: 'Off', off: auto })}${s.have && !s.have.has('fan_generic filtration_fan') ? '' : slider('filter', 'Air filter', v('fan_generic filtration_fan'), { zero: 'Off' })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
+  // (and with a chamber that is too hot or can't be read it holds them at full speed, also those of a target.  What they are set to meanwhile they get only afterwards)
+  const has = (key) => !s.have || s.have.has(key), list = s.p.chamber_protection?.held_fans, holds = (key) => Array.isArray(list) && list.includes(key), full = [[CHAMBER_FANS, 'the chamber fans'], [FILTER, 'the air filter']].filter(([k]) => has(k) && holds(k)).map(([, x]) => x).join(' and ');
+  return `<div class="air">${slider('fan', 'Part cooling', v('fan'), { zero: 'Off' })}${slider('chamber', auto ? 'Chamber fans (automatic)' : 'Chamber fans', v(CHAMBER_FANS), { zero: 'Off', off: auto || holds(CHAMBER_FANS) })}${!has(FILTER) ? '' : slider('filter', 'Air filter', v(FILTER), { zero: 'Off', off: holds(FILTER) })}${slider('light', 'Chamber light', Math.round(lit()), { zero: 'Off' })}</div><p class="tip">Drag anywhere on a slider or tap to adjust it by one step.${full ? ` The printer holds ${full} at full speed until ${chamberTill()}.` : auto ? ` The print asks for a chamber of ${Math.round(want)} °C, so the printer controls the chamber fans.` : ''}</p>`;
 }
 // (from here and from Adjust, for the print that runs or for the time without one.  A print that a computer sends has no
 // Adjust: this page is there in all of them)

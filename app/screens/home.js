@@ -2,13 +2,13 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
+import { s, gcode, chamber, chamberLost, plugNow, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
-import { plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
+import { startsSoon, plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
 import { pullOpen, askOpen, askGone, binBack, binAway, askAway, calAway, titleOf } from './flow.js';
 import { cams } from './cam.js';
-import { reached, printFile, printName, ui, set, acts, icon, btn, esc, deg, hm, clock, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, worksOn, workLine, KEEP_OUT, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
+import { reached, printFile, printName, ui, set, acts, icon, btn, esc, deg, hm, clock, heatBtn, timeLeft, leftText, finishText, titled, plainName, tools, tool, held, printing, occupied, hostJob, macro, cols, toolCard, swatch, head, fault, faultText, recover, recoverText, failedChange, pressed, seen, toast, atRest, atWork, worksOn, workLine, KEEP_OUT, coolDown, pausedWith, wrongTool, changeLeft, goOnBtn, objectsLeft, allSkipped, binAsks, toHear } from '../ui.js';
 
 const lit = () => (s.p['led chamber_light']?.color_data?.[0]?.[3] || 0) > 0;
 // (the camera of the printer, when it has one, at any time: in a print the page of the print has it
@@ -21,15 +21,21 @@ acts.cooldown = () => (occupied() ? toast('Print in progress') : coolDown('TURN_
 acts.light = (on) => gcode(`SET_LED LED=chamber_light WHITE=${+on ? 0.5 : 0}\nSET_PIN PIN=aux_light VALUE=${+on ? 1 : 0}`);
 
 export function temps(cls = '') {
-  const { extruder: e = {}, heater_bed: b = {} } = s.p, c = s.p['temperature_sensor chamber'] || {}, n = held();
+  const { extruder: e = {}, heater_bed: b = {} } = s.p, n = held();
   const one = (k, ico, label, o, act) => `<button class="temp ${o.target > 0 ? 'hot' : ''}" data-act="${act}" data-arg="${k}" ${act ? '' : 'disabled'}><span>${icon(ico, 28)}${label}</span><b>${deg(o.temperature)}</b><i>${o.target > 0 ? 'to ' + deg(o.target) : act === 'heat' && o.temperature != null ? 'off' : ''}</i></button>`;
-  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', c, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
+  return `<div class="temps ${cls}">${one('nozzle', 'nozzle', n >= 0 ? `Nozzle T${n}` : 'Nozzle', n >= 0 ? e : { temperature: null }, n >= 0 ? 'heat' : '')}${one('bed', 'bed', 'Bed', b, 'heat')}${one('heat', 'chamber', 'Chamber', { temperature: chamber() }, 'readings')}</div>`;   // (the chamber has no heater: a tap shows how it went)
 }
 
 // What the printer does about a chamber that is too hot, or that it can not read ('' nothing)
 // (aloud: for who hears it.  Nothing that is read out has a number in it that changes by itself: it would be read again
-// with each degree)
-const chamberText = (aloud = false) => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${c.temperature == null ? 'Chamber temperature unavailable' : aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
+// with each degree.  A sensor that says 0 has lost its plug, maybe: that is the only thing that a hand can do about it, and it is said
+// with the printer switched off, and only when plugNow in store.js says so.  Who hears it isn't told anew each time that the head has
+// stopped.  steady: whatever is due, for who asks whether this is still the same trouble)
+const chamberText = (aloud = false, steady = false) => {
+  const c = s.p.chamber_protection, off = c?.state === 'critical', lost = chamberLost(); if (!c?.state || c.state === 'ok') return '';
+  if (lost === 'plug' && (steady || (aloud ? !(occupied() || startsSoon()) : plugNow()))) return `Switch off, check chamber sensor plug: ${off ? 'heaters off' : 'fans at full speed'}`;   // (longer doesn't fit there)
+  return `${lost ? 'Chamber temperature unavailable' : aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`}: ${off ? 'heaters off, fans at full speed' : 'fans at full speed'}`;
+};
 // The small fan on the printhead that keeps the filament above the nozzle cold: the printer saw it stand still, and not turn since
 // (its question is gone as soon as anybody closes it, at any screen, and a screen that is opened since has never seen it)
 export const fanStopped = () => !!s.p.indx_heatbreak_fan?.stalled;
@@ -92,7 +98,7 @@ const backupRow = () => { const b = backupSays(); return b ? `<button class="lat
 // What is wrong while a print waits or goes on, the most urgent first: [what tells it from anything else, its words].  (Each
 // fan by itself, and the chamber without its degrees: what changes by itself, or becomes less, is nothing new.  See nap)
 const undone = () => (changeLeft()?.waits ? 'The filament change isn’t finished' : allSkipped() ? 'All objects are skipped' : '');
-export const troubles = () => [[fault(), faultText()], [binAsks() && 'bin', 'The waste bin is full'], [chamberText(true), chamberText()], [fanText(), fanText()], [stuckText(), stuckText()], ...fansOut().map((k) => [k, stuckText() || fansText()]), [undone(), undone()], ...poorBackups().map((x) => [`${x.n} ${x.why}`, backupSays().what])].filter(([k]) => k);
+export const troubles = () => [[fault(), faultText()], [binAsks() && 'bin', 'The waste bin is full'], [chamberText(true, true), chamberText()], [fanText(), fanText()], [stuckText(), stuckText()], ...fansOut().map((k) => [k, stuckText() || fansText()]), [undone(), undone()], ...poorBackups().map((x) => [`${x.n} ${x.why}`, backupSays().what])].filter(([k]) => k);
 // ... and the first of it, for where there is no room for more: the dark screen
 export const troubled = () => troubles()[0]?.[1] || '';
 // How a print stands that doesn't run: the title of its page
@@ -153,7 +159,7 @@ function status(aloud = false) {
   if (headFaults().length) return headRow();
   // (the setup of the printer: what it waits for or does comes before the word of the printer's
   // own display, which is the name of the step only; that it is not done yet comes after it)
-  const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
+  const up = setupSays(aloud), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
   if (says && ['waits', 'runs'].includes(up.k)) return says;
   // (a print that a host sends, or a pause with no print: nothing here is free.  How it stands comes behind what is wrong with
   // it, as this page has no Resume for it)
@@ -190,7 +196,7 @@ export function home() {
   // (the cancel of a scheduled print is the last of them, as that of one that waits for the plate: a second press on "Plate is clear" must
   // not cancel what the first one has just set)
   return head(host ? (hostWaits() ? 'Paused' : 'Printing') : busy ? 'Working' : up.head || 'Ready', status(), recover() + (held ? '<button class="chip alarm" data-act="endpause">End pause</button>' : '') + (host && binAway() ? '<button class="chip alarm" data-act="askback">Continue print</button>' : askChip()) + (pullOpen() ? '<button class="chip alarm" data-act="sheet" data-arg="pullopen">End cold pull</button>' : '') + (askOpen() ? '<button class="chip alarm" data-act="askagain">Show prompt</button>' : '') + (up.label && !fresh && !askOpen() && !(up.k === 'waits' && calAway()) ? `<button class="chip ${up.alarm ? 'alarm' : ''}" data-act="setup" data-arg="${up.arg}" ${host || s.running > 0 ? 'disabled' : ''}>${up.label}</button>` : '') + (waiting() ? (host ? '' : `<button class="chip alarm" data-act="plateok" data-tag="${esc(plateTag())}" ${atWork() ? 'disabled' : ''}>Plate is clear</button>`) + `<button class="chip" data-act="unwait" data-tag="${esc(plateTag())}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + (many || host || waiting() || (up.label && !fresh) ? '' : `<button class="chip" data-act="select">${icon('many', 30)}Select tools</button>`) + (macro('PRINT_AFTER').file && !waiting() ? `<button class="chip" data-act="unlater" data-arg="${esc(macro('PRINT_AFTER').id ?? '')}" aria-label="Cancel the scheduled print">Cancel</button>` : '') + topRight()) +
-    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${btn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
+    `<div class="home">${many ? selection() : `<div class="left">${temps()}<div class="pair">${heatBtn('Preheat', 'preheat', { off: host || s.running > 0 })}${btn('Cool down', 'cooldown', { off: host || s.running > 0 || !hot() })}</div>${fresh ? btn(up.label, 'setup', { arg: up.arg, cls: 'primary big', ico: 'target', off: host || s.running > 0 }) : btn('Print a file', 'go', { arg: 'files', cls: 'primary big', ico: 'play' })}</div>`}
     <div class="tools c${cols(list.length)}">${list.map((t) => toolCard(t, many ? 'sel' : 'tool', { on: many && ui.sel.has(t.n) })).join('')}</div></div>`;
 }
 
@@ -254,12 +260,12 @@ function print() {
   const title = STANDS[st.state] || (p.indx_toolchanger?.busy ? 'Changing tools' : st.print_duration > 0 ? 'Printing' : 'Preparing to print');
   // (what the buttons of a pause are for: a filament change that has stopped goes on, or the print does, with its tool)
   const due = failedChange(), open = changeLeft(), wrong = wrongTool(), starved = !wrong && stuckNow()?.cause === 'empty' && stuckNow().stuck_tool === n, idle = s.running > 0 || p.indx_toolchanger?.busy;
-  const pick = () => btn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
-  const goes = () => btn('Resume', 'resume', { cls: wrong === 'likely' || starved ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
+  const pick = () => heatBtn(`Pick up T${pausedWith()}`, 'fetch', { arg: pausedWith(), cls: wrong === 'mapped' ? '' : 'primary', ico: 'nozzle', hold: true, tag: seen(job(), n), off: idle, sub: 'Hold' });
+  const goes = () => heatBtn('Resume', 'resume', { cls: wrong === 'likely' || starved ? '' : 'primary', ico: 'play', hold: true, tag: seen(job(), n), off: s.running > 0 });
   // (a tool that pulls no filament: another one is what it needs, and the print would go on without)
-  const change = () => btn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { cls: starved ? 'primary' : '', ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
+  const change = () => heatBtn(cur && !cur.empty ? `Change filament on T${n}` : 'Change filament', 'm600', { cls: starved ? 'primary' : '', ico: 'filament', off: n < 0 || s.running > 0 || !!open || wrong === 'sure' || !!due });
   const two = st.state !== 'paused' ? [pauseBtn('primary'), change()] : fault() ? [btn(recoverText(), 'recover', { cls: 'primary', ico: 'warn', off: due ? atWork() : s.running > 0 }), change()]
-    : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [btn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
+    : open ? (open.waits ? [goOnBtn(open), change()] : [goes(), goOnBtn(open, 'Continue change', '')]) : n < 0 && pausedWith() !== -1 ? [heatBtn('Pick up a tool', 'sheet', { arg: 'pick', cls: 'primary', ico: 'nozzle', off: idle }), change()]
       : wrong === 'likely' ? [pick(), goes()] : wrong === 'mapped' ? [goes(), pick()] : wrong ? [pick(), change()] : starved ? [change(), goes()] : [goes(), change()];
   return head(title, printSays(), (st.state === 'paused' ? '' : recover()) + askChip() + topRight()) +
   `<div class="print"><div class="shot"><button class="thumb" data-act="view" aria-label="Enlarge preview">${thumb(f)}</button>${!over && objs > 1 ? `<button class="objb" data-act="viewbed">${icon('grid', 28)}${objs} objects</button>` : ''}${cams().length ? `<button class="objb camb" data-act="viewcam">${icon('eye', 28)}Camera</button>` : ''}</div>

@@ -53,7 +53,8 @@ In the tables of part 5, *Where* lists every place where the case has to pass. *
 | `/app/?port=next` | notes what a tool gets when its load feeds, and asks for the spool itself (#417, #418) |
 | `/app/?port=needs` | also looks itself, when a command runs, whether it is still for this print, this height and this filament (#493 to #495, `NEEDS.md`, 44 to 48) |
 | `/app/?port=asks` | also looks whether it is still for that plate, that pause, that version of the file and that filament: the port since hyiger/coreone-indx-klipper#509, #510 and #511 (`NEEDS.md`, 49 to 52) |
-| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54). The newest |
+| `/app/?port=fan` | also refuses a *Resume* itself while the heat break fan is known to stand still, and what is for a tool that has another nozzle by then: the port since hyiger/coreone-indx-klipper#523 (`NEEDS.md`, 53 and 54) |
+| `/app/?port=back` | also brings back an offer to load that was covered, takes PCTG for no PC, keeps a heater test that was refused, takes a chamber sensor that says 0 for one without a reading, and counts filament that left in a print when it comes back: the port since hyiger/coreone-indx-klipper#585 to #590. The newest |
 | `/app/?port=next&fdb=on&reader=1` | `next` with Filament DB switched on and an NFC reader for spools (hyiger/coreone-indx-klipper#423) |
 | `/app/?keep=0` | doesn't keep the tools of a scheduled print. Dockside has to say so in LATE-1 |
 
@@ -126,9 +127,9 @@ The browser tests can be added there once they pass reliably on GitHub's compute
 
 For a version to be released, also:
 
-- [ ] `npm run test:newest`: `test/run.mjs` once more, with the newest printer (`PRINTER=fan`). A test that names no printer runs with
+- [ ] `npm run test:newest`: `test/run.mjs` once more, with the newest printer (`PRINTER=back`). A test that names no printer runs with
       the one from before #414 otherwise ([SAFETY.md](SAFETY.md), "What the port closes by itself"). `PARTS=4` does it in four parts.
-- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next`, `--needs`, `--asks` and `--fan`.
+- [ ] `test/order.mjs 1000..1100`: numbers that aren't among the fixed ones, and the same with `--414`, `--415`, `--next`, `--needs`, `--asks`, `--fan` and `--back`.
 - [ ] A look at every picture in `shots/`: nothing cut off, nothing on top of something else.
 
 Tests that fail only when several run beside each other, and pass alone, are noted but don't hold a version up.
@@ -165,7 +166,7 @@ rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glid
 | ID | Do | Expect | Where | Automated |
 | --- | --- | --- | --- | --- |
 | HOM-1 ◆ | Compare the cards with the printer: number, material, color, nozzle, empty, **Active** | All as it is. The active tool is the one in the head | S L | `home with 4 tools` |
-| HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree | L R | `temperatures, nozzle and bed each on its own` |
+| HOM-2 | Compare the temperatures of nozzle, bed and chamber with Mainsail, cold and hot | The same to a degree. Only the chamber can be about 3° warmer here while the bed is hot: the printer corrects what its sensor reads, and goes by that | L R | `temperatures, nozzle and bed each on its own` `442:` |
 | HOM-3 | Look for **Check offsets** on a tool that was measured and on one that wasn't | Only on the one that wasn't | S L | `215:` |
 | HOM-4 | Switch the light with the bulb at the top. Switch it in Mainsail | The light and the bulb follow, from both sides | R D | `the light and the switches do what they said` |
 | HOM-5 | Tap the camera, leave it open for a minute, close it. At a computer or phone, also with the printer's other names in the address | A moving picture of now. Fetched only while it is open | S L D | `the live camera`; in `test/socket.mjs`: `camera: listed by the home name` |
@@ -219,6 +220,7 @@ rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glid
 | FIL-24 | Load two tools on a phone. Put it away at the first question, and go on at the screen up to the second one. Then take the phone again | It goes on with the second tool. Where the printer didn't keep the first spool, it says at the end which tool to check | S R P | in `test/socket.mjs`: `308: a row that goes on` |
 | FIL-25 | In a filament change of a print, load the page anew before you pull the old filament out | It says that there is filament at the inlet, and to make sure that it's the new one. After the inlet was empty once it says **Filament detected at the inlet** | S R | `313:` `130:` |
 | FIL-26 | Begin a load, close its question in Mainsail with the X, and load the page anew. Then the same with a filament change of one tool and of several, with the question whether filament came out, and once with a finished print that is still on Home | After 3 seconds **Home** says that the load of T*n* isn’t finished. **Show prompt** brings the question back, and both its answers work | S R D | `332:`; in `test/socket.mjs`: `332:`; all of `test/order.mjs` |
+| FIL-27 | Push filament into an empty tool while **Cold pull complete** is still open. On the printer also: leave the question about the filament unanswered, start the cold pull of another tool in Mainsail, and do it here to its end. Then with a second screen: push filament in again, and take the load there or in Mainsail | The question comes in place of **Cold pull complete**, and since hyiger/coreone-indx-klipper#585 the unanswered one comes back there by itself. A material and **Another material** open the choice of the filament, and nothing moves before the hold. Only a load that begins ends that page. After **Not now** it is back within a second or two, also when **Another spool**, **Another material** and **Back**, or a load that the printer refused came before. Until then, and while the tool is fetched, no screen asks for a hand at the PTFE tube. After **Finish** at one screen it is back at none, and not at a phone either that was locked meanwhile | S R D | `437:`; in `test/socket.mjs`: `437:` |
 
 ### Heat
 
@@ -230,6 +232,7 @@ rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glid
 | HEAT-4 | **Cool down** | All targets are 0, in Mainsail too | S R | `234:` |
 | HEAT-5 | Heat, then touch nothing for 10 minutes | The printer switches the heaters off, and the page shows it | R | – |
 | HEAT-6 | **Pause** a print, tap the nozzle and set 10 °C more. **Resume**. Then **Pause** again, wait more than 10 minutes, set 10 °C more and **Resume** | The first time the print goes on with the new temperature. The second time the page says before you heat that **Resume** goes back to the one from before the pause, and it does. With a filament change that has stopped in the middle, it says that the change and the print go on at the old one | S R | `383:` |
+| HEAT-7 | `SET_FILAMENT TOOL=3 TYPE=PCTG` in the console, for the tool in the head. Open **Preheat**, then `CLEAR_FILAMENT TOOL=3` and **Control**, **Extruder**. The same with PETGCF, PPS and PAHT, then with PETG-CF, PLA+ and PA6-CF | The first four have no temperatures: **Preheat** says "No preset for PCTG", and **Extruder** asks for the material or a temperature. The last three get those of PETG, PLA and PA. A material that was added at the printer under its full name has its own | S R | `438:` |
 
 ### Files
 
@@ -301,7 +304,7 @@ rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glid
 | RUN-6 | The same, and push nothing in. **Continue**, then **Cancel print**, **Keep printing**, and **Cancel print** for good. Once more at the question about the color | **Continue** says that the sensor sees no filament. The print ends, and the question with it | S R | `381:` |
 | RUN-2 ◆ | The same with a backup | The second tool goes on by itself, in the same place. Home and the print page name both | S R | `227:` `a tool that has taken over is no backup any more` |
 | RUN-3 | The same with `?runout=m600` | It asks, and says that it doesn't go on by itself | S | `50:` |
-| RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It asks to empty the bin. A printer from before 2026-12-27 prints on meanwhile, and a newer one pauses for it (FLT-23). The count starts at zero | S R | `prompts: autoload and waste bin` |
+| RUN-4 | The waste bin gets full in a print. Empty it, **Emptied** | It asks to empty the bin. A printer from before 2026-12-27 prints on meanwhile, so there the question says to keep your hands out, and the way: **Later**, pause the print, and then **Bin emptied** under **Care**, **Waste bin**. A newer one pauses for it (FLT-23). The count starts at zero | S R | `prompts: autoload and waste bin` |
 | RUN-5 | Two backups. Cut the filament of the printing tool, then that of the first backup. Then the same with a nozzle of another size in the second one | Both go on, one after the other, and Home names who waits for whom. With the other nozzle the second one is refused, and the print pauses for a filament change. While it prints, the card of each tool says what is wrong with the one that follows | S R | `order: a print that fits` `order: the second one` |
 
 ### Control
@@ -313,7 +316,7 @@ rests. On a Mac `--enable-features=ExperimentalFlingAnimation` makes Chrome glid
 | CTL-3 | Go to every edge with 50 mm | It stops at the limit, with a word, and touches nothing. **Not near the docks for the first time without a hand at STOP** | S R | `control: home, map, arrows, fans` |
 | CTL-4 | *Hold* a place on the drawing of the bed, in each corner | The head goes there, and not mirrored | S R D | `the map sends no distance` |
 | CTL-5 | **Motors off**. Move the head by hand. Try an arrow | It moves freely. The arrow asks for **Home** first | S R | `control: home, map, arrows, fans` |
-| CTL-6 | **Fans and light**: each fan, the filter, the light | The one that is named, at that strength. 0 is off | S R | `control: home, map, arrows, fans` |
+| CTL-6 | **Fans and light**: each fan, the filter, the light. Then only in the simulator: **Chamber too hot** | The one that is named, at that strength. 0 is off. In a chamber that is too hot the chamber fans and the filter are at 100% and gray, and the page says until when. After that they have the strength from before | S R | `control: home, map, arrows, fans` `440:` |
 | CTL-7 | Tap **Home** after a print whose plate isn't cleared yet, and the first time that Dockside controls this printer | It asks whether the plate is clear before Z is homed. A file asks for it too, until it was said once | S R | `plate: Home and a cold pull`; in `test/socket.mjs`: `349:` |
 | CTL-8 | Tap an arrow several times in a row, with 1 mm | Each tap moves, without a wait in between | S R | `368: an arrow is tapped` |
 
@@ -340,7 +343,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | CAL-3 | **Homing** | A result that is close to the last one | S R | `calibration: sensors, homing, bin` |
 | CAL-4 ◆ | **Docks**, one dock. First with a tool in the head. Once with two docks, and a short print from another interface between them that leaves its tool in the head | It asks to park that tool before the screws are tightened, and measures nothing until then. Between two docks it asks to loosen the screws for that, and to tighten them again. It asks for the push only when the motors are off and nothing moves. The result is close to the last one. Until **All loosened**, no tool is picked up and no print starts, also after a reload | S R | `calibration: docks` `203:` `354:` `378:` |
 | CAL-5 ◆ | **Docks**: give up at the push, then **It's in the middle** | Until then nothing homes, moves or prints. After it, home works | S R | `again: after a dock is given up` `251:` |
-| CAL-6 | **Heater test** | Each heater that is named, and off at the end | S R | `calibration: heaters` |
+| CAL-6 | **Heater test**. Then only in the simulator: **Heat break fan stops**, and the test once more. Look at the card, and open it again | Each heater that is named, and off at the end. While the fan stands still only the bed is tested. The card says **Nozzle not tested** then, and its page why. A test that the printer refuses as it begins is there as **Heaters not tested**, in the place of the result before it. When the tool can't be picked up after **Start**, the test isn't sent and the printer keeps nothing: that page says why, and the card stays as it was. While a print runs, or one is scheduled for the next ten minutes, the page says what went wrong and not what to do in the printer. Where it can't tell the two apart, it says that there is a reason, and when it is shown | S R | `calibration: heaters` `441:` |
 | CAL-7 | **Bin position** | The head finds the bin. A purge after it lands inside | S R | `calibration: sensors, homing, bin` |
 | CAL-8 | **Tool offsets**, one tool, then all | Close to the last ones. A two-color print fits together | S R | `calibration: list, offsets, save` |
 | CAL-9 | **Bed mesh** | The picture has the hills where a ruler or Mainsail shows them | S R | `calibration: bed` `115:` |
@@ -379,12 +382,13 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns. **Resume** asks first whether it's fixed, and so do **Load again**, **Pick up T**n and **Continue** in a filament change whose nozzle was turned off meanwhile. A fan that stops while **Resume** waits brings the question too. Cancel the print: the question goes | S | `434: the fan` `273:` `306:` |
 | FLT-21 | Only in the simulator: in a filament change of a print, **Nozzle falls off** (hyiger/coreone-indx-klipper#435). Not on the printer: the nozzle is hot, and in the waste bin | Dockside says which tool it was. **Pick up T**n **from its dock**, held, brings the question of the change back | S | `435:` |
 | FLT-22 ◆ | Only in the simulator at first: **Tool isn’t parked**, **Tool isn’t picked up** and **Printhead stuck in a dock**, in a print (hyiger/coreone-indx-klipper#473). **Later**, then **Finish tool change** | It names the dock and what to look at. Nothing asks for a hand while the head may move, or to push the head while the nozzle is heated. *Resume* and *Change filament* can't be pressed. With the X and Y motors on, the words about pushing the head go, and **Turn motors off** is there: nothing moves. After **Try again** the print goes on | S | `change:` `303:` |
-| FLT-23 | Only in the simulator at first: **Waste bin full** in a print (hyiger/coreone-indx-klipper#469). **Later**, **Resume**, then hold **Emptied**. Then *Care*, *Waste bin*: switch the pause off, and again | The print pauses, and goes on after the answer. With the switch off it only says so | S | `bin:` |
+| FLT-23 | Only in the simulator at first: **Waste bin full** in a print (hyiger/coreone-indx-klipper#469). **Later**, **Resume**, then hold **Emptied**. Then *Care*, *Waste bin*: switch the pause off, and again | The print pauses, and goes on after the answer. With the switch off it only says so, and that the print has to be paused before you empty the bin | S | `bin:` `437: nor does a question` |
 | FLT-24 | Only in the simulator at first: **Another fan stops** in a print, four times (#467) | The top line names the fans, and a tap says what each is for. The print goes on. Pause and resume it with that page open: it says that there is no warning, and not that the fans turn. When the print ends, the page closes | S | `fans:` `312:` |
 | FLT-25 | Only in the simulator: `test/socket.mjs`, a paused print that another one takes the place of while **Resume**, **Pick up T**n or **Park in dock** n is on its way | A printer that lists `print_check` refuses it. Another one takes it, and the page says so | S | in `test/socket.mjs`: `311:` |
 | FLT-26 | Only in the simulator: load two tools. While **Load** asks for the filament of the first, **Heat break fan stops**. Answer, and finish both | **Heat break fan stopped** comes up when the load is over, and not before. It stays until **OK**. The same after **Abort** | S | `unread:` |
 | FLT-27 | Only in the simulator (`said:` in `test/run.mjs`): the printer refuses **Turn off nozzle heater** or **Turn motors off** after a failed tool change, **Park nozzle** for an unknown nozzle, or **Cancel print** in a filament change | The reason stands on that page, once, under what it says to do. It's gone with the next try, with **Later**, and when another screen has settled it, and doesn't come up again | S | `said:`, `once:` |
 | FLT-28 | Only in the simulator (`once:` in `test/run.mjs`): while **Filament change** asks on this screen, the printer says that a scheduled print wasn't started. Cancel the print at another screen | **Scheduled print didn't start** comes up, and stays until **OK** | S | `once:` |
+| FLT-29 | Only in the simulator: **Chamber too hot** in a print, and once more. Then, with no print, **Chamber sensor unplugged** for six minutes with `?port=back`, and plug it in again | The first time only the line at the top says it, and the print goes on. The second time the print is canceled, and **Preheat**, **Start print**, **Start later**, loads and calibrations that heat are gray, with the reason, until the chamber is below 55 °C. **Cool down** and STOP work. Without its sensor the chamber is "--", and after five minutes the window says to check its plug | S | `439:` `440:` |
 
 ### Settings
 
@@ -412,6 +416,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | OWN-4 | Load it on the printer, look at a second screen | The same name and color there | R | `editor: in a filament change of a print` |
 | FDB-1 | Filament DB on, with a connection string, against your real one. Off again. Forget it | The spools are there, with their weights. The string is never shown or logged | S R | `Filament DB: off and on, a connection string, forgotten` |
 | FDB-2 | Load a spool, print something, compare the weight | It is less by about what the slicer said, once | S R | `Filament DB: the printer takes a print off its spool` |
+| FDB-7 | Cut the filament of the printing tool, no backup, with a spool from Filament DB in it. At the question, **Cancel print**. Then once more in a new print: push new filament in, go on, and let it end | The first time that spool has less by what was printed. The second time that tool is left out, as its filament was changed. A printer from before 2026-12-31 leaves it out both times | S R | `443: a spool that ran out` |
 | FDB-3 | Give a spool that is in one tool to another | Not possible, or it says where it is | S | `168:` `241:` |
 | FDB-4 | Start a print with a spool that has too little | It says how much is missing before the start | S R | `stock: too little` |
 | FDB-5 | Switch Filament DB's computer off, then print | It says that the amounts are unknown. The print starts after some seconds | S R | `235:` |
@@ -429,6 +434,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
 | SCR-5 | **Bed mesh** on one. Look at Home, **Control** and the page of a tool on the other. Then load the first one anew in the browser | Both say *Working* and to keep your hands out until the printer is at rest. **Home**, the arrows and everything that fetches a tool are off until then, and nothing moves afterwards by itself | S R | `352:` `368:` |
 | SCR-6 | Open the same one of your own filaments on both. Change its name on one and its color on the other, **Save** on both. Then change the name on both, and then delete it on one while the other has it open | Both changes are kept. The second name asks before it replaces the first. The deleted one doesn't come back unless you say so | R D | `411:`; in `test/socket.mjs`: `411:` |
+| SCR-7 | In a print that the full waste bin has paused (only in the simulator at first: **Waste bin full**): **Later** on one, then **Change filament**. Look at the other, and keep your hands out | The other says to keep your hands out as long as the head moves, and doesn't ask to empty the bin meanwhile. Then the question of the filament change is on both | S R | in `test/socket.mjs`: `437: nobody is sent` |
 
 ### On a phone
 

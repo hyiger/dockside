@@ -4,7 +4,7 @@
 // (looked at on 2026-12-15), runs g-code one script after another as
 // Klipper does, and its macros ask the same prompts, word for word, as
 // macros/*.cfg.  Temperatures and times are shortened.
-import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY } from './data.js';
+import { SPOOLS, FILES, HISTORY, TEMPS, ALIASES, INVENTORY, variant } from './data.js';
 
 // What a module of Klipper says, and what a macro says with RESPOND (the
 // printer has no [respond] default_type of its own)
@@ -37,6 +37,8 @@ const NOT_THAT = 'That answer was for a delayed print that is no longer waiting.
 const RAISES = new Set(('AUTOLOAD CALIBRATE_PRINTER CHANGE_ALL CHANGE_FILAMENT COLD_PULL INDX_RELEASE_NOZZLE LOAD_ALL LOAD_FILAMENT M600 PRINT_AFTER PURGE_FILAMENT SCREEN_FEED SCREEN_HOME SCREEN_LIVE_Z SCREEN_MOVE SCREEN_PARK SCREEN_PICK SELFTEST_PRINTER SETUP_PRINTER UNLOAD_ALL UNLOAD_FILAMENT WASTEBIN _AUTOLOAD_LOAD _AUTOLOAD_SPOOL _CAL_AGAIN _CAL_ASKED _CAL_BED_DOWN _CAL_BED_RUN _CAL_BIN_RUN _CAL_CHECK _CAL_CLOSE _CAL_DOCKS_DONE _CAL_DOCKS_START _CAL_DOCK_ASIDE _CAL_DOCK_ASK _CAL_DOCK_GO _CAL_DOCK_MEASURE _CAL_DOCK_ON _CAL_DOCK_SKIP _CAL_FREE _CAL_GO _CAL_HEIGHT_RUN _CAL_HOME_FIND _CAL_HOME_MEASURE _CAL_NEXT _CAL_OFFSETS_RUN _CAL_SAVE _CAL_SENSORS_RUN _CAL_SHAPER_RUN _CAL_SKIP _CAL_STOP _CAL_TOOLS_FIRST _CAL_TOOLS_REST _CHANGE_ALL_ABORT _CHANGE_ALL_LOAD _CHANGE_FILAMENT_ABORT _CHANGE_FILAMENT_LOAD _COLD_PULL_ABORT _COLD_PULL_CHECK _COLD_PULL_DOCK _COLD_PULL_FILAMENT _COLD_PULL_FINISH _COLD_PULL_FLUSH _COLD_PULL_PACK _COLD_PULL_PICK _COLD_PULL_PULL _COLD_PULL_PURGE _LOAD_FILAMENT_ABORT _LOAD_FILAMENT_AGAIN _LOAD_FILAMENT_DONE _LOAD_FILAMENT_RUN _PRINT_AFTER_CLEAR _PRINT_CHANGE_CHECK _PRINT_CHANGE_LOAD _PRINT_CHANGE_PURGE _PRINT_CHANGE_RESUME _PRINT_CHECK _RELEASE_NOZZLE_RUN _SCREEN_CHECK _SCREEN_FEED_RUN _SETUP_START _ST_FREE _ST_HEAT_RUN _ST_RUN _TOOL_CHANGE_CANCEL _WASTEBIN_EMPTIED _WASTEBIN_EXTENDED _WASTEBIN_GO_ON').split(' '));
 // What moves the head (the HEAD commands of klippy/extras/indx_gate.py that are here), and what of it goes down to the bed
 const HEADS = new Set(['P0', 'INDX_PICK_TOOL', 'INDX_PARK_NOZZLE', 'INDX_FINISH_LOCK', 'INDX_CLEAN_NOZZLE', 'INDX_TOOL_OFFSET_CALIBRATE', 'INDX_PA_CALIBRATE', 'G28', 'BED_MESH_CALIBRATE', 'SHAPER_CALIBRATE']), TO_BED = new Set(['INDX_TOOL_OFFSET_CALIBRATE', 'G28', 'BED_MESH_CALIBRATE', 'SHAPER_CALIBRATE']);
+// (and of its IDLE commands the two that test the heaters.  The others look for themselves here)
+const HEATS = new Set(['INDX_HEATER_SELFTEST', '_ST_HEAT_RUN']);
 export class SimPrinter {
   // keep: PRINT_AFTER notes the tool mapping and puts it back at the start
   // (the port since 2026-12-18).  Without it: a printer from before.
@@ -87,6 +89,7 @@ export class SimPrinter {
     this.mutex = Promise.resolve();
     this.store ||= [];   // (Moonraker keeps the console over a restart of Klipper)
     this.sent = {};
+    this.air = { state: 'ok', heat: 'ok', at: 26.3, age: 0, wanted: {}, gone: this.air?.gone };
     this.job = this.lastJob = this.handed = this.numbered = null; this.ofHost = this.rests = false;
     const loaded = this.o?.filaments.loaded || each((i) => SPOOLS[i]?.type || '---');
     const nozzles = this.o?.indx_nozzles || { nozzles: each((i) => ({ diameter: i === 3 ? .25 : .4, high_flow: i !== 3 && i !== 4, hardened: false })),
@@ -101,7 +104,7 @@ export class SimPrinter {
       filaments: { ...(this.o?.filaments.slots ? { slots: this.o.filaments.slots.map((x, i) => (this.notSaved?.delete(i) ? { material: x.material, vendor: null, name: null, color: null, filament_id: null, spool_id: null, ...this.o.save_variables.variables[`fil_spool${i}`] } : x)) } : {}), active_tool: held, loaded, available: ['ABS', 'ASA', 'FLEX', 'HIPS', 'NYLON', 'PA', 'PC', 'PETG', 'PLA', 'POLYCARBONATE', 'PP', 'PVB', 'TPE', 'TPU'], nozzle: 215, bed: 60 },
       indx_filament_sensors: { state: 'ok', filament_detected: each((i) => loaded[i] !== '---'), runout_tool: null },
       indx_nozzles: nozzles,
-      chamber_protection: { state: 'ok', temperature: 26.3, overheating_temp: 60, critical_temp: 65 },
+      chamber_protection: { state: 'ok', temperature: 26.3, reading_age: 0, overheating_temp: 60, critical_temp: 65, recovery_temp: 55, held_fans: [] },
       'temperature_sensor chamber': { temperature: 26.3 },
       print_stats: { filename: '', total_duration: 0, print_duration: 0, filament_used: 0, state: 'standby', job_count: 0, message: '', info: { total_layer: null, current_layer: null } },
       virtual_sdcard: { progress: 0, is_active: false, file_position: 0, file_size: 0 },
@@ -280,10 +283,10 @@ export class SimPrinter {
   }
   // An error, as Klipper says it on the console: with several lines all of it as text, and the first one as the error.  said:
   // what the command gets as its answer, before Dockside takes that apart (test/fake-moonraker.mjs).  nested: what was refused
-  // is another command that this macro runs, and then the console has it once for each of the two
+  // is another command that this macro runs, and then the console has it once for each of the two.  bare: the macro hasn't begun
   refuse(e, line) {
     const own = line.trim().split(/\s/, 1)[0].toUpperCase(), name = e.nested ?? (own === 'SCREEN_FEED' ? '_SCREEN_FEED_RUN' : own);
-    e.said = RAISES.has(name) ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
+    e.said = RAISES.has(name) && !e.bare ? `Error evaluating 'gcode_macro ${name}:gcode': gcode.CommandError: ${e.message}\n` : e.message;
     const l = e.said.trim().split('\n'); for (let i = name === own ? 1 : 2; i--;) { if (l.length > 1) this.respond(l.map(say).join('\n')); this.respond(`!! ${l[0].trim()}`); }
   }
   async run(line) {
@@ -304,8 +307,10 @@ export class SimPrinter {
   no(macro, now, before) { throw Object.assign(new Error(this.word(now, before)), { nested: macro }); }
   // Which command may run now, looked at as its turn comes (klippy/extras/indx_gate.py): nothing from outside moves the head while
   // something waits for a hand, or while a file prints.  Of a print that is paused the part is still on the bed, and nothing goes
-  // down there (that one since #435, of the same day as the new words)
+  // down there (that one since #435, of the same day as the new words).  Nor does a test of the heaters begin while something waits for a hand, and
+  // that stays as it is.  (said without the name of a button's command, and not by its macro: see refuse)
   gate(name, a) {
+    if (HEATS.has(name)) { const waits = this.occupied ? '' : this.handWaits(); if (waits) throw Object.assign(new Error(`${name[0] === '_' ? 'Nothing was done' : name}: ${waits}.`), { bare: true }); return; }
     if (!HEADS.has(name)) return; const no = (why) => { throw new Error(`${name}: ${why}.`); }, waits = this.handWaits(name === 'INDX_PICK_TOOL' && !this.occupied ? +a.TOOL : -1), is = this.o.indx_toolchanger.job_state; if (waits) no(waits);
     if (this.job && is === 'printing') no(this.word('a file is printing, and only the print can move the head. Run PAUSE first', 'a file is printing, and only the print itself moves the head. PAUSE it first'));
     if (this.newWords && is === 'paused' && TO_BED.has(name) && !(name === 'G28' && !('Z' in a) && ('X' in a || 'Y' in a))) no('not available while a print is paused, because the print is still on the bed. Resume or cancel it first');
@@ -363,7 +368,12 @@ export class SimPrinter {
     tc.host_print = !!this.ofHost; tc.print_active = this.occupied; tc.pause_without_print = !!this.o.pause_resume.is_paused && !this.printing && !this.ofHost; }
   // [nozzle, bed] of a material, as [filaments] finds them: its own section,
   // else the material it is another name for, or the longest one it begins with
-  temps(x) { const base = TEMPS[x] ? x : ALIASES[x] || Object.keys(TEMPS).filter((k) => String(x).startsWith(k)).sort((a, b) => b.length - a.length)[0]; return this.profiles[x] || this.profiles[base] || TEMPS[base] || null; }
+  // (another name only as a variant: TPU-95A.  A newer port has that for all of them: next.js)
+  temps(x) {
+    const at = TEMPS[x] || ALIASES[x] ? x : [...Object.keys(TEMPS).filter((k) => this.begins(String(x), k)), ...Object.keys(ALIASES).filter((k) => variant(String(x), k))].sort((a, b) => b.length - a.length)[0], base = ALIASES[at] || at;
+    return this.profiles[x] || this.profiles[base] || TEMPS[base] || null;
+  }
+  begins(x, of) { return x.startsWith(of); }
   fil(t) { return this.temps(this.o.filaments.loaded[t]) || TEMPS.PLA; }
   LIST_FILAMENTS() {
     const f = this.o.filaments, names = [...new Set([...Object.keys(TEMPS), ...Object.keys(this.profiles)])].sort();
@@ -374,7 +384,7 @@ export class SimPrinter {
   profile() { const f = this.o.filaments, x = f.loaded[f.active_tool], t = this.temps(x); f.name = x ?? '---'; f.has_parameters = !!t; [f.nozzle, f.bed] = t || TEMPS.PLA; }
   refusePrint(name) { if (this.occupied) throw new Error(`${name}: not while a print is running or paused`); }
 
-  async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.o.extruder.temperature >= t - 1.5); }
+  async heat(t) { this.o.extruder.target = t; const tc = this.o.indx_toolchanger; if (tc.tool >= 0) tc.targets[tc.tool] = t; await this.until(() => this.tooWarm() || this.o.extruder.temperature >= t - 1.5); }
   async pick(t, quiet) {
     const tc = this.o.indx_toolchanger;
     if (tc.state === 'unknown_nozzle') throw new Error("The printer doesn't know which nozzle is in the INDX head. Say which dock to park it in (INDX_PARK_NOZZLE DOCK=<n>)");
@@ -463,7 +473,8 @@ export class SimPrinter {
   async M140(a) { this.o.heater_bed.target = +a.S; }
   async TURN_OFF_HEATERS() { this.o.extruder.target = 0; this.o.heater_bed.target = 0; this.o.indx_toolchanger.targets.fill(0); }
   async M106(a) { this.o.fan.speed = +a.S / 255; } async M107() { this.o.fan.speed = 0; }
-  async SET_FAN_SPEED(a) { this.o[`fan_generic ${a.FAN}`].speed = +a.SPEED; }
+  // (one that is held gets it when it is released)
+  async SET_FAN_SPEED(a) { const k = `fan_generic ${a.FAN}`, c = this.o.chamber_protection; if (c?.held_fans?.includes(k)) this.air.wanted[k] = +a.SPEED; else this.o[k].speed = +a.SPEED; }
   async SET_LED(a) { this.o[`led ${a.LED}`].color_data = [[0, 0, 0, +a.WHITE]]; }
   async SET_PIN(a) { this.o[`output_pin ${a.PIN}`].value = +a.VALUE; }
   async M220(a) { this.o.gcode_move.speed_factor = +a.S / 100; } async M221(a) { this.o.gcode_move.extrude_factor = +a.S / 100; }
@@ -485,12 +496,19 @@ export class SimPrinter {
   // after a start of Klipper: two delayed prints do not have numbers that follow each other)
   question() { return this.asked = (this.asked ?? 40) + 1; }
   offerIs(a) { return a.OFFER === undefined || +a.OFFER === this.offer; }   // (an answer to an earlier offer does nothing)
-  offers(t) {
-    const n = this.offer = this.question();
+  offers(t) { this.offer = this.question(); this.askLoad(t); }
+  askLoad(t) {
+    const n = this.offer;
     this.prompt(`Filament in tool ${t}`, [`Filament was inserted into tool ${t}, which was empty. Choose the material:`], [`Not now|_AUTOLOAD_DISMISS TOOL=${t} OFFER=${n}|secondary`], ['PLA', 'PETG', 'ASA', 'PC', 'TPU'].map((x) => `${x}|_AUTOLOAD_LOAD TOOL=${t} FILAMENT=${x} OFFER=${n}${this.choose || ''}|primary`));
   }
   async _AUTOLOAD_DISMISS(a = {}) { if (this.offerIs(a)) this.end(); }
-  async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That prompt to load tool ${a.TOOL} has expired. To load the tool, run LOAD_FILAMENT TOOL=${a.TOOL}`); this.end(); await this.LOAD_FILAMENT(a); }
+  async _AUTOLOAD_LOAD(a) { if (!this.offerIs(a)) throw new Error(`That prompt to load tool ${a.TOOL} has expired. To load the tool, run LOAD_FILAMENT TOOL=${a.TOOL}`); this.offerFree(+a.TOOL); this.end(); await this.LOAD_FILAMENT(a); }
+  // (in a print, or while something else waits for an answer, the offer can't be taken, and stays.  Since 2026-12-22, for
+  // hyiger/coreone-indx-klipper#307: so not with ?port=old)
+  offerFree(t) {
+    if (this.occupied) throw new Error(this.word(`You can't load tool ${t} while a print is running or paused`, `The load of tool ${t}: not while a print is running or paused`));
+    if (this.handWaits()) throw new Error(this.word(`You can't load tool ${t} yet. Another load, a filament change, a cold pull, or the calibration is waiting for an answer. Finish or abort it first.`, `The load of tool ${t}: another load, a filament change, a cold pull or the calibration waits for an answer. Finish or abort it first`));
+  }
   async PRINT_AFTER(a) {
     const m = this.o['gcode_macro PRINT_AFTER']; if (a.CANCEL) { if (a.ID !== undefined && +a.ID !== m.id) throw new Error(NOT_THAT); m.file = ''; if (m.asking) { m.asking = false; this.end(); } return this.respond(echo('The delayed print is cancelled.')); }
     this.refusePrint('PRINT_AFTER'); if (m.id !== undefined) m.id = this.question(); m.file = a.FILE; m.delay = (+a.HOURS || 0) * 3600 + (+a.MINUTES || 0) * 60 + (+a.SECONDS || 0); if (m.delay < 1 || m.delay > 86400) { m.file = ''; throw new Error('PRINT_AFTER: HOURS, MINUTES and SECONDS together are how long to wait - more than nothing, 24 hours at most'); }
@@ -516,8 +534,12 @@ export class SimPrinter {
   }
 
   // --- filament.cfg ------------------------------------------------------
-  // (a material that is set is a spool that nobody has named yet, also when it is the material that it was)
-  SET_FILAMENT(a) { const t = +a.TOOL; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); if (this.diskFull) throw new Error('Unable to save variable'); this.o.filaments.loaded[t] = String(a.TYPE).toUpperCase(); if (this.o.filaments.slots) this.o.filaments.slots[t] = null; this.slots(); this.respond(say(`Tool ${t}: ${a.TYPE} -- nozzle ${this.fil(t)[0]}C`)); }
+  // (a material that is set is a spool that nobody has named yet, also when it is the material that it was.  One without
+  // temperatures is kept as well, and the printer says so: cmd_SET_FILAMENT in klippy/extras/filaments.py)
+  SET_FILAMENT(a) {
+    const t = +a.TOOL, x = String(a.TYPE).toUpperCase(), f = this.o.filaments; if (!(t >= 0 && t < this.tools)) throw new Error(`TOOL=${a.TOOL} is out of range (0..${this.tools - 1})`); if (this.diskFull) throw new Error('Unable to save variable'); f.loaded[t] = x; if (f.slots) f.slots[t] = null; this.slots();
+    const has = this.temps(x); this.respond(say(`Tool ${t}: ${x === '---' ? 'material cleared' : has ? `${a.TYPE} -- nozzle ${has[0]}C` : `'${x}' was saved, but it isn't a known material, so the printer has no temperatures for it. Add [filaments ${x}], or set them with M865. Known: ${Object.keys(TEMPS).sort().join(', ')}`}`));
+  }
   async UNLOAD_FILAMENT(a) {
     const t = +a.TOOL; this.refusePrint('UNLOAD_FILAMENT');
     this.msg(`Unloading T${t}`); await this.pick(t, true); this.msg(`Unloading T${t}`);
@@ -603,7 +625,7 @@ export class SimPrinter {
     // the material, for the change alone.  A change that goes on after an error keeps what it noted as it began)
     const e = this.o.extruder.target, has = e >= 170 ? e : this.o['gcode_macro RESUME'].last_extruder_temp.temp, own = has >= 170 ? has : 0, is = this.fil(t)[0], temp = own && own >= is - 15 ? own : is;
     this.changerJob(); if (!mine) Object.assign(m, { temp, own }); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
-    await this.heat(temp); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
+    await this.heat(temp); this.rams600?.(t); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
   }
   // (each of its buttons has the numbers of the pause and of the print that it is for, and of the change where that is counted: next.js)
   get no600() { const m = this.o['gcode_macro M600']; return ` PAUSE=${m.pause} JOB=${m.job}${m.change === undefined ? '' : ` CHANGE=${m.change}`}`; }
@@ -666,7 +688,8 @@ export class SimPrinter {
   _COLD_PULL_PACK(a) { return this.pull(a, 'pack', async () => { this.msg('Packing while cooling'); this.o.extruder.target = 180; await this.wait(4); this.msg('Cooling the nozzle'); this.o.extruder.target = 0; await this.until(() => this.o.extruder.temperature < 62); this.msg('Deep cooling dwell'); await this.wait(4); this.msg('Heating up the nozzle'); await this.heat(80); this.msg('Ready to pull'); }, 'pull', 'Ready to pull', 'The motor will pull the plug out quickly. Keep your hands clear.', '_COLD_PULL_PULL'); }
   _COLD_PULL_PULL(a) { return this.pull(a, 'pull', async (t) => { this.msg('Pulling'); await this.wait(2.5); this.o.extruder.target = 0; this.CLEAR_FILAMENT({ TOOL: t }); this.hand(t, false); this.msg('Remove the filament'); }, 'dock', 'Remove the filament by hand', 'The extruder motor is released. Pull the strand out through the top port. The printer will then warm, wipe, and dock the nozzle.', '_COLD_PULL_DOCK', false); }
   async _COLD_PULL_DOCK(a) { this.pullDue(a, 'dock'); this.end(); this.msg('Wiping and docking'); await this.heat(170); await this.wait(2); await this.dock(); this.cp(this.o['gcode_macro COLD_PULL'].tool, 'none'); this.msg('Cold pull done'); this.prompt('Cold pull complete', ['Inspect the tip: thin strands with dark debris mean a good pull. Repeat until it comes out clean, then reattach the PTFE tube.'], [`Finish|_COLD_PULL_FINISH${this.pullNo}|primary`]); }
-  async _COLD_PULL_FINISH(a) { this.ofPull(a); this.end(); this.cp(-1, 'none'); this.msg(); }
+  // (which cold pull it was stays, as at the printer)
+  async _COLD_PULL_FINISH(a) { this.ofPull(a); this.end(); this.msg(); }
   // (the heater goes off, and the tool stays where it is)
   async _COLD_PULL_ABORT(a = {}) {
     const m = this.o['gcode_macro COLD_PULL']; this.ofPull(a);
@@ -767,7 +790,9 @@ export class SimPrinter {
     const o = this.o, k = dt * this.speed, on = o.webhooks.state === 'ready';
     const go = (h, up, down, amb) => { const want = on && h.target ? h.target : amb; const d = want - h.temperature; h.temperature = +(h.temperature + Math.sign(d) * Math.min(Math.abs(d) * .5, (d > 0 ? up : down) * k) + (Math.random() - .5) * .08).toFixed(2); };
     go(o.extruder, 34, 16, 27); go(o.heater_bed, 1.6, .35, 26);
-    const c = o['temperature_sensor chamber']; c.temperature = +(c.temperature + ((26 + (o.heater_bed.temperature - 26) * .22) - c.temperature) * .004 * k).toFixed(2); o.chamber_protection.temperature = c.temperature;
+    // (real: what the sensor had before its plug came off.  at is what the protection took for the temperature, and that was 0 until 2026-12-31)
+    const c = o['temperature_sensor chamber'], { gone } = this.air, was = c.temperature || this.air.real || this.air.at; if (!gone) this.air.real = was; if (gone !== 'board') c.temperature = gone ? 0 : +(was + ((26 + (o.heater_bed.temperature - 26) * .22) - was) * .004 * k).toFixed(2);
+    if (on) this.guardAir(k);
     this.profile();
     o.extruder.can_extrude = o.extruder.temperature >= 170; o.indx_head.heatbreak_fan_rpm = o.extruder.temperature > 50 ? 6400 : 0; o.indx_head.print_fan_rpm = Math.round(o.fan.speed * 78) * 100;
     const j = this.job, g = this.machine(), w = j && o.print_stats.state === 'printing' && j.warm ? 1 : 0, tm = Date.now() / 700;
@@ -782,6 +807,34 @@ export class SimPrinter {
     if (p >= 1) return this.finish('complete');
     if (j.used.length > 1 && (j.next -= dt) < 0) { j.next = 9; const e = this.epoch, u = j.used, to = u[(u.indexOf(o.indx_toolchanger.tool) + 1) % u.length]; this.bin(1);
       o.indx_toolchanger.busy = true; setTimeout(() => { if (e === this.epoch && this.job && o.print_stats.state === 'printing') { this.hold(to); o.extruder.target = this.fil(to)[0]; } o.indx_toolchanger.busy = false; }, 1300); }
+  }
+
+  // --- the chamber ([chamber_protection]) --------------------------------
+  // From 60 °C on, or after a minute without a reading, its fans are held at full speed.  From 65 °C on, or after five minutes, no heater
+  // stays on, either, and no print goes on, nor one that is started then.  A reading below 55 °C ends it: the fans get what they were set to
+  // last.  (air.gone: 'plug' the sensor says 0, 'board' nobody answers, so it keeps its last temperature.  What a test writes into the
+  // status stays: this writes there only what has changed for the sensor)
+  airNow() { return this.air.gone === 'board' ? null : this.o['temperature_sensor chamber'].temperature; }
+  airSays(t) { return `is at ${Math.round(t)}C`; }
+  airLost(age) { return `The chamber temperature hasn't been read for ${Math.round(age)} seconds`; }
+  tooWarm(k = 'extruder') { if (this.air.state === 'critical') throw new Error(`TEMPERATURE_WAIT for '${k}' ended at ${this.o[k].temperature.toFixed(1)}C: the heater was turned off because the chamber got too hot`); return false; }
+  guardAir(sec) {
+    const { o, air: g } = this, x = o.chamber_protection, t = this.airNow(), was = g.state; if (!x) return;
+    if (t === null) g.age += sec; else Object.assign(g, { age: 0, at: t, heat: t >= 65 ? 'critical' : t < 55 ? 'ok' : t >= 60 && g.heat === 'ok' ? 'overheating' : g.heat });
+    const lost = g.age > 60, now = g.state = g.age > 300 ? 'critical' : lost && g.heat === 'ok' ? 'overheating' : g.heat; x.temperature = lost ? null : g.at; x.reading_age = Math.round(g.age);
+    if (now !== was) {
+      x.state = now;
+      if (was === 'ok') { g.wanted = {}; for (const k of ['fan_generic chamber_fans', 'fan_generic filtration_fan'].filter((f) => o[f])) { g.wanted[k] = o[k].speed; o[k].speed = 1; } x.held_fans = Object.keys(g.wanted); }
+      if (now === 'ok') { for (const [k, v] of Object.entries(g.wanted)) o[k].speed = v; x.held_fans = []; return this.respond(say(`The chamber is back at ${Math.round(t)}C. Its fans return to the speed they were set to`)); }
+    }
+    const what = lost ? this.airLost(g.age) : `The chamber ${this.airSays(g.at)}`, until = `until ${lost ? "there's a reading again" : 'the chamber is below 55C'}`;
+    if (now === 'overheating' && was === 'ok') this.respond(say(`${what}. The chamber fans will run at full power ${until}`));
+    const prints = this.printing || this.ofHost, heats = o.extruder.target > 0 || o.heater_bed.target > 0;
+    if (now !== 'critical' || (now === was && !prints && !heats)) return;
+    this.TURN_OFF_HEATERS(); if (g.ends) return;
+    if (now === was && !prints) return this.respond(say(`The chamber is still critical (${lost ? 'no reading' : `${Math.round(g.at)}C`}), so a heater that was turned on is off again`));
+    this.respond(say(`${what}. That's critical: the heaters are off${prints ? ', the print is stopped' : ''}, and the chamber fans will run at full power ${until}`));
+    if (prints) { g.ends = true; this.CANCEL_PRINT({}).catch(() => {}).finally(() => { g.ends = false; }); }
   }
 
   // --- faults ------------------------------------------------------------
@@ -828,6 +881,9 @@ export class SimPrinter {
     skip: () => { const j = this.job, all = j?.f.meta.estimated_time; if (j?.warm) this.goesOn(Math.min(all * .25, all - j.at) / this.o.gcode_move.speed_factor, true); },
     lost: () => { const tc = this.o.indx_toolchanger, t = tc.tool; if (t < 0) return; tc.stats.lost_nozzles++; this.hold(-1); this.o.extruder.target = 0; this.respond(`!! The INDX head lost its nozzle (tool ${t})`); tc.notice = `The head lost the nozzle of T${t}`; if (this.o.print_stats.state === 'printing') this.script('PAUSE').catch(() => {}); },
     unknown: () => { this.hold(-1); Object.assign(this.o.indx_toolchanger, { state: 'unknown_nozzle' }); this.o.indx_head.nozzle_present = 'present'; },
+    // (once: too hot.  Once more: critical.  It cools down by itself, in a minute or two)
+    hot: () => { this.o['temperature_sensor chamber'].temperature = this.air.state === 'ok' ? 62 : 68; },
+    unplug: () => { this.air.gone = this.air.gone ? '' : 'plug'; },
     shutdown: () => this.shutdown("MCU 'mcu' shutdown: Timer too close"),
     offline: () => { this.up = false; this.emit('close'); setTimeout(() => this.start(), 6000); },
     runout: () => { const t = this.o.indx_toolchanger.tool; if (!this.job || t < 0) return; this.o.indx_filament_sensors.filament_detected[t] = false; this.gone?.add(t); this.o.indx_filament_sensors.runout_tool = t; if (/INDX_SPOOL_JOIN/.test(this.runoutGcode) && this.o.indx_tool_mapping.joins.some((j) => j[0] === t)) return void this.join(t); this.script('M600').catch(() => {}); },
