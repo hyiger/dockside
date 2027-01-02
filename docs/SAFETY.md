@@ -669,6 +669,8 @@ of the port) have none.
 | 439 *Preheat*, the cold pull and an unload name the plug of the chamber sensor while a scheduled print can start, and every page while the head moves | `439: nobody is sent` | fails |
 | 437 an answer of this page, or a fan that is switched elsewhere, is read aloud as *The printer is still moving* | `437: that the printer still moves` | fails |
 | 437 the head moves for something else, and *Start later* asks for a clear plate, or the message of a stuck filament to look at the spool; the full bin of a print that runs asks for a pause and doesn't say how to get there | `437: no page sends`, `437: nor does a question` | fails |
+| 437 a full bin that asked before the print began doesn't say how to get there, or not what to do once that print is paused; for a print that a computer sends it asks for a *Pause* that Dockside doesn't have | `437: a full bin that asked` | fails |
+| 437 the head begins to move for something else, and *Manual feed* still says to pull the filament out by hand | `extruder: the dialog outlives` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
