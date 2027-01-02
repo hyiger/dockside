@@ -71,7 +71,8 @@ Then open <http://127.0.0.1:8127/app/>. Needs Node 20 or later, nothing to insta
 | `/directions/` | the three first drafts of the home screen |
 
 A real Moonraker can only be reached from a copy that you run yourself: a browser does not let the
-hosted page talk to a printer in your network. Open that copy as `http://127.0.0.1:8127/...`, with the
+hosted page talk to a printer in your network, and that page says so. An address that can't be one,
+such as a port that is too large, is said at once, too. Open your copy as `http://127.0.0.1:8127/...`, with the
 number: Moonraker trusts that address, and refuses a page that was opened as `http://localhost:8127/...`
 (the page gets no connection then). The server answers the computer it runs on only. For another
 device in the network, the printer's own copy is at `http://<name of the printer>.local/dockside/`, from
@@ -142,9 +143,12 @@ Placeholder:
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
   shows the old readings as old, and sends nothing but STOP. A connection that is there but says nothing is
-  asked after 8 seconds, and is over after 8 more. A command that is pressed after 3 seconds of silence goes out
-  only when the printer answers. Otherwise it could be carried out much later, when nobody expects it. What was sent
-  and never confirmed is said, such as "Print not canceled".
+  asked after 8 seconds, and is over after 8 more. An attempt to connect that nobody answers is given up after 8
+  seconds, too, or when somebody comes back to the page, and the next one follows. A command that is pressed after
+  3 seconds of silence goes out only when the printer answers, and until then the page of a print says that it isn't
+  sent yet. Otherwise it could be carried out much later, when nobody expects it. What was sent and never confirmed
+  is said, such as "Print not canceled". For what moves or heats that is said at once, with "Printer connection
+  lost", since the printer may still do it.
 - **Pause and Cancel print while something heats** are sent at once, but Klipper takes them only when the step
   that it is at has ended. The page says that they wait. STOP is the only way to end it sooner.
 - **A question about the tool in the head** (change its filament, heat it) is for that tool only. If
@@ -273,7 +277,9 @@ Placeholder:
   temperatures the printer has for it. When a tool is loaded, your own come first, and "Add filament"
   makes a new one on the way. The examples can be hidden. The list is kept at the printer (Moonraker's
   database, `dockside`, each filament as its own field of `filaments`), so every screen of it has the same; a screen that only looks can
-  read it. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
+  read it. What another program has left there in a form that can't be used counts as not set: a spool without
+  a name or a color shows as "No color set", and it stays as it is until you choose another. When another screen has changed or deleted the filament that
+  you're editing, Save keeps what was changed there, and asks before it replaces the same detail or puts the filament back. What is left on a spool is not kept, and the keyboard on the screen has no accented letters.
 - **The OpenPrintTag catalog.** A new filament of your own can come from the
   [OpenPrintTag database](https://github.com/OpenPrintTag/openprinttag-database): "From
   catalog", a brand, then one of its filaments, and the editor has its material, name, vendor and
@@ -295,7 +301,8 @@ Placeholder:
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
   last and says "Details pending". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file the list is where it was. The simulated printer has "Add
+  all again, and after a look at a file the list is where it was. Of a long list only the tiles near the window are
+  built, so that thousands of files keep neither the page nor **STOP** waiting. The simulated printer has "Add
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
   usual materials and a bar in steps of 5. Between them the number itself can be tapped to type it
@@ -346,7 +353,10 @@ Placeholder:
   is heating, cooling or steady. The page notes them itself while it is open, and a lost connection
   is a gap in the line.
 - **Switching off, restarting and saving** ask the printer first whether a print runs, and do
-  nothing if it does not answer. Switching off also needs the heaters to go off.
+  nothing if it does not answer. Switching off also needs the heaters to go off. All of them are for a
+  printer at rest: while it works, also for another screen or Mainsail, or waits for an answer, the
+  question says so and can't be confirmed. If something begins in just that moment and the heaters
+  aren't off within 5 seconds, the Raspberry Pi stays on, and the page says so.
 - **A print that a host sends** (streamed to Klipper, so `print_stats` stays at `standby`) counts
   as a print, as does a pause with no print that still holds its place: the changer says both
   (`print_active`, `host_print`). Then, as in any print, nothing moves, homes, calibrates, loads or
@@ -355,7 +365,9 @@ Placeholder:
   open is closed. STOP stays.
 - **STOP ends what waits here too**: a start, a schedule, a resume, a calibration of several steps, a
   restart or shutdown and a save that wait for an answer of the printer send nothing more, also when
-  STOP itself did not get through. Somebody has to begin them again.
+  STOP itself did not get through. Somebody has to begin them again. A lost connection and a Klipper that
+  stops end them in the same way, and the message says which of them it was: after a lost connection it
+  names that, what wasn't done, and to try again. *Cool down* and turning the motors off say the same.
 - **What was agreed to is what is done.** Every button that is held says in its `data-tag` what somebody
   agrees to and does not read on the button itself (`seen()` in `ui.js`): the tool in the head, what is
   loaded, the temperatures, the print, the dock. When that changes under the finger the hold ends and the
@@ -427,7 +439,9 @@ Placeholder:
   the head has stood in the same place for a second. No answer is not a stand still.
 - **Settings**: brightness, when the screen goes dark, the clock, autoload, the printer's beeper (if it has one that Dockside can
   switch: `NEEDS.md`, 36), the address in the
-  network, and restarting or switching off the Raspberry Pi. In a print the dark screen shows how
+  network, and restarting or switching off the Raspberry Pi. Klipper forgets autoload when it starts,
+  so the choice is sent once more after a start. `AUTOLOAD` in Mainsail holds until then: no screen that
+  connects undoes it. In a print the dark screen shows how
   far it is, and of a print that a computer sends that there is one: how far that is nobody here knows. A tap wakes it and does nothing else: **from the dark, STOP takes three taps**.
 - **Gestures** are the quick way, never the only one:
 

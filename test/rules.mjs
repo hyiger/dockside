@@ -152,5 +152,79 @@ for (const [v, want] of [['#FF8000', '#FF8000'], ['#ff8000ff', '#ff8000ff'], ['f
   }
   is('buttons that send something: found in the code', seen > 40, true); is('... and each is on the list, or is held', [...new Set(open)], []);
 }
+// --- 353: the clock that ages go by (steady in app/store.js): the larger of what the two clocks of the device say, and never back
+{
+  const own = [Date.now, performance.now]; let wall = 1e12, run = 5000; Date.now = () => wall; performance.now = () => run;
+  const { steady } = await import('../app/store.js'), goes = (w, r) => { const was = steady(); wall += w; run += r; return Math.round(steady() - was); };
+  is('353: it begins with the time of the device', steady(), 1e12);
+  for (const [what, w, r, want] of [['both go on', 1000, 1000, 1000], ['set back by a minute', -60000 + 40, 40, 40], ['... and then as ever', 3000, 3000, 3000], ['set back by a second', -1000 + 10, 10, 10], ['set back by a day, with the next answer a second later', -864e5 + 1000, 1000, 1000],
+    ['set forward', 3600e3, 40, 3600e3], ['the screen slept for a minute, and the other clock stood still', 60000, 0, 60000], ['nothing passes', 0, 0, 0]]) is(`353: ${what}`, goes(w, r), want);
+  // (each of them is rounded in its own way: that adds up to nothing)
+  let sum = 0; for (let i = 0; i < 1000; i++) sum += goes(i % 2 ? 100 : -90, 5); is('353: two clocks that are a little apart, a thousand times', sum, 5000);
+  const from = steady(); wall -= 60000; const at = steady(); wall += 45000; is('353: set back, and then asleep for 45 s', [Math.round(at - from), Math.round(steady() - from)], [0, 45000]);
+  [Date.now, performance.now] = own;
+}
+// --- 427: what comes out of the database (app/store.js) is of the kind that it has to be, or counts as not set
+{
+  const { spoolIn, ownIn, prefsIn, plateIn } = await import('../app/store.js'), FULL = { vendor: 'Acme', type: 'PLA', name: 'Coral', color: '#11aAfF', left: 5, id: 'abc', db: { filament: 'f', spool: 's' }, more: [1] };
+  is('spool: a complete one is as it was', spoolIn(FULL), FULL); is('spool: one that was never weighed', spoolIn({ name: 'Coral', color: '#112233', left: null, vendor: '' }), { name: 'Coral', color: '#112233', left: null, vendor: '' });
+  for (const x of [undefined, null, 5, 'Coral', [], {}, [FULL], ...[undefined, null, '', '  ', 5, {}, ['a']].map((name) => ({ ...FULL, name })), ...[undefined, null, '', 'red', '#123', '112233', 112233, ['#112233'], {}].map((color) => ({ ...FULL, color }))]) is(`spool: ${JSON.stringify(x)}`, spoolIn(x), null);
+  for (const [k, v] of [['vendor', 5], ['type', {}], ['id', 7], ['left', '12'], ['left', NaN], ['db', 'sp-1'], ['db', { spool: 5 }]]) { const { [k]: _, ...rest } = FULL; is(`spool: ${k} of another kind`, spoolIn({ ...FULL, [k]: v }), rest); }
+  is('own: a complete one is as it was', ownIn(FULL), FULL); is('own: nothing in it that can be used', ownIn({ type: 5, name: 7, vendor: {}, color: 1, at: 'x', opt: 3 }), { type: '', name: 'No color set', vendor: '', color: '#8d9399' }); for (const x of [null, 5, 'x', []]) is(`own: ${JSON.stringify(x)}`, ownIn(x), null);
+  is('settings: good ones', prefsIn({ bright: 40, sleep: 0, print: 'on', h24: false, autoload: false }), { bright: 40, sleep: 0, print: 'on', h24: false, autoload: false }); is('settings: of another kind, and ones that are none', prefsIn({ bright: null, sleep: '10', print: 'x', h24: 1, autoload: null, toString: 1 }), {}); for (const x of [null, 5, 'abc', []]) is(`settings: ${JSON.stringify(x)}`, prefsIn(x), {});
+  for (const bright of [0, -5, 101, NaN, '50']) is(`settings: a light of ${bright}`, prefsIn({ bright }), {});
+  const WAIT = { file: 'a.gcode', at: 5 }; is('plate: a good one', plateIn({ clear: true, wait: WAIT, due: null, dock: 3 }), { clear: true, wait: WAIT, due: null, dock: 3 }); is('plate: not known is not clear', plateIn({ clear: 'yes', wait: 5, due: { file: 3 }, dock: 'x' }), { clear: false, wait: null, due: null, dock: 'x' }); is('plate: none', plateIn('abc'), {});
+  // (a print that starts later: what it is held against is never left out, as it would start unchecked then)
+  const HAS = { 1: { type: 'PLA', id: 'db 7', roll: '9', look: 'Acme|Coral|#11aaff' }, 2: { type: 'PETG', id: '', look: '' } }, NOTE = { file: 'a.gcode', at: 5, by: { id: 3, up: 1.5, time: 2.5 }, id: 4, delay: 60, looked: 7.5, rev: '1:2', need: '1 PLA', seen: ['T1: low filament'], sizes: [.4, .6], has: HAS, plan: { to: [0, 2, 1], join: { 1: 3 }, lost: true, has: HAS } }, due = (o) => plateIn({ due: { ...NOTE, ...o } }).due;
+  is('427: a scheduled print: a complete note is as it was', plateIn({ wait: NOTE, due: NOTE, dropped: { ...NOTE, mark: { id: 1, jobs: 2, hosts: 3 }, what: 'was deleted', then: '' } }), { wait: NOTE, due: NOTE, dropped: { ...NOTE, mark: { id: 1, jobs: 2, hosts: 3 }, what: 'was deleted', then: '' } });
+  is('427: ... and one of before all of that', plateIn({ due: { file: 'a.gcode', at: 5, rev: 12 }, wait: { file: 'a.gcode', at: null } }), { due: { file: 'a.gcode', at: 5, rev: 12 }, wait: { file: 'a.gcode', at: null } });
+  for (const x of [null, 5, 'PLA', [], {}, { type: 5 }, { type: 'PLA', look: 5 }, { type: 'PLA', id: {} }, { type: 'PLA', roll: 9 }]) { is(`427: a scheduled print: what was in T1 is ${JSON.stringify(x)}`, due({ has: { ...HAS, 1: x } }), { ...NOTE, has: { ...HAS, 1: null } }); is(`427: ... in its plan: ${JSON.stringify(x)}`, due({ plan: { ...NOTE.plan, has: { ...HAS, 1: x } } }).plan.has, { ...HAS, 1: null }); }
+  for (const x of [null, 5, 'abc', [HAS[1]]]) is(`427: a scheduled print: what was in all of its tools is ${JSON.stringify(x)}`, due({ has: x }), { ...NOTE, has: null });
+  for (const x of [5, 'abc', [], {}, { to: 'abcdefgh' }, { to: [0, '1\nM112'] }, { to: [0, -1] }, { to: [0, 1.5] }, { to: [0, 1], join: 5 }, { to: [0, 1], join: { 1: 'x' } }, { to: [0, 1], join: { x: 1 } }, { to: [0, 1], join: [1] }]) { const { to, join } = due({ plan: x }).plan; is(`427: a scheduled print: its tools are ${JSON.stringify(x)}`, [to, join], [null, {}]); }
+  for (const [o, want] of [[{ rev: {} }, { rev: '' }], [{ rev: true }, { rev: '' }], [{ rev: null }, { rev: '' }], [{ rev: undefined }, { rev: '' }], [{ rev: 5 }, { rev: 5 }], [{ need: 5 }, { need: 5 }], [{ at: '5' }, { at: null, by: undefined }], [{ at: undefined }, { at: null, by: undefined }], [{ at: '5', by: 'x' }, { at: null, by: undefined }], ...['x', 5, {}, { up: 'x' }, { up: 1, time: 'x' }, { up: 1, id: {} }].map((by) => [{ by }, { by: null }]), [{ by: null }, { by: null }], [{ by: { up: 1 } }, { by: { up: 1 } }],
+    ...[['id', 'x'], ['delay', '60'], ['looked', '1 FILE=b'], ['seen', 5], ['seen', 'T1'], ['seen', [5]], ['sizes', 'abc'], ['sizes', ['0.4']], ['sizes', [0]]].map(([k, x]) => [{ [k]: x }, { [k]: undefined }])]) is(`427: a scheduled print: ${JSON.stringify(o)}`, JSON.stringify(due(o), Object.keys({ ...NOTE, up: 1, time: 1, 1: 1, 2: 1, 3: 1, type: 1, roll: 1, look: 1, to: 1, join: 1, lost: 1 })), JSON.stringify({ ...NOTE, ...want }, Object.keys({ ...NOTE, up: 1, time: 1, 1: 1, 2: 1, 3: 1, type: 1, roll: 1, look: 1, to: 1, join: 1, lost: 1 })));
+  is('427: a canceled one: its words are of another kind', plateIn({ dropped: { file: 'a.gcode', at: 5, id: 4, mark: 5, what: 5, said: {}, then: [] } }).dropped, { file: 'a.gcode', at: 5, id: 4 });
+}
+
+// --- 350: has the printer's computer run on since a print was scheduled, or was it started anew?
+{
+  const { ranOn } = await import('../app/rules.js');
+  // noted 5000 s after it was started, which was at 1000000 s by its time of day, on a screen whose clock says the same.  h: hours, in s
+  const h = 3600, by = { id: 'a', on: 5000, up: 1000000000, time: 0 }, at = (up, off = 0, id = 'b') => ({ by, up, time: 1000000 + up + off, id });
+  is('350: the same start of Klipper', ranOn(at(6000, 0, 'a')), true); is('350: ... also with a time of day that was put right', ranOn(at(6000, -9 * h, 'a')), true);
+  is('350: Klipper was restarted', ranOn(at(6000)), true);
+  for (const off of [-10 * h, -2 * h, -61, 61, 300, h]) is(`350: ... and its time of day was put right by ${off} s`, ranOn(at(6000, off)), true);
+  is('350: ... by more than it had been on: that can be a new start', ranOn(at(6000, 2 * h)), false);
+  is('350: ... but not for a page that has seen the old start of Klipper on this connection', ranOn({ ...at(6000, 2 * h), heard: ['a', 'b'] }), true); is('350: ... and one that has seen another one knows nothing', ranOn({ ...at(6000, 2 * h), heard: ['b'] }), false);
+  // started anew 100 s after the note: it has been on for a shorter time than then, or it was started that much later
+  is('350: the computer was started anew', ranOn({ by, up: 60, time: 1005000 + 100 + 60, id: 'b' }), false); is('350: ... and has been on for longer than before by now', ranOn({ by, up: 6000, time: 1005000 + 100 + 6000, id: 'b' }), false);
+  is('350: ... without a time of day', ranOn({ by, up: 60, id: 'b' }), false); is('350: nobody can say', ranOn({ by, up: 6000, id: 'b' }), null);
+  // just started, when it was noted: a minute has to do
+  const soon = { id: 'a', on: 20, up: 1000000000, time: 0 }; is('350: noted right after its start', ranOn({ by: soon, up: 100, time: 1000100, id: 'b' }), true); is('350: ... started anew', ranOn({ by: soon, up: 100, time: 1000020 + 90 + 100, id: 'b' }), false);
+  // a note of an older version
+  const old = { id: 'a', up: 1000000000, time: 0 }; is('350: noted by an older version', ranOn({ by: old, up: 6000, time: 1006000, id: 'b' }), true); is('350: ... and put right by more than a minute', ranOn({ by: old, up: 6000, time: 1006061, id: 'b' }), false);
+}
+
+// --- 374: what may still move or heat after the connection was lost, by name.  there: the printer has it, and its page comes back
+{
+  const { doubtful } = await import('../app/store.js');
+  for (const [script, want, there = want] of [['SCREEN_HOME', ['Home']], ['SCREEN_MOVE X=10', ['Move']], ['SCREEN_PICK TOOL=2', ['Pick up T2']], ['_PRINT_CHECK JOB=3 STATE=PAUSE\nINDX_PICK_TOOL TOOL=4', ['Pick up T4']], ['SCREEN_PARK', ['Park nozzle']], ['INDX_PARK_NOZZLE DOCK=1', ['Park nozzle']], ['SCREEN_FEED TOOL=1 LENGTH=-10', []],
+    ['_SCREEN_CHECK\nSCREEN_PICK TOOL=1\nM140 S60\nSET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=215', ['Pick up T1', 'Heat bed to 60 °C', 'Heat T1 to 215 °C']], ['SCREEN_HOME\nBED_MESH_CALIBRATE\nM140 S0', ['Home', 'Calibration']], ['SCREEN_PICK TOOL=0\nINDX_HEATER_SELFTEST', ['Pick up T0', 'Calibration']], ['INDX_DOCK_ACCEPT DOCK=3', ['Measure dock 3']], ['INDX_DOCK_ABORT DOCK=3', []], ['INDX_DOCK_ASIDE DOCK=3', []],
+    ['M140 S0', []], ['SET_INDX_TOOL_TEMPERATURE TOOL=1 TARGET=0', []], ['TURN_OFF_HEATERS', []], ['M84', []], ['PAUSE JOB=1', []], ['CANCEL_PRINT JOB=1', []], ['printer.print.pause', []], ['printer.print.cancel', []], ['PRINT_AFTER CANCEL=1', []], ['SET_LED LED=chamber_light WHITE=0.5\nSET_PIN PIN=aux_light VALUE=1', []], ['INDX_RETRY_CHANGE CHANGE=2 ASK=1', []], ['INDX_FILAMENT_SENSOR_CALIBRATE FILAMENT=1', []], ['EXCLUDE_OBJECT NAME=a', []],
+    ['_LOAD_FILAMENT_ABORT LOAD=2', []], ['_AUTOLOAD_DISMISS TOOL=1', []], ['LOAD_FILAMENT TOOL=6 FILAMENT=PLA', ['Load'], []], ['UNLOAD_ALL TOOLS=1,2', ['Unload'], []], ['RESUME JOB=1 PAUSE=1', ['Resume'], []], ['printer.print.resume', ['Resume'], []], ['INDX_RETRY_CHANGE CHANGE=2', ['Finish tool change'], []], ['_LOAD_FILAMENT_RUN LOAD=2', ['Answer to a question'], []], ['CALIBRATE_PRINTER', ['Printer setup'], []]]) {
+    is(`374: not confirmed: ${script.replace(/\n/g, ' | ')}`, doubtful(script, false), want); is(`374: ... and the printer has it: ${script.replace(/\n/g, ' | ')}`, doubtful(script, true), there);
+  }
+}
+// --- 406: which address the browser refuses, and why.  fails: the constructor throws that, or the attempt ends without having opened (null)
+{
+  const { Moonraker } = await import('../app/api/moonraker.js'), own = ['location', 'WebSocket', 'setTimeout', 'setInterval'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]), put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  for (const [protocol, host, fails, want, again] of [['http:', '127.0.0.1:71250', 'SyntaxError', 'address', false], ['http:', '127.0.0.1:22', 'SecurityError', 'address', false], ['http:', 'http://192.0.2.7:7125', null, 'address', false], ['http:', '192.0.2.7:7125', null, '', true],
+    ['https:', '192.0.2.7:7125', 'SecurityError', 'https', false], ['https:', '192.0.2.7:7125', null, 'https', true], ['https:', '192.0.2.7:71250', 'SyntaxError', 'address', false], ['https:', '127.0.0.1:7125', null, '', true], ['https:', 'localhost:7125', null, '', true], ['https:', '[::1]:7125', null, '', true], ['https:', 'localhost.example:7125', null, 'https', true]]) {
+    let tries = 0, closes = 0, last; put('location', { protocol }); put('setInterval', () => 0); put('setTimeout', () => { tries++; }); put('WebSocket', class { constructor() { if (fails) throw Object.assign(new Error('refused'), { name: fails }); last = this; this.readyState = 0; } });
+    const m = new Moonraker(host).on('close', () => { closes++; }); m.start(); last?.onclose(); is(`406: ${protocol} ${host} ${fails || 'without an answer'}`, [m.barred, closes, tries > 0], [want, 1, again]);
+    if (last) { m.start(); last.onopen(); last.onclose(); is(`406: ${protocol} ${host}, once it has opened`, m.barred, ''); }
+  }
+  for (const [k, d] of own) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+}
 console.log(bad ? `\n${bad} of ${n} failed` : `ok   the safety rules: ${n} cases`);
 process.exit(bad ? 1 : 0);

@@ -225,7 +225,7 @@ drag. So the test driver waits for a second there after each drag. NAV-3 shows w
 | --- | --- | --- | --- | --- |
 | FILE-1 | Send a file from PrusaSlicer while **Files** is open | It appears by itself, with picture, time and material | L D | `48:` |
 | FILE-2 | **Newest**, **A–Z**, folders, **History** | The right order. The history says how each print ended, and which files are gone | S L D P | `files: folders, by name` `history` |
-| FILE-3 | Search, filter by material and by number of tools, both together | Only what fits, also among 300 files (**Add 300 files**). The list stays where it was after a look at a file | S D | `76:` |
+| FILE-3 | Search, filter by material and by number of tools, both together | Only what fits, also among 300 files (**Add 300 files**). The list stays where it was after a look at a file. With some thousand files on the printer it scrolls without an empty place, and the first tap on **STOP** shows **AGAIN** as fast as on **Home** | S D | `76:` `398:` |
 | FILE-4 | **Tile size**, by button and with two fingers | Readable at every size | S D P | `files: names and tools at every size` |
 | FILE-5 | Press a file long: **Open**, **Start later**, **Delete** | As named. Deleting asks first, and it isn't there in Mainsail either | S R D | `136:` |
 | FILE-6 ◆ | Open a file that fits, one with the wrong material, and one with more tools than there are | **Ready to print**, or exactly what is wrong. *Hold* **Print anyway** only where that is possible | S L | `tools of a file` |
@@ -354,7 +354,7 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | FLT-14 | Hold a spool in a print until the printer pauses by itself (hyiger/coreone-indx-klipper#420). Free it, **Close**, **Resume** | **Tool** n**'s filament is stuck** names it. After **Close** the print is still paused. It goes on where it was | S R | `420:` |
 | FLT-15 | A print with a tool whose filament doesn't reach the gears (#421). **Load again** | **Tool** n **isn't feeding** names it. Then the filament change of that tool, step by step | S R | `421:` |
 | FLT-16 | STOP twice with the palm on the glass beside it, and with a finger that slips a little | It counts, each time | D P | `STOP` |
-| FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost | R D | in `test/socket.mjs`: `silence:` |
+| FLT-17 | Pull the network cable or switch off the router while Dockside is open, so that nothing closes the connection. Press a button after 5 seconds. Once more, and hold **Home** in the first 2 seconds. Keep your hands out | Nothing is sent, and the page says so. After some 16 seconds the connection counts as lost. The second time that page says that **Home** wasn't confirmed, and to keep your hands out, and so it does until **OK** when the printer is there again | R D | in `test/socket.mjs`: `silence:` `374:` |
 | FLT-18 | On the Raspberry Pi: `sudo systemctl stop klipper`, with nothing printing | After a minute the page says **Klipper hasn’t started**, with **Restart Klipper** and **Restart Pi**. Both have to be held | S D | `klippy:` |
 | FLT-19 | Pause a print. Pick up another tool from the console (`INDX_PICK_TOOL TOOL=<n>`), then look at Dockside (hyiger/coreone-indx-klipper#434) | **Paused with T**a**, but T**b **is in the printhead**, and no **Resume**. Hold **Pick up T**a, then **Resume** goes on | S R | `434:` |
 | FLT-20 | Only in the simulator: **Heat break fan stops**, in a print and without one | It pauses, the nozzle heater goes off, and the line stays until the fan turns. **Resume** asks first whether it's fixed, and so do **Load again**, **Pick up T**n and **Continue** in a filament change whose nozzle was turned off meanwhile. A fan that stops while **Resume** waits brings the question too. Cancel the print: the question goes | S | `434: the fan` `273:` `306:` |
@@ -375,10 +375,10 @@ Each step once from Dockside, after the printer's own screen has done it once. C
 | SET-2 | **Sleep after** 2 minutes. **Sleep now**. **Never** | Dark, and the light is off. The tap that wakes it presses nothing | S D | `dark screen: sleeps, wakes` |
 | SET-3 | **During a print**: each of the three | As named. A question of the printer wakes it | S D | `dark screen: sleeps, wakes, shows the print` `175:` |
 | SET-4 | **Clock** | 24 hours or AM and PM, everywhere: Home, finish, **Start later** | S D | `settings` |
-| SET-5 | **Offer to load new filament** off, then push filament in | No question | S R | `prompts: autoload and waste bin` |
+| SET-5 | **Offer to load new filament** off, then push filament in. On again, `AUTOLOAD ENABLE=0` in Mainsail, and open Dockside on another screen. Then **Restart Klipper** | No question. The switch stays off on both screens, and is on again after the restart | S R | `prompts: autoload and waste bin` `399:` |
 | SET-6 | **About and messages** | The version that is installed, and the last messages of the printer | S L | `settings` |
 | SET-7 | The address at the right, typed into a computer | Mainsail opens | L | `a network address that was not read is not` |
-| SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle | Each asks first and does that. The display comes back by itself | R D | `160:` `127:` |
+| SET-8 | **Restart Klipper**, **Restart Pi**, **Shut down Pi**, idle. Open each question once more during a bed mesh that Mainsail has started | Each asks first and does that. The display comes back by itself. During the bed mesh each question says that the printer is busy and can't be confirmed, and nothing happens when the mesh is over | S R D | `160:` `127:` `430:` |
 | SET-9 | The same while a print runs | Not possible | S R | `160:` |
 | SET-10 | Change settings, restart the Raspberry Pi | They are kept | D | `185:` |
 | SET-11 | **Beep when the printer needs you** off, on, and Klipper restarted (`?beeper=1`, or a printer that has it) | Off is silent. On beeps three times, in a print too, and the print goes on. It stays as chosen after the restart. Without a beeper there is no switch | S R | `beeper:` |
@@ -408,6 +408,7 @@ Display and browser, or two browsers, on the same printer. In the simulator, `te
 | SCR-2 | **Plate is clear**, a scheduled print and your own filaments, set on one | The same on the other within seconds | R D | `test/socket.mjs` |
 | SCR-3 | Open a file on one. Start another print on the other. *Hold* **Start print** on the first | Refused, with the reason. The print that runs isn't touched | R D | `test/order.mjs` |
 | SCR-4 | Dockside of an older version on one, the new one on the other | Neither undoes what the other has noted | R | `251: a page from before` |
+| SCR-5 | Open the same one of your own filaments on both. Change its name on one and its color on the other, **Save** on both. Then change the name on both, and then delete it on one while the other has it open | Both changes are kept. The second name asks before it replaces the first. The deleted one doesn't come back unless you say so | R D | `411:` in `test/socket.mjs` |
 
 ### On a phone
 

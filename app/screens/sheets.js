@@ -1,5 +1,5 @@
 // Sheets: what opens over a page, and closes again
-import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, STOPPED, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
+import { s, gcode, job, jobNow, standsOn, recordOf, addError, since, can, most, notHot, spoken, readProfiles, readOwn, spoolNow, toldIn, live, covers, VERSION, thisJob, fanLine, sameTool, stillHas, forPrint, unread } from '../store.js';
 import { heightThere, heightRow, stepHeight } from './height.js';
 import { ui, set, acts, icon, btn, slider, esc, whyLast, deg, hm, clock, tools, tool, sensed, macro, held, printing, occupied, hostJob, titled, allOf, materials, profileOf, sameAs, fault, seen, toast, radio, radios, atRest, coolDown, heldUp, headAsks, headHeld, atWork, loadable, handWhy, restWhy, heatNow, watchHand, HANDS, binAsks, justAs } from '../ui.js';
 import { openPicker } from './filament.js';
@@ -11,7 +11,7 @@ import { far, feedSheet } from './feed.js';
 import { startFlow, asTheyAre, overwrites, wasIn, nameSpool, forget, pullOpen, asksFor, stillAsks } from './flow.js';
 import { binFill, binPauses } from './care.js';
 import { timesSheet } from './times.js';
-import { mapSheet, filterSheet, check, needs, planList, planBrief, chosen, faultsOf, besides, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
+import { mapSheet, filterSheet, check, needs, planList, planLost, planBrief, chosen, faultsOf, besides, oldAmounts, lacking, backs, stands, lackText, inTime, nextNow, notLater, fileOf, replaced, waits, passed, tagOf } from './files.js';
 import { dayText, pending } from './plate.js';
 import { fanStopped, fanFirst, HEAT_FAN, fansOut, fansText, fansRun, fansTold, fansTurn, FANS, headFaults } from './home.js';
 import { pickSheet, pickable } from './problem.js';
@@ -51,7 +51,9 @@ const changed = (o) => { if (!['confirm', 'nzone', 'feed', 'heat', 'preheat', 'm
   return !!o.other;
 };
 const other = (o) => box(o.other, '<p>The printer’s status changed. No command was sent. Reopen the dialog to try again.</p>', btn('Close', 'sheet', { cls: 'primary' }));
-const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy);
+// (rest: what is asked would end whatever the printer does, or wait behind it, unseen, and be done when nobody expects it any
+// more.  So it is for a printer at rest, whoever has sent what runs there, and not while a question of the printer waits)
+const working = (o) => !o.job && (s.running > 0 || !!s.p.indx_toolchanger?.busy || (!!o.rest && (atWork() || !!s.prompt)));
 
 // What the printer looks at by itself when a command of this screen arrives (_SCREEN_CHECK), and what that leaves open
 const guarded = () => {
@@ -72,7 +74,7 @@ const SHEETS = {
   head: () => { watchHand(() => ui.sheet?.k === 'head' && live()); const h = headAsks(), why = handWhy(), no = ['contact', 'print', 'quiet', 'moving', 'job'].includes(why), heat = no ? 0 : heatNow(), wait = atWork() || no, sub = wait ? (why === 'print' ? 'Print in progress' : atWork() || why === 'moving' ? 'The printer is busy' : 'Waiting for the printer') : ''; return box('Is the printhead clear of the docks?', `${whyLast()}<p>${h?.k === 'dock' ? `It may still be in ${toldIn() !== null ? `dock ${toldIn()}` : 'a dock'}, after a calibration or a tool change that wasn’t finished.` : 'Couldn’t check whether the printhead was left in a dock.'} Look at it before the printer moves.</p>${no ? `<p class="w">Keep your hands out of the printer. ${HANDS[why]}</p>` : heat !== 0 ? `<p class="w">${heat > 0 ? `The nozzle heater is on, set to ${deg(heat)}.` : 'Couldn’t read whether the nozzle heater is on.'} Don’t touch the nozzle or the printhead. If it’s in a dock, turn the heater off first.</p>` : `<p>${headHeld() || why === 'on' ? 'The X and Y motors are on. Turn them off before you touch the printhead.' : why ? 'Couldn’t read whether the X and Y motors are off. If it’s in a dock, don’t touch it yet.' : 'If it’s in a dock, pull it straight out by hand and move it to the middle of the bed.'}</p>`}`, btn('Back', 'sheet') + (heat !== 0 ? btn('Turn off nozzle heater', 'nozoff', { off: wait }) : '') + (headHeld() ? btn('Turn motors off', 'dockfree', { cls: 'primary', off: wait, sub }) : btn('It’s clear', 'headclear', { cls: 'primary', off: wait, sub }))); },
   // Before Z is homed (see plateFirst)
   plate: () => { const wait = atWork(); return box('Is the plate clear?', '<p>A print may still be on it. To home, the bed rises until the nozzle touches it, and the printhead crosses the plate. Both can hit a print.</p><p>Check the plate and remove anything on it.</p>', btn('Back', 'sheet') + btn('Plate is clear', 'platego', { cls: 'primary', ico: 'check', hold: true, tag: seen(job()), off: wait, sub: wait ? 'The printer is still moving' : 'Hold to continue' })); },
-  confirm: (o) => { const wait = working(o); return box(esc(o.title), `<p>${esc(o.text)}</p>`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
+  confirm: (o) => { const wait = working(o), why = !wait || !o.rest ? '' : s.prompt ? 'The printer is waiting for an answer. Go back and answer it first.' : 'The printer is working. Wait until it’s done.'; return box(esc(o.title), `<p>${esc(o.text)}</p>${why && `<p class="w">${why}</p>`}`, btn(o.no || 'Back', 'sheet') + btn(o.yes, 'yes', { cls: o.good ? 'primary' : 'bad', off: wait, sub: wait ? 'The printer is busy' : '' })); },
   map: (o) => mapSheet(box, o),
   lfilter: () => filterSheet(box),
   times: () => timesSheet(box),
@@ -177,7 +179,7 @@ const SHEETS = {
   pending: () => {
     const p = pending(); if (!p) return box('Scheduled print', '<p>No print is scheduled anymore.</p>', btn('Close', 'sheet', { cls: 'primary' }));
     const f = fileOf(p.file), in_ = allOf(p.file);
-    return box(titled(p.file), `<p>${esc(p.text)}</p>${p.warn ? `<p class="w">${esc(p.warn)}</p>` : ''}${in_ ? `<p class="path"><span>Folder</span> ${esc(in_).replace(/\//g, '/<wbr>')}</p>` : ''}${p.d ? planList(f, p.d) : keepsPlan() ? '<p>It uses the tool assignments that were set when it was scheduled.</p>' : ''}`,
+    return box(titled(p.file), `<p>${esc(p.text)}</p>${p.warn ? `<p class="w">${esc(p.warn)}</p>` : ''}${in_ ? `<p class="path"><span>Folder</span> ${esc(in_).replace(/\//g, '/<wbr>')}</p>` : ''}${p.d && !planLost(p.d) ? planList(f, p.d) : p.plate ? `<p class="w">${p.d.plan.to ? 'The printer has another number of tools now' : 'Its tool assignments can’t be read'}.</p>` : keepsPlan() ? '<p>It uses the tool assignments that were set when it was scheduled.</p>' : ''}`,
       btn('Back', 'sheet') + btn('Cancel print', 'pendno', { arg: p.plate ? 'wait' : p.id ?? '', cls: 'bad', ico: 'close', tag: plateTag() }), 'wide');
   },
   // What nozzle a tool has: size, high flow, and whether it is hardened (for
@@ -315,7 +317,7 @@ acts.nzset = async () => {
   const say = [...(o.d != null && o.d !== z.diameter ? [`DIAMETER=${o.d}`] : []), ...(o.h != null && o.h !== !!z.high_flow ? [`HIGH_FLOW=${o.h ? 1 : 0}`] : []), ...(o.hard != null && o.hard !== !!z.hardened ? [`HARDENED=${o.hard ? 1 : 0}`] : [])];
   if (!say.length) return set({});
   const gone = since(), { runs, why } = await jobNow(); if (ui.sheet !== o) return;
-  if (gone()) return addError(`${STOPPED}Set the nozzle again if you still want to.`, 'Nozzle settings weren’t updated');
+  if (gone()) return addError(`${gone()}Set the nozzle again if you still want to.`, 'Nozzle settings weren’t updated');
   if (runs === null) return addError(`Couldn’t check whether a print is active (${why}). Try again.`, 'Nozzle settings weren’t updated');
   if (runs || changed(o)) { o.other ||= 'A new print has started'; return set({}); }
   set({ sheet: { k: 'tool', tool: +n } });

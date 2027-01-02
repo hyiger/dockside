@@ -12,7 +12,7 @@
 // With a mouse or a trackpad: pinch on the trackpad, or ctrl and wheel.
 // With a keyboard: Enter for a tap, held for a hold, the arrows on a bar.
 import { ui, set, acts, toast, looks, LOOK, scale, commands } from './ui.js';
-import { standsOn } from './store.js';
+import { standsOn, steady } from './store.js';
 
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
@@ -116,7 +116,7 @@ const STEP = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 
 // sent.  That is for this bar only, and over once it shows another value.
 let typed = null;              // { el, id, v, seen, timer, t }: t is when it was sent
 const value = (el) => +el.dataset.value;
-const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (Date.now() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
+const pending = (el) => (typed && typed.el === el && there(el, typed.id) && (!typed.t || (steady() - typed.t < 1500 && typed.seen.has(value(el)))) ? typed : null);
 function slideKey(el, key) {
   const { min, max, step } = el.dataset, was = pending(el);
   clearTimeout(typed?.timer);
@@ -128,7 +128,7 @@ function rest() {
   if (there(typed.el, typed.id)) send(typed); else typed = null;
 }
 function send(q) {
-  typed = q; q.t = Date.now(); q.seen.add(q.v);
+  typed = q; q.t = steady(); q.seen.add(q.v);
   Promise.resolve(acts[`slide-${q.el.dataset.slide}`]?.(q.v, q.step && q.seen)).then((ok) => { if (ok === false && typed === q) typed = null; });   // refused
 }
 

@@ -1,5 +1,5 @@
 // Files: pictures, then one file with what it needs and a start
-import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, onChange } from '../store.js';
+import { s, rpc, gcode, can, readFile, loadFiles, fileNow, knownOf, sentAgain, needOf, readSizes, sizesOf, sizesAsked, sizesNoted, renew, whole, jobKnown, live, addError, loadHistory, syncPlate, doubtPlate, readSpools, readProfiles, renewFdb, fdbDue, spoolsRead, nameThere, spoolNow, quote, senses, reads, looksFor, printCount, askTime, NOTIME, samePlate, sameVersion, stillHas, endedBy, LOST, onChange, steady } from '../store.js';
 import { ui, set, acts, icon, btn, esc, hm, printFile, wholeName, cutAt, fname, folder, allOf, tool, tools, head, back, ink, printing, occupied, macro, toast, clock, timeText, radio, radios, tabIs, tablist, sameAs, suits, sensed, unsensed, atRest, atWork, byHand, handFirst, headAsks, recoverText, toHear } from '../ui.js';
 import { offsetsHold, tookOver, chainOf, chainPut, lasting, sameSpool, harmless } from '../rules.js';
 import { openKeys } from './keys.js';
@@ -7,6 +7,7 @@ import { openPicker } from './filament.js';
 import { loadsNow } from './flow.js';
 import { closeFirst, restPace, plateClear, vouched, later, note, waiting, plateTag, plateSub, canMap, keepsPlan, joinsItself, AS_SLICED, firstTime, stepTime } from './plate.js';
 import { thumb } from './home.js';
+import { morph } from '../morph.js';
 
 // Two lines for a name, broken where its parts meet.  If that is not
 // enough the middle goes: the end is what tells two versions apart.
@@ -24,6 +25,40 @@ const short = (p) => { const n = inShort(p), max = ROOM[ui.cols], others = n.len
 const called = (f) => [f.path.replace(/\.gcode$/i, ''), f.meta?.estimated_time && hm(f.meta.estimated_time), f.meta?.uses?.length > 1 && `${f.meta.uses.length} tools`].filter(Boolean).join(', ');
 // (lone: in a list of one folder, which says it already)
 const tile = (f, note = '', lone = false) => `<button class="f" data-act="file" data-long="fmenu" data-arg="${esc(f.path)}" data-key="${esc(f.path)}" aria-label="${esc(called(f))}${note ? ', ' + note : ''}"><div class="pic">${thumb(f)}</div><strong>${short(f.path)}</strong>${lone || !folder(f.path) ? '' : `<small class="in">${esc(folder(f.path, ROOM[ui.cols])).replace(/[_./-]/g, '$&<wbr>')}</small>`}<div class="fm"><span>${f.meta?.estimated_time ? hm(f.meta.estimated_time) : '--'}</span>${note ? `<span class="w">${note}</span>` : f.meta?.uses?.length > 1 ? `<span>${f.meta.uses.length} tools</span>` : ''}</div></button>`;
+const shelfTile = ([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`;
+// The list itself.  Of more than MANY only the tiles near the window are there: with thousands of them each drawing would
+// keep a small computer so busy that STOP answers late.  Those above and below are one empty space each, as high as they
+// are (every row has the height that the style says), so the list is as long as it was, and scrolls the same.
+//   parts: [[the files, how one is drawn], ...].  part: which of its tiles are there now, in whole rows
+const MANY = 100, FIRST = 60;
+let all = { key: '', n: 0, at: null }, part = { from: 0, to: FIRST, cols: 0 };
+const space = (key, rows) => (rows > 0 ? `<i data-key="//${key}" aria-hidden="true" style="grid-area:span ${rows}/1/auto/-1"></i>` : '');
+const tiles = () => { const { from, to, cols } = part; return space('above', from / cols) + Array.from({ length: Math.min(to, all.n) - from }, (_, i) => all.at(from + i)).join('') + space('below', Math.ceil(all.n / cols) - Math.ceil(to / cols)); };
+function grid(key, parts, none) {
+  const n = parts.reduce((a, [l]) => a + l.length, 0), many = n > MANY, cols = narrow() && part.cols ? part.cols : ui.cols;
+  // (another list begins at its top.  With another tile size a row begins elsewhere)
+  if (key !== all.key || part.from >= n) part = { from: 0, to: FIRST }; part = { from: part.from - part.from % cols, to: Math.ceil(part.to / cols) * cols, cols };
+  all = { key, n, at: (i) => { for (const [l, draw] of parts) { if (i < l.length) return draw(l[i]); i -= l.length; } } };
+  return `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${key}" ${many ? 'data-part="1"' : ''}>${many ? tiles() : parts.map(([l, draw]) => l.map((x) => draw(x)).join('')).join('') || none}</div>`;
+}
+// Which of them have to be there: more than a screen above and below, chosen anew once less than half of one is left.
+// True if those are others than before.  (A phone's page is drawn smaller than its style says: a tile tells by how much)
+// The first of them in the window, and how far its row is scrolled: with another tile size the same files stay in view then,
+// as the browser sees to it for a list that is whole.  (Not on a phone: there it is the page that scrolls)
+let place = {};
+function keepPlace(el, cols, row, at) {
+  if (place.el !== el) place = { el }; else if (place.cols !== cols) el.scrollTop += (Math.floor(place.i / cols) + place.off - at()) * row;
+  const now = at(), on = Math.max(0, Math.floor(now + .02)); place = { el, cols, i: Math.floor(place.i / cols) === on ? place.i : on * cols, off: now - on };
+}
+function moved(el) {
+  const css = getComputedStyle(el), cols = css.gridTemplateColumns.split(' ').length, high = el.querySelector('.f').getBoundingClientRect().height * (1 + parseFloat(css.rowGap) / parseFloat(css.gridAutoRows)), box = el.getBoundingClientRect(), top = Math.max(0, box.top);
+  const now = () => (top - el.firstElementChild.getBoundingClientRect().top) / high; if (narrow()) place = {}; else keepPlace(el, cols, parseFloat(css.gridAutoRows) + parseFloat(css.rowGap), now);
+  const seen = Math.max(1, (Math.min(innerHeight, box.bottom) - top) / high), at = now(), rows = Math.ceil(all.n / cols);
+  if (cols === part.cols && (!part.from || part.from / cols <= at - seen / 2) && (part.to >= all.n || part.to / cols >= at + seen * 1.5)) return false;
+  part = { from: Math.min(rows - 1, Math.max(0, Math.floor(at - seen * 1.5))) * cols, to: Math.max(1, Math.ceil(at + seen * 2.5)) * cols, cols }; return true;
+}
+const partly = () => document.querySelector('.files[data-part]');
+addEventListener('scroll', () => { const el = partly(); if (el && moved(el)) set({}); }, true);
 // What finds a file among many, at the right of the headline
 const seek = () => `<button class="chip sq" data-act="find" aria-label="Search by name">${icon('search', 30)}</button><button class="chip sq ${ui.only?.type || ui.only?.tools ? 'on' : ''}" data-act="sheet" data-arg="lfilter" aria-label="Filter files by material or number of tools">${icon('filter', 30)}</button>`;
 export function files() {
@@ -33,7 +68,7 @@ export function files() {
   if (ui.lib === 'done') return head('Files', '', tabs) + printed();
   const { dirs, list } = shelf(), dir = ui.lib === 'name' && ui.dir, n = list?.length;
   return (dir ? `<header>${back('dir', dir.split('/').slice(0, -1).join('/'))}<h1>${esc(dir.split('/').pop())}</h1><span class="sub">${n} file${n === 1 ? '' : 's'}</span><div class="r">${tabs}${size}</div></header>` : head('Files', listed(s.files && `${s.files.length} on printer`), tabs + seek() + size)) +
-    `<div class="files scroll n${ui.cols}" data-grid="1" data-key="${ui.lib} ${esc(ui.dir)}">${dirs.map(([d, k]) => `<button class="f dir" data-act="dir" data-arg="${esc(d)}" data-key="dir ${esc(d)}" aria-label="Folder ${esc(d)}, ${k} file${k === 1 ? '' : 's'}"><div class="pic">${icon('folder', 84)}</div><strong>${short(d)}</strong><div class="fm"><span>${k} file${k === 1 ? '' : 's'}</span></div></button>`).join('')}${(list || []).map((f) => tile(f, '', ui.lib === 'name')).join('') || (dirs.length ? '' : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`)}</div>`;
+    grid(`${ui.lib} ${esc(ui.dir)}`, [[dirs, shelfTile], [list || [], (f) => tile(f, '', ui.lib === 'name')]], s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : `<p class="empty">${!s.listed ? 'Loading…' : dir ? 'This folder is empty.' : 'No files yet. Send a file from your slicer or drag it into Mainsail.'}</p>`);
 }
 // (s.listed: has the list been read since the connection?  null: it is being read, false: it could not be.
 // What was read before is still shown, and nothing is said of what is on the printer now)
@@ -56,7 +91,7 @@ function search() {
   const { yes, open } = found(), what = [ui.find && `\u201c${ui.find}\u201d`, ...sayOnly()].filter(Boolean).join(', '), all = s.files?.length ?? 0;
   const size = `<button class="chip" data-act="cols">${icon('grid', 30)}Tile size</button>`;
   return `<header>${back('unfind')}<h1>${esc(what)}</h1><span class="sub">${listed(`${yes.length} of ${all}${open.length ? `, ${open.length} pending` : ''}`)}</span><div class="r">${seek()}${size}</div></header>
-    <div class="files scroll n${ui.cols}" data-grid="1" data-key="find ${esc(what)}">${yes.map((f) => tile(f)).join('')}${open.map((f) => tile(f, 'Details pending')).join('') || (yes.length ? '' : s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}</div>`;
+    ${grid(`find ${esc(what)}`, [[yes, (f) => tile(f)], [open, (f) => tile(f, 'Details pending')]], s.listed ? `<div class="empty"><p>No files match ${esc(what)}.</p>${btn('Show all files', 'unfind', { cls: 'slim primary' })}</div>` : s.listed === false ? `<div class="empty"><p>Couldn’t retrieve the printer’s file list.</p>${btn('Try again', 'reread', { cls: 'slim primary' })}</div>` : '<p class="empty">Loading…</p>')}`;
 }
 acts.find = () => openKeys({ title: 'Search files', value: ui.find, max: 40, plain: true, note: 'Part of a file or folder name. Every word must match.', done: (v) => set({ find: v, libAt: null }) });
 acts.unfind = () => set({ find: '', only: null, libAt: null });
@@ -70,13 +105,20 @@ export function filterSheet(box) {
 }
 acts.only = (a) => { const [k, v] = a.split(','), o = { ...(ui.only || {}), [k]: k === 'tools' ? +v : v }; set({ only: o.type || o.tools ? o : null, libAt: null }); };
 // Back from a file to where the list was.  (The list is drawn anew: the place is put back after it.)
-export function listAgain() { const el = document.querySelector('.files.scroll'); if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; } }
+// (and the tiles that belong there with it, before anybody sees the page: moved)
+export function listAgain() {
+  const near = () => { const el = partly(); if (el && moved(el)) morph(el, tiles()); }, el = document.querySelector('.files.scroll'); near();
+  if (el && ui.libAt != null && !ui.file) { if (narrow()) scrollTo(0, ui.libAt); else el.scrollTop = ui.libAt; ui.libAt = null; near(); }
+}
 // "Newest" shows all files, wherever they are.  "A–Z" goes by folder.
+// (put in order once for each list that the printer gives: that takes long with many)
+let shelved = {};
 function shelf() {
   if (!s.files || ui.lib !== 'name') return { dirs: [], list: s.files };
+  if (shelved.of === s.files && shelved.n === s.files.length && shelved.dir === ui.dir) return shelved;
   const at = ui.dir ? ui.dir + '/' : '', dirs = new Map(), list = [], abc = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   for (const f of s.files) if (f.path.startsWith(at)) { const [first, ...rest] = f.path.slice(at.length).split('/'); if (rest.length) dirs.set(at + first, (dirs.get(at + first) || 0) + 1); else list.push(f); }
-  return { dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
+  return shelved = { of: s.files, n: s.files.length, dir: ui.dir, dirs: [...dirs].sort((a, b) => abc(a[0], b[0])), list: list.sort((a, b) => abc(a.path, b.path)) };
 }
 acts.lib = (k) => { set({ lib: k, dir: '' }); if (k === 'done' && s.history?.failed) loadHistory(); };
 acts.dir = (d) => set({ dir: d });
@@ -126,13 +168,18 @@ const has = (n) => { const t = tool(n), named = spoolNow(n) && t.name !== 'No co
 // begins no print until then.  And a roll that is maybe in it, see nameIn in flow.js, is still the one that was chosen)
 const turned = (n, was) => { const x = sameSpool(was, has(n)); return x === 'lost' && (loadsNow(n) || (was.roll && String(tool(n).db?.maybe ?? '') === was.roll)) ? '' : x; };
 // ... as text, for who has to put it back ('' it has no name, and the material is the same)
-const wasIn = (n, was) => { const [vendor, name = ''] = (was.look || '').split('|'); return name || was.type !== tool(n).type ? [vendor, was.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
+const wasIn = (n, was) => { const [vendor, name = ''] = (was?.look || '').split('|'); return name || was?.type !== tool(n).type ? [vendor, was?.type, name].filter((x, i) => x && (i === 2 || !name.toLowerCase().includes(x.toLowerCase()))).join(' ') : ''; };
 const planned = (m) => (own(m) ? { to: m.to, join: m.join } : null);
 const hadNow = (f, m) => Object.fromEntries(check(f, m).flatMap((u) => (u.t && !u.bad ? [u.t.n, ...u.chain] : [])).map((n) => [n, has(n)]));
 export const planMap = (f, d) => ({ ...asSliced(f), ...(d?.plan?.to?.length === count() ? harmless({ to: d.plan.to, join: d.plan.join || {} }) : {}) });
+// ... and has it tools of its own that nobody can name here?  Then nothing is said of single ones: as it was sliced is not how it prints
+export const planLost = (d) => !!d?.plan && d.plan.to?.length !== count();
 // Why it would not print any more what somebody has looked at
 function planFault(f, d) {
-  const p = d?.plan, had = d?.has || p?.has || {};
+  const p = d?.plan, was = d?.has !== undefined ? d.has : p?.has, had = was || {};
+  // (a note that was damaged in the database, see noteIn in store.js: what can't be compared any more can have changed)
+  if (p && !p.to) return 'Its tool assignments can’t be read';
+  if (was === null) return 'Its tools may have different filament now';
   if (p?.lost && !keptAs(f, d)) return 'Its tool assignments couldn’t be confirmed';
   if (p && p.to?.length !== count()) return 'the printer has another number of tools now';
   // (a backup of another material by now: what it is to have says more than that it has changed)
@@ -140,7 +187,7 @@ function planFault(f, d) {
   const off = s.runout === undefined ? [] : Object.entries(p?.join || {}).map(([a, b]) => [+a, b, unfit(f, planMap(f, d), +a, b)]).filter((x) => x[2]);
   const bad = off.filter((x) => BOTH.test(x[2])).map(([a, b]) => backupNeeds(f, planMap(f, d), a, b, (x) => had[x]?.type)).find(Boolean); if (bad) return bad;
   const n = spoolsRead() ? Object.keys(had).find((x) => +x < count() && turned(+x, had[x])) : undefined;
-  if (n !== undefined) { const was = wasIn(+n, had[n]); return { spool: `T${n} has a different spool now`, other: was ? `T${n} no longer has ${was}` : `T${n} has different filament now`, lost: `T${n}’s ${had[n].roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])]; }
+  if (n !== undefined) { const is = wasIn(+n, had[n]); return { spool: `T${n} has a different spool now`, other: is ? `T${n} no longer has ${is}` : `T${n} ${had[n] ? 'has' : 'may have'} different filament now`, lost: `T${n}’s ${had[n]?.roll ? 'spool' : 'filament'} is now unknown` }[turned(+n, had[n])]; }
   if (!p) return '';
   // (what the printer does when a filament ends is asked of it after a connection: until then nobody knows)
   if (Object.keys(p.join || {}).length && s.runout === undefined) return NOBACKUP;
@@ -406,7 +453,7 @@ async function askAll(p, w = null) {
   const m = (f) => (w && f?.meta ? planMap(f, w) : undefined), uses = () => { const f = fileOf(p); return rolls(f, m(f)); }, differ = (f) => namesDiffer(f, m(f));
   const [now, spools, plate] = await Promise.all([fileNow(p), readSpools(), syncPlate(), !s.profiles && differ(fileOf(p)) && readProfiles()]);
   // (the time for the spools counts from here: a slow list of the files takes nothing of it)
-  const till = Date.now() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
+  const till = steady() + 6000; let st; for (let i = 0; i < 3; i++) { if (uses()) { const slow = setTimeout(() => toast('Checking the filament amounts…'), 1000); await renewFdb(till); clearTimeout(slow); } st = await renew(['filaments', 'indx_nozzles', 'indx_filament_sensors', 'print_stats', 'indx_toolchanger', 'indx_tool_mapping']); if (!uses() || !fdbDue()) break; }
   const f = fileOf(p), why = st && (!jobKnown(st) || !whole(st, ['print_stats'])) ? 'Couldn’t check whether a print is active. Try again.'
     : !st || !whole(st, ['filaments', 'indx_nozzles', 'indx_filament_sensors', 'indx_toolchanger']) ? 'Couldn’t check which filaments are loaded. Try again.'
       : now === null ? 'Couldn’t retrieve the printer’s file list. Try again.' : !spools ? 'Couldn’t check how much filament is left. Try again.'
@@ -455,14 +502,14 @@ export function unlike(w, f = fileOf(w.file), sent = sentAgain(w.file)) {
   // (... and kept before it was noted when somebody looked at it: nobody can tell the printer that then.  Now isn't it)
   if (!w.looked && looksFor('file')) return UNSURE;
   sizesNoted(f, w.sizes); const m = planMap(f, w), no = notNow(f, m);
-  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
+  return { 'File details unavailable': 'Couldn’t read the file details' }[no] || no || (macro('PRINT_AFTER').file ? 'Another print is scheduled' : '') || (planLost(w) ? '' : inFull(f, m, [...faultsOf(f, m), ...(s.fdb?.enabled === false ? [] : oldAmounts(f, m))].find((x) => !w.seen?.includes(x)))) || planFault(f, w) || (w.plan && !keepsPlan() ? 'This printer can’t store tool assignments with a scheduled print' : '');
 }
 // What is wrong with the tools of one that the printer has set, and nobody has seen when it was set, or ''.
 // (grave: only what it must not start with.  Too little filament ends in a pause, as ever.  And a note of before
 // Dockside looked at the nozzle sizes (it has no 'has') says nothing of them, so nobody could have seen that)
 export function unfitNow(d, f, grave) {
   if (!f?.meta) return '';
-  if (sameFile(d, f)) sizesNoted(f, d.sizes); readSizes(f);
+  if (sameFile(d, f)) sizesNoted(f, d.sizes); readSizes(f); if (planLost(d)) return planFault(f, d);
   const m = planMap(f, d), no = unready(f, m);   // (what it does with offsets, it says in a moment: that hides nothing else)
   return (Object.values(POLICY).includes(no) ? '' : no) || inFull(f, m, faultsOf(f, m).find((x) => !d.seen?.includes(x) && !(grave && (/low filament|unknown$|not measured$|^Backup/.test(x) || (!d.has && x.endsWith(UNSIZED)))))) || known(planFault(f, d));
 }
@@ -471,7 +518,7 @@ export function unfitNow(d, f, grave) {
 // forgotten either.  (Offsets, and amounts that nobody knows: with those somebody has said that it can print.  Where filament
 // and nozzle are both wrong there is only room for what it needs)
 export function toDo(d, f) {
-  if (!d || !f?.meta || !sameFile(d, f)) return '';
+  if (!d || !f?.meta || !sameFile(d, f) || planLost(d)) return '';
   sizesNoted(f, d.sizes); readSizes(f);
   const l = check(f, planMap(f, d)).filter((u) => u.t && (u.bad || u.vacant || u.short)).sort((a, b) => a.t.n - b.t.n), [u] = l;
   return !u ? '' : l.length > 1 ? `Still to do: ${l.length > 4 ? `${l.length} tools` : tnames(l.map((x) => x.t.n))}` : `T${u.t.n} ${u.bad ? (twice(f, u, u.t) ? sides(f, u).split(' · ')[0] : sides(f, u)) : u.vacant ? 'has no filament at its sensor' : 'has too little filament'}`;
@@ -589,7 +636,7 @@ export const tagOf = (p) => { let h = 0; for (const c of says(p)) h = (h * 31 + 
 // does not go on, and a new start needs a new press
 // (sent: it had gone out by then.  The printer can have begun it, and nobody knows until it answers again.
 // Has the printer itself stopped, then no print goes on)
-const stopped = (e, sent) => { if (s.era === e) return false; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError('The connection was lost while the print was being started. The print may be running. Check the printer before you start it again.', 'Check the print'), true; addError('STOP was pressed or the printer stopped before the print started. Start it again if you still want it.', 'Print didn’t start'); return true; };
+const stopped = (e, sent) => { if (s.era === e) return false; const lost = endedBy(e) === LOST; if (sent && s.klippy !== 'ready') return addError('The printer stopped while the print was being started, so that print has ended. Check the plate and the printhead before you start it again.', 'Print stopped'), true; if (sent) return addError(`${lost ? 'The connection was lost' : 'STOP was pressed'} while the print was being started. The print may be running. Check the printer before you start it again.`, 'Check the print'), true; addError(`${lost ? 'The connection was lost' : 'STOP was pressed or the printer stopped'} before the print started. Start it again if you still want it.`, 'Print didn’t start'); return true; };
 // (one at a time: a second press while the first one is still being checked would find its print running)
 let starting = false;
 acts.start = async (p, o) => {
@@ -653,8 +700,10 @@ export function asMapped(m, part = false, of = s.p.indx_tool_mapping) {
   const { enabled, gcode_to_tool: to, joins } = of || {}, other = changedMap(m);
   return (enabled === undefined || !!enabled === other) && (!other || !Array.isArray(to) || m.to.every((t, g) => to[g] === t)) && (!Array.isArray(joins) || ((part || joins.length === Object.keys(m.join).length) && joins.every(([a, b]) => m.join[a] === b)));
 }
-// ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps
+// ... or kept at the printer with a delayed print?  undefined: it does not say which tools it keeps, or nobody can read any more
+// which ones were chosen
 export function keptAs(f, d) {
+  if (planLost(d)) return undefined;
   const { kept, kept_tools: to, kept_joins: joins } = s.p.indx_tool_mapping || {}; if (!kept || !Array.isArray(to)) return undefined;
   return asMapped(planMap(f, d), false, { enabled: to.some((t, i) => t !== i), gcode_to_tool: to, joins });
 }

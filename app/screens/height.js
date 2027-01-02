@@ -4,7 +4,7 @@
 // refuses more than its limits, another print than the one that is named, and a pause: Resume would bring back what
 // was before.  It is of one print, as speed and flow are.  A printer without the command shows none of this:
 // SET_GCODE_OFFSET alone has no limits, and what it sets goes on in the next print
-import { s, can, quietly, addError, live, job, onChange, looksFor, renew, whole, unread } from '../store.js';
+import { s, can, quietly, addError, live, job, onChange, looksFor, renew, whole, unread, steady } from '../store.js';
 import { set, btn, macro, seen, toast } from '../ui.js';
 
 const CMD = 'SCREEN_LIVE_Z', round = (v) => Math.round(v * 1000) / 1000 || 0;
@@ -20,7 +20,7 @@ const is = () => s.p.gcode_move?.homing_origin?.[2];
 // own height is shown, and that is said
 let want = null, busy = false;
 const same = (a, b) => Math.abs(a - b) < .0006, own = (chain) => chain.ours.some((z) => same(z, is()));
-const asked = () => { if (want && (want.job !== job() || (want.done && (same(is(), want.z) || Date.now() - want.done > 2000)))) want = null; return want; };
+const asked = () => { if (want && (want.job !== job() || (want.done && (same(is(), want.z) || steady() - want.done > 2000)))) want = null; return want; };
 const held = () => (asked() && own(want.chain) ? want : null);
 const now = () => round(held() ? want.z : is());
 const OTHER = 'The nozzle height was changed somewhere else meanwhile. Check it, then adjust it again.';
@@ -80,5 +80,5 @@ async function send() {
       else { if (told) chain.at = is(); addError(no); }
     }
   } finally { busy = false; }
-  if (want) { want.done = Date.now(); setTimeout(() => { asked(); set({}); }, 2100); } set({});
+  if (want) { want.done = steady(); setTimeout(() => { asked(); set({}); }, 2100); } set({});
 }

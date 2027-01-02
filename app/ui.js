@@ -1,5 +1,5 @@
 // What this screen itself remembers, and the parts that all pages use
-import { s, changed, lookOnly, senses, reads, turnOff, STOPPED, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn } from './store.js';
+import { s, changed, lookOnly, senses, reads, turnOff, LOST, addError, session, putIn, clearErrors, lastMessage, headed, toldIn, keepsDock, notePut, dockRead, renew, gcode, quietly, spoolNow, job, live, statusNow, looksFor, thisJob, standsOn, steady, inDoubt } from './store.js';
 import { byHandFirst, motors, handStep, finite, tint } from './rules.js';
 export { atRest } from './store.js';
 
@@ -282,7 +282,7 @@ export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p
 // Heat goes off, unless a print has it (turnOff in store.js), and what it was not turned off for is said
 export async function coolDown(script) {
   const no = await turnOff(script); if (!no) return true;
-  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the heaters.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${no.gone}Check the heaters${no.gone === LOST ? ', then try again' : ''}.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, 'Heaters weren’t turned off');
   return false;
 }
 // What is said when another print can have got what was sent for the one before, or for the time without one (other of
@@ -309,8 +309,8 @@ let homedAt = 0, homedIn = '';
 export function homeDone() {
   if (homedIn !== session()) { homedIn = session(); homedAt = 0; }
   if (lostHome()) { homedAt = 0; return false; }
-  if (!homedAt) { homedAt = Date.now(); setTimeout(() => set({}), 1600); }
-  return Date.now() - homedAt > (atWork() ? 90000 : 1500);
+  if (!homedAt) { homedAt = performance.now(); setTimeout(() => set({}), 1600); }
+  return performance.now() - homedAt > (atWork() ? 90000 : 1500);
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
@@ -336,9 +336,10 @@ export const headHeld = () => !!headAsks() && xy() === 'on';
 // counts for a moment, from when it was asked for, and one that was long on its way counts for nothing.
 export const FRESH = 1500;
 let heard = null, eye = 0, dull = 0;   // heard: { of, at, p }, the last answer
-const heardNow = () => (heard && heard.of === session() && Date.now() - heard.at < FRESH ? heard.p : null);
+// (nor does any as long as something that was lost with the connection may still move the head, and nobody has read that)
+const heardNow = () => (heard && heard.of === session() && steady() - heard.at < FRESH && !inDoubt() ? heard.p : null);
 export async function askNow() {
-  const of = session(), at = Date.now(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (Date.now() - at);
+  const of = session(), at = steady(), p = await statusNow({ indx_toolchanger: null, print_stats: ['state'], stepper_enable: ['steppers'], idle_timeout: ['state'], motion_report: ['live_velocity'], extruder: ['target'] }).catch(() => null), left = FRESH - (steady() - at);
   if (!p || of !== session() || left <= 0) return null;
   if (heard?.of === of && heard.at > at) return p;   // (a later question was answered first)
   heard = { of, at, p }; clearTimeout(dull); dull = setTimeout(() => set({}), left + 20); return p;   // (drawn when it is too old, too)
@@ -397,7 +398,7 @@ acts.dockfree = async () => {
   if (occupied()) return toast('Print in progress');
   clearErrors();   // (tried again: what the last try said is over)
   const no = await turnOff('M400\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nSET_STEPPER_ENABLE STEPPER=stepper_y ENABLE=0', { motors: true }); if (!no) return;
-  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${STOPPED}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
+  if (no.runs) toast('Print in progress'); else addError(no.gone ? `${no.gone}${no.gone === LOST ? 'Try again. ' : ''}Check the motors before you touch the printhead.` : no.no || `Couldn’t check whether a print is active (${no.why}). Try again.`, MOTORS);
 };
 // Somebody says that the head is out of the dock.  A printer that keeps that itself has to be told, and can
 // refuse it: another dock by now, or motors that are on

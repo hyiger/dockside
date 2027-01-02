@@ -5,9 +5,12 @@
 //   call(method, params, check)  -> promise of the result, rejects with an Error
 //                            (check: asked before it goes out, if that had to wait.  See later)
 //   on(event, fn)            'open', 'close', 'notify' (method, params)
+//   barred                   '', or why no connection can come of it: 'address', 'https'
 //   fileUrl(path)            an URL for a file below "gcodes" (thumbnails)
 //   tail(path, from)         the end of such a file, as text
 // sim/printer.js is the simulated printer behind the same.
+import { steady } from '../store.js';
+
 // What a call gets that this screen may not send (no control=1): said by the
 // screen itself, the printer has not heard of it
 export const LOOK_ONLY = 'View-only mode. No command was sent.';
@@ -17,6 +20,9 @@ export const LOOK_ONLY = 'View-only mode. No command was sent.';
 // without a word the connection is over.  And after DOUBT ms nothing is sent that does something before
 // it has answered: nobody expects the printer to home a minute after the button was pressed.  STOP goes out as it is.
 const QUIET = 8000, ANSWER = 8000, DOUBT = 3000;
+// A page that came over https may not talk to a printer in the network: the browser refuses that, whatever the printer does.  Only
+// with what runs on the same computer it may
+const HERE = /^(?:localhost|[\w.-]+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d*)?$/i, overHttps = (host) => globalThis.location?.protocol === 'https:' && !HERE.test(host);
 export const SILENT = 'The printer isn’t answering. No command was sent.';
 export const OVERTAKEN = 'STOP was pressed before this command was sent. No command was sent.';
 export class Moonraker {
@@ -30,33 +36,46 @@ export class Moonraker {
     this.id = 0;
     this.retry = 0;
     this.heard = this.asked = this.tick = this.stops = 0;
+    this.barred = '';
   }
   on(event, fn) { this.handlers[event].push(fn); return this; }
   emit(event, ...args) { for (const fn of this.handlers[event]) fn(...args); }
 
   start() {
-    const ws = this.ws = new WebSocket(`ws://${this.host}/websocket`);
-    ws.onopen = () => { this.retry = 0; this.heard = Date.now(); this.asked = 0; this.emit('open'); };
-    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = Date.now(); this.receive(JSON.parse(e.data)); };
+    // (an address that is none, or that the browser never connects to: it says so at once, and would say the same to every other attempt.
+    // One that begins with http:// would be a printer by the name of "http")
+    let ws; try { if (/^[a-z][\w+.-]*:\/\//i.test(this.host)) throw new Error('not an address'); ws = this.ws = new WebSocket(`ws://${this.host}/websocket`); }
+    catch (e) { this.barred = e.name === 'SecurityError' && overHttps(this.host) ? 'https' : 'address'; return this.emit('close'); }
+    this.heard = steady();   // (while it opens: since when nothing has come)
+    ws.onopen = () => { if (ws !== this.ws) return; this.retry = 0; this.barred = ''; this.opened = true; this.heard = steady(); this.asked = 0; this.emit('open'); };
+    ws.onmessage = (e) => { if (ws !== this.ws) return; this.heard = steady(); this.spoke = performance.now(); this.receive(JSON.parse(e.data)); };
     ws.onclose = () => this.lost(ws);
     if (this.tick) return;
-    this.tick = Date.now(); setInterval(() => this.watch(), 1000);
-    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && this.ws?.readyState === 1 && Date.now() - this.heard > DOUBT) this.answers().catch(() => this.drop()); });
+    this.tick = steady(); setInterval(() => this.watch(), 1000);
+    // (somebody looks at the page again: an attempt that hangs is given up, and the next one comes in a second)
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (document.hidden || steady() - this.heard < DOUBT) return;
+      if (this.ws?.readyState === 1) this.answers().catch(() => this.drop()); else if (this.ws?.readyState === 0) { this.retry = 0; this.drop(); }
+    });
   }
   lost(ws) {
     if (ws !== this.ws) return;
     this.ws = null; this.sure = null;
-    // (sent: this command is with the printer, and what comes of it can only be heard on the console)
-    for (const { reject, sent } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent }));
+    // (sent: this command is with the printer, and what comes of it can only be heard on the console.  there: the printer has
+    // said something for some time after it, so it has it.  Without that the command can still be on its way)
+    for (const { reject, sent, at } of this.pending.values()) reject(Object.assign(new Error('Lost connection to the printer'), { sent, there: this.spoke - at > 2000 }));
     this.pending.clear();
+    if (!this.opened && overHttps(this.host)) this.barred = 'https';   // (some browsers refuse it only as an attempt that fails.  The next one follows all the same)
     this.emit('close');
     // 1 s, 2 s, 4 s, then every 5 s, for as long as it takes
     setTimeout(() => this.start(), Math.min(5000, 1000 * 2 ** this.retry++));
   }
-  drop() { const ws = this.ws; if (ws?.readyState !== 1 || Date.now() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
+  drop() { const ws = this.ws; if (!ws || ws.readyState > 1 || steady() - this.heard < DOUBT) return; ws.close(); this.lost(ws); }
   watch() {
     // (slept: this page was put aside, as on a phone.  Then nothing was heard because nobody listened)
-    const now = Date.now(), slept = now - this.tick > 5000; this.tick = now;
+    const now = steady(), slept = now - this.tick > 5000; this.tick = now;
+    // (an attempt that the network has accepted and nobody answers: the browser waits minutes for it, and there is no other one meanwhile)
+    if (this.ws?.readyState === 0 && now - this.heard >= ANSWER) return this.drop();
     if (this.ws?.readyState !== 1 || now - this.heard < QUIET) { this.asked = 0; return; }
     if (!this.asked || slept) { this.asked = now; this.send('server.info', {}).catch(() => {}); } else if (now - this.asked >= ANSWER) this.drop();
   }
@@ -84,26 +103,29 @@ export class Moonraker {
       return Promise.reject(new Error(LOOK_ONLY));
     if (this.ws?.readyState !== 1) return Promise.reject(new Error('Not connected to the printer'));
     if (method === 'printer.emergency_stop') this.stops++;
-    else if (Date.now() - this.heard > DOUBT && !READ_ONLY.has(method)) return this.later(method, params, check);
+    else if (steady() - this.heard > DOUBT && !READ_ONLY.has(method)) return this.later(method, params, check);
     return this.send(method, params);
   }
   // What had to wait for an answer of the printer was decided before that, and only goes out if that still
   // holds.  Nothing that does something goes out behind a STOP that was pressed since, whatever came of it: also one
   // that failed, or is not answered yet.  (What is only kept in the database is no command: a plate that is not
-  // clear is that after STOP too.)  And check says whether all is as it was: null, or why not
-  async later(method, params, check) {
+  // clear is that after STOP too.)  And check says whether all is as it was: null, or why not.  went: when it has gone out
+  later(method, params, check) {
     const { ws, stops } = this, on = () => {
       if (ws !== this.ws) throw new Error('Lost connection to the printer');
       if (stops !== this.stops && !method.startsWith('server.database.')) throw new Error(OVERTAKEN);
     };
-    await this.answers(); on();
-    if (check) { const no = await check(); on(); if (no) throw new Error(no); }
-    return this.send(method, params);
+    let out; const went = new Promise((r) => { out = r; });
+    return Object.assign((async () => {
+      await this.answers(); on();
+      if (check) { const no = await check(); on(); if (no) throw new Error(no); }
+      const p = this.send(method, params); out(); return p;
+    })(), { went });
   }
   send(method, params) {
     const id = ++this.id;
     return Object.assign(new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, sent: /^printer\.(gcode\.script|print\.)/.test(method) });
+      this.pending.set(id, { resolve, reject, at: performance.now(), sent: /^printer\.(gcode\.script|print\.)/.test(method) });
       this.ws.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }));
     }), { drop: () => this.pending.delete(id) });
   }
