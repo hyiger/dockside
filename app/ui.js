@@ -303,12 +303,14 @@ export const workLine = () => { const word = atWork() ? esc(s.p.display_status?.
 // Nothing that moves the head is sent behind what the printer does now, see waitsBehind in rules.js.  (again: the arrows and a
 // feed by hand, which are tapped several times in a row.  stepped: one of those goes out)
 let last = null, steps = 0;
-export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = steady(); setTimeout(() => set({}), TAIL + 20); } };
+export const stepped = async (sent) => { steps++; try { return await sent; } finally { steps--; last = steady(); set({}); setTimeout(() => set({}), TAIL + 20); } };
 // (sent: asked for a command that is under way itself, right before it goes out)
 export const waitsNow = (again = false, sent = false) => { const { busy, working, moves } = factsOf(s.p); return waitsBehind({ mine: s.running > (sent ? 1 : 0), busy, working, moves, since: again && last ? steady() - last : null }); };
 export const STILL = 'The printer is still moving', WAIT = `${STILL}. Try again when it stops.`;
 // (why they are off, where it isn't one of those steps itself)
 export const heldBack = () => !steps && waitsNow(true) && worksOn();
+// (and what such a step does, once it takes longer than a moment: 50 mm of the bed, a long pull.  Said where nothing moves for it, as the next step is tapped in the same place)
+export const stepSays = () => (steps && worksOn() ? esc(s.p.display_status?.message || 'Working') : '');
 // (true: said, and nothing is sent)
 export const stillMoves = (again) => { if (!waitsNow(again)) return false; toast(WAIT); return true; };
 // ... and once more right before one goes out that a silent connection has held back ("still" of gcode in store.js): somebody else can
