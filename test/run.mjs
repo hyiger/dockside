@@ -8560,7 +8560,7 @@ await test('393: a full bin in a print is as the tutorial says: held, put off an
   for (const x of ['Go on anyway', 'Extended bin', 'Emptied']) { await p.brush(x); await sleep(400); await p.see('Go on anyway'); eq(await state(), 'paused', `${x}, only tapped`); }
   await p.tap('Later'); await p.gone('Go on anyway'); await page.look(); eq(await state(), 'paused', 'later'); await p.tap('Resume'); await p.see('Go on anyway'); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000); eq(await fill() < 100, true, 'counts from zero');
   await p.tap('Care'); await p.tap('Waste bin'); await page.look(); eq(['Emptied', 'Go on anyway', 'Extended bin', 'Later', 'Resume'].filter((x) => !quoted393('The waste bin is full:', 'You pushed filament').includes(x)), [], 'not in the tutorial'); eq(page.lacks([...quoted393('The waste bin is full:', 'You pushed filament'), ...quoted393('- **Waste bin:**', '- **Tool changer:**').filter((x) => x !== 'Waste bin:')]), [], 'not on the pages');
-  await p.tap('Pause a print when the bin is full'); await sleep(400); await p.tap('Back'); await p.sim('binfull'); await p.see('Pause the print before you empty the waste bin'); eq(await state(), 'printing', 'with the pause off'); await sleep(600); await p.brush('Emptied'); await p.gone('Pause the print before you');
+  await p.tap('Pause a print when the bin is full'); await sleep(400); await p.tap('Back'); await p.sim('binfull'); await p.see('tap Later and pause the print. Then tap Bin emptied'); eq(await state(), 'printing', 'with the pause off'); await sleep(600); await p.brush('Emptied'); await p.gone('Pause the print before you');
 });
 await test('393: a tool change that failed is as the tutorial says, step by step', `speed=6&scene=print&${DEMO}`, async (p) => {
   const page = pages393(p), state = () => p.js('sim.o.print_stats.state'), off = async () => { await p.ready('Turn off nozzle heater', 9000); await page.look(); await p.tap('Turn off nozzle heater'); await p.gone('Turn off nozzle heater'); await sleep(500); await page.look(); eq(await p.js('sim.o.extruder.target'), 0, 'the heater'); };
@@ -8914,7 +8914,7 @@ for (const [w, h] of [[1280, 720], [360, 740]]) await test(`439: nobody is sent 
   };
   await rounds(false); const moves = (on) => p.js(`sim.o.indx_toolchanger.busy=${on};sim.publish();0`);
   // (and while the head moves for something else: on Home, and where it is asked why nothing heats)
-  for (const [go, asks] of [['0', 'Switch off, check chamber sensor plug'], ['dockside.acts.preheat()', PLUG439]]) { await p.js(`${go};0`); await p.see(asks); await moves(true); await p.gone(asks, 900); await sleep(1200); eq(await plug(), false, 'while it moves'); await moves(false); await p.see(asks); }
+  for (const [go, asks] of [['0', 'Switch off, check chamber sensor plug'], ['dockside.acts.preheat()', PLUG439]]) { await p.js(`${go};0`); await p.see(asks); await moves(true); await p.gone(asks, 2500); eq(await plug(), false, 'while it moves'); await moves(false); await p.see(asks); }
   await p.js('dockside.set({sheet:null});0'); await p.js(DUE348(5)); await sleep(600); await rounds(true);
 });
 await test('439: ... nor in a print that goes on while the chamber can’t be read yet', 'speed=4&port=back&scene=print', async (p) => {
@@ -8936,6 +8936,7 @@ const GOES437 = [
   ['bed', `dockside.acts.cal('bed');dockside.set({cal:{k:'bed',state:'result',mesh:[[0,.5],[.1,.2]],grid:[],pick:[],queue:[],results:{},lines:[],note:''}});0`, 'Check for debris', ''],
   ['heaters', `dockside.acts.cal('heaters');dockside.set({cal:{k:'heaters',state:'failed',pick:[],queue:[],results:{},lines:[],hist:[],note:'The printer had another error'}});0`, 'Check the printer before trying again', 'The printer is still moving. Keep your hands out until it stops.'],
   ['failed', `dockside.set({flow:{kind:'load',tool:1,tools:[1],state:'failed',step:'feed',note:'The printer had another error'}});0`, 'Check the printer before trying again', 'Keep your hands out of the printer. The printer is still moving.'],
+  ['later', `dockside.acts.later('cable_clip_4x.gcode');0`, 'Clear the plate before scheduling', 'The plate has to be clear when cable_clip_4x starts.'],
   ['plate', `dockside.set({sheet:{k:'plate'}});0`, 'Check the plate and remove anything on it', 'Keep your hands out of the printer. The printer is still moving.'],
   ['release', `sim.hold(3);sim.publish();void sim.INDX_RELEASE_NOZZLE({});0`, 'Dock 3 must be empty', 'Keep your hands out of the printer. The printer is still moving.'],
   ['other-print', `void sim.script('PRINT_AFTER FILE=cable_clip_4x.gcode MINUTES=5').then(()=>new Promise((r)=>setTimeout(r,700))).then(()=>{const pub=sim.publish;sim.publish=()=>{};sim._PRINT_AFTER_START();setTimeout(()=>{sim.publish=pub;sim.publish()},250)});0`, 'Remove the other print', 'Keep your hands out of the printer. The printer is still moving.'],
@@ -8961,16 +8962,21 @@ for (const [w, h] of [[1280, 720], [360, 740], [568, 320]]) await test(`437: wha
   const AGAIN = 'Tighten them again before you measure.'; await p.js(`dockside.acts.cal('docks');dockside.set({cal:{...dockside.ui.cal,note:'Somebody said that the dock screws are loose.'}});0`); await p.see(AGAIN); await moves(true); await p.gone(AGAIN, 900); await moves(false); await p.see(AGAIN);
 });
 // (in a pause the head moves for a filament change, as from another screen.  A print that runs has to be paused before a hand goes in)
+const LATER437 = 'To empty the waste bin, tap Later and pause the print. Then tap Bin emptied under Care, Waste bin.';
 await test('437: nor does a question of a print: in its pause while the head moves, and while it runs', 'speed=6&port=back&scene=print', async (p) => {
   const moves = (on) => p.js(`sim.o.indx_toolchanger.busy=${on};sim.publish();0`), KEEPS = 'Keep your hands out of the printer.'; await p.see('Printing');
-  for (const [k, go, asks, answer] of [['bin', `void sim.scenarios.binfull.call(sim);0`, 'Empty the bin and put it back', 'Later'], ['fan', `void sim.more.fan();0`, 'Check the fan for debris', 'Close']]) {
+  for (const [k, go, asks, answer] of [['bin', `void sim.scenarios.binfull.call(sim);0`, 'Empty the bin and put it back', 'Later'], ['stuck', `void sim.more.tangled();0`, 'free the filament at the spool', 'Close'], ['empty', `void sim.more.nofeed();0`, 'trim it first', 'Close'], ['fan', `void sim.more.fan();0`, 'Check the fan for debris', 'Close']]) {
     await p.js(go); await p.see(asks, 20000); await sleep(600); eq([await p.js('sim.o.print_stats.state'), (await p.text()).includes(KEEPS)], ['paused', false], `${k}: it stands still`);
     await moves(true); await p.gone(asks, 900); await p.see(`${KEEPS} The printer is still moving.`); await p.look(`437-pause-${k}`); await moves(false); await p.see(asks); await p.gone(KEEPS); await p.ready(answer); await p.tap(answer); await p.gone(asks);
     if (k === 'bin') { await p.tap('Resume'); await p.see(asks); await sleep(600); await p.tap('Emptied'); await p.see('Printing', 20000); await sleep(600); }
+    if (k === 'stuck' || k === 'empty') { await p.ready('Resume'); await sleep(600); await p.tap('Resume'); await p.see('Printing', 20000); await sleep(600); }
   }
   // (an older printer prints on, and a newer one with that switched off: the words are there again as soon as somebody has paused it)
   await p.js(`void sim.more.fan();0`); await p.tap('Resume'); await p.see('Printing', 20000); await p.js(`sim.o.save_variables.variables={...sim.o.save_variables.variables,wastebin_pause:0};sim.publish();void sim.scenarios.binfull.call(sim);0`); await p.see('The waste bin is full'); await sleep(600);
-  await p.see(`${KEEPS} Print in progress.`); await p.see('Pause the print before you empty the waste bin.'); eq((await p.text()).includes('Empty it, then press'), false, 'while it runs'); await p.look('437-runs-bin'); await p.find('Later'); await p.find('Emptied'); await p.js(`void sim.script('PAUSE');0`); await p.see('Empty it, then press Emptied', 20000); await p.gone(KEEPS);
+  await p.see(`${KEEPS} Print in progress.`); await p.see(LATER437); eq((await p.text()).includes('Empty it, then press'), false, 'while it runs'); await p.look('437-runs-bin'); await p.find('Later'); await p.find('Emptied'); await p.js(`void sim.script('PAUSE');0`); await p.see('Empty it, then press Emptied', 20000); await p.gone(KEEPS);
+  // (and the way that it says, on this screen alone)
+  await p.tap('Later'); await p.gone('Empty it, then press'); await p.ready('Resume'); await sleep(600); await p.tap('Resume'); await p.see('Printing', 20000); await sleep(600); await p.js(`void sim.scenarios.binfull.call(sim);0`); await p.see(LATER437); await sleep(600); await p.tap('Later'); await p.gone(LATER437); await p.ready('Pause'); await sleep(600); await p.tap('Pause'); await p.ready('Resume', 9000);
+  await p.tap('Care'); await p.tap('Waste bin'); await p.see('The bin is about'); await ear(p); await sleep(600); await p.tap('Bin emptied'); await sleep(600); eq(await ran(p, '/WASTEBIN/'), ['WASTEBIN EMPTIED=1'], 'Bin emptied');
 });
 await test('437: a setup that has stopped sends nobody to the docks while the head moves for something else', 'speed=8&port=before', async (p) => {
   const moves = (on) => p.js(`sim.o.indx_toolchanger.busy=${on};sim.publish();0`); await p.see('Ready'); await listen314(p);
@@ -8989,7 +8995,9 @@ await test('437: that the printer still moves is read aloud when it lasts, and n
   // three fans, one after the other, with a rest between them: under a question, and on the last page of an unload while the chamber is too warm
   // (Home says that first then, and asks nothing of what works)
   const fans = async (is) => { for (let i = 0; i < 3; i++) { await p.js(`void sim.script('M106 S100');0`); await sleep(900); } eq(await heard(), [], `M106: ${is}`); await p.see(is); };
-  await p.js(GOES437.find(([k]) => k === 'unloaded')[1]); await p.see('Pull the filament out'); await air439(p, 'overheating', 57); await sleep(600); await news314(p); await fans('Pull the filament out'); await air439(p, 'ok', 30); await p.js('dockside.set({flow:null});0'); await bin(); await fans(asks);
+  await p.js(GOES437.find(([k]) => k === 'unloaded')[1]); await p.see('Pull the filament out'); await air439(p, 'overheating', 57); await sleep(600); await news314(p); await fans('Pull the filament out'); await air439(p, 'ok', 30); await p.js('dockside.set({flow:null});0'); await bin(); await fans(asks); await p.js('sim.end();0'); await p.gone(asks);
+  // (nor does the line of a chamber that can't be read begin anew with each)
+  await air439(p, 'critical', null, 0); await sleep(600); await p.js(`dockside.s.errors=[];void sim._ST_HEAT_ASK();0`); await p.see(PLUG439, 9000); await sleep(1500); await news314(p); for (let i = 0; i < 3; i++) { await p.js(`void sim.script('M106 S100');0`); await sleep(900); } eq(await news314(p), [], 'M106: a chamber that can’t be read'); await p.js(`sim.end();0`); await air439(p, 'ok', 30); await sleep(600); await p.js('dockside.s.errors=[];dockside.set({});0'); await bin();
   // an answer that is long on its way: nothing moves, and nothing is said.  And what takes longer, said once
   await p.js(`window.script437=sim.script.bind(sim);sim.script=async(l)=>{await new Promise((r)=>setTimeout(r,2500));return script437(l)};0`); await p.tap('Later'); await sleep(1800); eq([(await p.text()).includes(asks), await heard()], [true, []], 'on its way'); await p.gone(asks, 9000); await p.js('sim.script=script437;0');
   await bin(); await p.js(`sim.o.indx_toolchanger.busy=true;sim.publish();0`); await p.see(KEEPS); await sleep(2500); eq((await heard()).filter((x) => x.startsWith('!')), [`! ${KEEPS}`], 'while it lasts'); await p.js(`sim.o.indx_toolchanger.busy=false;sim.publish();0`); await p.see(asks);

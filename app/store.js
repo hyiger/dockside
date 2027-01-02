@@ -199,7 +199,7 @@ export const chamberLost = () => (unplugged() ? 'plug' : s.p.chamber_protection?
 // (with the printer switched off, as it is inside: so this can be said at any time, also where it stays until somebody has read it)
 export const PLUG = 'Switch the printer off, then check that the chamber sensor is plugged in.';
 // May a page that is drawn anew all the time name that plug now?  Decided here for all of them.  Only while no print is there or can start by itself
-// and nothing moves: plate.js knows that and this file can't ask it, as that one reads this one.  So it says here how to find out, and until then it's no
+// and nothing moves for longer than a moment: plate.js knows that and this file can't ask it, as that one reads this one.  So it says here how to find out, and until then it's no
 let free = () => false; export const plugWhile = (f) => { free = f; };
 export const plugNow = () => chamberLost() === 'plug' && free();
 // Until when the printer holds its chamber fans at full speed, and keeps the heaters off

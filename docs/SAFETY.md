@@ -155,7 +155,7 @@ then, as that print can be hours away at a time that nobody knows. So its page l
 to it. More than ten minutes before, there is time for the hand, and nobody is asked to cancel anything. The message *Heat break fan
 stopped* stays until somebody reads it, and that can be right before that print or while it runs. So it asks for no hand at any time,
 and names the page that does. The plug of the chamber sensor is only named while no print runs or can start by itself and nothing
-moves, and always with the switching off before it (`plugNow` in `store.js`, one place for all pages). Only the message *Chamber
+moves for longer than a second, and always with the switching off before it (`plugNow` in `store.js`, one place for all pages). Only the message *Chamber
 temperature lost* has it in any case, as it stays until somebody reads it: *Switch the printer off, then check*. The printer knows of
 nothing that only the screens note, so with a print scheduled no page says that none starts.
 
@@ -658,6 +658,7 @@ of the port) have none.
 | 348 a load, an unload or a cleaning that failed, and a stuck nozzle, ask for a hand while a scheduled print can start by itself | `348: no page asks`, `348: ... nor does a question`, `348: a load that failed` | fails |
 | 439 *Preheat*, the cold pull and an unload name the plug of the chamber sensor while a scheduled print can start, and every page while the head moves | `439: nobody is sent` | fails |
 | 437 an answer of this page, or a fan that is switched elsewhere, is read aloud as *The printer is still moving* | `437: that the printer still moves` | fails |
+| 437 the head moves for something else, and *Start later* asks for a clear plate, or the message of a stuck filament to look at the spool; the full bin of a print that runs asks for a pause and doesn't say how to get there | `437: no page sends`, `437: nor does a question` | fails |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
