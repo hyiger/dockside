@@ -19,7 +19,7 @@ import { standsOn, steady } from './store.js';
 const at = new Map();          // fingers that are down
 let g = null;                  // the gesture under way
 let spent = false;             // the lift that follows is no tap
-let down = null;               // { el, by, id, x, y, t, early, soft, unsure, far, may, finger, till }: what the finger came down on, where and when, and whether that had only just come up (unsure: see waits.  soft: the browser may make no tap of it.  far: it has gone too far for one.  may: the browser may scroll with it.  till: how long after the lift its tap can come)
+let down = null;               // { el, by, id, x, y, t, early, soft, unsure, far, unclear, finger, till }: what the finger came down on, where and when, and whether that had only just come up (unsure: see waits.  soft: the browser may make no tap of it.  far: it has gone too far for one.  unclear: the browser may have scrolled with it, see strays.  till: how long after the lift its tap can come)
 const before = new Map();      // the same for fingers before that one, whose taps are still to come: a page that is busy hears of two quick taps as of two fingers, and then of two taps
 let up = null, told = false;   // where it lifted, until that has been looked at; and whether the browser tells of it as a touch, too
 const took = new Set();        // fingers that have pressed already when they lifted: the tap that the browser may make of one is no second one
@@ -103,14 +103,16 @@ function sweeps(of, t) {
 // where it was (strays).  Nor does where it lifts say much: it can be back where it came down.  So here is what the browser goes by.  It scrolls
 // with a finger that has gone further than SLIP (8 px in Chrome on a phone, up to FAR elsewhere), in the direction that this one had then, and only if it
 // may do that there (pans, by touch-action in style.css).  With a bar that is dragged sideways it doesn't.  Further than FAR it has, in each of them.
-//   A page that hears of a finger in time (LATE) is told, so there nothing is guessed.  But for one that lifts at once (QUICK): then it has
-// lifted before that is said.  And a tap that the browser makes of such a finger says that it has not scrolled with it: see doubt
-const SLIP = 7, FAR = 15, LATE = 50, QUICK = 150;
-const went = new Map();        // the fingers on the glass: { x, y, t: where each came down, and when; far: how far it has been from there; up, side: in which direction when the browser made up its mind (both, where that isn't clear); late: how late the page has heard of it at most }
+//   It says so as soon as the page has answered the move with which it took the finger.  So a page that heard of such a move TOLD ms or longer before the
+// finger lifted knows: nothing was said, so that one wasn't taken (a bar, a button under a finger that rolls).  Heard of later, or only after the finger
+// had gone, it isn't clear: then it counts as one that has thrown something, and presses nothing by itself.  A tap that the browser makes of it after
+// all says that it has not scrolled with it, and presses: see doubt
+const SLIP = 7, FAR = 15, LATE = 50, TOLD = 100;
+const went = new Map();        // the fingers on the glass: { x, y: where each came down; far: how far it has been from there; up, side: in which direction when the browser made up its mind (both, where that isn't clear); over: when the page heard of the last move with which it can have done so; late: how late the page has heard of it at most }
 function strays(e, f = went.get(e.pointerId)) {
   if (f) for (const c of [...(e.getCoalescedEvents?.() || []), e]) {
     const x = Math.abs(c.clientX - f.x), y = Math.abs(c.clientY - f.y), far = Math.hypot(x, y) * (vv?.scale || 1);
-    if (far > SLIP && f.far < FAR) f[y >= x ? 'up' : 'side'] = true;
+    if (far > SLIP && f.far < FAR) { f[y >= x ? 'up' : 'side'] = true; if (far > f.far) f.over = performance.now(); }
     f.far = Math.max(f.far, far); f.late = Math.max(f.late, performance.now() - c.timeStamp);
   }
 }
@@ -332,10 +334,11 @@ function send(q) {
 // of several taps at once, and they would look like one hand
 const stops = new Map();       // fingers that came down on STOP (a pointer by its number, a touch by "t" and its own): which one it was, and when
 let pressed = 0;               // when a finger has pressed it last
+let echo = -1e9;               // when one has last lifted that came down on it: a tap that the browser makes of that is no second one
 const onStop = (el, at, t) => ({ el, by: gap(el, at), act: el.dataset.act, t });
 function pressStop(key, at, t) {
   const was = stops.get(key); if (!was || !stops.delete(key)) return;
-  took.add(key); down = null;
+  took.add(key); down = null; echo = performance.now();
   const el = hit(was, at, NEAR);
   if (!isStop(el) || el.dataset.act !== was.act || was.t <= pressed) return;
   pressed = t; run(el, was.act, { t });
@@ -356,7 +359,7 @@ export function listen(root, fresh) {
     if (e.button && !ui.sleep) return;
     // (the first finger on the glass: whatever was down before is not, also when nobody said that it lifted)
     if (e.isPrimary) { at.clear(); stops.clear(); }
-    const lost = soft(e.target, e.timeStamp), stills = e.pointerType !== 'mouse' && glides(e.target, e.timeStamp), unsure = stills && e.timeStamp - glide.t >= REST; open = !glide.over; takes = false; thrown = 0; if (e.isPrimary) went.clear(); went.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, far: 0, up: false, side: false, late: performance.now() - e.timeStamp });
+    const lost = soft(e.target, e.timeStamp), stills = e.pointerType !== 'mouse' && glides(e.target, e.timeStamp), unsure = stills && (e.timeStamp - glide.t >= REST || doubt?.now === glide); open = !glide.over; takes = false; thrown = 0; if (e.isPrimary) went.clear(); went.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, up: false, side: false, over: 0, late: performance.now() - e.timeStamp });
     took.delete(e.pointerId); up = null; told = firm = woke = false; const stop = usable(e);
     for (const [n, d] of before) if (d.till < performance.now()) before.delete(n);
     const d = down?.till ? down : paid; paid = null;
@@ -444,8 +447,8 @@ export function listen(root, fresh) {
     last = e.pointerId; const f = went.get(last), mine = down?.finger === last ? down : {}; let of = null, taken = false; went.delete(last);
     if (f && e.pointerType !== 'mouse') {
       strays(e, f); if (f.far >= FAR) { thrown = e.timeStamp; mine.far = true; }
-      const up = f.up && pans(e.target, true), side = f.side && pans(e.target, false), late = f.late > LATE; mine.may = up || side;
-      if (mine.may && (late || e.timeStamp - f.t < QUICK)) { of = scrolled(e.target); taken = late && f.far >= FAR && up === f.up && side === f.side && of.some((el) => el !== document || root$.scrollHeight > root$.clientHeight + 1); }
+      const up = f.up && pans(e.target, true), side = f.side && pans(e.target, false);
+      if ((up || side) && e.timeStamp - f.over < TOLD) { of = scrolled(e.target); mine.unclear = true; taken = f.late > LATE && f.far >= FAR && up === f.up && side === f.side && of.some((el) => el !== document || root$.scrollHeight > root$.clientHeight + 1); }
     }
     if (wakes(e)) return;
     pressStop(last, e, e.timeStamp); const here = at.has(last); end(e, taken && 'taken');
@@ -468,10 +471,12 @@ export function listen(root, fresh) {
   // (unsure: by the frame that tells, what the page took to be under the finger can turn out to be somewhere else)
   const press = (el, d, t) => { if (waits(d, () => { const is = hit(d, { clientX: d.x, clientY: d.y }); d.till = Infinity; if (is === el) press(el, d, t); else if (is) toast(JUST); })) return; const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el?.dataset.hold) return void (d || toast(HOLD)); if (el) tap(el, t); };
   root.addEventListener('click', (e) => {
+    // (a finger on STOP has pressed it already, see pressStop.  Where the tap has no number it isn't known whose it is, and it is no second one)
+    if (e.detail && e.pointerId === undefined && isStop(usable(e)) && performance.now() - echo < 700) return;
     // (Safari has no number for it: then it is the first one that has come down there and still waits for its tap, as they come one after the other.  One
     // waits only where the page is busy, and heard of the next finger before that tap: else that has come, or there is none)
     const n = e.pointerId ?? [...before].find(([, d]) => d.waits && !d.far && d.till > performance.now() && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 2 * FAR)?.[0] ?? last, old = before.get(n);
-    if (e.detail) { clears(n); before.delete(n); if (took.has(n)) return; if (old) return void (old.spent || press(usable(e), old, e.timeStamp)); }   // (that of a finger before the last one)
+    if (e.detail) { clears(n); before.delete(n); if (paid?.finger === n) paid = null; if (took.has(n)) return; if (old) return void (old.spent || press(usable(e), old, e.timeStamp)); }   // (that of a finger before the last one)
     // (what the last finger did is nothing to a key or a screen reader)
     const d = e.detail ? down : null, was = spent && !!e.detail; down = null; spent = false; if (!was) press(usable(e), d, e.timeStamp);
   });
@@ -479,14 +484,16 @@ export function listen(root, fresh) {
   // nobody is told: a Pause that was pressed firmly did nothing.  So a finger that stays longer than for a tap presses when it
   // lifts.  Up to its long press the browser makes a tap of it all the same: that comes down on what the page has there by then,
   // and presses nothing (took), nor does it take the focus from a dialog that has just opened (mousedown).  The same for a short one that
-  // the browser may take for something else (soft), unless it has gone far enough to scroll: then it is a short flick.
+  // the browser may take for something else (soft).  But not one that the browser may have scrolled with (unclear): if it hasn't, its tap says so, and presses.
+  // On the display only lists scroll, of files and of what can be chosen, and none of that moves anything: there one that slips a little still counts
   //   (a finger that has hardly moved is where it came down: a browser takes that place for all of a tap, and moves it onto a button
   // that the finger was only near.  One that rolls while it stays is still on its button, and one that slides is not)
   //   (a phone lets a page start a video at the end of a touch, and not when a pointer lifts: so it is that, where there is a touch.
   // What the finger came down on is told of it, also when it is on the page no more by then)
   const lift = () => {
-    const e = up, d = down; up = null; if (!e || !d || spent || (e.timeStamp - d.t < 300 && (!d.soft || d.may))) return;
-    const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15, el = hit(d, still ? { clientX: d.x, clientY: d.y } : e);
+    const e = up, d = down; up = null; if (!e || !d || spent || (e.timeStamp - d.t < 300 && !d.soft)) return;
+    const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15; if (d.unclear && (!still || narrow() || large())) return;
+    const el = hit(d, still ? { clientX: d.x, clientY: d.y } : e);
     if (el && (still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) { took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; press(el, d); }
   };
   root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
