@@ -64,8 +64,10 @@ function word({ n, t, e, own, as, want, cold, ok, much, heats, waits }) {
   if (cold) return w(`The nozzle is too cold to feed filament. ${heats ? `It’s heating to ${deg(e.target)}.` : much ? much : own ? `Heat the nozzle to the ${what} preset of ${want} °C.` : `${t.empty ? `T${n} is recorded as empty.` : `No preset for ${esc(t.type)}.`} ${want ? `Heat it for ${esc(as)}, or select another material.` : known(as).length ? 'Select the material that’s in it, or set the temperature.' : 'Set the temperature for what’s in it.'}`}`);
   const h = hand(n), fed = h.fed ? `${Math.abs(h.fed)} mm ${h.fed > 0 ? 'extruded' : 'retracted'} so far.` : '', doing = stepSays() && `${stepSays()}.`;
   if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting.${startsSoon() ? '' : `<span${atWork() ? ' style="visibility:hidden"' : ''}> Or pull it out by hand.</span>`}</p>`;   // (not while the head moves.  It keeps its place, or the buttons below would move with each pull)
-  if (deep(n, length(n)) && !t.empty) return `<p>${fed} ${doing || 'Retracting this far can unload the filament. The printer then records the tool as empty.'}</p>`;
-  return `<p>${fed || 'Watch the nozzle while feeding filament.'} ${doing || 'The printhead stays in place.'}</p>`;
+  // (what it does is said in the place of the rest, which keeps its height: the buttons stay where they are)
+  const both = (first, rest) => (doing ? `<p class="inplace"><span>${first} ${rest}</span><span>${first} ${doing}</span></p>` : `<p>${first} ${rest}</p>`);
+  if (deep(n, length(n)) && !t.empty) return both(fed, 'Retracting this far can unload the filament. The printer then records the tool as empty.');
+  return both(fed || 'Watch the nozzle while feeding filament.', 'The printhead stays in place.');
 }
 const heater = (f, main) => (f.heats ? btn('Turn off heater', 'feedheat', { arg: `0,${f.n}`, off: f.busy })
   : f.want && (noHeat() || !(f.much && s.limits)) ? heatBtn(`Heat to ${f.want} °C`, 'feedheat', { arg: `${f.want},${f.n}`, hold: true, tag: seen(f.n, f.t.type, f.as, f.want), cls: main, off: !!f.much || f.busy, sub: 'Hold' })
