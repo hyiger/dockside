@@ -74,6 +74,7 @@ let laid = false;              // the last one has rested before it lifted: so i
 let open = false, owed = false;   // the browser wasn't done with the last glide when this finger came down; so it says that once more than it is meant for this one
 let frame = 0, frames = 0;     // up to when all was in its place, by the last frame; and the next one, for as long as it isn't known that all is at rest
 let late = [];                 // what waits for a frame: each says whether it still does (see waits)
+let stirred = 0;               // how often something has scrolled
 const slides = (el) => glide.of.some((of) => of.contains(el) && !(of === document && el.closest(large() ? 'nav' : 'html.narrow :is(nav,.over)')));
 const rests = (t) => Math.min(t, frame) - glide.t >= REST, still = (el, t) => rests(t) || !slides(el), glides = (el, t) => (swept || glide.n > 3) && !still(el, t);
 const lies = (el) => { const r = el.getBoundingClientRect(); return { x: r.x - (vv?.offsetLeft || 0), y: r.y - (vv?.offsetTop || 0) }; };   // (on the glass)
@@ -112,7 +113,7 @@ const went = new Map();        // the fingers on the glass: { x, y: where each c
 function strays(e, f = went.get(e.pointerId)) {
   if (f) for (const c of [...(e.getCoalescedEvents?.() || []), e]) {
     const x = Math.abs(c.clientX - f.x), y = Math.abs(c.clientY - f.y), far = Math.hypot(x, y) * (vv?.scale || 1);
-    if (far > SLIP && f.far < FAR) { f[y >= x ? 'up' : 'side'] = true; if (far > f.far) f.over = performance.now(); }
+    if (far > SLIP && f.far < 2 * FAR) { if (f.far <= FAR) f[y >= x ? 'up' : 'side'] = true; if (far > f.far) f.over = performance.now(); }   // (on from exactly FAR it has not begun yet, and in a browser that somebody has made smaller it begins later)
     f.far = Math.max(f.far, far); f.late = Math.max(f.late, performance.now() - c.timeStamp);
   }
 }
@@ -122,8 +123,15 @@ function pans(el, up) {
 }
 // What was known before a finger lifted of which it isn't clear whether it has thrown something.  If the browser makes a tap of it, it has not, and that holds again
 let doubt = null;
-function doubts(finger, of) { const was = { glide, swept, laid, stirs, owed, open }; sweeps(of, performance.now()); takes = false; doubt = { finger, was, now: glide }; }
-function clears(finger) { if (doubt?.finger === finger && doubt.now === glide) ({ glide, swept, laid, stirs, owed, open } = doubt.was); if (doubt?.finger === finger) doubt = null; }
+function doubts(finger, of) { const was = { glide, swept, laid, stirs, owed, open }, first = doubt?.now === glide ? doubt : null; sweeps(of, performance.now()); takes = false; doubt = { finger, was, now: glide, first }; }
+// (a page that is busy can hear of several such fingers before the tap of the first one.  Each tap takes back what was guessed of its own finger, and a later guess
+// stands on what was known before that)
+function clears(finger) {
+  for (let d = doubt, next = null; d; next = d, d = d.first) if (d.finger === finger) {
+    if (next) { next.was = d.was; next.first = d.first; return; }
+    if (d.now === glide) ({ glide, swept, laid, stirs, owed, open } = d.was); doubt = d.first; return;
+  }
+}
 // That finger lifts.  One that has rested before that has thrown nothing: the page stays where it is, and the next finger counts at once
 function throws(t) {
   if (!takes) return;
@@ -136,6 +144,7 @@ function throws(t) {
 let thrown = 0;                // when a finger has lifted that had gone further than a tap does (FAR), and the browser didn't say that it scrolls with it
 const soft = (el, t) => (thrown && t - thrown < THROWN) || (!glide.over && t - glide.t < THROWN && !slides(el));
 const moved = (of) => {
+  stirred++;
   const on = glide.of.includes(of), rest = rests(frame); if (rest && !takes) swept = false;
   glide = { of: on || !swept ? [of] : [...glide.of, of], at: on && !glide.of[1] ? glide.at : '', n: on && !rest ? glide.n + 1 : 1, t: glide.t, over: !ENDS };   // (what else moves while something glides doesn't end that)
   watch();
@@ -246,7 +255,9 @@ const CHANGED = 'This changed while you were holding. Check it, then hold again.
 let upToDate = () => {};
 function hold(el, more) {
   const was = id(el); el.dataset.held = '1';
-  const mine = g = { kind: 'hold', el, id: was, act: el.dataset.act, ...more, timer: setTimeout(() => { upToDate(); if (g !== mine) return; drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); }, 600) };
+  const mine = g = { kind: 'hold', el, id: was, act: el.dataset.act, ...more, timer: 0 }, due = performance.now() + 600, go = () => { upToDate(); if (g !== mine) return; drop(); spent = true; if (there(el, was)) run(el, el.dataset.act); };
+  // (a page that was busy until now hears only with its next frame where the finger has gone meanwhile, and after that that the browser scrolls with it)
+  mine.timer = setTimeout(() => { if (performance.now() - due < 5) return go(); requestAnimationFrame(() => { if (g !== mine) return; if ([...went.values()].some((f) => performance.now() - f.over < TOLD)) mine.timer = setTimeout(go, TOLD); else go(); }); }, 600);
 }
 // (a tap that sends something: the same.  STOP is none of them, nothing comes before it, and it goes by when it was pressed)
 function tap(el, t) {
@@ -334,11 +345,11 @@ function send(q) {
 // of several taps at once, and they would look like one hand
 const stops = new Map();       // fingers that came down on STOP (a pointer by its number, a touch by "t" and its own): which one it was, and when
 let pressed = 0;               // when a finger has pressed it last
-let echo = -1e9;               // when one has last lifted that came down on it: a tap that the browser makes of that is no second one
+let echo = [];                 // when each has lifted that came down on it: the tap that the browser makes of one is no second one
 const onStop = (el, at, t) => ({ el, by: gap(el, at), act: el.dataset.act, t });
 function pressStop(key, at, t) {
   const was = stops.get(key); if (!was || !stops.delete(key)) return;
-  took.add(key); down = null; echo = performance.now();
+  took.add(key); down = null; if (typeof key === 'number') echo.push(performance.now());
   const el = hit(was, at, NEAR);
   if (!isStop(el) || el.dataset.act !== was.act || was.t <= pressed) return;
   pressed = t; run(el, was.act, { t });
@@ -455,7 +466,8 @@ export function listen(root, fresh) {
     if (of) doubts(last, of);
     if (here && !taken && e.pointerType !== 'mouse') { up = e; if (!told) lift(); }
   });
-  addEventListener('pointercancel', (e) => { if (e.pointerType !== 'mouse') sweeps(scrolled(e.target), e.timeStamp); went.delete(e.pointerId); if (wakes(e)) return; stops.delete(e.pointerId); end(e, true); });
+  // (took: where the page is busy, a browser can say that of the next finger, and make a tap of that all the same: by then something else has slid there)
+  addEventListener('pointercancel', (e) => { if (e.pointerType !== 'mouse') sweeps(scrolled(e.target), e.timeStamp); went.delete(e.pointerId); took.add(e.pointerId); if (wakes(e)) return; stops.delete(e.pointerId); end(e, true); });
   // (a browser makes a mouse of the finger once it is up, which would take the focus to what has come up under it.  So
   // there is no tap of it either, nor of one that has slipped: the next one is that of a screen reader, and counts.  Not while more of the
   // hand is on the glass)
@@ -472,7 +484,7 @@ export function listen(root, fresh) {
   const press = (el, d, t) => { if (waits(d, () => { const is = hit(d, { clientX: d.x, clientY: d.y }); d.till = Infinity; if (is === el) press(el, d, t); else if (is) toast(JUST); })) return; const o = other(el, d); if (o) return void (o === 'changed' && toast(JUST)); if (el && looks(el)) return toast(LOOK); if (el?.dataset.hold) return void (d || toast(HOLD)); if (el) tap(el, t); };
   root.addEventListener('click', (e) => {
     // (a finger on STOP has pressed it already, see pressStop.  Where the tap has no number it isn't known whose it is, and it is no second one)
-    if (e.detail && e.pointerId === undefined && isStop(usable(e)) && performance.now() - echo < 700) return;
+    echo = echo.filter((t) => performance.now() - t < 700); if (e.detail && e.pointerId === undefined && isStop(usable(e)) && echo.shift()) return;
     // (Safari has no number for it: then it is the first one that has come down there and still waits for its tap, as they come one after the other.  One
     // waits only where the page is busy, and heard of the next finger before that tap: else that has come, or there is none)
     const n = e.pointerId ?? [...before].find(([, d]) => d.waits && !d.far && d.till > performance.now() && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 2 * FAR)?.[0] ?? last, old = before.get(n);
@@ -490,11 +502,15 @@ export function listen(root, fresh) {
   // that the finger was only near.  One that rolls while it stays is still on its button, and one that slides is not)
   //   (a phone lets a page start a video at the end of a touch, and not when a pointer lifts: so it is that, where there is a touch.
   // What the finger came down on is told of it, also when it is on the page no more by then)
+  //   (what sends something waits a moment on a page that can scroll, and only goes out if that page has stayed where it was.  A browser tells all the places where a finger
+  // has been only to a page that came over https, which one of a printer seldom does.  So one that went up and came back, or along a bow, can look as if it had hardly moved.
+  // All else is pressed at once: an iPhone starts a video only at the touch itself)
   const lift = () => {
     const e = up, d = down; up = null; if (!e || !d || spent || (e.timeStamp - d.t < 300 && !d.soft)) return;
     const far = Math.hypot(e.clientX - d.x, e.clientY - d.y), still = far < 15; if (d.unclear && (!still || narrow() || large())) return;
-    const el = hit(d, still ? { clientX: d.x, clientY: d.y } : e);
-    if (el && (still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) { took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; press(el, d); }
+    const on = () => hit(d, still ? { clientX: d.x, clientY: d.y } : e), el = on(); if (!el || !(still || (e.timeStamp - d.t >= 300 && far < 30 && id(el) === d.id))) return;
+    took.add(e.pointerId); paid = e.timeStamp - d.t < 700 ? d : null; down = null; firm = true; if (!commands(el) || (!narrow() && !large())) return press(el, d);
+    const n = stirred, t = performance.now(), q = { ...d, till: Infinity }; late.push(() => { if (n !== stirred && slides(el)) return false; if (performance.now() - t < TOLD) return true; setTimeout(() => press(on(), q)); return false; }); watch();
   };
   root.addEventListener('mousedown', (e) => { if (firm) e.preventDefault(); });
   root.addEventListener('dblclick', (e) => { const box = e.target.closest('[data-zoom]'); if (box) { const c = inside(box, point(e)); zoomTo(box, ui.zoom.k > 1.2 ? 1 : 2.5, c.x, c.y); } });
