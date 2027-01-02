@@ -24,7 +24,7 @@ const placed = (...i) => i.every((n) => typeof pos(n) === 'number');
 const homed = (k) => (s.p.toolhead?.homed_axes || '').includes(k);
 
 export function control() {
-  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : waitsNow(true) ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move());
+  return head('Control', fault() ? '' : occupied() ? 'Manual movement is disabled during a print' : heldBack() ? esc(s.p.display_status?.message || 'Working') : '', recover() + `<div class="tabs three" ${tablist('Control')}>${TABS.map(([k, l]) => `<button class="${ui.control === k ? 'on' : ''}" ${tabIs(ui.control === k)} data-act="ctab" data-arg="${k}">${l}</button>`).join('')}</div>`) + (ui.control === 'air' ? air() : ui.control === 'feed' ? feedPage() : move());
 }
 acts.ctab = (k) => { const feed = k === 'feed' && ui.control !== k; set({ control: k, ...(feed ? { hand: null } : {}) }); if (feed) readProfiles(); };
 // (a flick sideways: the tab beside it)

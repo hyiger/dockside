@@ -164,7 +164,10 @@ question, what a calibration needs, or the last page of an unload, of a cleaning
 there when somebody begins a load, a homing or a heater test at another screen or in Mainsail, as a load asks only once it has fetched
 its tool. Such a page says *The printer is still moving* in place of what is to be done by hand, and names that again when the printer
 stands still. That goes for a print that is paused, too: its head moves for a filament change that somebody begins at another screen,
-and the question about the full bin is still open at this one. While a print runs, such a question says to pause it first. A page knows
+and the question about the full bin is still open at this one. While a print runs, a question about the full bin says to pause it first,
+and so does one that came up in that print. One whose answers wait for the end of the print (the heater test, the start of the guided
+setup, a stuck nozzle, the plate of a scheduled print), or that was open before the print began, says only that a print is in progress.
+The first kind says so in the pause as well, and on a page that is opened by then. A page knows
 of all that with the next status of the printer, so for a part of a second the old words are still there. The words change at once, and
 a screen reader says *The printer is still moving* only when it takes longer than a second. An answer that was just given on this very
 page doesn't count, if nothing moves after it.
