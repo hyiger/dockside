@@ -674,6 +674,9 @@ of the port) have none.
 | 437 the head moves for something else, and *Start later* asks for a clear plate, or the message of a stuck filament to look at the spool; the full bin of a print that runs asks for a pause and doesn't say how to get there | `437: no page sends`, `437: nor does a question` | fails |
 | 437 a full bin that asked before the print began doesn't say how to get there, or not what to do once that print is paused; for a print that a computer sends it asks for a *Pause* that Dockside doesn't have | `437: a full bin that asked` | fails |
 | 437 the head begins to move for something else, and *Manual feed* still says to pull the filament out by hand | `extruder: the dialog outlives` | fails |
+| 437 *Retract* and *Done* of *Manual feed* move with each pull on a narrow phone, as those words come and go, and a tap on their edge is lost | `extruder: no button of the dialog` | fails |
+| 437 a phone that is opened during a print reads the question about the heater test, and is asked to pause the print and then to clear the bed of it | `437: a question that waits` | fails |
+| 437 a computer pauses its print by itself (`HOST_PRINT STATE=pause`), and the page of the full bin goes on asking for that pause | none: it is known, and on the safe side. *Later*, *Care*, *Waste bin* and *Bin emptied* work meanwhile | open |
 
 Beside them, `test/rules.mjs` goes through the cases of each rule without a browser, and `test/order.mjs`
 lets this screen, another screen, a computer, a hand and the connection act in an order that a number decides.
