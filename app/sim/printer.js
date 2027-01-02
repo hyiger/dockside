@@ -118,7 +118,8 @@ export class SimPrinter {
       save_variables: { variables: { wastebin_fill: this.o?.save_variables.variables.wastebin_fill ?? 1878.4 } },
       exclude_object: { objects: [], excluded_objects: [], current_object: null }, idle_timeout: { state: 'Ready' },
       'gcode_macro SCREEN_FEED': {}, 'gcode_macro LOAD_FILAMENT': { tool: -1, waiting: false, check: false, load: 0 }, 'gcode_macro CHANGE_FILAMENT': { tool: -1, type: '', waiting: false },
-      'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1, pause: -1, job: -1 },
+      'gcode_macro _FILAMENT_QUEUE': { loads: [], waiting: false }, 'gcode_macro M600': { step: '', tool: -1, temp: 0, own: 0, pause: -1, job: -1 },
+      'gcode_macro RESUME': { last_extruder_temp: { restore: false, temp: 0 }, restore_idle_timeout: 0, idle_state: false }, 'gcode_macro M24': { temp: 0, job: -1, pause: -1 },
       'gcode_macro COLD_PULL': { tool: -1, step: 'none', pull: 0 }, 'gcode_macro PRINT_AFTER': { file: '', delay: 0, asking: false, id: 0 }, 'gcode_macro WASTEBIN': { warned: false }, 'gcode_macro _AFTER_CANCEL': { failed: false }, 'gcode_macro AUTOLOAD': { enabled: true }, indx_tool_mapping: { enabled: false, gcode_to_tool: each((i) => i), joins: [], join_count: 0, ...(this.INDX_TOOL_MAPPING ? { kept: false } : {}) },
     };
     if (this.beeper) this.o.indx_beeper = { enabled: this.beepOn ?? true, kept: true, needs_user: 0, done: 0 };
@@ -598,8 +599,11 @@ export class SimPrinter {
     if (mine && m.step === 'resuming' && !this.goesOn600) return this.respond('!! The filament change stopped in its last step, and the nozzle may still be in the waste bin');
     if (mine && m.step !== 'unloading') { m.step = { loading: 'unloaded', resuming: 'loaded' }[m.step] || m.step; bin.in_cleaner = true; return this.ask600(); }
     if (!pr.is_paused) await this.PAUSE();
-    this.changerJob(); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
-    await this.heat(this.fil(t)[0]); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
+    // (the temperature of the print: what the nozzle is set to, or was at the pause.  One that is too cold for the filament gets that of
+    // the material, for the change alone.  A change that goes on after an error keeps what it noted as it began)
+    const e = this.o.extruder.target, has = e >= 170 ? e : this.o['gcode_macro RESUME'].last_extruder_temp.temp, own = has >= 170 ? has : 0, is = this.fil(t)[0], temp = own && own >= is - 15 ? own : is;
+    this.changerJob(); if (!mine) Object.assign(m, { temp, own }); Object.assign(m, { tool: t, step: 'unloading', pause: pr.pause_count, job: tc.job }); bin.in_cleaner = true; this.msg(`Filament change T${t}`);
+    await this.heat(temp); await this.wait(2.5); m.step = 'unloaded'; this.hand(t, false, .8); this.hand(t, true, 4); this.ask600();
   }
   // (each of its buttons has the numbers of the pause and of the print that it is for, and of the change where that is counted: next.js)
   get no600() { const m = this.o['gcode_macro M600']; return ` PAUSE=${m.pause} JOB=${m.job}${m.change === undefined ? '' : ` CHANGE=${m.change}`}`; }
@@ -637,8 +641,8 @@ export class SimPrinter {
     this.o.indx_filament_sensors.runout_tool = null; this.fed600?.(m.tool); await this.purge600(`Loading T${m.tool}`);
   }
   async _PRINT_CHANGE_PURGE(a) { this.due600(a, 'loaded'); await this.purge600(`Purging T${this.o['gcode_macro M600'].tool}`); }
-  async purge600(msg) { const m = this.o['gcode_macro M600']; this.end(); m.step = 'loading'; this.msg(msg); await this.heat(this.fil(m.tool)[0]); await this.wait(3); m.step = 'loaded'; this.ask600(); }
-  async _PRINT_CHANGE_RESUME(a) { const m = this.o['gcode_macro M600']; this.due600(a, 'loaded'); this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.wait(2); this.o.indx_nozzle_cleaner.in_cleaner = false; m.step = ''; this.msg(); this.respond(echo(`Filament change of tool ${m.tool} done. The print is resuming.`)); await this.RESUME(); }
+  async purge600(msg) { const m = this.o['gcode_macro M600']; this.end(); m.step = 'loading'; this.msg(msg); await this.heat(m.temp); await this.wait(3); m.step = 'loaded'; this.ask600(); }
+  async _PRINT_CHANGE_RESUME(a) { const m = this.o['gcode_macro M600']; this.due600(a, 'loaded'); this.end(); m.step = 'resuming'; this.msg('Resuming'); await this.heat(m.temp); await this.wait(2); if (m.own > 0 && m.own < m.temp) this.o.extruder.target = m.own; this.o.indx_nozzle_cleaner.in_cleaner = false; m.step = ''; this.msg(); this.respond(echo(`Filament change of tool ${m.tool} done. The print is resuming.`)); await this.RESUME(); }
 
   // --- cold_pull.cfg -----------------------------------------------------
   async COLD_PULL(a) {
@@ -725,10 +729,22 @@ export class SimPrinter {
   }
   // M25 pauses the file only: no PAUSE_STATE, so RESUME does nothing; M24 goes on
   async M25() { if (this.job && this.o.print_stats.state === 'printing') this.o.print_stats.state = 'paused'; }
-  async M24() { if (this.o.pause_resume.is_paused) throw new Error('Print is paused, use RESUME'); if (this.job && this.o.print_stats.state === 'paused') this.o.print_stats.state = 'printing'; }
+  async M24() { if (this.o.pause_resume.is_paused) throw new Error('Print is paused, use RESUME'); const t = this.noted25(); if (t) { await this.heat(Math.max(t, this.o.extruder.target)); this.o['gcode_macro M24'].temp = 0; } if (this.job && this.o.print_stats.state === 'paused') this.o.print_stats.state = 'printing'; }
+  // The nozzle in a pause, as Mainsail's macros and those of the port have it.  PAUSE notes the target of that moment.  Whatever turns the
+  // nozzle off in the pause (the idle timeout, a heat break fan that stopped, a full waste bin) sets idle_state, and RESUME heats to what was
+  // noted then, whatever was set meanwhile.  Else what is set stays.  An M25 notes nothing: the timeout does, for M24, which takes the higher one
+  noted25() { const m = this.o['gcode_macro M24'], st = this.o.print_stats; return m.temp > 0 && m.job === st.job_count && m.pause === this.o.pause_resume.pause_count && st.state === 'paused' && !this.o.pause_resume.is_paused ? m.temp : 0; }
+  offInPause(late) { const r = this.o['gcode_macro RESUME']; if ((late || this.o.extruder.target > 0) && r.last_extruder_temp.temp > 0) r.idle_state = true; this.o.extruder.target = 0; }
+  // (for the tests: the ten minutes are over)
+  timeout() {
+    const st = this.o.print_stats, target = this.o.extruder.target; if (this.o.pause_resume.is_paused && this.job) return this.offInPause(true);
+    if (st.state !== 'paused') return void this.TURN_OFF_HEATERS(); if (target > 0) Object.assign(this.o['gcode_macro M24'], { temp: target, job: st.job_count, pause: this.o.pause_resume.pause_count }); this.o.extruder.target = 0;
+  }
   // (as the port: the speed and the flow of the print are kept, the pause itself has 100 %, and RESUME brings them back)
-  async PAUSE() { if (this.o.pause_resume.is_paused) return; this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; const g = this.o.gcode_move; this.pace = [g.speed_factor, g.extrude_factor]; this.origin = [...g.homing_origin]; g.speed_factor = g.extrude_factor = 1; await this.wait(.8); }
-  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (this.waits600()) throw new Error(`Cannot resume the print: ${this.waits600()}.`); if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = this.rests = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true); this.o.extruder.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; [this.o.gcode_move.speed_factor, this.o.gcode_move.extrude_factor] = this.pace || [1, 1]; if (this.origin) this.o.gcode_move.homing_origin = this.origin; this.o.print_stats.state = 'printing'; }
+  async PAUSE() { if (this.o.pause_resume.is_paused) return; const t = this.noted25(); Object.assign(this.o['gcode_macro RESUME'], { last_extruder_temp: { restore: true, temp: Math.max(t, this.o.extruder.target) }, idle_state: t > 0 }); this.o.pause_resume.is_paused = true; if (this.job) this.o.print_stats.state = 'paused'; const g = this.o.gcode_move; this.pace = [g.speed_factor, g.extrude_factor]; this.origin = [...g.homing_origin]; g.speed_factor = g.extrude_factor = 1; await this.wait(.8); }
+  async RESUME() { if (!this.o.pause_resume.is_paused) return; if (this.waits600()) throw new Error(`Cannot resume the print: ${this.waits600()}.`); if (!this.job) { await this.wait(.8); this.o.pause_resume.is_paused = this.rests = false; return; } const u = this.job.used; if (this.o.indx_toolchanger.tool < 0) await this.pick(u[0], true);
+    // (the printer refuses one that is off or too cold.  Here a pick in a pause leaves it off, where the real one has it on again: it gets what the material needs)
+    const r = this.o['gcode_macro RESUME'], e = this.o.extruder; if (r.idle_state) { r.idle_state = false; await this.heat(r.last_extruder_temp.temp); } else if (e.target < 170) e.target = this.fil(this.o.indx_toolchanger.tool)[0]; await this.wait(.8); this.o.pause_resume.is_paused = false; [this.o.gcode_move.speed_factor, this.o.gcode_move.extrude_factor] = this.pace || [1, 1]; if (this.origin) this.o.gcode_move.homing_origin = this.origin; this.o.print_stats.state = 'printing'; }
   // (of a pause that no print has.  Away from a print's own pause it is refused)
   async CLEAR_PAUSE() { if (this.job || this.ofHost) throw new Error('CLEAR_PAUSE: a print is paused: RESUME or CANCEL_PRINT ends that'); this.o.pause_resume.is_paused = false; this.changerJob(); }
   async CANCEL_PRINT() { this.o.pause_resume.is_paused = false; const { state } = this.o.print_stats, host = this.ofHost && !this.job; this.finish('cancelled'); if (host) { this.o.print_stats.state = state; this.hostJob(false); } await this.wait(.5); }

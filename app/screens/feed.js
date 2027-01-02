@@ -2,8 +2,9 @@
 // dialog of a tool (Home, the tool, Manual feed).  What is too cold, how far at a time and what it means for the
 // tool are the rules of the printer's SCREEN_FEED.  Nothing here moves the head
 import { s, gcode, looksFor, unread, can, live, notHot, readProfiles, onChange, steady } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, atWork, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, held, tool, tools, occupied, heldBack, waitsNow, stillMoves, stepped, WAIT, fault, faultText, recover, failedChange, toast, radio, radios, seen, materials, profileOf, atRest, coolDown } from '../ui.js';
 import { outdated } from './sheets.js';
+import { startsSoon } from './plate.js';
 
 // How far at most, in mm.  The printer says so, each way.  One that doesn't takes 10 mm both ways
 export const far = () => { const { max_push: push, max_pull: pull } = s.p['gcode_macro SCREEN_FEED'] || {}; return push > 0 && pull > 0 ? { push: +push, pull: +pull } : { push: 10, pull: 10 }; };
@@ -41,11 +42,11 @@ function facts(n) {
   const as = own ? null : hand(n).as ?? (t.empty ? last[n]?.type ?? null : null), want = Math.round(own ? fil.nozzle : profileOf(as)?.nozzle || 0) || null;
   // (without one the printer takes 170 and up.  Here it waits for the heat that was asked for, less the same 30)
   const need = Math.max(170, (own ? fil.nozzle : e.target > 0 ? e.target : want || 0) - 30), cold = !e.can_extrude || e.temperature < need, ok = can('SCREEN_FEED'), busy = occupied() || s.running > 0 || !!s.p.indx_toolchanger?.busy;
-  return { n, t, e, own, as, want, need, cold, ok, busy, much: want ? notHot('nozzle', want, 'preset') : '', heats: e.target > 0 && (!cold || e.target >= need) };
+  return { n, t, e, own, as, want, need, cold, ok, busy, waits: heldBack(), much: want ? notHot('nozzle', want, 'preset') : '', heats: e.target > 0 && (!cold || e.target >= need) };
 }
 const dial = ({ e }) => `<div class="ft ${e.target > 0 ? 'hot' : ''}"><b>${deg(e.temperature)}</b><span>${e.target > 0 ? `target ${deg(e.target)}` : 'heater off'}</span></div>`;
 function lever({ n, t, cold, ok, busy }) {
-  const mm = length(n), { push, pull } = far(), off = !ok || cold || busy, way = (label, d, max, ico) => { const hold = mm <= max && (d < 0 ? deep(n, mm) : mm > SHORT); return btn(label, 'feedgo', { arg: `${d},${n}`, ico, off: off || mm > max, hold, tag: seen(n, t.type, mm), sub: mm > max ? `Up to ${max} mm` : hold ? 'Hold' : '' }); };
+  const mm = length(n), { push, pull } = far(), off = !ok || cold || busy || waitsNow(true), way = (label, d, max, ico) => { const hold = mm <= max && (d < 0 ? deep(n, mm) : mm > SHORT); return btn(label, 'feedgo', { arg: `${d},${n}`, ico, off: off || mm > max, hold, tag: seen(n, t.type, mm), sub: mm > max ? `Up to ${max} mm` : hold ? 'Hold' : '' }); };
   return `<div class="fs"><div class="seg" ${radios('Length')}>${lengths().map((x) => `<button class="${x === mm ? 'on' : ''}" ${radio(x === mm)} data-act="feedmm" data-arg="${x}">${x} mm</button>`).join('')}</div><div class="pair">${way('Retract', -1, pull, 'up')}${way('Extrude', 1, push, 'down')}</div></div>`;
 }
 // A tool that is empty by the printer's record, or whose filament has no temperature there: what is in it
@@ -55,13 +56,14 @@ const kinds = ({ own, as, heats, busy }) => {
   const list = known(as); return list.length ? `<div class="types kinds ${list.length > 4 ? 'five' : ''}" ${radios('Material in this tool')}>${list.map((m) => `<button class="chip ${m === as ? 'on' : ''}" ${radio(m === as)} data-act="feedas" data-arg="${esc(m)}" ${busy ? 'disabled' : ''}>${esc(m)} <small>${Math.round(profileOf(m).nozzle)}°</small></button>`).join('')}</div>` : '';
 };
 // Why it can't be done now, or what there is to know about it
-function word({ n, t, e, own, as, want, cold, ok, much, heats }) {
+function word({ n, t, e, own, as, want, cold, ok, much, heats, waits }) {
   const what = esc(t.type || as || 'this filament'), w = (x) => `<p class="w">${x}</p>`;
   if (!ok) return w('Manual feed is unavailable. The printer configuration doesn’t include SCREEN_FEED.');
   if (occupied()) return w('Manual feed is unavailable during a print, also while it’s paused.');
+  if (waits) return w(WAIT);
   if (cold) return w(`The nozzle is too cold to feed filament. ${heats ? `It’s heating to ${deg(e.target)}.` : much ? much : own ? `Heat the nozzle to the ${what} preset of ${want} °C.` : `${t.empty ? `T${n} is recorded as empty.` : `No preset for ${esc(t.type)}.`} ${want ? `Heat it for ${esc(as)}, or select another material.` : known(as).length ? 'Select the material that’s in it, or set the temperature.' : 'Set the temperature for what’s in it.'}`}`);
   const h = hand(n), fed = h.fed ? `${Math.abs(h.fed)} mm ${h.fed > 0 ? 'extruded' : 'retracted'} so far.` : '';
-  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting, or pull it out by hand.</p>`;
+  if (t.empty && h.out) return `<p>${fed} The filament is as far back as after an unload, so the printer has T${n} recorded as empty. You can go on retracting${startsSoon() ? '' : ', or pull it out by hand'}.</p>`;
   if (deep(n, length(n)) && !t.empty) return `<p>${fed} Retracting this far can unload the filament. The printer then records the tool as empty.</p>`;
   return `<p>${fed || 'Watch the nozzle while feeding filament.'} The printhead stays in place.</p>`;
 }
@@ -76,9 +78,9 @@ export function feedSheet(box, n) {
 }
 // The page
 export function feedPage() {
-  const n = held(), off = occupied() || atWork();
+  const n = held(), off = occupied() || waitsNow();
   if (n < 0 && fault()) return `<div class="nofeed"><h2>${esc(faultText())}</h2><p>${failedChange() ? 'Manual feed is unavailable during a print, also while it’s paused.' : 'Recover the nozzle before you feed filament by hand.'}</p>${recover()}</div>`;
-  if (n < 0) return `<div class="nofeed"><h2>No tool in the printhead</h2><p>${occupied() ? 'Manual feed is unavailable during a print, also while it’s paused.' : 'The extruder feeds the tool in the printhead. Hold a tool to pick it up. The printer will move.'}</p><div class="group picks">${tools().map((t) => btn(`T${t.n}`, 'pickup', { arg: t.n, hold: true, tag: seen(n, fault()), off, sub: t.empty ? 'Empty' : t.type })).join('')}</div></div>`;
+  if (n < 0) return `<div class="nofeed"><h2>No tool in the printhead</h2><p>${occupied() ? 'Manual feed is unavailable during a print, also while it’s paused.' : heldBack() ? `<span class="w">${WAIT}</span>` : 'The extruder feeds the tool in the printhead. Hold a tool to pick it up. The printer will move.'}</p><div class="group picks">${tools().map((t) => btn(`T${t.n}`, 'pickup', { arg: t.n, hold: true, tag: seen(n, fault()), off, sub: t.empty ? 'Empty' : t.type })).join('')}</div></div>`;
   const f = facts(n), { t } = f;
   return `<div class="feedp"><section><h2><i class="${t.empty ? 'none' : ''}" ${t.empty ? '' : `style="background:${esc(t.color)}"`}></i><span>T${n}<small>${t.empty ? 'Empty' : `${esc(t.type)}, ${esc(t.name)}`}</small></span></h2>${dial(f)}${kinds(f)}<div class="acts">${heater(f, f.cold ? 'primary' : '')}${!f.heats && (!f.want || (f.much && s.limits)) ? '' : btn('Set temperature', 'heat', { arg: 'nozzle', off: f.busy })}</div></section><section>${lever(f)}${word(f)}</section></div>`;
 }
@@ -95,12 +97,12 @@ acts.feedheat = (a) => {
   const script = `SET_INDX_TOOL_TEMPERATURE TOOL=${n} TARGET=${v}`; if (+v) gcode(atRest(script)); else coolDown(script);
 };
 acts.feedgo = async (a) => {
-  const [d, of] = String(a).split(',').map(Number), n = meant(of), mm = length(n ?? held()), { push, pull } = far(); if (n === null || mm > (d > 0 ? push : pull)) return set({});
+  const [d, of] = String(a).split(',').map(Number), n = meant(of), mm = length(n ?? held()), { push, pull } = far(); if (n === null || mm > (d > 0 ? push : pull)) return set({}); if (stillMoves(true)) return;
   // (tapped: a short pull that unloads nothing, as far back as this filament was then.  Another screen can have pulled since,
   // and then the same length unloads the tool, which takes a hold.  So the printer is asked right before, and a newer one looks
   // once more itself, MAX_BACK.  It gets that for a tool that is recorded as empty, too: somebody can have said since what is in
   // there, and as long as nobody has, the printer has nothing to look at)
   const h = hand(n), { type, empty } = tool(n), tapped = d < 0 && !deep(n, mm); h.pulls = d < 0;
-  const still = (st) => (tapped && !empty && unread(st, 'indx_auto_retract')) || (held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
-  try { if (await gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}${tapped && looksFor('feed_max_back') ? ` MAX_BACK=${NEAR}` : ''}`, still, { ask: true })) h.fed += d * mm; } finally { h.pulls = false; h.at = steady(); set({}); }
+  const still = (st) => (tapped && !empty && unread(st, 'indx_auto_retract')) || (waitsNow(true, true) ? WAIT : held() === n && tool(n).type === type && (!tapped || !deep(n, mm) || `${Number.isFinite(back(n)) ? 'The filament is further back than it was, so retracting this far can unload it.' : 'The printer no longer knows how far back the filament is, so retracting it can unload it.'} Hold Retract if you still want that.`));
+  try { if (await stepped(gcode(`SCREEN_FEED TOOL=${n} LENGTH=${d * mm}${tapped && looksFor('feed_max_back') ? ` MAX_BACK=${NEAR}` : ''}`, still, { ask: true }))) h.fed += d * mm; } finally { h.pulls = false; h.at = steady(); set({}); }
 };

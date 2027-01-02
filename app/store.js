@@ -56,6 +56,7 @@ export const s = {
   idle: null,           // after so many seconds without use the heaters go off
   at: 0,                // when the printer last said something (steady)
   ended: null,          // the prompt that was closed last
+  ends: 0,              // how many the printer has closed
   running: 0,           // g-code scripts of this screen that have not ended
 };
 
@@ -64,13 +65,13 @@ const OBJECTS = ['webhooks', 'indx_toolchanger', 'indx_head', 'filaments', 'indx
   'chamber_protection', 'chamber_cooling', 'temperature_sensor chamber', 'print_stats', 'virtual_sdcard', 'display_status', 'pause_resume',
   'extruder', 'heater_bed', 'toolhead', 'stepper_enable', 'gcode_move', 'motion_report', 'exclude_object', 'fan', 'fan_generic chamber_fans', 'fan_generic filtration_fan', 'fan_generic dock_fan', 'gcode_button door',
   'led chamber_light', 'output_pin aux_light', 'save_variables', 'idle_timeout', 'indx_tool_offset',
-  'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600',
-  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
+  'gcode_macro LOAD_FILAMENT', 'gcode_macro CHANGE_FILAMENT', 'gcode_macro _FILAMENT_QUEUE', 'gcode_macro M600', 'gcode_macro RESUME', 'gcode_macro M24',
+  'gcode_macro COLD_PULL', 'gcode_macro PRINT_AFTER', 'gcode_macro WASTEBIN', 'corexy_home_refine', 'indx_heater_selftest', 'indx_heatbreak_fan', 'indx_fan_watch', 'indx_stuck_filament', 'indx_waste_bin', 'indx_nozzle_cleaner', 'indx_pressure_advance',
   'bed_mesh', 'indx_accelerometer', 'indx_tool_mapping', 'gcode_macro AUTOLOAD', 'indx_beeper', 'gcode_macro CALIBRATE_PRINTER', 'gcode_macro SCREEN_FEED', 'gcode_macro SCREEN_LIVE_Z', 'gcode_macro _SCREEN_CHECK', 'gcode_macro _AFTER_CANCEL'];
 // ... and of these only a part.  (all of configfile is a lot: only whether something waits to be saved.  The whole
 // inventory is in [filament_stock]: only what is held to its reader.  And the rest of indx_auto_retract changes with every
-// retraction of a print.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
-const PARTS = { configfile: ['save_config_pending', 'save_config_pending_items'], filament_stock: ['reader', 'scan'], indx_auto_retract: ['back_at_least'] };
+// retraction of a print, as the pulls that indx_stuck_filament has measured do.)  What is read anew later is the same part: a field that nobody keeps telling would grow old here
+const PARTS = { configfile: ['save_config_pending', 'save_config_pending_items'], filament_stock: ['reader', 'scan'], indx_auto_retract: ['back_at_least'], indx_stuck_filament: ['stuck_tool', 'stuck_job', 'cause'] };
 
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
@@ -378,7 +379,7 @@ export function promptLine(text) {
   const [, what, arg] = m;
   if (what === 'begin') { building = { title: arg, texts: [], groups: [], footer: [], at: 0 }; group = null; }
   // (what was tried on its page, and stood there, goes with it: another screen can have answered it)
-  else if (what === 'end') { if (s.prompt) pageGone(); s.ended = s.prompt; s.prompt = null; building = null; }
+  else if (what === 'end') { if (s.prompt) pageGone(); s.ended = s.prompt; s.prompt = null; s.ends++; building = null; }
   else if (!building) return true;
   else if (what === 'text') building.texts.push(arg);
   else if (what === 'button_group_start') { group = []; building.groups.push(group); }
@@ -419,6 +420,8 @@ function replay(store, now) {
 // it, it would be two
 export const quote = (v) => `"${String(v).replace(/[\\"]/g, '\\$&')}"`;
 const UNSENT = 'No command was sent.', UNKNOWN = `Waiting for printer status. ${UNSENT}`;
+// (is that why it failed?  Then nothing of it has moved or heated anything, and what is on is somebody else's)
+export const notSent = (why) => !!why && why.includes(UNSENT);
 // The commands of this screen that the printer has not answered yet.  out: it has gone out.  Until then it is with this screen: the
 // printer is asked something first, or the connection has gone silent and holds it back (went: see later() in moonraker.js).
 // s.running counts all of them, and questions too
@@ -723,6 +726,7 @@ export async function coolAfter({ bed = 0, nozzle = 0 } = {}) {
 // Does the printer have this command?  When it did not say, let it refuse
 export const can = (cmd) => !s.cmds || s.cmds.has(cmd);
 export const lookOnly = () => api.control === false;
+export const host = () => api.host || '';   // (none in the simulator)
 export const fileUrl = (p) => api.fileUrl(p);
 
 // One list at a time.  Who asks while one is on its way gets another one
@@ -1374,7 +1378,7 @@ const toKeep = new Map();   // what was set here and the printer has not kept ye
 // the answer of the printer, or the writing, can have taken long.  By field: whether it is that one
 const onlyFor = new Map();
 const letGo = (k) => { toKeep.delete(k); onlyFor.delete(k); };
-let clearSaid = null;   // the connection in which somebody said at this screen that the plate is clear
+let clearSaid = null, looseSaid = null;   // the connection in which somebody said at this screen that the plate is clear, and that the dock screws are loose
 let plateEdits = 0, plateKept = 0, keeping = null;   // keeping: { t, done }, the writing that is under way.  plateKept: how much was written
 async function loadPlate(old, first = true) {
   const was = plateKept, got = await stored('plate'); if (old()) return;
@@ -1401,6 +1405,8 @@ function takePlate(value, first = false) {
   // (nothing was ever kept, or not of the plate: nobody has said that it is clear, and a print of before can be on it)
   const kept = plateIn(value), due = plain(value) ? value.due : value; noteOdd = !unset(due) && !kept.due;
   if (first && kept.clear === false && toKeep.get('clear') === true && clearSaid !== turn) for (const k of ['clear', 'job', 'mark']) letGo(k);
+  // (tight dock screws win, too: another dock can have been measured since)
+  if (first && kept.screws && toKeep.get('screws') === null && looseSaid !== turn) letGo('screws');
   for (const [k, only] of [...onlyFor]) if (!only(kept[k] ?? null)) letGo(k);
   s.plate = { ...kept, ...Object.fromEntries(toKeep) };
   // (noted here as full and not kept yet: unless somebody has said since that it is clear, here or at another screen)
@@ -1448,6 +1454,7 @@ export function savePlate() {
 export function setPlate(o, only = null) {
   const { unread, ...was } = s.plate || { unread: true };
   if ('clear' in o) clearSaid = o.clear ? turn : null;
+  if ('screws' in o) looseSaid = o.screws ? null : turn;
   // (not read yet, and nothing said about the plate itself: what the printer has kept of that is still to come)
   s.plate = { ...was, ...o, ...(unread && !o.clear ? { unread } : {}) };
   plateEdits++; changed('ui');
@@ -1467,9 +1474,26 @@ export const keepsDock = () => s.p.indx_toolchanger?.head_in_dock !== undefined;
 export const toldIn = () => s.p.indx_toolchanger?.head_in_dock ?? null;
 // (pages write it as it is, and that record can be from anybody who reaches the printer.  Text in it is still a head in a dock)
 export const putIn = () => toldIn() ?? harmless(s.plate?.dock) ?? null;
+// The screws of the docks were tightened for a calibration from Care, or from a console.  The printer notes that only for
+// its own setup, so it is in this record: from before the first dock is measured until somebody says that they are loose
+// (kept: true when the record has it.  Nothing is begun before)
+//   The docks that are picked and not measured yet go with it, instead of true: [1, 4].  Any other screen would take the
+// note away between two of them, as it knows only which docks were never measured
+const dueOf = (screws) => (Array.isArray(screws) ? screws : []);
+export const tightNoted = () => !!s.plate?.screws;
+export const docksDue = () => dueOf(s.plate?.screws);
+// (from: only where the record has it with those docks still, null: only where it has none)
+export const noteTight = (due = [], from) => setPlate({ screws: due.length ? due : true }, from === undefined ? null : (v) => (from ? !!v && String(dueOf(v)) === String(from) : !v));
+// (not over a dock that was picked since, which nobody here has read when it was said)
+export const noteLoose = () => { const due = docksDue(); return setPlate({ screws: null }, (v) => dueOf(v).every((n) => due.includes(n))); };
+// Which screen has its hand at a dock (whoseHand in rules.js).  It is written once and not tried again: late, it would take
+// that dock from a screen that has got it since.  True: the printer has it
+export const readHand = () => readKept('hand');
+export const keepHand = (value) => (s.link !== 'up' || lookOnly() ? Promise.resolve(false) : soon(api.call('server.database.post_item', { namespace: 'dockside', key: 'hand', value }), 3000).then(() => true, () => false));
 // ... and is that known?  (what is said of the plate here does not say it: the record has to have been read
 // since this connection.  From then on this screen sees for itself which dock the printer waits for)
-export const dockRead = () => keepsDock() || dockOf === turn;
+export const noteRead = () => dockOf === turn;
+export const dockRead = () => keepsDock() || noteRead();
 // (kept late, or after a lost connection, it is about the dock that was known here then, and not about another
 // one that somebody has noted since)
 // (sure: also for a printer that keeps it itself, where that one has let go of it and nobody has said that the head is out)

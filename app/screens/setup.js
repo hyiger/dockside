@@ -4,8 +4,9 @@
 // here as every question of the printer does.  What this screen adds is the
 // way in: Home says that a printer is not set up, and what was stopped can
 // be gone on with.  The nine steps of Care stay as they are, for later.
-import { s, gcode, toldIn } from '../store.js';
-import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted } from '../ui.js';
+import { s, gcode, toldIn, tightNoted } from '../store.js';
+import { startsSoon } from './plate.js';
+import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted, looseNow } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -30,7 +31,9 @@ export function setup() {
 // (text: for the line beside the headline of Home, which is short; more:
 // the same with room, under the steps of Care)
 export function setupSays() {
-  const g = setup(), at = g.name ? `${g.nr ? g.nr + ': ' : ''}${g.name}` : '';
+  const g = setup(), tight = tightNoted() && (['done', 'absent'].includes(g.k) || (g.k === 'stopped' && !g.aside && !g.screws && !g.resumes)), at = g.name ? `${g.nr ? g.nr + ': ' : ''}${g.name}` : '';
+  // (docks that were calibrated from Care: nothing of the printer's own setup is open for that.  See loosened in ui.js)
+  if (tight) return { ...g, k: 'tight', guide: g.k !== 'absent', head: 'Not ready', warn: true, alarm: true, label: 'Check dock screws', arg: 'screws', text: 'The dock screws are still tight', more: `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them before you pick up a tool or print.' : ''}` };
   if (g.k === 'new') return { ...g, head: 'Not set up', text: 'No docks have been calibrated yet', label: 'Set up this printer', arg: 'start' };
   if (g.k === 'waits') return { ...g, head: 'Setup needs your input', alarm: true, text: at, more: `Setup is waiting for your response at ${at}`, ...(s.prompt ? {} : { label: 'Show prompt', arg: 'go' }) };
   if (g.k === 'runs') return { ...g, head: 'Working', text: `Setup in progress — ${at}` };
@@ -39,10 +42,11 @@ export function setupSays() {
     // (two things that it left are of the hand, and matter before anything else is done: the head
     // at a dock with the motors off, and the screws of the docks tight, where no tool may be fetched.
     // Without them it is a printer that works and has steps left: said, and not as an alarm)
-    const warn = g.aside || g.screws;
+    // (what is of the hand isn't asked for while a scheduled print can start by itself: see startsSoon)
+    const warn = g.aside || g.screws, due = warn && startsSoon();
     return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Resume setup', arg: 'go',
-      text: g.aside ? 'Move the printhead to the center by hand first' : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
-      more: g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
+      text: g.aside ? (due ? 'The printhead may be in a dock' : 'Move the printhead to the center by hand first') : g.screws ? 'The dock screws are still tight' : g.name ? `Next step — ${g.name}` : 'Dock calibration',
+      more: due ? `${g.aside ? 'The printhead may be in a dock.' : 'The dock screws are still tight.'} Cancel the scheduled print first.` : g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
   }
   return { ...g, text: g.k === 'done' ? 'You can repeat guided setup at any time' : '' };
 }
@@ -51,13 +55,13 @@ export function setupBar() {
   const g = setupSays(); if (g.k === 'absent') return '';
   const off = occupied() || s.running > 0 || !!s.prompt, test = has('gcode_macro SELFTEST_PRINTER');
   const main = g.label ? btn(g.label, 'setup', { arg: g.arg, cls: 'primary', off }) : g.k === 'done' ? btn('Repeat setup', 'setup', { arg: 'start', off }) : '';
-  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : occupied() ? 'Print in progress. Setup can continue after it ends.' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
+  return `<div class="unsaved guide"><span class="${g.warn ? 'w' : ''}">${icon(g.k === 'done' ? 'check' : 'target', 34)}<b>${esc(g.k === 'done' ? 'Guided setup' : occupied() ? 'Print in progress. Setup can continue after it ends.' : g.more || g.text)}</b></span>${['waits', 'runs'].includes(g.k) || g.guide === false ? '' : btn('Self-test', 'setup', { arg: 'test', off: off || !test, sub: test ? 'No axis movement' : 'Self-test unavailable' })}${main}</div>`;
 }
 // All three only bring a question of the printer up: nothing moves before
 // that is answered
 // (and nothing of it is for a printer that prints, whoever sends the print)
 // (the calibration asks for a head that was left in a dock.  The two others are refused before that is answered)
-acts.setup = (what) => (occupied() ? toast('Print in progress') : what !== 'go' && toldIn() !== null ? acts.headask() : gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER'));
+acts.setup = (what) => (occupied() ? toast('Print in progress') : what === 'screws' ? acts.screwask() : what !== 'go' && toldIn() !== null ? acts.headask() : gcode(what === 'test' ? 'SELFTEST_PRINTER' : what === 'start' && has('gcode_macro SETUP_PRINTER') ? 'SETUP_PRINTER' : 'CALIBRATE_PRINTER'));
 // The answers to its questions that go on with it: not while a print runs.  The ways out stay open.
 const OUT = /^(_CAL_STOP|_CAL_CLOSE|_ST_CLOSE|_SETUP_LATER|_SETUP_NEVER)$/;
 export const goesOn = (cmd) => /^_(CAL|ST|SETUP)_/.test(cmd) && !OUT.test(cmd);

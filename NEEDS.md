@@ -95,8 +95,9 @@ somebody at the printer.
 13. **Aborting.** `_LOAD_FILAMENT_ABORT` leaves the tool in the bin and [filaments] with what the load
    was to be. Better: tool into its dock, filament cleared. *Both done: the dock in the port on the printer, the
    filament with hyiger/coreone-indx-klipper#417, which notes it only when the load feeds. The screen goes
-   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has no
-   way out at all except STOP.
+   by `LOAD_FILAMENT.fed`, and clears the tool itself where that isn't there.* The change in a print (`M600`) has
+   no way out of its own that keeps the print: its prompts have only the way on. *The printer takes `CANCEL_PRINT` at both of
+   them and closes the prompt with it, so the screen has **Cancel print** there.*
 14. **M600 with another filament.** It keeps the material of the tool, and the screen can not tell it
    another one. Which spool went in (colour, name, vendor) is asked on the screen during the change and
    kept by the screen; if nobody says, the spool of that tool is not known afterwards. With more than one
@@ -261,8 +262,17 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    - **Open:** `_PRINT_AFTER_START` doesn't look at the screws that the guided setup has left tight
      (`calibrate_screws`), and fetches a tool from a dock that can't give way. `_SCREEN_CHECK` and the start of
      a file let that through as well. (The head in a dock, `calibrate_aside` before: done with #415.)
+     Docks that are calibrated from Care or a console leave the screws tight, too, and the printer notes nothing then:
+     only the screens do (`noteTight`). `INDX_DOCK_CALIBRATE` could set `calibrate_screws` itself.
    - *Done with #415.* `INDX_DOCK_ACCEPT DOCK=<n>`, refused when another dock waits, and when a motor of X or
      Y is on. Without a number it measures whichever dock waits by then.
+   - **Open:** whose hand it is. The screens settle that among themselves (`whoseHand`), but a command that was sent before another
+     screen took the dock over, and arrives after it, is measured. With a word of the screen that has the dock, such as
+     `INDX_DOCK_ACCEPT DOCK=<n> BY=<name>`, the printer could refuse it.
+   - **Open:** a move that waits behind another command. `_SCREEN_CHECK` looks when its turn comes, and by then the printer is at
+     rest again. The screens send nothing while something works (`waitsBehind`), but two that send in the same moment both
+     move the head, one after the other. A word such as `SCREEN_HOME IDLE=1`, looked at when the command comes in, could refuse
+     the second one.
    - **Open:** turning the heaters off, refused in a print and in nothing else. `_SCREEN_CHECK` refuses it while a
      load waits, too, so the screen asks a second time and sends `TURN_OFF_HEATERS` without a check.
    - *Done with #414: they end with the print.* Putting the tools of a file back (`M863 R`, `M864 R`) only if
@@ -360,6 +370,9 @@ rest, and takes the offsets as not measured, as for any other nozzle. Not tried 
    isn't shown as "turning": the printer looks only while it prints, at the print fan only near full speed, and it
    empties the list whenever a print starts, resumes or ends. Dockside says that the fans turn again only when the
    warning went while the same print ran on.
+   And why it has paused a print whose filament doesn't come, since 2026-12-25: **`indx_stuck_filament.stuck_tool`**,
+   **`stuck_job`** and **`cause`** (`stuck` or `empty`), until that print isn't paused any more. The page of the print
+   says it for that long, also when the printer's message is closed. Without them that message is all there is.
 
 ## A backup that doesn't fit any more, in a print
 

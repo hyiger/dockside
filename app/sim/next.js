@@ -364,7 +364,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     sim.more = { ...sim.more, fans: () => { const w = sim.o.indx_fan_watch, k = w.fans[w.stopped.length]; if (sim.o.print_stats.state !== 'printing' || !k) { w.stopped = []; return; } w.stopped = [...w.stopped, k]; sim.respond(say(FAN[k])); } };
     const old = sim.scenarios.binfull; sim.scenarios = { ...sim.scenarios, binfull: async () => {
       if (sim.o.print_stats.state !== 'printing' || Number(v().wastebin_pause ?? 1) === 0) return old();
-      sim.bin(FULL - v().wastebin_fill); await sim.script('PAUSE'); sim.o.extruder.target = 0; const n = sim.question(); bin = { n, pauses: true };
+      sim.bin(FULL - v().wastebin_fill); await sim.script('PAUSE'); sim.offInPause(); const n = sim.question(); bin = { n, pauses: true };
       sim.prompt('The waste bin is full', [`The print is paused. By the printer's count, the bin is full (${FULL} of ${FULL} pellets).`, 'Empty the bin and put it back. The nozzle and the bed may still be hot. Take your hands out before you press a button: the nozzle heats up, then the head moves.', "Go on anyway continues without emptying it. This print won't pause for it again."],
         [`Emptied|_WASTEBIN_EMPTIED WARNING=${n}|primary`, `Go on anyway|_WASTEBIN_GO_ON WARNING=${n}|secondary`, ...(v().wastebin_capacity === undefined ? [`Extended bin|_WASTEBIN_EXTENDED WARNING=${n}|secondary`] : [])]);
       setTimeout(() => { if (bin?.n === n) ask(true); }, sim.binLate ?? 300);   // (the question comes first)
@@ -434,7 +434,7 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
     alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
     const stops = async () => {
       sim.changerJob(); if (!sim.o.indx_heatbreak_fan.stalled || !sim.job || sim.o.print_stats.state !== 'printing' || tc().job === paused) return false;
-      paused = tc().job; await sim.script('PAUSE'); sim.o.extruder.target = 0; asks = true;
+      paused = tc().job; await sim.script('PAUSE'); sim.offInPause(); asks = true;
       sim.prompt("The heat break fan isn't turning", ['The print is paused and the nozzle heater is off. Without this fan on the tool head, filament goes soft above the nozzle and clogs it.', 'Check the fan for debris, then check its wiring. The nozzle may still be hot.', "When the fan is fixed, close this message and resume the print. The nozzle heats up again first. The print won't be paused again for this."], ['Close|_HEATBREAK_FAN_CLOSE|primary']); return true;
     };
     for (const k of ['RESUME', 'M24', 'SDCARD_PRINT_FILE']) { const before = Object.hasOwn(sim, k) ? sim[k] : (...a) => was(k, ...a); sim[k] = async (...a) => { const r = await before(...a); if (sim.o.indx_heatbreak_fan.stalled) sim.wait(4).then(stops); return r; }; }
@@ -449,10 +449,13 @@ export function next(sim, docks = true, loads = false, needs = false, asks = fal
   // A print whose filament does not come ([indx_stuck_filament], hyiger/coreone-indx-klipper#421): the spool is
   // tangled, or the gears have nothing to pull.  It pauses, and the question goes with the pause
   if (loads) {
-    let asks = false; eachBoot(() => { asks = false; });
-    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); asks = true; };
+    // (the message goes when somebody closes it.  What it is about stays in the status until that print isn't paused any more, and
+    // the message goes with that, too: _handle_job of indx_stuck_filament.py.  waits: the pause has come)
+    let waits = false; const none = { stuck_tool: null, stuck_job: null, cause: null }, all = (v) => sim.o.filaments.loaded.map(() => v);
+    eachBoot(() => { waits = false; sim.o.indx_stuck_filament = { enabled: true, limit: 4500, min_pull: 300, ...none, highest_pull: all(0), purge_pull: all(null) }; });
+    const stuck = async (t, title, lines, footer) => { if (!sim.printing || t < 0) return; sim.changerJob(); Object.assign(sim.o.indx_stuck_filament, { stuck_tool: t, stuck_job: tc().job, cause: footer.length ? 'empty' : 'stuck' }); await sim.PAUSE(); sim.prompt(title, lines, [...footer, `Close|_FILAMENT_STUCK_CLOSE|${footer.length ? 'secondary' : 'primary'}`]); waits = true; };
     sim._FILAMENT_STUCK_CLOSE = () => sim.end();
-    alsoOn(['RESUME', 'CANCEL_PRINT'], () => { if (asks) sim.end(); asks = false; });
+    const tick = sim.tick; sim.tick = function (d) { tick.call(this, d); if (!waits || (sim.o.print_stats.state === 'paused' && tc().job === sim.o.indx_stuck_filament.stuck_job)) return; waits = false; Object.assign(sim.o.indx_stuck_filament, none); sim.end(); };
     sim.more = { ...sim.more,
       tangled: () => { const t = tc().tool; return stuck(t, `Tool ${t}'s filament is stuck`, ['The print is paused. The extruder is pulling hard, but the filament hardly moves.', "Check that the spool turns freely. If it doesn't, free the filament at the spool or in the tube.", 'If the spool does turn freely, the nozzle may be partly clogged. Do a cold pull after the print.', 'Close this message to resume the print or change the filament.'], []); },
       nofeed: () => { const t = tc().tool; return stuck(t, `Tool ${t} isn't feeding`, [`The print is paused because no filament is coming out of tool ${t}.`, 'The filament may have snapped, been ground down by the gears, or not been pushed in far enough.', 'Choose Load again to unload it and start over. If the end is chewed up, trim it first.'], [`Load again|M600 TOOL=${t}|primary`]); } };

@@ -1,14 +1,14 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, failedChange } from './ui.js';
+import { watchPace, ui, set, acts, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, atWork, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
-import { files, watchMap, listAgain, backToFile } from './screens/files.js';
+import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
 import { control, tabBeside } from './screens/control.js';
 import { care } from './screens/care.js';
-import { busy, sample, followDock } from './screens/calibrate.js';
-import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside, binAway } from './screens/flow.js';
+import { busy, sample, followDock, followRow } from './screens/calibrate.js';
+import { flow, dialog, followPrompt, known, offerOf, offerIs, watchSpool, watchPull, closeOver, putAside, askAway } from './screens/flow.js';
 import { putBack, stray, scanFor } from './screens/filament.js';
 import { typing } from './screens/keys.js';
 import { filaments } from './screens/fils.js';
@@ -33,18 +33,21 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, binAway, watchViewer]) safely(w);
+  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, askAway, watchViewer]) safely(w);
   if (s.klippy === 'shutdown') ui.halt = null;   // it has stopped
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
   if ((ui.sheet?.of !== undefined && ui.sheet.of !== job()) || (ui.sheet?.asks && ui.sheet.asks !== s.prompt)) ui.sheet = null;
   if (ui.hushed && fault() !== ui.hushed) ui.hushed = null;   // that one is over: the next one asks again
-  // (a question that was asked before a failed tool change had its own, such as "Cancel this print?": it would come up
-  // again under the finger once that change is repeated)
-  const due = failedChange() ? fault() : null; if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
+  // (a question that was asked before a failed tool change had its own, or before a nozzle was lost, such as "Cancel this print?":
+  // it would come up again under the finger once that is put right or put away, and "It's fixed, resume" was about the fan alone)
+  const due = fault(); if (due !== dueAt) { dueAt = due; if (due && ui.sheet?.k === 'confirm') ui.sheet = null; }
   const dead = fatal(); safely(freshGuess);
-  if (!dead) safely(followDock);
+  if (!dead) { safely(followDock); safely(followScrews); } safely(() => followRow(dead));
   if (ui.sheet?.k === 'head' && !headAsks()) ui.sheet = null;   // (known since, or settled)
+  // (not while something runs, as a home counts as done only a while later then: the question went away under the finger that had just
+  // canceled the scheduled print in it, and what was below it got the next press)
+  if (ui.sheet?.k === 'screws' && !atWork() && !['tight', 'unsure'].includes(handFirst()?.k)) ui.sheet = null;
   if (['times', 'fans'].includes(ui.sheet?.k) && ui.sheet.job !== job()) ui.sheet = null;   // (the time of a print goes with it, and so do its fans)
   if (ui.sleep) return asleep();
   if (!dead) { safely(followPrompt); safely(watchPull); } else { putAside(); ui.sheet = null; ui.picker = null; ui.hushed = null; ui.viewer = null; ui.selecting = false; ui.cal = null; ui.back = null; ui.keys = null; ui.fil = null; ui.fils = null; ui.hue = null; ui.cat = null; }
@@ -68,7 +71,7 @@ function view() {
   // The readings lie over the fault they were opened from.  Another fault,
   // or a question of the printer, puts them away.
   if (ui.readings && !dead) { const now = trouble$(); if ((s.prompt && !asksChange(s.prompt)) || ui.flow || calRuns || (now !== '|' && now !== ui.readings.from)) ui.readings = null; else ui.readings.from = now; }
-  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (ui.sheet?.k === 'head' || ui.sheet?.over ? sheet() : trouble() || (ui.sheet?.asks ? sheet() : plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
+  const over = ui.halt && ui.halt.state !== 'sent' ? unstopped() : dead || ui.readings ? '' : safely(() => (['head', 'screws'].includes(ui.sheet?.k) || ui.sheet?.over ? sheet() : trouble() || (ui.sheet?.asks ? sheet() : plain ? dialog(s.prompt) : ui.sheet ? sheet() : '')), '');
   const look = lookOnly();
   // (a filament that was put right from the page of a file: when its steps are over, or were not
   // begun, that page is here again with what was chosen on it)
@@ -115,17 +118,17 @@ function tell() {
   // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
   // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
   // are open, and the focus is on the title all the time)
-  const hand = ['hand', 'aside'].includes(ui.cal?.state), asks = (fault() && ui.hushed !== fault()) || ['head', 'fan', 'fans'].includes(ui.sheet?.k);
+  const cal = ui.cal?.state, asks = (fault() && ui.hushed !== fault()) || ['head', 'screws', 'fan', 'fans'].includes(ui.sheet?.k);
   // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
   // STOP or about a hand in the printer)
   const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;
-  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(hand ? all(ui.cal.state === 'aside' ? '.calp .say p' : '.calp .say p.w') : [])];
+  const urgent = [ui.armed && ARMED, ...(now ? missed : []), safely(repeats, false) && REPEATS, ...all(`${asks ? '.over .dlg' : '.over .dlg.plain'} .body :is(p.w,p.why)`), ...(cal === 'aside' ? all('.calp .say p') : cal === 'hand' || (occupied() && !['run', 'temp'].includes(cal)) ? all('.calp .say p.w') : [])];
   say(loud, urgent);
   // (while the printer is gone or has stopped, that is all there is to say: how its print stands then is what it said last,
   // or comes of the stop.  What was read before is kept, so that it isn't read again with the connection)
   const was = [...calm.children].map((p) => but(p.textContent)), wrong = safely(unheard, []).filter((x) => live() || was.includes(but(x)));
-  // (the other calibrations change their title many times a second)
-  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w'), ...(hand ? all('.calp .say h2') : []), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
+  // (a calibration that runs changes its title many times a second.  When it asks, fails or is done, that is said, and why it failed)
+  say(calm, [...missed, ...all('.prob h1, .inflow .say h2, .inflow .say p.w, .stage.cam p.w, header .out, .calp .say .out'), ...(cal === 'run' ? [] : all(cal === 'failed' ? '.calp .say :is(h2, h2 + p)' : '.calp .say h2')), ...wrong, ui.halt?.state === 'sent' ? HALTING : ui.toast?.text].filter((x) => !urgent.includes(x)));
 }
 // Why a press did nothing stands on its page, and that can be out of sight from the button: on a phone, or in a dialog that
 // was read to its end.  So it is brought into sight, once, when it comes.  Not with a page that opens: that begins at its top
@@ -141,21 +144,41 @@ function inSight() {
 }
 // Drawn at once after a tap, and at most 4 times a second otherwise
 let due = 0, last = 0;
-const draw = () => { clearTimeout(due); due = 0; last = performance.now(); const was = document.activeElement; morph(root, view()); shape(); settle(); listAgain(); focusDialog(was); inSight(); tell(); };
-// With a keyboard: a dialog that opens takes the focus to its title, where
-// Enter does nothing, and gives it back when it closes.  The page below is
-// inert meanwhile.  STOP is not, and nothing takes the focus away from it.
-let open = '', opener = null;
-function focusDialog(was) {
-  const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '';
-  if (key === open) return;
-  if (!open && was?.dataset?.act && root.contains(was)) opener = { el: was, act: was.dataset.act, arg: was.dataset.arg };
-  open = key;
-  if (d) {
-    const b = d.querySelector('.body'); if (b) b.scrollTop = 0;   // the one before may have been read to its end
-    if (!document.activeElement?.matches('.stop')) d.querySelector('h2').focus({ preventScroll: true }); return; }
-  const o = opener, same = (e) => e?.isConnected && e.dataset.act === o.act && e.dataset.arg === o.arg; opener = null;
-  if (o && document.activeElement === document.body) (same(o.el) ? o.el : [...root.querySelectorAll('[data-act]')].find(same))?.focus({ preventScroll: true });
+const draw = () => {
+  clearTimeout(due); due = 0; last = performance.now(); const had = focused(); if (!live()) leave(had);
+  morph(root, view()); shape(); settle(); listAgain(); focusAgain(had); inSight(); tell();
+};
+// With a keyboard: the focus stays on what had it, wherever that is once the page is drawn anew.  A button that is gone, or that
+// is another one by now, doesn't hand it on: the next Enter would press something that nobody has chosen.  It goes to the title
+// of what is there then, where Enter does nothing and which is read out, and so it does with a page or a dialog that opens.  A
+// dialog gives it back when it closes.  The page below is inert meanwhile.  STOP is not, and nothing takes the focus away from it.
+//   waits: what can't have it now and may get it back: a button that is off for a moment (the browser takes the focus from it, and
+// says nothing), or all of a page behind the dimmed screen or a lost connection (that one is read out by itself, see tell)
+//   leave: such a page is drawn anew when it is back, from its top.  So the list of the files is put back to where it was, and what
+// had the focus is brought into sight again if it was in sight (seen): the next Enter presses it.  If it wasn't, the page stays as it is
+//   part: the bar, the page or the dialog.  What does the same in another one of them is another button
+//   STOP is off without a connection, and only then can something else have it: a dialog that opens meanwhile, which gives it back.
+// Once it is on again it comes before what opened a dialog, and before a page or a dialog that opens
+let open = '', opener = null, waits = null, shown = '';
+const mark = (e) => ({ el: e, act: e.dataset.slide || e.dataset.act, arg: e.dataset.arg, part: e.closest('nav,main,.over')?.localName });
+// (all of it: in the window, also that of an enlarged page, not cut off by its list, and under nothing else)
+const isSeen = (e) => { const r = e.getBoundingClientRect(), v = visualViewport, x = r.x + r.width / 2, y = r.y + r.height / 2; return [[r.left + 2, y], [r.right - 2, y], [x, r.top + 2], [x, r.bottom - 2]].every(([a, b]) => a > v.offsetLeft && a < v.offsetLeft + v.width && b > v.offsetTop && b < v.offsetTop + v.height && e.contains(document.elementFromPoint(a, b))); };
+const leave = (had) => { keepAt(); if (had?.el.isConnected) had.seen = isSeen(had.el); };   // (the last moment in which the page is there)
+const focused = () => { const e = document.activeElement; return e === document.body ? waits : root.contains(e) ? mark(e) : null; };
+function focusAgain(had) {
+  const d = root.querySelector('.over .dlg'), key = d?.dataset.dlg || '', opens = key !== open, asks = opens && !!d, turns = page !== shown, now = document.activeElement;
+  if (opens && !open) opener = had;
+  const o = (!d && !turns && !had?.el.matches('.stop') && opener) || had; if (!d) opener = null;   // (on another page there is nothing to give it back to)
+  open = key; shown = page; waits = null;
+  if (asks) { const b = d.querySelector('.body'); if (b) b.scrollTop = 0; }   // the one before may have been read to its end
+  if (now?.matches('.stop:enabled') || (now !== document.body && !root.contains(now)) || (!o && !asks)) return;
+  // (a switch says in its arg what it would do next)
+  const same = (e) => { const x = mark(e); return x.act === o.act && x.part === o.part && (x.arg === o.arg || (e === o.el && e.matches('[role=switch],[aria-pressed]'))); };
+  const is = !o ? null : o.el.isConnected && same(o.el) ? o.el : o.act && [...(d || root).querySelectorAll('button[data-act],[tabindex="0"]')].find(same);
+  const to = asks && !is?.matches('.stop:enabled') ? null : is, stays = to && !(turns && to.matches('nav :not(.stop),h1')), h = stays ? to : d ? d.querySelector('h2') : root.querySelector('main h1');
+  if (stays && to === now && !to.disabled) return;
+  now.blur(); if (!h || h.disabled || h.closest('.prob')) { waits = o; return; }
+  if (h.matches('h1,h2')) h.tabIndex = -1; h.focus({ preventScroll: !(stays && o.seen && !isSeen(h)) });
 }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;

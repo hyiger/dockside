@@ -21,6 +21,8 @@
 //           number: then the two tell which one it is, or looked does (fits).  It is noted before
 //           the printer is asked for it (later), as the page that asks can be gone before the answer
 //   dock    the dock that the head was put into by hand (calibrate.js), until it is out of it
+//   screws  true: they were tightened to calibrate a dock from Care or a console, and nobody has said yet that they are
+//           loose again (tightNoted in store.js).  [1, 4]: the same, and the screen that measures them has these docks left
 //   wait    { file, at, by, rev, looked, need, seen, id }: a delayed print that was taken back
 //           from the printer, because the last one may still lie there
 //   dropped { file, id, at, mark, what, then } or { file, id, at, by, mark, restart }: the last delayed print that a
@@ -30,8 +32,8 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote, connected } from '../store.js';
-import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, handFirst, fault } from '../ui.js';
+import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote, connected, toldIn } from '../store.js';
+import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, askHand, handFirst, fault } from '../ui.js';
 import { givenUp, ranOn } from '../rules.js';
 import { CHANGED, notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
 import { setup } from './setup.js';
@@ -449,17 +451,41 @@ const DOCK = 'dock', dockLeft = () => !keepsDock() && givenUp({ waiting: s.p.ind
 const NOZZLE = 'nozzle', nozzleOff = () => handFirst(true, true)?.k === NOZZLE;
 // The same after the printer's own setup was left there.  That is put right on the Home page, so one with a time
 // that is known here is kept until shortly before (outdated)
-const SETUP = 'setup', SCREWS = 'screws', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS].includes(k) ? k : ''; };
+// (TIGHT: docks that were calibrated from Care, see tightNoted in store.js.  The printer doesn't know of those)
+const SETUP = 'setup', SCREWS = 'screws', TIGHT = 'tight', setupLeft = () => { const k = occupied() || atWork() || ['waits', 'runs'].includes(setup().k) ? '' : handFirst()?.k; return [SETUP, SCREWS, TIGHT].includes(k) ? k : ''; };
+// Can a scheduled print start by itself in the next minutes, or at a time that nobody knows here (also with a note of it that was
+// damaged, where only the clock of this screen says that there is time: see lookIn)?  The printer looks at nothing
+// that only a screen knows, so as long as it can, no page sends a hand into the printer: it says so, and offers to cancel that
+// print first (dueSays, dueBtn).  Hours before there is time for the hand, and nobody is urged to cancel anything.  null, or
+// { file, id }.  (Not one that waits for a clear plate.  And at a dock that is being calibrated, or that the printer keeps
+// itself, it starts nothing)
+const NEAR = 600000;
+export function startsSoon() {
+  const { file, id, asking } = macro('PRINT_AFTER'), d = itsDue(file, id), ms = d ? lookIn(d) : toStart(); if (!file || asking || occupied() || toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return null;
+  return ms === null || ms <= NEAR ? { file, id } : null;
+}
+const dueText = (d) => `${esc(plainName(d.file))} is still scheduled and can start by itself. Keep your hands out of the printer.`;
+// (dueSays: in a dialog, dueFirst: on a page.  before: what somebody would do by hand.  why: how the last try to cancel it went, where
+// nothing else says that)
+const CANCEL = (before) => `<p>Cancel the scheduled print before you ${before}.</p>`;
+export const dueSays = (d, before, why = '') => `<p class="w hands">${dueText(d)}</p>${why}${CANCEL(before)}`;
+export const dueFirst = (d, before) => `<p class="w err out">${icon('warn', 30)}<span>${dueText(d)}</span></p>${CANCEL(before)}`;
+export const dueBtn = (d, o = {}) => btn('Cancel scheduled print', 'unlater', { arg: d.id ?? '', cls: 'primary', ...o, tag: seen(d.file, d.id), off: s.running > 0 });
+// The place that it has among the buttons.  It stays empty once that print is canceled, for as long as the dialog or the page is there
+// (o: what is remembered of that, k: which page of it): who taps twice comes a moment later, and must not press what says that somebody
+// has looked.  The text above is shorter by then and moves the row, so such a button is never in line above or below this one, either
+export const dueSlot = (d, o, k = true) => { if (d) o.due = k; return d ? dueBtn(d) : o.due === k ? '<i></i>' : ''; };
 // Whether the head was left in a dock can not be read: that is no reason to take a print back, and somebody
 // can look before it is due.  Asked once, where nothing else is open
 // (it can not be read, and so neither can when the print is due, on a page that was loaded since: then at once.
 // Right after a connection the answer is on its way)
+const BLIND = ['record', 'unsure'];   // (or whether the screws of the docks are tight)
 let askedHead = '', blindAt = 0;
 function askSoon(file, id, of) {
-  const d = itsDue(file, id), key = `${s.era} ${of}`; if (handFirst()?.k !== 'record') { blindAt = 0; return; }
-  if (askedHead === key || (d ? lookIn(d) > 600000 : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
+  const d = itsDue(file, id), key = `${s.era} ${of}`; if (!BLIND.includes(handFirst()?.k)) { blindAt = 0; return; }
+  if (askedHead === key || (d ? lookIn(d) > NEAR : !s.plate.unread) || ui.sheet || ui.flow || ui.cal || ui.keys || s.prompt || s.errors.length) return;
   if (!blindAt) { blindAt = performance.now(); setTimeout(() => set({}), 5200); } if (performance.now() - blindAt < 5000) return;
-  askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && handFirst()?.k === 'record') acts.headask(); });
+  askedHead = key; setTimeout(() => { if (isSet(file, id) && !ui.sheet && BLIND.includes(handFirst()?.k)) askHand(handFirst().k); });
 }
 let dropping = '', doubt = null;
 const lasts = (key, why, ms = 5000) => {
@@ -485,13 +511,13 @@ function outdated(d, file, id, tell) {
   // start by itself, and a dock that was given up is looked at before all of this)
   const hand = handFirst(true, true); if (tell && hand && hand.k !== 'measuring') return hand.label;
   // (not while that setup goes on: the printer refuses a start then, and it can be done in time)
-  if (!tell && lookIn(d) < SOONEST && (hand?.k === DOCK || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
+  if (!tell && lookIn(d) < SOONEST && ([DOCK, TIGHT].includes(hand?.k) || ([SETUP, SCREWS].includes(hand?.k) && !['waits', 'runs'].includes(setup().k)))) return hand.k;
   return tell || lookIn(d) < SOONEST ? unfitNow(d, f, !tell) : '';
 }
 const late = (file, id) => (nozzleOff() ? NOZZLE : dockLeft() ? DOCK : (!itsDue(file, id) && setupLeft()) || outdated(s.plate.due, file, id));
 // (what the messages say of it)
 const ODD = 'What was noted about it can’t be read', LOST = 'lost', KEPT = 'kept', REASON = { 'was replaced': ['was replaced after it was scheduled', ' Review the new file, then schedule it again.'], 'was deleted': ['was deleted after it was scheduled', ''], [ODD]: ['can’t be checked because what was noted about it can’t be read', ' Schedule it again.'], [LOST]: ['may not have its tool assignments because the connection was lost', ' Schedule it again.'], [KEPT]: ['lost its tool assignments at the printer', ' Schedule it again.'] };
-const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'] };
+const HANDS = { [SETUP]: ['can’t start while the printhead may be in a dock', ' Tap Resume setup on the Home page, then schedule it again.'], [SCREWS]: ['can’t start while the dock screws are tight', ' Tap Resume setup on the Home page, then schedule it again.'], [TIGHT]: ['can’t start while the dock screws are tight', ' Tap Check dock screws on the Home page, then schedule it again.'] };
 // (one that has waited for the plate waits on, and is set again behind that answer)
 const reason = (x) => (x === NOZZLE ? [fault() === 'unknown' ? 'can’t start while the nozzle in the printhead is unknown' : 'can’t start while a nozzle is off the printhead', ' Recover the nozzle, then schedule it again.'] : x === LOST && waiting() ? [REASON[LOST][0], ' It’s scheduled again after you confirm that the plate is clear.'] : x === DOCK ? [`can’t start while the printhead may be in dock ${putIn()}`, ' Move the printhead away from the dock, then schedule it again.'] : REASON[x] || HANDS[x]) || [`no longer matches the tools (${x})`, ' Check the tools, then schedule it again.'];
 // (why: as it is by then, and not as it was when it began.  Is there no reason any more, it stays)
@@ -526,7 +552,7 @@ acts.plateok = async () => {
   setting = true; try { await setAgain(e, seen, said); } finally { setting = false; set({}); }
 };
 const TWICE = 'Another screen has scheduled this print meanwhile. Check it on the Home page.';
-const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
+export const MOVES = 'The printer is still moving. Keep your hands out until it stops.';
 const elsewhere = (w) => toast(w ? 'The scheduled print was changed on another screen. Check it, then confirm the plate again.' : 'Another screen already canceled or started the scheduled print');
 async function setAgain(e, seen, said) {
   // (a print since then, also one that is over by now: the plate is not clear any more, and it stays waiting)
@@ -706,10 +732,15 @@ export function pending() {
 }
 
 // On the page of a print that is over
+const row = {};   // (see dueSlot: until somebody has said that the plate is clear)
 export function plateRow() {
   // (it was said, and the print that waits for it could not be set then: that is tried again with the same button)
   const bed = s.p.heater_bed?.temperature, once = plateClear(), again = once && !!waiting() && !setting, ok = once && !again;
   // (a print that is over or canceled still parks its tool, and can move the bed and the vent)
   if (!ok && atWork()) return `<div class="plate">${icon('clock', 52)}<span><strong>The printer is still moving</strong><em>Keep your hands out until it stops.</em></span></div>`;
-  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : again ? 'Confirm the plate again' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: s.running > 0 })}</div>`;
+  if (ok || waiting()) row.due = false;
+  // (one that is known to be full is taken back until somebody has said that it is clear)
+  const due = !ok && s.plate?.unread ? startsSoon() : null, slot = dueSlot(due, row), beside = (clear) => (slot ? `<div>${slot}${clear}</div>` : clear);
+  if (due) return `<div class="plate">${icon('warn', 52)}<span><strong>Keep your hands out of the printer</strong><em>${esc(plainName(due.file))} is still scheduled and can start by itself.</em></span>${beside('<i></i>')}</div>`;
+  return `<div class="plate ${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'plate', 52)}<span><strong>${ok ? 'The plate is clear' : again ? 'Confirm the plate again' : 'Remove the print from the plate'}</strong><em>${waitText() || (ok && lateText()) || `Bed temperature is ${deg(bed)}.${ok ? ' Ready for the next print.' : bed > 40 ? ' Most prints release more easily once the plate cools.' : ''}`}</em></span>${ok ? '' : beside(btn('Plate is clear', 'plateok', { cls: 'primary', ico: 'check', tag: plateTag(), off: s.running > 0 }))}</div>`;
 }

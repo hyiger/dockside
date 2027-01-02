@@ -138,7 +138,8 @@ Placeholder:
   the glass doesn't keep it from working, nor does a finger that slips a little.
 - **A screen that only looks** (no `control=1`) shows everything, and sends nothing. What would send
   something to the printer is dimmed before anybody presses it: every button that is held, the bars,
-  and the plain buttons such as the light, pause and cancel. A press says "View-only mode", and
+  and the plain buttons such as the light, pause and cancel. The question which spool is loaded doesn't come
+  there, in a load or in a filament change: that screen shows the printer's. A press says "View-only mode", and
   that is the screen's own word: "Printer rejected the command" is kept for what the printer refuses. Its own
   settings (brightness, sleep, clock) are kept in the browser, because it can not keep them at the printer.
 - **After a lost connection** the screen asks the printer what it does. Until the answer is there it
@@ -178,11 +179,14 @@ Placeholder:
   The display itself (`?kiosk`) is never narrow.
 - **With a keyboard** (in a browser, or plugged into the Pi): Enter is a tap, held it is a hold, the
   arrows move a bar, Escape closes a dialog. A key that repeats is one press, also on STOP.
+  When a page opens, or the button that was pressed is gone, the focus goes to the title: a second
+  Enter presses nothing there. A dialog gives it back when it closes. Nothing takes it away from STOP,
+  which has it again after a lost connection.
 - **With a screen reader**: what is chosen is said, not only shown. A set of which one holds (a step,
   a material, the clock) is a group of radio buttons with a name, the pages of a page are tabs, the
   switch in Settings is a switch, and tools taken together are pressed buttons. What comes up by itself,
-  such as a warning, a short message or the next step of a load, is read out once. The tests ask the
-  browser's accessibility tree for it. Not tried with a screen reader itself.
+  such as a warning, a short message, the next step of a load, or a calibration that asks, fails or is
+  done, is read out once. The tests ask the browser's accessibility tree for it. Not tried with a screen reader itself.
 - **One place for the tools: Home.** Tap a tool for its filament, nozzle, offsets, pick up and put
   away. Long press (or "Select") to take several and load, change, unload or purge them in a row.
   When the printer offers to load filament that was pushed into an empty tool, a tap on a material
@@ -252,11 +256,22 @@ Placeholder:
   print goes behind `_SCREEN_CHECK` of the port in one script (`atRest` in `ui.js`), and the printer
   runs none of it when a print is there. What turns heat off asks first instead (`coolDown`), and only goes
   behind that check when there is no answer.
-- **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. "Plate
+- **Hands.** A page only asks for a hand in the printer while nothing prints and nothing moves. While any
+  command is at work, also one of another screen or from before a reload, Home says *Working* and to keep
+  hands out, and nothing that moves the head is sent behind it (`waitsBehind` in `rules.js`), except the
+  answers to a load, a filament change, a cold pull or the setup that waits: beside those the printer lets
+  no screen begin anything. "Plate
   is clear" waits until the printer has stopped moving; the last page of an unload or a calibration
   gives way to a print. After a dock is given up or could not be measured, the printhead has to be moved away from it by hand before
   anything can home; which dock that is, the screens note next to the plate, as the printer forgets it
-  when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the printer's own setup has left the dock screws tight, no tool is fetched.
+  when it restarts (`putIn` in `store.js`). A home counts when it stays: Klipper says so as soon as it begins. While the
+  dock screws are tight, no tool is fetched here and no print can be started or scheduled, until somebody says *All loosened*:
+  after the printer's own setup, which notes that itself, and after docks that were calibrated from Care
+  or a console, which the screens note next to the plate (`noteTight`), with the docks that are picked and
+  not measured yet: until the last one is, the other screens ask to keep the screws tight, unless a tool has to be parked first. While a dock waits for the push, only the screen that
+  began it asks for the hand and can measure. Another one, also the same after it was loaded anew, has to **Take over**
+  first (`whoseHand` in `rules.js`). No page asks for a hand while a scheduled print can start by itself in the next ten
+  minutes: it offers to cancel that one first (`startsSoon` in `plate.js`).
 - **Is the plate clear?** The printer can not see it. After every print, also a canceled one, and once on a
   printer that Dockside is new to, somebody has to press "Plate is clear" before a file can be started here,
   now or later: until then "Start later" and "Start print" are there and off, and say why. If a delayed
@@ -301,13 +316,17 @@ Placeholder:
   typed on the screen. Beside it files can be kept to a material or to one or several tools. A file
   that the printer has not told of yet is not left out by that and not taken for a match: it comes
   last and says "Details pending". The headline says how many of how many are shown, the arrow shows
-  all again, and after a look at a file the list is where it was. Of a long list only the tiles near the window are
+  all again, and after a look at a file or a lost connection the list is where it was. Of a long list only the tiles near the window are
   built, so that thousands of files keep neither the page nor **STOP** waiting. The simulated printer has "Add
   300 files" under the screen to try it with. The past prints are not searched.
 - **A temperature to the degree.** The sheet of a heater has the printer's own values for the
   usual materials and a bar in steps of 5. Between them the number itself can be tapped to type it
-  on a pad of digits, and "−" and "+" change it by one. It goes no higher than the printer allows
+  on a pad of digits, where the first digit takes the place of the old number, and "−" and "+" change it by one. It goes no higher than the printer allows
   (`max_temp` of `[extruder]` and `[heater_bed]`), and heating still needs the button to be held.
+  In a pause the sheet of the nozzle says what *Resume* does with the temperature. The printer notes the
+  one that it paused with, and *Resume* goes back to it once the printer has turned the nozzle off in
+  that pause, after ten minutes or for a stopped fan or a full waste bin. A filament change that stopped
+  goes on at the temperature that it began with, and the print after it.
 - **The camera.** If Moonraker lists a camera, the page of a print has "Camera": the picture of the
   camera with the name of the print and how far it is, "Pause" beside it and STOP where it always is.
   The page goes along with the printer: when the print ends it says so, and when another one begins, at
@@ -391,7 +410,9 @@ Placeholder:
   only put into its dock while the head still has that nozzle, and no print has begun since. The spool
   that was chosen for a load goes to the tools of that load, and to nothing that was loaded from
   elsewhere. Pressure advance looks at tool and material once more, and says the tool again with the
-  command that measures it. A roll of Filament DB is in use when either the printer or this screen has
+  command that measures it. The page leads from tool to tool: one that loses the printer or is loaded
+  anew says that it was interrupted, which tools are left and which one is in the head, and sends nothing
+  by itself. A roll of Filament DB is in use when either the printer or this screen has
   it in another tool.
 - **A delayed print is looked at once more right before it is sent**: the file, the tools, the plate as
   it was when somebody said it is clear, and whether another screen has set one meanwhile. What the
@@ -461,7 +482,8 @@ Placeholder:
   Without a touchscreen: a mouse does all but the pinch. For that, pinch on the trackpad, or hold
   ctrl and turn the wheel.
 - **A prompt of a known macro** becomes a step of a guided flow, with what is done and what comes.
-  Any other prompt becomes a plain dialog, so new macros work without a change here. What ties a
+  Any other prompt becomes a plain dialog, so new macros work without a change here. One that can't be
+  answered here, as it has no button or the printer has refused the answer, gets a *Later*. What ties a
   prompt to its step is the command of its button, not its text (`CMD` in `app/screens/flow.js`).
 - **A prompt that was open** when the screen started is shown again.
 - **Sizes:** 8.3 px are 1 mm on this display. Main buttons are 88 px (10.5 mm) or more, nothing is

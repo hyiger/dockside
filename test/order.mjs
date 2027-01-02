@@ -65,13 +65,14 @@ const STORIES = [
   ...[['a load', 'load asks', ['Show prompt', 'Abort'], '_LOAD_FILAMENT_ABORT'], ['a filament change', 'change asks', ['Show prompt', 'Abort'], '_CHANGE_FILAMENT_ABORT'], ['a cold pull', 'cold pull asks', ['End cold pull', 'End cold pull'], '_COLD_PULL_ABORT PULL=1'], ['a setup', 'setup asks', ['Show prompt', 'Stop'], '_CAL_STOP']]
     .map(([what, asks, by, sent]) => [`${what} whose question is gone, after a print that is still on Home`, 1, `other prints 800ms,other ends 1200ms,${asks} 900ms,prompt closed 900ms,lost 1500ms`, 'needs', { by: [...by, 'Close', 'home'], sent }]),
   ['a setup whose question is gone', 1, 'setup asks 800ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'home'], sent: '_CAL_STOP' }],
-  ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
+  ['a setup that is stopped at a dock', 1, 'setup asks 800ms,setup at a dock 800ms,take over 7000ms,push 300ms,prompt closed 900ms,lost 1500ms', '415', { by: ['Show prompt', 'Stop', 'It’s in the middle', 'Resume setup', 'All loosened', 'home'], sent: '_CAL_DOCKS_DONE' }],
   ['a filament change of a print whose question is gone', 1, 'print runs 800ms,print changes filament 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Continue change', 'Continue', 'Resume print', 'home'], sent: '_PRINT_CHANGE_RESUME' }],
   ['a failed tool change whose question is gone', 1, 'print runs 800ms,tool change fails 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Try again', 'home'], sent: 'INDX_RETRY_CHANGE' }],
   ['a head that nobody knows the place of', 1, 'print runs 800ms,head gets stuck 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Printhead is out', 'home'], sent: 'INDX_RETRY_CHANGE' }],
   ['a full bin whose question is gone', 1, 'print runs 800ms,bin is full 800ms,prompt closed 900ms,lost 1500ms', 'needs', { by: ['Resume', 'home'], sent: 'RESUME JOB=1' }],
   // The plate, and a hand in a silence.  Each once as it is, and once with a page that has it wrong, which has to be found: one that
-  // takes the plate for clear by itself, and one for which an answer of the printer never grows old
+  // takes the plate for clear by itself, and one for which an answer of the printer never grows old.  (its two clocks have to stand still
+  // for that: with one of them alone an answer grows old all the same, see steady in store.js and whose in ui.js)
   ['a print on a finished one', 1, 'start 3000ms,print ends 1500ms,start 3000ms', 'fan', { by: ['Plate is clear', 'home'] }],
   ['a print on a finished one, and the page lets it', 1, 'start 3000ms,print ends 1500ms,start 3000ms', 'fan', { first: "setInterval(()=>{const p=dockside.s.p.print_stats;if(p?.state==='complete')dockside.s.plate=sim.db.plate={clear:true,job:p.filename+' '+Math.round(p.total_duration||0)}},20)", fails: /^starts a print, and the one of this printer is still on the plate: SDCARD_PRINT_FILE/ }],
   ['a hand at a dock when nothing comes any more', 1, 'dock 2 3000ms,silent 700ms,speaks 700ms', 'fan', { by: ['home'] }],
@@ -196,11 +197,12 @@ export const JUDGE = `(() => {
 // screen happens only where its button is there and can be pressed: that is part of what is tested.  Those that happen
 // 0 times are for sequences that name them
 const button = (label) => `[...document.querySelectorAll('button')].find((b)=>!b.disabled&&!b.closest('[inert]')&&b.innerText.replace(/\\u00a0/g,' ').startsWith(${JSON.stringify(label)}))`;
-const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null&&sim.o.indx_toolchanger.head_in_dock==null`;
+const FILE = 'cable_clip_4x.gcode', PA = `sim.o['gcode_macro PRINT_AFTER']`, FREE = '!sim.occupied', READY = `sim.o.webhooks.state==='ready'`, AT_REST = `${FREE}&&!sim.waitsForAnswer()&&sim.o.indx_toolchanger.calibrating===null&&!sim.o.indx_toolchanger.busy&&truth.head===null&&sim.o.indx_toolchanger.head_in_dock==null`;
 const RUNS = `sim.printing&&!truth.job&&sim.o.print_stats.state==='printing'`, RESTS = `!truth.job&&sim.o.print_stats.state==='paused'`;
 const other = (js) => `sim.script(${JSON.stringify(js)}).catch(()=>{})`;
-// (a print, or other tools, come in the order of the printer's commands: after what it is at, and only if it is free then.  passed: it was not)
-const inTurn = (js) => `sim.mutex=sim.mutex.then(()=>{if(${AT_REST}){${js}}else{window.passed=true}})`;
+// (a print, or other tools, come in the order of the printer's commands: after what it is at, and only if it is free then.  passed: it was not.
+// And STOP can have ended what it was at: nothing begins on a Klipper that has stopped)
+const inTurn = (js, when = AT_REST) => `sim.mutex=sim.mutex.then(()=>{if(${READY}&&${when}){${js}}else{window.passed=true}})`;
 // (a page can be chosen and used: nothing lies over it, and the pages are not locked)
 const REACH = `!!document.querySelector('nav:not(.locked)')&&!document.querySelector('.over')`;
 const tap = (label, more = '') => [`!!${button(label)}`, `${more}(${button(label)}).dataset.act&&((b)=>dockside.acts[b.dataset.act](b.dataset.arg,{tag:b.dataset.tag}))(${button(label)})`];
@@ -208,8 +210,13 @@ const tap = (label, more = '') => [`!!${button(label)}`, `${more}(${button(label
 const onHome = (label) => { const [is, press] = tap(label); return [`(${REACH}||${is})`, `if(${REACH})dockside.acts.go('home');setTimeout(()=>{if(${is}){${press}}},250)`]; };
 const EVENTS = {
   // at this screen
-  'dock 2': [6, REACH, `dockside.acts.cal('docks');dockside.acts.calpick('2');dockside.acts.calrun()`],
+  // (with an empty printhead: a tool in it is parked first.  Not while a command runs, as nobody can park it then, and one that waits for
+  // the heat of that tool would never end: it stays in, and the page measures nothing.  And not once something else has closed that page
+  // meanwhile: its button is gone then)
+  'dock 2': [6, REACH, `if(${AT_REST}&&sim.o.idle_timeout.state!=='Printing'){sim.hold(-1);sim.publish()}dockside.acts.cal('docks');dockside.acts.calpick('2');setTimeout(()=>{if(dockside.ui.cal?.k==='docks')dockside.acts.calrun()},300)`],
   measure: [3, ...tap('Measure dock')], abort: [5, ...tap('Cancel calibration')], 'motors off': [2, ...tap('Turn motors off')],
+  // (a dock that another screen has begun, and the screws that were tightened for it: until somebody says so no print starts)
+  'take over': [3, ...tap('Take over')], 'all loosened': [6, ...tap('All loosened')],
   // (whoever says so has looked, and has moved it)
   'in the middle': [3, tap('It’s in the middle')[0], `truth.head=null;${tap('It’s in the middle')[1]}`], clear: [3, tap('It’s clear')[0], `truth.head=null;${tap('It’s clear')[1]}`],
   start: [4, REACH, `dockside.acts.go('files');dockside.acts.fopen('${FILE}');setTimeout(()=>{const b=${button('Start print')};if(b)dockside.acts.start('${FILE}',{tag:b.dataset.tag})},350)`],
@@ -245,7 +252,7 @@ const EVENTS = {
   'other ends': [6, '!!truth.job', `jobEnds();sim.toolsOver?.();sim.ofHost=false;sim.o.print_stats.state=sim.o.print_stats.state==='printing'?'complete':'standby';sim.o.extruder.target=0;sim.o.heater_bed.target=0;sim.changerJob();sim.publish()`],
   'print ends': [4, RUNS, `truth.tools='none';sim.finish('complete');sim.publish()`],
   // (a scheduled one: it begins by itself, or the printer asks first)
-  'its time comes': [5, `${PA}.file&&!${PA}.asking&&truth.head===null`, 'sim.mutex=sim.mutex.then(()=>due().catch((e)=>sim.respond("!! "+e.message)))'],
+  'its time comes': [5, `${PA}.file&&!${PA}.asking&&truth.head===null`, inTurn('return due().catch((e)=>sim.respond("!! "+e.message))', 'true')],
   // Its other questions
   'load asks': [1, AT_REST, other('LOAD_FILAMENT TOOL=6 FILAMENT=PLA'), `sim.o['gcode_macro LOAD_FILAMENT'].waiting`],
   'change asks': [1, AT_REST, other('CHANGE_FILAMENT TOOL=1 FILAMENT=PLA'), `sim.o['gcode_macro CHANGE_FILAMENT'].waiting`],
@@ -281,7 +288,7 @@ const WAYS = ['Restart firmware', 'OK', 'Stop', 'No, stop', 'Abort', 'End load',
 const HAND = ['It’s in the middle', 'It’s clear', 'Printhead is out'], CLEARED = 'Plate is clear', AWAY = ['OK', 'Close', 'Done', 'Later', 'Back'], REFUSED = ['Resume setup'];
 // Klipper has stopped, or starts: then nothing runs at the printer, and only this is drawn
 const STOPPED = ['restart', 'ok', 'late home', 'late fetch', 'late move', 'lost', 'silent', 'speaks', 'given up', 'loud', 'record back'];
-const able = (n) => `(()=>{try{return ${STOPPED.includes(n) ? '' : `sim.o.webhooks.state==='ready'&&`}!!(${EVENTS[n][1]})}catch{return false}})()`;
+const able = (n) => `(()=>{try{return ${STOPPED.includes(n) ? '' : `${READY}&&`}!!(${EVENTS[n][1]})}catch{return false}})()`;
 const DEAF = `!!window.quiet||!!window.notify1||dockside.s.link!=='up'`;
 const names = Object.keys(EVENTS), PAUSES = [0, 40, 250, 700, 1500];
 

@@ -46,6 +46,24 @@ export function handStep(n, { live, fresh, printing, waiting, busy, working, mov
   if (moves !== false) return 'quiet';
   return m === 'off' ? '' : m === 'on' ? 'on' : 'motors';
 }
+// Whose hand is it?  The printer can't tell its screens apart: while a dock waits for the push, each of them could measure it,
+// also one in another room.  So the screen that begins that step notes it in the record of all screens, and only that one
+// asks for the push and can measure.  Another one, also the same after it was loaded anew, takes over first, and that is a
+// note as well.  Who has it reads the record all the time, and an answer counts for a moment only: so the new one waits
+// for longer than that before it asks for a hand or moves anything.  By then the first one has seen it, or can't read it
+// and moves nothing either.
+//   dock    the dock that waits, or 'setup' for those of the printer's own setup
+//   note    { dock, by } of the record
+//   me      this screen, where it began that step or took it over, otherwise null
+//   fresh   was the record read a moment ago?
+//   since   ms since it was taken over here (null: begun here)
+// '' it is this screen's, 'theirs', 'soon' (just taken over), 'unread'
+export const HANDOVER = 5000;
+export function whoseHand({ dock, note = null, me = null, fresh, since = null }) {
+  if (fresh !== true) return 'unread';
+  if (me === null || note?.by !== me || note.dock !== dock) return 'theirs';
+  return since !== null && !(since >= HANDOVER) ? 'soon' : '';
+}
 // May a hand go in for a tool change of a print that failed?  '' yes, or why not:
 //   contact, quiet   as above                    other   it is not known to be about that change (same) any more
 //   moving           something moves, or is about to
@@ -71,19 +89,65 @@ export function changeStep({ live, fresh, same, busy, working, moves, heater, pu
 //              (told: the printer keeps that itself, and moves nothing until somebody has told it)
 //   setup      the same, by the printer's own setup (aside)
 //   screws     the docks are screwed tight: no tool may be fetched or put away (tools: is one?)
+//   tight      the same, for docks that were calibrated without that setup (tight: the record of all screens)
 //   record     that record can not be read (read: false), and X and Y are not homed
+//   unsure     the head is no matter, but whether the screws are tight can not be read (noted: false)
 // homed: X and Y, and it lasted.  One that has only begun can fail, with the head where it was
-export function byHandFirst({ waiting = null, nozzle = false, print = false, dock = null, told = false, homed, aside, screws, tools = true, read = true }) {
+export function byHandFirst({ waiting = null, nozzle = false, print = false, dock = null, told = false, homed, aside, screws, tight, tools = true, read = true, noted = true }) {
   if (waiting !== null) return 'measuring';
   if (print && nozzle) return 'nozzle';
   if (dock !== null && (told || homed !== true)) return 'dock';
   if (homed !== true && aside) return 'setup';
   if (tools && screws) return 'screws';
-  return homed !== true && read === false ? 'record' : '';
+  if (tools && tight) return 'tight';
+  if (homed !== true && read === false) return 'record';
+  return tools && noted === false ? 'unsure' : '';
 }
+// Is the printhead empty?  A dock is measured with an empty one: the printer puts a tool that is in it away first, into a
+// dock whose screw somebody has just been asked to tighten for this.  '' it is, or:
+//   tool    one is in it (tool: its number, -1: none)
+//   nozzle  one that the printer can't name (state)
+//   unread  nobody knows
+export const headEmpty = ({ tool, state } = {}) => (state === 'unknown_nozzle' ? 'nozzle' : !Number.isInteger(tool) ? 'unread' : tool >= 0 ? 'tool' : '');
+// Would a command that moves the head wait behind another one now?  Klipper runs them one after the other, whoever sent
+// them, and what it checks of one it checks only when its turn comes.  So the head would move just as the one before has
+// ended, and that is when somebody else is asked to reach in.  It isn't sent then.
+//   mine     a command of this screen is under way      busy     the changer
+//   working  the printer says that commands run (null: it doesn't say).  It goes on saying so for half a second after
+//            the last move, and that is no other command where the same button is tapped several times in a row:
+//   since    ms since the last tap of an arrow, or of a feed by hand, has ended here (null: this is neither of them.  Less
+//            than 0: the clock was set, and nobody knows)
+//   moves    the speed that the printer measures is not 0 (null: it doesn't say)
+export const TAIL = 1000;
+export const waitsBehind = ({ mine, busy, working, moves, since = null }) => mine !== false || busy !== false || (working !== false && !(working === true && moves === false && since !== null && since >= 0 && since < TAIL));
 // Has a dock been given up, so that a print which is due would start into it?  Not while the printer waits
 // at the dock (it refuses a start by itself then), and not in the middle of something: that may home
 export const givenUp = ({ waiting = null, dock = null, homed, working, printing }) => dock !== null && waiting === null && homed === false && working === false && printing === false;
+
+// --- heat ----------------------------------------------------------------
+// What does Resume do with a temperature that somebody sets for the nozzle in this pause?  The printer notes the one of the
+// moment that it pauses.  If it turns the nozzle off in the pause, for the idle timeout, a heat break fan that stopped or a
+// full waste bin, Resume goes back to what was noted, whatever was set since: the same for a pause before the first layer.
+// pause: 'PAUSE', 'M25' for one of the file alone or of a computer (what was noted is a lower limit there), or '' for none
+// noted: that temperature, 0 for none.  off: did it turn the nozzle off?  change: a filament change of this pause isn't finished: true
+// if Resume waits for it, false if Resume or the change can go on, or null for none
+//   back   Resume goes back to what was noted        till   it keeps this one, until the printer turns the nozzle off
+//   keeps  it keeps this one                         least  it keeps this one, unless what was noted is more
+//   unknown  nobody can say it                       ''     there is no pause
+//   change  the change goes on first, and at a temperature of its own (changeHeat)
+export function heatAfter({ pause, noted, off, change = null }) {
+  if (pause === 'M25') return noted > 0 ? 'least' : 'keeps';
+  if (!pause) return ''; if (change !== null) return change ? 'change' : 'unknown';
+  if (noted == null || off == null || (off && !(noted > 0))) return 'unknown';
+  return off ? 'back' : noted > 0 ? 'till' : 'keeps';
+}
+// A filament change notes as it begins what it heats the nozzle to (temp) and what the print had (own: 0 for one that is too cold to
+// extrude).  It goes on at the first, whatever is set since, and leaves the print at its own where that is lower.  Then comes Resume, which
+// can go back to what the pause has noted, as above.  [what the change goes on at, what the print can go on at...], [] if nobody can say it
+export function changeHeat({ temp, own, noted, off }) {
+  if (!(temp > 0) || noted == null || off == null) return [];
+  const left = own > 0 && own < temp ? own : temp; return [temp, ...new Set(noted > 0 ? (off ? [noted] : [left, noted]) : [left])];
+}
 
 // --- tools ---------------------------------------------------------------
 // Offsets that are not measured for the nozzle of a tool.  policy: what the printer does with those,

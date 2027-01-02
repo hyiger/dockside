@@ -25,5 +25,5 @@ function children(a, b) {
 }
 function attributes(x, y) {
   for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
-  for (const { name } of [...x.attributes]) if (!y.hasAttribute(name) && name !== 'data-held' && name !== 'data-moving' && name !== 'data-more' && !(name === 'style' && x.dataset?.moving)) x.removeAttribute(name);
+  for (const { name } of [...x.attributes]) if (!y.hasAttribute(name) && name !== 'data-held' && name !== 'data-moving' && name !== 'data-more' && !(name === 'style' && x.dataset?.moving) && !(name === 'tabindex' && x === document.activeElement)) x.removeAttribute(name);   // (the last one: a title that has the focus, see focusAgain in app.js)
 }
