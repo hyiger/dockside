@@ -289,11 +289,13 @@ export const objectsLeft = () => { const ex = s.p.exclude_object || {}; return [
 export const allSkipped = () => printing() && !!s.p.exclude_object?.objects?.length && !objectsLeft().length;
 export const macro = (name) => s.p[`gcode_macro ${name}`] || {};
 // Does the printer still do something?  (idle_timeout says "Printing" while commands run, whoever sent them,
-// and until the last move of them is over)
-export const atWork = () => s.running > 0 || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
-// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody
+// and until the last move of them is over.  sent: asked for a command of this screen that is under way itself and moves nothing)
+export const atWork = (sent = false) => s.running > (sent ? 1 : 0) || !!s.p.indx_toolchanger?.busy || s.p.idle_timeout?.state === 'Printing';
+// ... for longer than a moment: a light that is switched is over at once, and no reason to warn anybody.  (Asked at every drawing, see view
+// in app.js: two short moments with a rest between them that nobody has asked in would be a long one.  An answer to the printer that is on
+// its way, and after which nothing moves, is none of it: rests, see flow.js)
 let works = null;
-export const worksOn = () => { if (!atWork()) works = null; else if (!works) { works = steady(); setTimeout(() => set({}), 1020); } return !!works && steady() - works > 1000; };
+export const worksOn = () => { if (!atWork(!!s.prompt?.sent && s.prompt.rests)) works = null; else if (!works) { works = steady(); setTimeout(() => set({}), 1020); } return !!works && steady() - works > 1000; };
 // What the top of a page says of it.  Nobody may have begun it here: the step of a calibration goes on when the page that led
 // through it was loaded anew, or had lost the printer
 export const KEEP_OUT = 'Keep your hands out of the printer';
@@ -348,9 +350,9 @@ export function homeDone() {
 }
 // (as long as a print that is over is shown there, that button is behind it)
 const resume = () => (['complete', 'cancelled', 'error'].includes(s.p.print_stats?.state) && !hostJob() ? 'Close the last print on the Home page, then tap Resume setup.' : 'Tap Resume setup on the Home page first.');
-// (what is to be done by hand isn't said here with a print scheduled: the questions and the pages that know whether there is time for it say it,
+// (what is to be done by hand isn't said here while anything works, nor with a print scheduled: the questions and the pages that know whether there is time for it say it,
 // see startsSoon)
-const byHands = (x) => (macro('PRINT_AFTER').file ? '' : ` ${x}`);
+const byHands = (x) => (macro('PRINT_AFTER').file || atWork() ? '' : ` ${x}`);
 // (a label and a text can hold what the printer says itself, as of a lost nozzle: a page writes them with esc())
 const HAND = {
   measuring: (n) => [`Dock ${n} is being calibrated`, `Dock ${n} is being calibrated. Finish or cancel that first.`],

@@ -32,7 +32,7 @@
 // Every screen of the printer uses this record, and none is told when another one changes it.  So it
 // is read anew before something is done with it that can not be taken back: before a delayed print is
 // canceled, set again or given up.
-import { s, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote, connected, toldIn } from '../store.js';
+import { s, plugWhile, gcode, refusal, quietly, caughtUp, statusNow, addError, live, setPlate, savePlate, syncPlate, sentAgain, needOf, readFile, fileNow, jobSince, afterCut, lookOnly, quote, session, putIn, keepsDock, covers, looksFor, itsTime, upTime, printerTime, samePlate, sameVersion, onLine, NOT_STARTED, whyNotStarted, keepShown, keptShown, oddNote, connected, toldIn } from '../store.js';
 import { ui, set, acts, icon, btn, esc, deg, plainName, timeText, daysTo, weekday, printing, occupied, macro, toast, atWork, atRest, seen, lostHome, heldUp, askHand, handFirst, fault } from '../ui.js';
 import { givenUp, ranOn } from '../rules.js';
 import { CHANGED, notAgain, unlike, unsure, unfitNow, toDo, weighing, UPDATING, revOf, sameFile, passed, PAST, sameSpools, planMap, mapScript, asMapped, keptAs, fileOf } from './files.js';
@@ -464,6 +464,7 @@ export function startsSoon() {
   const { file, id, asking } = macro('PRINT_AFTER'), d = itsDue(file, id), ms = d ? lookIn(d) : toStart(); if (!file || asking || occupied() || toldIn() !== null || (s.p.indx_toolchanger?.calibrating ?? null) !== null) return null;
   return ms === null || ms <= NEAR ? { file, id } : null;
 }
+plugWhile(() => !occupied() && !startsSoon() && !atWork());   // (see plugNow in store.js)
 const dueText = (d) => `${esc(plainName(d.file))} is still scheduled and can start by itself. Keep your hands out of the printer.`;
 // (dueSays: in a dialog, dueFirst: on a page.  before: what somebody would do by hand.  why: how the last try to cancel it went, where
 // nothing else says that)

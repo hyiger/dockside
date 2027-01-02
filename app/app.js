@@ -1,7 +1,7 @@
 // Dockside: puts the pages together and hands taps to the actions
 import { morph } from './morph.js';
 import { s, connect, onChange, estop, eraOver, job, lookOnly, live, setSpool, spoolNow, renameSpools } from './store.js';
-import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, atWork, followScrews } from './ui.js';
+import { watchPace, ui, set, acts, HOLD, icon, printing, occupied, esc, fault, toast, headAsks, asksChange, handFirst, atWork, worksOn, followScrews } from './ui.js';
 import { home, afterPrint, watchWord, watchFans, unheard, repeats, REPEATS } from './screens/home.js';
 import { watchPlate } from './screens/plate.js';
 import { files, watchMap, keepAt, listAgain, backToFile } from './screens/files.js';
@@ -33,7 +33,7 @@ const BROKEN = `<div class="prob">${icon('warn', 92)}<h1>Dockside couldn’t dis
 
 function view() {
   // (each on its own: a mistake in one of them must not keep the page from being drawn)
-  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, askAway, watchViewer]) safely(w);
+  if (s.synced) for (const w of [watchWord, watchPace, afterPrint, watchChamber, watchFan, watchFans, watchPlate, watchMap, watchSpool, askAway, watchViewer, worksOn]) safely(w);
   if (s.klippy === 'shutdown') { ui.halt = null; ui.armed = 0; }   // it has stopped (also when somebody has gone on tapping)
   if (ui.sheet?.over && fault() !== ui.sheet.over) ui.sheet = null;
   // (the question about the fan goes with the print that it is asked for, and with the printer's own question that it is about)
@@ -116,11 +116,12 @@ function say(e, lines) {
   for (const [k, x] of now) if (!there.some(([was]) => was === k)) e.append(Object.assign(document.createElement('p'), { textContent: x }));
 }
 function tell() {
-  const all = (q) => [...root.querySelectorAll(q)].map((e) => e.textContent.trim());
+  // (mute: that the printer still moves is shown at once, and read only when it takes longer than a moment, see worksOn in ui.js)
+  const all = (q) => [...root.querySelectorAll(q)].filter((e) => !e.matches('.mute')).map((e) => e.textContent.trim());
   // (a dialog of a fault, the question about the head, a question of the printer, and the steps of a dock that is measured
   // say when to reach in, and when not to, and why the printer has refused an answer.  Their words turn around while they
   // are open, and the focus is on the title all the time)
-  const cal = ui.cal?.state, asks = (fault() && ui.hushed !== fault()) || ['head', 'screws', 'fan', 'fans'].includes(ui.sheet?.k);
+  const cal = ui.cal?.state, asks = (fault() && ui.hushed !== fault()) || ['head', 'screws', 'plate', 'fan', 'fans'].includes(ui.sheet?.k);
   // (a dialog that opens leaves the focus on STOP, if it is there: then its title is read out, and at once if it is about
   // STOP or about a hand in the printer)
   const missed = document.activeElement?.matches('.stop') ? all('.over #dlg-title') : [], now = ui.halt || asks;
