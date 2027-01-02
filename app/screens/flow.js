@@ -564,7 +564,7 @@ export const notTaken = async (shown) => { if (!(await closed(shown, 3000))) { s
 // still there long after the command has ended.
 // Most of them move the head, heat or feed, for a printer that prints nothing: a print can have begun
 // since the question came.  Only the filament change of a print goes on in one, and every way out.
-const IDLE = (cmd) => goesOn(cmd) || /^(_AUTOLOAD_(LOAD|SPOOL)|_RELEASE_NOZZLE_RUN)$/.test(cmd) || (!!CMD[cmd] && CMD[cmd][0] !== 'm600' && cmd !== '_COLD_PULL_FINISH');
+const IDLE = (cmd) => goesOn(cmd) || /^(_AUTOLOAD_(LOAD|SPOOL)|_RELEASE_NOZZLE_RUN|_PRINT_AFTER_CLEAR)$/.test(cmd) || (!!CMD[cmd] && CMD[cmd][0] !== 'm600' && cmd !== '_COLD_PULL_FINISH');
 // A stuck nozzle goes into the dock that the question names, or that somebody picks when the printer does
 // not know the nozzle (its docks are then in the text and not at the foot): not if it is another one by
 // now, or none
@@ -715,7 +715,7 @@ const moving = (says = 'The printer is still moving.') => `<p class="w err${work
 // In a pause it can move as well, for a filament change from another screen.  The print itself has to be paused before a hand goes in.
 // begun: another print than when it asked.  To the bin that is nothing: it is as full for that one.  And what the printer does only at rest waits for the
 // end of each print, also where this page has heard of the question after that began: a pause is no use to it, and what lies on the bed is the print)
-const atRestOnly = has(/^(_ST_HEAT_RUN|_SETUP_START|_RELEASE_NOZZLE_RUN)$/i);
+const atRestOnly = has(/^(_ST_HEAT_RUN|_SETUP_START|_RELEASE_NOZZLE_RUN|_PRINT_AFTER_CLEAR)$/i);
 function words(p, first) {
   const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), begun = before && !isBin(p) && occupied() && (p.turned?.() || atRestOnly(p)), print = begun || (before && fansRun()), moves = before && atWork(!!p.sent && p.rests), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
   const rest = p.texts.filter((t) => !asks.test(t));   // (none of them asks for it: the printer has other words by now, and all of them go)
