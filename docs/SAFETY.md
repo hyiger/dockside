@@ -313,8 +313,12 @@ printers, is told only the last of the places where a finger has been since the 
 was busy for 80 ms or longer can have been anywhere, and counts as one that isn't clear, also when it lifts beside where it came down.
 Chrome says whether it has gone further than for a tap: one that has only trembled is clear. So over http, on a page that is so busy, a
 firm press whose finger rolls by more than about 8 px can do nothing, and has to be made again. A touch on a bar that isn't clear changes it
-once the browser makes a tap of it, and a finger that is far aside on a bar has dragged it. When such a page hears of two fingers at once,
-the tap of the first one comes first, as it can choose how far the second one moves the head. What is to be
+once the browser makes a tap of it, and a finger that is far aside on a bar has dragged it. What is left of that, over http and on a page
+that is so busy: a finger that scrolls up and down again from a bar and lifts 9 to 30 px beside where it began can change that bar by a
+step or two, and after a short drag of a bar the next finger can be ignored for about a quarter of a second. Both are seen on the bar.
+Where somebody has enlarged the page, a finger moves the page and never drags a bar. When a page that is busy hears of two fingers at once,
+also on the display or over https, the tap of the first one comes first, as it can choose how far the second one moves the head. The
+second one goes out right after it. If the browser makes no tap of the first one, the second has to be made again, and Dockside says so. What is to be
 held for 0.6 seconds, in a page that can scroll and was busy until then, waits for the next frame, which tells where the finger has gone
 meanwhile. And a tap under which the page slides away before it lifts presses nothing, though a browser can make a tap of it. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
