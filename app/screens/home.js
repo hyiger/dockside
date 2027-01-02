@@ -2,7 +2,7 @@
 import { heightText, letHeight } from './height.js';
 import { backs, stands, backupSays, poorBackups } from './files.js';
 import { unwrap } from '../api/moonraker.js';
-import { s, gcode, chamber, chamberLost, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
+import { s, gcode, chamber, chamberLost, plugNow, takeError, clearErrors, rpc, fileUrl, lookOnly, readProfiles, job, session, toldSince, statusNow, addError, renew, live, afterCut, commandsOpen, commandsHeld, askFirst, endedBy, LOST, asSeen, alike, thisJob, thisPause, samePause, printDo, forPrint, looksFor, sentAgain } from '../store.js';
 import { filling, selection } from './filament.js';
 import { startsSoon, plateRow, waiting, cancelLater, lateText, waitText, leftToDo, plateClear, plateTag, mapped, over, mark, canTidy, tidiesUp, tidyUp } from './plate.js';
 import { setupSays } from './setup.js';
@@ -28,9 +28,14 @@ export function temps(cls = '') {
 
 // What the printer does about a chamber that is too hot, or that it can not read ('' nothing)
 // (aloud: for who hears it.  Nothing that is read out has a number in it that changes by itself: it would be read again
-// with each degree.  A sensor that says 0 has lost its plug, maybe: that is the only thing that a hand can do about it, and it isn't
-// said while a print runs or can start by itself.  steady: whatever is due, for who asks whether this is still the same trouble)
-const chamberText = (aloud = false, steady = false) => { const c = s.p.chamber_protection; return !c?.state || c.state === 'ok' ? '' : `${{ plug: steady || !(occupied() || startsSoon()) ? 'Check chamber sensor plug' : 'Chamber temperature unavailable', board: 'Chamber temperature unavailable' }[chamberLost()] || (aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`)}: ${c.state === 'critical' ? 'heaters off, fans at full speed' : 'fans at full speed'}`; };
+// with each degree.  A sensor that says 0 has lost its plug, maybe: that is the only thing that a hand can do about it, and it is said
+// with the printer switched off, and only when plugNow in store.js says so.  Who hears it isn't told anew each time that the head has
+// stopped.  steady: whatever is due, for who asks whether this is still the same trouble)
+const chamberText = (aloud = false, steady = false) => {
+  const c = s.p.chamber_protection, off = c?.state === 'critical', lost = chamberLost(); if (!c?.state || c.state === 'ok') return '';
+  if (lost === 'plug' && (steady || (aloud ? !(occupied() || startsSoon()) : plugNow()))) return `Switch off, check chamber sensor plug: ${off ? 'heaters off' : 'fans at full speed'}`;   // (longer doesn't fit there)
+  return `${lost ? 'Chamber temperature unavailable' : aloud ? 'The chamber is too warm' : `Chamber at ${Math.round(c.temperature)} °C`}: ${off ? 'heaters off, fans at full speed' : 'fans at full speed'}`;
+};
 // The small fan on the printhead that keeps the filament above the nozzle cold: the printer saw it stand still, and not turn since
 // (its question is gone as soon as anybody closes it, at any screen, and a screen that is opened since has never seen it)
 export const fanStopped = () => !!s.p.indx_heatbreak_fan?.stalled;
@@ -154,7 +159,7 @@ function status(aloud = false) {
   if (headFaults().length) return headRow();
   // (the setup of the printer: what it waits for or does comes before the word of the printer's
   // own display, which is the name of the step only; that it is not done yet comes after it)
-  const up = setupSays(), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
+  const up = setupSays(aloud), says = up.text && up.k !== 'done' ? (up.warn ? `<span class="w">${esc(up.text)}</span>` : esc(up.text)) : '';
   if (says && ['waits', 'runs'].includes(up.k)) return says;
   // (a print that a host sends, or a pause with no print: nothing here is free.  How it stands comes behind what is wrong with
   // it, as this page has no Resume for it)

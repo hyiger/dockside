@@ -2376,6 +2376,13 @@ await test('437: ... nor does a screen that loses its connection meanwhile', 'co
   s.sim.speed = .5; await cut(() => LOAD437(s.sim)); await p.see('Push the filament', 30000); eq(await tube437(p), [], 'while the tool is fetched');
 }, { before: BACK437 });
 
+// (a print waits for somebody to empty the bin, and the head goes over that bin for a filament change from another screen)
+await test('437: nobody is sent to the full waste bin while another screen changes the filament in that pause', 'control=1', async (p, { s }) => two(p, s, async (q) => {
+  const BIN = 'Empty the bin and put it back', other = async (label) => { await q.ready(label); await q.tap(label); }; s.sim.scenarios.print(); for (const w of [p, q]) await w.see('Printing'); await s.sim.scenarios.binfull(); for (const w of [p, q]) await w.see(BIN); await sleep(900);
+  await other('Later'); await q.see('Paused'); await other(`Change filament on T${s.sim.o.indx_toolchanger.tool}`); await other('Change filament'); await p.see('Keep your hands out of the printer. The printer is still moving.', 5000); await says437(p);
+  await p.see('55 mm back', 30000); eq(await p.js(`said.filter((x)=>x.includes('${BIN}')).length`), 0, 'from then on');
+}), { speed: 2, before: BACK437 });
+
 // --- The simulated printer and the tests themselves ---
 // (tests)
 const NEWEST407 = { before: (sim) => next(sim, true, true, true, true, true) }, errs407 = (p) => p.js('dockside.s.errors.map((e)=>e.text)');

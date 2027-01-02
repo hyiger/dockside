@@ -6,7 +6,7 @@
 // be gone on with.  The nine steps of Care stay as they are, for later.
 import { s, gcode, toldIn, tightNoted } from '../store.js';
 import { startsSoon } from './plate.js';
-import { acts, btn, esc, icon, toast, occupied, inDock, asideNoted, looseNow } from '../ui.js';
+import { acts, btn, esc, icon, toast, occupied, atWork, worksOn, inDock, asideNoted, looseNow } from '../ui.js';
 
 const has = (o) => !!s.have?.has(o);
 // Where it stands:
@@ -30,7 +30,7 @@ export function setup() {
 // question that is on this screen already needs no button to show it.
 // (text: for the line beside the headline of Home, which is short; more:
 // the same with room, under the steps of Care)
-export function setupSays() {
+export function setupSays(aloud = false) {
   const g = setup(), tight = tightNoted() && (['done', 'absent'].includes(g.k) || (g.k === 'stopped' && !g.aside && !g.screws && !g.resumes)), at = g.name ? `${g.nr ? g.nr + ': ' : ''}${g.name}` : '';
   // (docks that were calibrated from Care: nothing of the printer's own setup is open for that.  See loosened in ui.js)
   if (tight) return { ...g, k: 'tight', guide: g.k !== 'absent', head: 'Not ready', warn: true, alarm: true, label: 'Check dock screws', arg: 'screws', text: 'The dock screws are still tight', more: `The dock screws are still tight from the calibration.${looseNow() ? ' Loosen them before you pick up a tool or print.' : ''}` };
@@ -42,11 +42,12 @@ export function setupSays() {
     // (two things that it left are of the hand, and matter before anything else is done: the head
     // at a dock with the motors off, and the screws of the docks tight, where no tool may be fetched.
     // Without them it is a printer that works and has steps left: said, and not as an alarm)
-    // (what is of the hand isn't asked for while a scheduled print can start by itself: see startsSoon)
-    const warn = g.aside || g.screws, due = warn && startsSoon();
+    // (what is of the hand isn't asked for while a scheduled print can start by itself, see startsSoon, nor while the head moves for
+    // something else.  Who hears it isn't told of each short moment of that)
+    const warn = g.aside || g.screws, due = warn && startsSoon(), off = due || (warn && (aloud ? worksOn() : atWork()));
     return { ...g, head: 'Setup stopped', warn, alarm: warn, label: 'Resume setup', arg: 'go',
-      text: g.aside ? (due ? 'The printhead may be in a dock' : 'Move the printhead to the center by hand first') : g.screws ? 'The dock screws are still tight' : g.name ? `Next step: ${g.name}` : 'Dock calibration',
-      more: due ? `${g.aside ? 'The printhead may be in a dock.' : 'The dock screws are still tight.'} Cancel the scheduled print first.` : g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
+      text: g.aside ? (off ? 'The printhead may be in a dock' : 'Move the printhead to the center by hand first') : g.screws ? 'The dock screws are still tight' : g.name ? `Next step: ${g.name}` : 'Dock calibration',
+      more: off ? `${g.aside ? 'The printhead may be in a dock.' : 'The dock screws are still tight.'}${due ? ' Cancel the scheduled print first.' : ''}` : g.aside ? 'With the motors off, move the printhead to the center of the bed by hand before homing.' : g.screws ? 'Loosen each silver dock screw exactly one turn before picking up any tool.' : g.name ? `Setup stopped before ${g.name}` : 'Setup stopped during dock calibration' };
   }
   return { ...g, text: g.k === 'done' ? 'You can repeat guided setup at any time' : '' };
 }
