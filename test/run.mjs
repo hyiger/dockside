@@ -5518,9 +5518,11 @@ await test('said: the look before the heater is turned off gets no answer', LATE
   await runsL(p); await p.sim('stuck'); await p.ready('Turn off nozzle heater', 9000); await refusing(p); await p.js('noLook=true;0'); await p.tap('Turn off nozzle heater'); await p.see('No command was sent', 9000); eq((await p.text()).includes('Command not sent.'), false, 'said once'); await p.js('noLook=false;0');
   await p.ready('Turn off nozzle heater', 9000); await p.tap('Turn off nozzle heater'); await p.ready('Printhead is out', 9000); eq([await times(p, 'No command was sent'), await unread(p)], [0, []], 'over');
 });
+// (the docks move up once the head has been seen to stand still, a second after that page opened.  A finger is for what has been in its place for a while)
+const docksStill = async (p) => { await p.see('Which nozzle is in the printhead'); await sleep(300); await p.gone('The printhead may move', 9000); await sleep(600); };
 for (const [what, q] of [['at rest', 'port=next&speed=8'], ['in a paused print', LATE]]) await test(`said: an unknown nozzle isn’t parked, ${what}`, q, async (p) => {
   if (q === LATE) { await runsL(p); await p.js(`void sim.script('PAUSE')`); await p.see('Paused', 9000); await sleep(800); } else await p.see('Ready');
-  await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200);
+  await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p);
   const three = async () => { await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); };
   await three(); await p.see('Dock 3 isn’t free'); await sleep(2200); eq([await times(p, 'Dock 3 isn’t free'), await dlgName(p)], [1, 'Which nozzle is in the printhead?'], 'why, on its page'); await p.look(`said-unknown-${what}`);
   await p.js('sim.INDX_PARK_NOZZLE=parks;0'); await three(); await p.gone('Which nozzle is in the printhead', 12000); await sleep(800); eq([await dlgName(p), await unread(p)], ['', []], 'parked, and nothing to say');
@@ -5624,7 +5626,7 @@ await test('said: a pull of a tap goes by what the filament is back at least, al
 });
 // What was read on its page is over with that page, and what nobody has read is kept
 const inView = (p, q) => p.js(`(()=>{const e=document.querySelector(${JSON.stringify(q)});if(!e)return null;const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.bottom-4)===e||e.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-4))||[r.top,r.bottom,innerHeight].map(Math.round).join(' ')})()`);
-const parkNo = async (p) => { await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); await p.see('Dock 3 isn’t free'); await sleep(1500); };
+const parkNo = async (p) => { await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000); await p.tap('Park in dock 3'); await p.see('Dock 3 isn’t free'); await sleep(1500); };
 await test('once: what was read on the page of an unknown nozzle doesn’t come back with Later, nor when another screen has parked it', 'port=next&speed=8', async (p) => {
   await p.see('Ready'); await parkNo(p); await p.tap('Later'); await sleep(1200); eq([await dlgName(p), await unread(p)], ['', []], 'later');
   await p.sim('normal').catch(() => {}); await p.js(`dockside.set({hushed:null});sim.INDX_PARK_NOZZLE=parks;0`); await sleep(600); if (!(await dlgName(p))) await p.sim('unknown'); await parkNo(p); await p.js(`sim.INDX_PARK_NOZZLE=parks;void sim.script('INDX_PARK_NOZZLE DOCK=6').catch(()=>{});0`); await p.gone('Which nozzle is in the printhead', 15000); await sleep(1500); eq([await dlgName(p), await unread(p)], ['', []], 'parked at another screen');
@@ -5674,7 +5676,7 @@ for (const [how, end] of [['', 'sim.end();'], [', which takes its place', '']]) 
   await p.js(`${end}${asks('Two')}0`); await p.see('Two fine'); await p.gone('One fine'); await p.ready('Two fine'); await sleep(700); await p.tap('Two fine'); await p.gone('Two fine'); await sleep(1500); await p.see('may still start by itself'); eq(await dlgName(p), 'Check the scheduled print', 'by itself'); await p.tap('OK'); await sleep(400); eq(await unread(p), [], 'read');
 });
 await test('once: what came up a moment before Later stays until OK', 'port=next&speed=8', async (p) => {
-  await p.see('Ready'); await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await p.see('Which nozzle is in the printhead'); await sleep(1200); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000);
+  await p.see('Ready'); await p.js(`window.parks=sim.INDX_PARK_NOZZLE;sim.INDX_PARK_NOZZLE=async()=>{throw new Error('Dock 3 isn’t free')};0`); await p.sim('unknown'); await docksStill(p); await p.ready('Dock 3', 9000); await p.tap('Dock 3'); await p.ready('Park in dock 3', 9000);
   await p.js(`(()=>{const o=new MutationObserver(()=>{if(/isn’t free/.test(document.getElementById('screen').textContent)){o.disconnect();setTimeout(()=>dockside.acts.hush(document.querySelector('.dlg [data-act=hush]').dataset.arg),200)}});o.observe(document.getElementById('screen'),{childList:true,subtree:true,characterData:true})})();0`); await p.tap('Park in dock 3'); await p.gone('Which nozzle is in the printhead', 9000); await sleep(3000); await p.see('Dock 3 isn’t free'); eq(await dlgName(p), 'Printer rejected the command', 'still there'); await p.tap('OK'); await sleep(400); eq([await dlgName(p), await unread(p)], ['', []], 'read');
 });
 await test('once: a dock that another screen has just canceled is no error here', 'speed=4&port=next', async (p) => {
@@ -7812,6 +7814,14 @@ const deaf = (p, is = true) => p.js(`window.deaf359??=(()=>{const o={is:0,up:-1e
   addEventListener('pointerdown',(e)=>{o.no=o.is&&(o.on||e.timeStamp-o.up<2000);o.up=-1e6;at=[e.clientX,e.clientY]},true);
   addEventListener('pointerup',(e)=>{if(Math.hypot(e.clientX-at[0],e.clientY-at[1])>=15)o.up=e.timeStamp},true);return o})();deaf359.is=${is};0`);
 const drag359 = (p, a, b) => p.fingers([p.line(a, b)], 200, 250);
+// (it scrolls there from 15 px on only: one that slips by less is a tap, if it makes one)
+await test('359: a tap on a file right after a flick opens it, also when its finger slips a little', 'speed=5&port=asks', async (p) => {
+  await p.see('Ready'); await deaf(p); await p.tap('Files'); await p.see('on printer'); await sleep(600);
+  for (const [dx, dy] of [[0, 0], [0, -9], [0, 12], [9, 0]]) {
+    await p.js(`dockside.acts.file('cable_clip_4x.gcode');0`); await p.see('Start print'); await sleep(700); await p.thumb([['down', 500, 45, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 560 + 60 * k, 45, 16]), ['up', 860, 45, 500]], 'desktop'); eq(await p.js('dockside.ui.file'), null, 'a flick goes back');
+    const { x, y } = await placeOf(p, '.files .f:nth-child(3)'); await p.thumb([['down', x, y, 20], ['move', x + dx / 2, y + dy / 2, 30], ['move', x + dx, y + dy, 30], ['up', x + dx, y + dy, 700]], 'desktop'); eq([!!(await p.js('dockside.ui.file')), await p.js('deaf359.no')], [true, true], `it slips by ${dx}, ${dy}`);
+  }
+});
 await test('359: the tap right after a flick or a drag counts, also when the browser takes it for a finger that stops something', 'speed=5&port=asks', async (p) => {
   await p.see('Ready'); await ear(p); const view = () => p.js('dockside.ui.view'), on = (q) => p.hands([['Start', [q], 60], ['End', [], 100]]), to = async (label) => { const b = await p.find(label); await on([b.x, b.y]); };
   await p.tap('Control'); await p.tap('Home Hold'); await p.gone('Not homed'); await p.ready('X plus'); await sleep(600);
@@ -7906,6 +7916,17 @@ await test('359: ... nor does the second of two quick taps, or one right after a
   await a(); await sleep(1700); const b = await on359(p, '.jog.Ym'); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<500);},30);0`); await sleep(60); await p.thumb([...tap359(b, 50, 70), ...tap359(b, 50, 900)]); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10', 'SCREEN_MOVE Y=-10'], 'two taps without a flick');
   // (one that is pressed for longer counts when it lifts, and the tap that the browser makes of it comes after that of the next finger has been heard)
   for (const noid of [true, false]) for (const [l1, l2] of [[380, 60], [60, 380]]) { await sleep(900); await p.js(`noid359=${noid};ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<900);},30);0`); await sleep(60); await p.thumb([...tap359(b, l1, 80), ...tap359(b, l2, 1200)]); eq((await ran(p, '/./')).length, 2, `pressed for ${l1} and ${l2} ms${noid ? ', where a tap has no number' : ''}`); }
+  // (its tap has come, and then the page is busy)
+  for (const noid of [true, false]) for (const busy of [100, 300]) { await sleep(900); await p.js(`noid359=${noid};ran.length=0;addEventListener('click',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},100),{once:true,capture:true});0`); await p.thumb([...tap359(b, 380, 150), ...tap359(b, 60, 1200)]); eq((await ran(p, '/./')).length, 2, `a firm press, and a tap while the page is busy for ${busy} ms${noid ? ', where a tap has no number' : ''}`); }
+});
+// (Safari gives a tap no number, and the time at which it makes it.  So the tap of a finger on STOP that is heard late isn't known from a second one)
+await test('359: one tap on STOP is never two, whatever is touched right before or after it', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await p.js(`window.halts=0;sim.shutdown=()=>{halts++};addEventListener('click',(e)=>{const t=performance.now();Object.defineProperty(e,'pointerId',{value:undefined});Object.defineProperty(e,'timeStamp',{value:t})},true);0`);
+  for (const after of [true, false]) for (let n = 1; n < 4; n++) {
+    await p.js('dockside.set({armed:0,halt:null});scrollTo(0,80);0'); await sleep(1000); const s = await p.js(`(()=>{const r=document.querySelector('.stop').getBoundingClientRect();return[r.x+r.width/2,r.top,r.bottom]})()`), b = await on359(p, '.jog.Ym'); await p.js(`halts=0;ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<500);},0);0`); await sleep(40);
+    if (after) { await p.thumb([...tap359([s[0], s[1] + 12], 60, 130), ...tap359(b, 60, 900)]); eq([await p.js('halts'), !!(await p.js('dockside.ui.armed')), await ran(p, '/./')], [0, true, ['SCREEN_MOVE Y=-10']], `STOP, and then an arrow, ${n}`); }
+    else { await p.thumb([['down', s[0], s[1] - 8, 30], ['move', s[0], s[1] - 18, 30], ['up', s[0], s[1] - 18, 120], ...tap359([s[0], s[1] + 12], 60, 900)]); eq([await p.js('halts'), !!(await p.js('dockside.ui.armed'))], [0, true], `a slip beside STOP, and then STOP, ${n}`); }
+  }
 });
 // (then it hears of the finger that it came down and went up further on, and nothing of that the browser has taken it)
 await test('359: ... nor one on a page that was busy for all of the flick', 'page&narrow&speed=5&port=asks', async (p) => {
@@ -7932,6 +7953,8 @@ await test('359: ... also when another finger rested on the glass meanwhile', 'p
 await test('359: ... nor does a finger that has scrolled a little press what it came down on', 'page&narrow&speed=5&port=asks', async (p) => {
   await homed359(p, 700); const drag = async (l, ms, busy) => { await p.js('scrollTo(0,100)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym', 560); await p.js(`ran.length=0;${busy ? `setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},40)` : ''};0`); await sleep(80); await p.thumb([['down', x, y, ms], ...l.map((d) => ['move', x, y - d, ms]), ['up', x, y - l.at(-1), 900]]); return p.js('scrollY'); }, even = (by) => Array.from({ length: 8 }, (_, k) => by * (k + 1) / 8);
   for (const [what, l, ms] of [['20 px', even(20), 50], ['26 px', even(26), 39], ['there and back', [10, 25, 45, 60, 70, 70, 60, 45, 30, 18, 10], 32]]) for (const busy of [700, 0]) { const y = await drag(l, ms, busy); eq(await ran(p, '/./'), [], `${what}${busy ? ', busy' : ''}`); if (what !== 'there and back') eq(y > 105, true, `${what}: the page is at ${y}`); }
+  // (and the page doesn't know for sure in which direction the browser took it)
+  for (const [what, l] of [['up, aside, up', [[3, 5], [5, 7.5], [10, 9], [13, 15], [14, 21]]], ['up first, then across', [[4, 5], [6, 7], [10, 9], [14, 13], [17, 18]]]]) { await p.js('scrollTo(0,100)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym', 560); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<700);},40);0`); await sleep(80); await p.thumb([['down', x, y, 90], ...l.map(([a, b]) => ['move', x - a, y - b, 80]), ['up', x - l.at(-1)[0], y - l.at(-1)[1], 1200]]); eq([await ran(p, '/./'), await p.js('scrollY') > 105], [[], true], what); }
   // (one that only rolls on its button presses it)
   await drag(even(6), 50, 700); eq(await ran(p, '/./'), ['SCREEN_MOVE Y=-10'], 'it rolls');
   // right after something was dragged sideways, when the browser may make no tap of a finger: a flick that is short and quick
@@ -7939,17 +7962,39 @@ await test('359: ... nor does a finger that has scrolled a little press what it 
     await p.js('scrollTo(0,40)'); await sleep(900); await p.thumb([['down', 200, 300, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 210 + 10 * k, 300, 16]), ['up', 260, 300, 900]]); const b = await on359(p, '.jog.Ym', 620); await p.js('ran.length=0;0');
     await p.thumb(thumb359(b, 9, 900, 4, 8)); eq([await ran(p, '/./'), await p.js('scrollY') > 50], [[], true], `a short flick after a drag, ${n}`);
   }
+  // (the same where the page has come to its end: nothing moves, and it was no tap)
+  for (const busy of [0, 200, 200]) {
+    await p.js('scrollTo(0,1e5)'); await sleep(900); await p.thumb([['down', 200, 300, 16], ...Array.from({ length: 6 }, (_, k) => ['move', 210 + 10 * k, 300, 16]), ['up', 260, 300, 900]]); const b = await on359(p, '.jog.Ym', 620); await p.js(`ran.length=0;${busy ? `setTimeout(()=>{const t=performance.now();while(performance.now()-t<${busy});},40)` : ''};0`); await sleep(70);
+    await p.thumb(thumb359(b, 9, 900, 4, 8)); eq(await ran(p, '/./'), [], `a short flick at the end of the page, busy for ${busy} ms`);
+  }
+  // a quick one beside the buttons, which has lifted before the page is told, and a tap right after it
+  for (let n = 1; n < 7; n++) { await p.js('scrollTo(0,60)'); await sleep(900); const b = await on359(p, '.jog.Ym', 620); await p.js('ran.length=0;0'); await p.thumb([...thumb359([8, 300], 9, 35, 4, 8), ...tap359(b, 50, 900)]); eq(await ran(p, '/./'), [], `a tap 35 ms after a short flick, ${n}`); }
+});
+// (one that has rested on a button for longer than for a tap would press it when it lifts.  The browser says that it scrolls only after the page has answered, and by then that one
+// is gone.  And the page glides after that)
+await test('359: ... nor does one that has rested on it and scrolls at the last moment, nor the next one', 'page&narrow&speed=5&port=asks', async (p) => {
+  await homed359(p, 700); await slow359(p);
+  for (const [what, by, edge, stall] of [['24 px', 24, false, 0], ['12 px', 12, false, 0], ['30 px, from beside the buttons', 30, true, 0], ['30 px, and the page is busy after that', 30, true, 400]]) for (let n = 0, tries = 0; n < 3; tries++) {
+    if (tries > 20) throw new Error(`${what}: the page was told of it in time each time: ${JSON.stringify(await heard359(p))}`);
+    await p.js(`slow359.by='';scrollTo(0,40)`); await sleep(1300); const b = await on359(p, '.jog.Ym', 620); await p.js(`ran.length=0;slow359.heavy=40;slow359.by='frames';${stall ? `addEventListener('pointerup',()=>setTimeout(()=>{const t=performance.now();while(performance.now()-t<${stall});},0),{once:true});` : ''}0`); await sleep(300 + 13 * (tries % 4)); await p.js('slow359.seen=[];0');
+    await p.thumb([...(edge ? [['down', 8, 420, 200], ...[10, 20, 30].map((d) => ['move', 8, 420 - d, 8]), ['up', 8, 390, stall ? 250 : 120]] : [['down', ...b, 350], ...[1, 2, 3].map((k) => ['move', b[0], b[1] - by / 3 * k, 8]), ['up', b[0], b[1] - by, 120]]), ...tap359(b, 50, 1000)]);
+    const h = await heard359(p); if (h.taken || h.end < 48 || h.rested > 0) continue;
+    n++; eq(await ran(p, '/./'), [], `${what}, the page went to ${h.end}, ${n}`);
+  }
 });
 // (its finger goes further than one does that the browser makes a tap of everywhere, and not as far as this page takes for a scroll.  Here it makes one)
 await test('359: quick taps count each for itself, also when the finger slips', 'page&narrow&speed=5&port=asks', async (p) => {
   await homed359(p, 700); await p.js('scrollTo(0,120)'); await sleep(900); const [x, y] = await on359(p, '.jog.Ym');
   for (const gap of [60, 90]) { await sleep(600); await p.js('ran.length=0;0'); await p.thumb(Array.from({ length: 6 }, () => [['down', x, y, 20], ['move', x, y - 4, 20], ['move', x, y - 7.6, 20], ['up', x, y - 7.6, gap]]).flat()); await sleep(900); eq((await ran(p, '/./')).length, 6, `six taps, ${gap} ms between them`); }
+  // (the page is busy again and again, and hears of the next finger before the tap of the last one)
+  await slow359(p); await p.js(`slow359.heavy=120;slow359.by='tasks';0`); for (let n = 1; n < 4; n++) { await sleep(600); await p.js('ran.length=0;0'); await p.thumb(Array.from({ length: 4 }, () => [['down', x, y, 20], ['move', x, y - 5, 20], ['move', x, y - 10, 20], ['up', x, y - 10, 80]]).flat(), 'desktop'); await sleep(1200); eq((await ran(p, '/./')).length, 4, `four taps on a busy page, ${n}`); }
 });
 // (the browser doesn't scroll with it, so the page is at rest all the time)
 await test('359: ... and after a bar that was dragged sideways the next one counts at once, on a page that is busy as well', 'page&narrow&speed=5&port=asks', async (p) => {
   await homed359(p, 700); await p.js(`dockside.acts.ctab('air');0`); await sleep(900); const a = await on359(p, '[data-slide=chamber]'), b = await on359(p, '[data-slide=light]');
   // (the browser makes up its mind at the first point that is far enough, and the finger can go up a little before or after that)
-  await p.size(390, 460, true); await sleep(600); { const [x, y] = await on359(p, '[data-slide=chamber]'); for (const [what, l] of [['up first', [[2, -3], [4, -6], [9, -7], [14, -7]]], ['up later', [[4, -2], [8, -4], [9, -9], [14, -10]]]]) for (let n = 1; n < 3; n++) { await sleep(500); await p.js('ran.length=0;0'); await p.thumb([['down', x, y, 20], ...[...l, ...Array.from({ length: 8 }, (_, k) => [l[3][0] + 10 * (k + 1), l[3][1]])].map(([dx, dy]) => ['move', x + dx, y + dy, 16]), ['up', x + 94, y + l[3][1], 900]]); eq((await ran(p, '/FAN_SPEED/')).length, 1, `a crooked line, ${what}, ${n}`); } }
+  await p.size(390, 460, true); await sleep(600); { const [x, y] = await on359(p, '[data-slide=chamber]'); for (const [what, l] of [['up first', [[2, -3], [4, -6], [9, -7], [14, -7]]], ['up later', [[4, -2], [8, -4], [9, -9], [14, -10]]]]) for (let n = 1; n < 3; n++) { await sleep(500); await p.js('ran.length=0;0'); await p.thumb([['down', x, y, 20], ...[...l, ...Array.from({ length: 8 }, (_, k) => [l[3][0] + 10 * (k + 1), l[3][1]])].map(([dx, dy]) => ['move', x + dx, y + dy, 16]), ['up', x + 94, y + l[3][1], 900]]); eq((await ran(p, '/FAN_SPEED/')).length, 1, `a crooked line, ${what}, ${n}`); }
+    for (let n = 1; n < 3; n++) { await sleep(900); await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<400);},40);0`); await sleep(60); await p.thumb([['down', x, y, 20], ...[[2, -3], [4, -6], [9, -7], [14, -7], ...Array.from({ length: 8 }, (_, k) => [24 + 10 * k, -7])].map(([dx, dy]) => ['move', x + dx, y + dy, 16]), ['up', x + 94, y - 7, 1200]]); eq((await ran(p, '/FAN_SPEED/')).length, 1, `a crooked line on a busy page, ${n}`); } }
   await p.size(390, 700, true); await sleep(600);
   const side = ([x, y], when, ms = 16) => [['down', x - 20, y, 20], ...Array.from({ length: 8 }, (_, k) => ['move', x - 10 + 10 * k, y, ms]), ['up', x + 60, y, when]];
   for (const when of [150, 300]) { await p.js(`ran.length=0;setTimeout(()=>{const t=performance.now();while(performance.now()-t<600);},100);0`); await p.thumb([...side(a, when), ...tap359([b[0] + 60, b[1]], 50, 1300)]); eq([(await ran(p, '/FAN_SPEED/')).length, (await ran(p, '/LED/')).length], [1, 1], `${when} ms after it`); await sleep(600); }
