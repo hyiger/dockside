@@ -5,7 +5,7 @@ import { s, onChange, gcode, forPrint, fanLine, promptLine, sameTool, stillHas, 
 import { AS_SLICED, canMap, keeps, dueSpools, startsSoon, dueSays, dueFirst, dueBtn, dueSlot } from './plate.js';
 import { rollIn, rollText } from './fdb.js';
 import { rollIs, spoolKey, tint } from '../rules.js';
-import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, onlyAlone, WAIT } from '../ui.js';
+import { ui, set, acts, icon, btn, esc, deg, tool, sensed, macro, head, held, printing, occupied, sameAs, toast, heldUp, askHand, handFirst, headFull, atWork, fault, faultText, changeLeft, goOnBtn, handWhy, watchHand, HANDS, messageOf, whose, takeHand, WHOSE, TAKE, inDock, seen, binAsks, justAs, worksOn, waitsNow, stillMoves, onlyAlone, hostJob, WAIT } from '../ui.js';
 import { binFill } from './care.js';
 import { goesOn } from './setup.js';
 import { fanStopped, fanFirst, fansRun } from './home.js';
@@ -706,16 +706,18 @@ const BYHAND = [[has(/^_COLD_PULL_FINISH$/i), 'inspect the tip and reattach the 
   [has(/^_RELEASE_NOZZLE_RUN$/i), 'check that dock', /\bmust be empty\b/i, 'Release the nozzle only if the dock that it came from is empty already.'],
   [(p) => atDock(p) && ['none', '', undefined].includes(macro('CALIBRATE_PRINTER').step), 'move the printhead', /\bpush the head\b/i, '']];
 const handFor = (p) => BYHAND.find(([is]) => is(p)), dueAt = (p) => ((handFor(p)?.[3] ?? null) !== null ? startsSoon() : null);
-// (Pause lies under the question, and once that is gone nothing asks for the bin)
-const LATERBIN = 'To empty the waste bin, tap Later and pause the print. Then tap Bin emptied under Care, Waste bin.';
+// (Pause lies under the question, and once that is gone nothing asks for the bin.  A print that a computer sends is paused there)
+const isBin = has(/^_WASTEBIN_EMPTIED$/i), there = () => (hostJob() ? ' at the computer' : '');
+const laterBin = () => `To empty the waste bin, tap Later and pause the print${there()}. Then tap Bin emptied under Care, Waste bin.`;
 // (that the head moves for something else, in place of what there is to do by hand.  Shown at once, and read aloud when it takes longer: tell in app.js)
 const moving = (says = 'The printer is still moving.') => `<p class="w err${worksOn() ? '' : ' mute'}">${icon('warn', 30)}<span>${KEEP}${says}</span></p>`;
 // (nor is anybody sent in while the head moves or something heats, whoever began it: the printer asks some of it only after it has fetched the tool.
-// In a pause it can move as well, for a filament change from another screen.  The print itself has to be paused before a hand goes in)
+// In a pause it can move as well, for a filament change from another screen.  The print itself has to be paused before a hand goes in.
+// begun: another print than when it asked.  To the bin that is nothing: it is as full for that one)
 function words(p, first) {
-  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), begun = before && occupied() && p.turned?.(), print = begun || (before && fansRun()), moves = before && atWork(!!p.sent && p.rests), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
+  const [, before, asks, all] = handFor(p) || [], due = before && dueAt(p), begun = before && !isBin(p) && occupied() && p.turned?.(), print = begun || (before && fansRun()), moves = before && atWork(!!p.sent && p.rests), l = (x) => x.map((t) => `<p>${esc(t)}</p>`).join(''); if (!due && !print && !moves) return l(p.texts);
   const rest = p.texts.filter((t) => !asks.test(t));   // (none of them asks for it: the printer has other words by now, and all of them go)
-  return `${due ? first(due, before) : print ? `<p class="w err">${icon('warn', 30)}<span>${KEEP}Print in progress.</span></p>` : moving(buttons(p).some((b) => behind(b.gcode)) ? WAIT : undefined)}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : print && !begun ? `<p>${has(/^_WASTEBIN_EMPTIED$/i)(p) ? LATERBIN : `Pause the print before you ${before}.`}</p>` : ''}`;
+  return `${due ? first(due, before) : print ? `<p class="w err">${icon('warn', 30)}<span>${KEEP}Print in progress.</span></p>` : moving(buttons(p).some((b) => behind(b.gcode)) ? WAIT : undefined)}${rest.length < p.texts.length ? l(rest) : ''}${due && all ? `<p>${all}</p>` : print && !begun ? `<p>${isBin(p) ? laterBin() : `Pause the print${there()} before you ${before}.`}</p>` : ''}`;
 }
 // Some steps ask without a way out, as the next one is always due.  Not when a print came in between: the
 // macro that waits can be ended then, which leaves that print alone.  Nor when every answer has to wait for
