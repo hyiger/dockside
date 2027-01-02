@@ -1,6 +1,6 @@
 // Control: move, the extruder (feed.js), fans and light
 import { s, gcode, chamberTill, forPrint, unread, motorsOff, readProfiles } from '../store.js';
-import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
+import { ui, set, acts, icon, btn, slider, esc, printing, occupied, held, head, toast, fault, recover, radio, radios, seen, tabIs, tablist, heldBack, stepSays, waitsNow, stillMoves, onlyAlone, stepped, WAIT, heldUp, byHand, justAs } from '../ui.js';
 import { AREA, bedSvg, placeOf } from './bed.js';
 import { stale } from './sheets.js';
 import { plateFirst } from './plate.js';
@@ -38,7 +38,7 @@ function move() {
   // mean nothing, so none is shown.
   const axis = (k, i) => `<div class="${homed(k) ? '' : 'lost'}"><b>${k.toUpperCase()}</b><strong>${homed(k) ? (live?.[i] ?? pos(i))?.toFixed(1) ?? '--' : '--'}</strong><span>${homed(k) ? icon('check', 26) + 'Homed' : icon('warn', 26) + 'Not homed'}</span></div>`;
   return `<div class="where">${axis('x', 0)}${axis('y', 1)}${axis('z', 2)}</div><div class="move">
-   <div class="map ${xy && !step ? '' : 'still'}" ${xy && !step ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !step, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : heldBack() ? `<span class="w">${WAIT}</span>` : xy ? 'Touch and hold to move the printhead here' : homed('x') && homed('y') ? 'Printhead position unknown' : 'Home the printer first'}</p></div>
+   <div class="map ${xy && !step ? '' : 'still'}" ${xy && !step ? 'data-long="sendto"' : ''}>${bedSvg({ area: xy && !step, target: ui.aim })}<p>${occupied() ? 'Live printhead position' : heldBack() ? `<span class="w">${WAIT}</span>` : stepSays() || (xy ? 'Touch and hold to move the printhead here' : homed('x') && homed('y') ? 'Printhead position unknown' : 'Home the printer first')}</p></div>
    <div class="zpad">${j('Z', -1, 'up')}<b>Bed</b>${j('Z', 1, 'down')}</div>
    <div class="side"><div class="pad">${j('Y', 1, 'up')}${j('X', -1, 'left')}${btn('Home', 'home', { cls: 'homeb' + (all ? '' : ' primary'), hold: true, tag: seen(held(), fault()), off, sub: 'Hold' })}${j('X', 1, 'right')}${j('Y', -1, 'down')}</div>
    <div class="stepr"><div class="seg" ${radios('Step size (mm)')}>${[1, 10, 50].map((x) => `<button class="${ui.step === x ? 'on' : ''}" ${radio(ui.step === x)} data-act="step" data-arg="${x}">${x}</button>`).join('')}</div><button class="chip" data-act="motors" ${off ? 'disabled' : ''}>Motors off</button></div></div></div>`;
