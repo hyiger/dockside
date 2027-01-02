@@ -282,7 +282,8 @@ same. A hold ends when there is another print, another pause, another filament c
 sends something, and a bar that is dragged, go by the print, and "It's clear" and "It's in the middle" by the dock too. A finger
 that stops a page while it glides presses and holds nothing: what is under it has only slid there (hyiger/dockside#359). A display
 that is busy hears of the whole glide as of one jump, or of nothing before the finger. So after a page was thrown a finger counts only
-once a frame was drawn that shows it at rest for a tenth of a second, or the browser has said that it is. A finger that has rested
+once the frames show that the page had been at rest for a tenth of a second when that finger came down. Until then that goes for each
+finger, also for the second of two quick taps, and a tap that comes before such a frame waits for it. A finger that has rested
 before it lifted has thrown nothing, and the next one counts at once. A question
 that is open closes when a print began or ended since it was asked, also one that this page never showed, as after a phone was put
 aside. So the plate is never said to be clear of a print that nobody has looked at. A start waits for the printer's clock, so that the printer can tell a file that was replaced
